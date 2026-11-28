@@ -365,4 +365,22 @@ describe('Estoque — portas de entrada da Reposição (ADR-0207)', () => {
     await screen.findByText('Protetor Solar');
     expect(screen.getAllByRole('link', { name: /Ruptura/ })).toHaveLength(2);
   });
+
+  it('saldo recarregado (entrada, ajuste, nota…) invalida a Reposição: selo de Ruptura não fica velho', async () => {
+    modulosMock.mockReturnValue({ data: ['estoque', 'reposicao'], isLoading: false });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidateSpy = vi.spyOn(qc, 'invalidateQueries');
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter><Estoque /></MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await screen.findByText('Protetor Solar');
+    // 1ª carga não invalida (a Reposição já está buscando junto).
+    expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: ['reposicao'] });
+
+    // O que o DialogEntrada faz no onSuccess.
+    await qc.invalidateQueries({ queryKey: QK.produtosEstoqueResumo });
+    await waitFor(() => expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['reposicao'] }));
+  });
 });

@@ -23,7 +23,7 @@ import { ProdutoCard, CabecalhoProdutos, type AlvoEntrada } from '@/components/e
 import { BarraFiltrosEstoque } from '@/components/estoque/barra-filtros-estoque';
 import { ResumoEstoqueKpis } from '@/components/estoque/resumo-estoque';
 import { useModulosHabilitados } from '@/hooks/useModulosHabilitados';
-import { foraDeLinhaDoProduto, urgenciaDoProduto, useReposicao } from '@/hooks/useReposicao';
+import { foraDeLinhaDoProduto, QK_REPOSICAO, urgenciaDoProduto, useReposicao } from '@/hooks/useReposicao';
 import { useTiposProdutoHabilitados } from '@/hooks/useTiposProdutoHabilitados';
 import { useEmpresaFiscal } from '@/hooks/useConfiguracoes';
 import { useTipoPessoaOrg } from '@/hooks/useTipoPessoaOrg';
@@ -89,12 +89,20 @@ export default function Estoque() {
   // ADR-0135 D-9: id da família aberta no DialogFiscalProduto (T13) — `null` = fechado.
   const [fiscalAberto, setFiscalAberto] = useState<string | null>(null);
 
-  const { data: estoque, isLoading, isError } = useQuery({
+  const { data: estoque, isLoading, isError, dataUpdatedAt: estoqueAtualizadoEm } = useQuery({
     queryKey: QK.produtosEstoqueResumo,
     queryFn: fetchProdutosEstoqueResumo,
     enabled: !!modulos?.includes('estoque'),
     staleTime: 180_000,
   });
+  // Saldo recarregado (entrada, ajuste, nota, kit…) → selo da Reposição recalcula; senão uma Ruptura
+  // fica até 5 min no card depois da entrada. Ponto único: toda escrita de saldo invalida o resumo.
+  const estoqueAtualizadoAntes = useRef(0);
+  useEffect(() => {
+    if (!temReposicao || !estoqueAtualizadoEm) return;
+    if (estoqueAtualizadoAntes.current) qc.invalidateQueries({ queryKey: QK_REPOSICAO });
+    estoqueAtualizadoAntes.current = estoqueAtualizadoEm;
+  }, [estoqueAtualizadoEm, temReposicao, qc]);
 
   // ADR-0129 D-11/D-8: status de atualização por produto (badge no card) — poll de 15s, mesmo
   // ritmo de outras telas de acompanhamento de lote (é o que faz o badge sumir sozinho quando o
