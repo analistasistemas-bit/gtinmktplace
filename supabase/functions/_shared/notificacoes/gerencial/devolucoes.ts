@@ -34,6 +34,19 @@ export function abertasComPrazoAte(devs: DevolucaoComEstorno[], limiteIso: strin
   })).length;
 }
 
+/** Abertas com prazo (Emenda 7 da ADR-0210), cada reclamação uma vez pelo prazo mais próximo: vencida (≤ agora) ou
+ *  nas próximas `janelaMs`. `vencidas + proximas48h` = `abertasComPrazoAte(devs, agora + janelaMs)`. */
+export function prazosDevolucao(devs: DevolucaoComEstorno[], agoraMs: number, janelaMs: number): { vencidas: number; proximas48h: number } {
+  let vencidas = 0, proximas48h = 0;
+  for (const d of devs) {
+    if (d.status !== 'opened') continue;
+    const prazo = Math.min(...(d.acoes_pendentes ?? []).map((a) => Date.parse(a.due_date ?? '')).filter(Number.isFinite));
+    if (prazo <= agoraMs) vencidas++;
+    else if (prazo <= agoraMs + janelaMs) proximas48h++;
+  }
+  return { vencidas, proximas48h };
+}
+
 async function paginas(build: () => unknown, rotulo: string): Promise<Record<string, unknown>[]> {
   const { rows, error } = await lerPaginas(build as () => Consulta);
   if (error) throw new Error(`${rotulo}: ${error.message}`);

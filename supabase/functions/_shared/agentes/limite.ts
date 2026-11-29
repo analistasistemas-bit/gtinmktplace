@@ -53,6 +53,12 @@ async function reservarDia(prefixo: string, teto: number, orgId: string, n: numb
 export const reservarTarifas = (orgId: string, n: number, agora: Date) =>
   reservarDia('tar', LIMITES.tarifasDia, orgId, n, agora);
 
+/** Recálculos de vendas (Emenda 7): 1 por cálculo sem cache, somando `publiai_meu_dia` e `publiai_vendas` de todas as
+ *  conexões da org. */
+export const TETO_RECALCULOS_VENDAS = 200;
+export const reservarRecalculoVendas = (orgId: string, agora: Date) =>
+  reservarDia('vrc', TETO_RECALCULOS_VENDAS, orgId, 1, agora);
+
 /** Leituras de item/preço no ML (multiget de até 20 MLBs cada). */
 export const reservarLeituras = (orgId: string, n: number, agora: Date) =>
   reservarDia('lei', LIMITES.leiturasDia, orgId, n, agora);

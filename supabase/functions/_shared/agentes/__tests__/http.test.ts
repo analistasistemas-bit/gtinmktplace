@@ -3,8 +3,8 @@ import type { ResultadoAuthAgente } from '../auth-agente.ts';
 import type { Permissao } from '../credencial.ts';
 import { tratarRequisicao } from '../http.ts';
 
-const OK: ResultadoAuthAgente = { ok: true, conexaoId: 'con-A', orgId: 'org-A', permissoes: ['margens'] };
-type Auth = { conexaoId: string; orgId: string; permissoes: Permissao[] };
+const OK: ResultadoAuthAgente = { ok: true, conexaoId: 'con-A', orgId: 'org-A', permissoes: ['margens'], criadaPor: 'u-A' };
+type Auth = { conexaoId: string; orgId: string; permissoes: Permissao[]; criadaPor: string | null };
 
 function deps(auth: ResultadoAuthAgente = OK) {
   return {
@@ -113,8 +113,8 @@ describe('tratarRequisicao', () => {
 
   it('despachar recebe exatamente a org e a conexão autenticadas; duas orgs nunca se cruzam', async () => {
     const porChave: Record<string, ResultadoAuthAgente> = {
-      A: { ok: true, conexaoId: 'con-A', orgId: 'org-A', permissoes: ['margens'] },
-      B: { ok: true, conexaoId: 'con-B', orgId: 'org-B', permissoes: ['catalogo'] },
+      A: { ok: true, conexaoId: 'con-A', orgId: 'org-A', permissoes: ['margens'], criadaPor: 'u-A' },
+      B: { ok: true, conexaoId: 'con-B', orgId: 'org-B', permissoes: ['catalogo'], criadaPor: null },
     };
     const d = {
       autenticar: vi.fn(async (req: Request) => porChave[req.headers.get('x-chave')!]),
@@ -124,15 +124,15 @@ describe('tratarRequisicao', () => {
       tratarRequisicao(post('{"q":"a"}', { 'x-chave': 'A' }), d),
       tratarRequisicao(post('{"q":"b"}', { 'x-chave': 'B' }), d),
     ]);
-    expect(await ra.json()).toEqual({ corpo: { q: 'a' }, conexaoId: 'con-A', orgId: 'org-A', permissoes: ['margens'] });
-    expect(await rb.json()).toEqual({ corpo: { q: 'b' }, conexaoId: 'con-B', orgId: 'org-B', permissoes: ['catalogo'] });
+    expect(await ra.json()).toEqual({ corpo: { q: 'a' }, conexaoId: 'con-A', orgId: 'org-A', permissoes: ['margens'], criadaPor: 'u-A' });
+    expect(await rb.json()).toEqual({ corpo: { q: 'b' }, conexaoId: 'con-B', orgId: 'org-B', permissoes: ['catalogo'], criadaPor: null });
     expect(d.despachar.mock.calls.map((c) => c[1])).toEqual(
       expect.arrayContaining([
-        { conexaoId: 'con-A', orgId: 'org-A', permissoes: ['margens'] },
-        { conexaoId: 'con-B', orgId: 'org-B', permissoes: ['catalogo'] },
+        { conexaoId: 'con-A', orgId: 'org-A', permissoes: ['margens'], criadaPor: 'u-A' },
+        { conexaoId: 'con-B', orgId: 'org-B', permissoes: ['catalogo'], criadaPor: null },
       ]),
     );
-    for (const c of d.despachar.mock.calls) expect(Object.keys(c[1]).sort()).toEqual(['conexaoId', 'orgId', 'permissoes']);
+    for (const c of d.despachar.mock.calls) expect(Object.keys(c[1]).sort()).toEqual(['conexaoId', 'criadaPor', 'orgId', 'permissoes']);
   });
 });
 

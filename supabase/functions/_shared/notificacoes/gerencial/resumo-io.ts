@@ -8,7 +8,7 @@ import { notificarCategoria } from '../config.ts';
 import { exigirModulo } from '../../produto/modulo.ts';
 import { selecionarAlertas, type PromoAlerta } from '../../promocoes/alertas.ts';
 import { carregarContexto, lerPaginas, lerVendasJanela, VolumeAcimaDoLimite, type MetricsDb } from '../../platform-admin/metrics-repository.ts';
-import { abertasComPrazoAte, estornadoNoPeriodo, lerDevolucoesDoResumo } from './devolucoes.ts';
+import { abertasComPrazoAte, estornadoNoPeriodo, lerDevolucoesDoResumo, prazosDevolucao } from './devolucoes.ts';
 import { diaBrt, janela30Dias, janelaDia, janelasMesFechado } from './janelas.ts';
 import { selecionarEstoqueAcabando, type CatalogoEstoque, type ItemEstoque } from './estoque-acabando.ts';
 import { lerCatalogoEstoque } from './catalogo-io.ts';
@@ -91,8 +91,8 @@ async function ler30Dias(db: MetricsDb, orgId: string, dia: string) {
   }
 }
 
-/** Títulos (distintos, até 5) das vendas cujo alerta `frete_subiu` saiu no dia. */
-async function lerFreteSubiu(admin: SupabaseClient, orgId: string, dia: string): Promise<string[]> {
+/** Pedidos com alerta `frete_subiu` no dia e os títulos distintos das vendas deles (o Telegram corta em 5). */
+async function lerFreteSubiu(admin: SupabaseClient, orgId: string, dia: string): Promise<{ pedidos: number; titulos: string[] }> {
   const j = janelaDia(dia);
   const avisos = await paginas(() => admin.from('ml_notificacoes_enviadas').select('chave')
     .eq('org_id', orgId).eq('entidade', 'frete_subiu').gte('enviado_em', j.desde).lt('enviado_em', j.ate)
@@ -108,27 +108,53 @@ async function lerFreteSubiu(admin: SupabaseClient, orgId: string, dia: string):
     }
   }
   // na ordem dos avisos (enviado_em), sem repetir título
-  return [...new Set(ids.flatMap((id) => titulos.get(id) ?? []))].slice(0, MAX_FRETE);
+  return { pedidos: ids.length, titulos: [...new Set(ids.flatMap((id) => titulos.get(id) ?? []))] };
 }
 
-export async function montarDadosResumo(admin: SupabaseClient, orgId: string, dia: string, agora: Date): Promise<DadosResumo> {
+export type SecaoResumo = 'devolucoes' | 'frete' | 'pisos' | 'promocoes' | 'estoque';
+export type EstadoSecao = 'ok' | 'indisponivel' | 'modulo_desligado';
+
+/** Leitura do resumo por seções (Emenda 7 da ADR-0210). Seção que falhou sai zerada e marcada em `secoes`; o erro
+ *  fica em `falhas` (na ordem de antes: devoluções, frete, pisos, promoções). Pisos que falham zeram só o "abaixo do
+ *  mínimo" (prejuízo e sem custo não dependem do piso). */
+export interface SecoesResumo extends Omit<DadosResumo, 'devolucoes' | 'freteSubiu'> {
+  devolucoes: { estornado: number; prazoProximo: number; vencidas: number; proximas48h: number };
+  frete: { pedidos: number; titulos: string[] };
+  secoes: Record<SecaoResumo, EstadoSecao>;
+  falhas: unknown[];
+}
+
+const valor = <T>(r: PromiseSettledResult<T>, falhas: unknown[]): T | null => {
+  if (r.status === 'fulfilled') return r.value;
+  falhas.push(r.reason);
+  return null;
+};
+
+/** KPIs, vendas e contexto de ontem são a leitura principal: a falha deles propaga (inclusive VolumeAcimaDoLimite). */
+export async function lerSecoesResumo(admin: SupabaseClient, orgId: string, dia: string, agora: Date): Promise<SecoesResumo> {
   const db = admin as unknown as MetricsDb;
   const ontem = janelaDia(dia);
   const jm = janelasMesFechado(dia);
-  const [kOntem, kMes, kAnterior, ctx, vendas, devs, freteSubiu, comPromocoes] = await Promise.all([
+  const secoes1 = Promise.allSettled([lerDevolucoesDoResumo(admin, orgId, ontem), lerFreteSubiu(admin, orgId, dia)]);
+  const [kOntem, kMes, kAnterior, ctx, vendas, comPromocoes] = await Promise.all([
     lerKpis(admin, orgId, ontem), lerKpis(admin, orgId, jm.mes), lerKpis(admin, orgId, jm.anterior),
     carregarContexto(db, orgId, ontem.desde), lerVendasJanela(db, orgId, ontem),
-    lerDevolucoesDoResumo(admin, orgId, ontem), lerFreteSubiu(admin, orgId, dia),
     exigirModulo(admin, orgId, 'promocoes'),
   ]);
+  const falhas: unknown[] = [];
+  const [rDevs, rFrete] = await secoes1;
+  const devs = valor(rDevs, falhas);
+  const frete = valor(rFrete, falhas);
   const dados30 = ler30Dias(db, orgId, dia);
   const itens = resultadoPorItem(vendas, ctx);
   const codigos = [...new Set(itens.map((it) => it.codigo).filter((c): c is string => !!c))];
-  const [pisos, promocoes] = await Promise.all([
+  const [rPisos, rPromocoes] = await Promise.allSettled([
     lerPisos(admin, orgId, codigos),
     comPromocoes ? contarPromocoesDoResumo(admin, orgId, agora.getTime()) : null,
   ]);
-  const atencao = contarAtencao(itens, pisos);
+  const pisos = valor(rPisos, falhas);
+  const promocoes = valor(rPromocoes, falhas);
+  const atencao = contarAtencao(itens, pisos ?? new Map());
   const j30 = await dados30;
   // Um lote só de catálogo (estoque + nomes do prejuízo e do abaixo do mínimo); falha → estoque null e nomes caem no título/código.
   let catalogo: Map<string, CatalogoEstoque> | null = null;
@@ -159,18 +185,39 @@ export async function montarDadosResumo(admin: SupabaseClient, orgId: string, di
   };
   const prejuizos = atencao.prejuizos.map(nomear);
   const abaixos = atencao.abaixos.map(nomear);
+  const estado = (lido: unknown): EstadoSecao => (lido == null ? 'indisponivel' : 'ok');
   return {
     dia, ontem: kOntem, lucroOntem: lucroDoPeriodo(itens, ctx.configOk), mes: kMes, anterior: kAnterior,
     rotuloMes: jm.rotuloMes, rotuloAnterior: jm.rotuloAnterior,
     top: topPorLucro(itens, 3),
     atencao: { abaixoMinimo: atencao.abaixoMinimo, prejuizo: atencao.prejuizo, semCusto: atencao.semCusto, prejuizos, abaixos },
     estoque,
-    devolucoes: {
-      estornado: estornadoNoPeriodo(devs, ontem),
-      prazoProximo: abertasComPrazoAte(devs, new Date(agora.getTime() + PRAZO_DEVOLUCAO_MS).toISOString()),
-    },
+    devolucoes: devs
+      ? {
+        estornado: estornadoNoPeriodo(devs, ontem),
+        prazoProximo: abertasComPrazoAte(devs, new Date(agora.getTime() + PRAZO_DEVOLUCAO_MS).toISOString()),
+        ...prazosDevolucao(devs, agora.getTime(), PRAZO_DEVOLUCAO_MS),
+      }
+      : { estornado: 0, prazoProximo: 0, vencidas: 0, proximas48h: 0 },
     promocoes,
-    freteSubiu,
+    frete: frete ?? { pedidos: 0, titulos: [] },
+    secoes: {
+      devolucoes: estado(devs), frete: estado(frete), pisos: estado(pisos),
+      promocoes: !comPromocoes ? 'modulo_desligado' : rPromocoes.status === 'fulfilled' ? 'ok' : 'indisponivel',
+      estoque: estado(estoque),
+    },
+    falhas,
+  };
+}
+
+/** Telegram: qualquer seção que falhou derruba o resumo, como antes (relança a primeira, mesmo erro). */
+export async function montarDadosResumo(admin: SupabaseClient, orgId: string, dia: string, agora: Date): Promise<DadosResumo> {
+  const { secoes: _s, falhas, devolucoes, frete, ...resto } = await lerSecoesResumo(admin, orgId, dia, agora);
+  if (falhas.length) throw falhas[0];
+  return {
+    ...resto,
+    devolucoes: { estornado: devolucoes.estornado, prazoProximo: devolucoes.prazoProximo },
+    freteSubiu: frete.titulos.slice(0, MAX_FRETE),
   };
 }
 

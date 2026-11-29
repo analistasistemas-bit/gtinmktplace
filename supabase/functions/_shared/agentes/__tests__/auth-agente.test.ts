@@ -27,7 +27,7 @@ const req = (auth?: string) =>
 
 let chave: string;
 let hash: string;
-let linha: { id: string; org_id: string; expira_em: string; revogada_em: string | null; permissoes: unknown } | null;
+let linha: { id: string; org_id: string; expira_em: string; revogada_em: string | null; permissoes: unknown; criada_por: string | null } | null;
 
 function deps(over: Partial<DepsAuthAgente> = {}) {
   return {
@@ -48,7 +48,7 @@ beforeEach(async () => {
   ({ chave, hash } = await gerarChave());
   linha = {
     id: 'con-1', org_id: 'org-1', expira_em: '2027-01-01T00:00:00Z', revogada_em: null,
-    permissoes: ['margens', 'catalogo'],
+    permissoes: ['margens', 'catalogo'], criada_por: 'u-1',
   };
 });
 
@@ -56,7 +56,7 @@ describe('autenticarAgente', () => {
   it('chave válida → ok com conexão e org da linha; marca uso', async () => {
     const d = deps();
     expect(await autenticarAgente(req(`Bearer ${chave}`), d)).toEqual({
-      ok: true, conexaoId: 'con-1', orgId: 'org-1', permissoes: ['margens', 'catalogo'],
+      ok: true, conexaoId: 'con-1', orgId: 'org-1', permissoes: ['margens', 'catalogo'], criadaPor: 'u-1',
     });
     expect(d.buscarConexaoPorHash).toHaveBeenCalledWith(hash);
     expect(d.orgAtivaComModulo).toHaveBeenCalledWith('org-1');
@@ -65,18 +65,23 @@ describe('autenticarAgente', () => {
     expect(reservarFalhaIp).not.toHaveBeenCalled();
   });
 
+  it('criada_por da linha vira criadaPor (Emenda 7); nulo continua nulo', async () => {
+    linha = { ...linha!, criada_por: null };
+    expect(await autenticarAgente(req(`Bearer ${chave}`), deps())).toMatchObject({ ok: true, criadaPor: null });
+  });
+
   it('permissões vêm da linha; null ou lixo → nenhuma (nunca libera por padrão)', async () => {
     linha = { ...linha!, permissoes: ['catalogo'] };
     expect(await autenticarAgente(req(`Bearer ${chave}`), deps())).toEqual({
-      ok: true, conexaoId: 'con-1', orgId: 'org-1', permissoes: ['catalogo'],
+      ok: true, conexaoId: 'con-1', orgId: 'org-1', permissoes: ['catalogo'], criadaPor: 'u-1',
     });
     linha = { ...linha!, permissoes: null };
     expect(await autenticarAgente(req(`Bearer ${chave}`), deps())).toEqual({
-      ok: true, conexaoId: 'con-1', orgId: 'org-1', permissoes: [],
+      ok: true, conexaoId: 'con-1', orgId: 'org-1', permissoes: [], criadaPor: 'u-1',
     });
     linha = { ...linha!, permissoes: ['catalogo', 'valor_desconhecido'] };
     expect(await autenticarAgente(req(`Bearer ${chave}`), deps())).toEqual({
-      ok: true, conexaoId: 'con-1', orgId: 'org-1', permissoes: [],
+      ok: true, conexaoId: 'con-1', orgId: 'org-1', permissoes: [], criadaPor: 'u-1',
     });
   });
 
@@ -192,7 +197,7 @@ describe('autenticarAgente', () => {
     const r3 = await autenticarAgente(req(`Bearer ${chave}`), deps({ marcarUso: boom }));
     expect(r1).toEqual({ ok: false, status: 503, codigo: 'indisponivel' });
     expect(r2).toEqual({ ok: false, status: 503, codigo: 'indisponivel' });
-    expect(r3).toEqual({ ok: true, conexaoId: 'con-1', orgId: 'org-1', permissoes: ['margens', 'catalogo'] });
+    expect(r3).toEqual({ ok: true, conexaoId: 'con-1', orgId: 'org-1', permissoes: ['margens', 'catalogo'], criadaPor: 'u-1' });
     expect(espioes[0].mock.calls).toEqual([
       ['[agentes] auth: banco_indisponivel'],
       ['[agentes] auth: modulo_indisponivel'],

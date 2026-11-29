@@ -19,7 +19,10 @@ type Recusa = {
   status: 401 | 403 | 429 | 503;
   codigo: 'nao_autorizado' | 'acesso_desligado' | 'limite' | 'indisponivel';
 };
-export type ResultadoAuthAgente = { ok: true; conexaoId: string; orgId: string; permissoes: Permissao[] } | Recusa;
+/** `criadaPor` (Emenda 7): a edge revalida o criador antes de liberar `vendas`. */
+export type ResultadoAuthAgente =
+  | { ok: true; conexaoId: string; orgId: string; permissoes: Permissao[]; criadaPor: string | null }
+  | Recusa;
 
 const INDISPONIVEL: Recusa = { ok: false, status: 503, codigo: 'indisponivel' };
 const LIMITE: Recusa = { ok: false, status: 429, codigo: 'limite' };
@@ -70,5 +73,8 @@ export async function autenticarAgente(req: Request, d: DepsAuthAgente): Promise
   } catch {
     console.warn('[agentes] auth: marcar_uso_falhou');
   }
-  return { ok: true, conexaoId: linha.id, orgId: linha.org_id, permissoes: permissoesDaLinha(linha.permissoes) };
+  return {
+    ok: true, conexaoId: linha.id, orgId: linha.org_id, permissoes: permissoesDaLinha(linha.permissoes),
+    criadaPor: typeof linha.criada_por === 'string' ? linha.criada_por : null,
+  };
 }

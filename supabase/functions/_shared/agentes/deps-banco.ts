@@ -240,6 +240,7 @@ export async function criadorAdminAtivo(admin: SupabaseClient, orgId: string, cr
   if (!criadaPor) return false;
   const { data, error } = await admin.from('profiles').select('org_id, is_active, is_admin')
     .eq('id', criadaPor).maybeSingle() as Res<{ org_id: string | null; is_active: boolean | null; is_admin: boolean | null }>;
+  if (error) console.warn('[agentes] criador: verificacao_falhou');
   return !error && !!data && data.org_id === orgId && data.is_active === true && data.is_admin === true;
 }
 

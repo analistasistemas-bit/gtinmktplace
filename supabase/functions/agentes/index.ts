@@ -15,14 +15,19 @@ import type { QueryTarifa } from '../_shared/promocoes/sincronizar.ts';
 import type { Tarifa } from '../_shared/promocoes/tipos.ts';
 import { autenticarAgente } from '../_shared/agentes/auth-agente.ts';
 import { comDiagnostico } from '../_shared/agentes/diagnostico-tarifa.ts';
-import { reservarLeituras, reservarTarifas } from '../_shared/agentes/limite.ts';
+import { reservarLeituras, reservarRecalculoVendas, reservarTarifas } from '../_shared/agentes/limite.ts';
+import { permissoesEfetivas } from '../_shared/agentes/credencial.ts';
+import { cacheVendas, type DepsVendas, diaDeOntem, meuDia, vendas } from '../_shared/agentes/vendas.ts';
+import { lerSecoesResumo } from '../_shared/notificacoes/gerencial/resumo-io.ts';
+import { consultarHoje, consultarMes } from '../_shared/notificacoes/gerencial/consultas.ts';
 import { avisarDono, registrarRecusa } from '../_shared/agentes/recusas.ts';
 import { soDoVendedor } from '../_shared/agentes/so-do-vendedor.ts';
 import { compararPrecos, type DepsMargens, margemDoAlvo, margensDoCatalogo, simularMargem } from '../_shared/agentes/margens.ts';
 import { type Ferramentas, ipDoCliente, tratarMcp } from '../_shared/agentes/mcp.ts';
 import { tratarRequisicao } from '../_shared/agentes/http.ts';
 import {
-  buscarConexaoPorHash, buscarPorTitulo, gravarChamada, lerLoja, listarMlbs, marcarUso, orgAtivaComModulo, vinculos,
+  buscarConexaoPorHash, buscarPorTitulo, criadorAdminAtivo, gravarChamada, lerLoja, listarMlbs, marcarUso, orgAtivaComModulo,
+  vinculos,
 } from '../_shared/agentes/deps-banco.ts';
 
 // Global do runtime do Supabase: mantém a tarefa viva depois de a resposta sair.
@@ -94,6 +99,18 @@ async function comDeps<T>(admin: SupabaseClient, orgId: string, fn: (d: DepsMarg
   }
 }
 
+/** Deps de vendas (Emenda 7): só banco e Redis, fechadas na org autenticada; sem `depsMargens` nem token de ML. */
+function depsVendas(admin: SupabaseClient, orgId: string, agora: Date): DepsVendas {
+  return {
+    agora,
+    cache: cacheVendas(orgId),
+    reservar: () => reservarRecalculoVendas(orgId, agora),
+    lerSecoes: (dia) => lerSecoesResumo(admin, orgId, dia, agora),
+    consultarHoje: () => consultarHoje(admin, orgId, agora),
+    consultarMes: () => consultarMes(admin, orgId, agora),
+  };
+}
+
 Deno.serve((req) => {
   let cliente: SupabaseClient | null = null;
   const admin = () => cliente ??= adminClient();
@@ -111,17 +128,24 @@ Deno.serve((req) => {
     // Bot da Daludi no chat do dono do SaaS, como em varrer-anuncios-orfaos.
     aoRecusar: () => EdgeRuntime.waitUntil(registrarRecusa(new Date(), (texto) =>
       avisarDono(Deno.env.get('TELEGRAM_BOT_TOKEN') ?? null, Deno.env.get('TELEGRAM_LEADS_CHAT_ID') ?? null, texto))),
-    despachar(corpo, { orgId, conexaoId, permissoes }) {
+    async despachar(corpo, { orgId, conexaoId, permissoes, criadaPor }) {
       const db = admin();
+      const agora = new Date();
+      // Uma vez por requisição, antes de tudo: criador que deixou de ser admin ativo da loja tira `vendas` da chave
+      // (some do tools/list e o tools/call responde sem_permissao, sem tocar cache nem cálculo).
+      const efetivas = await permissoesEfetivas(permissoes, () => criadorAdminAtivo(db, orgId, criadaPor));
       const ferramentas: Ferramentas = {
         loja: () => lerLoja(db, orgId),
         margem: (id) => comDeps(db, orgId, (d) => margemDoAlvo(id, d)),
         catalogo: (cursor, filtro) => comDeps(db, orgId, (d) => margensDoCatalogo(cursor, d, filtro)),
         simular: (id, preco) => comDeps(db, orgId, (d) => simularMargem(id, preco, d)),
         comparar: (id, precos) => comDeps(db, orgId, (d) => compararPrecos(id, precos, d)),
+        meuDia: () => meuDia(depsVendas(db, orgId, agora)),
+        vendas: (periodo) => vendas(periodo, depsVendas(db, orgId, agora)),
+        diaOntem: () => diaDeOntem(agora),
       };
-      return tratarMcp(corpo, ferramentas, (ferramenta, alvo, resultado) =>
-        gravarChamada(db, { orgId, conexaoId, ferramenta, alvo, resultado }), permissoes);
+      return await tratarMcp(corpo, ferramentas, (ferramenta, alvo, resultado) =>
+        gravarChamada(db, { orgId, conexaoId, ferramenta, alvo, resultado }), efetivas);
     },
   });
 });

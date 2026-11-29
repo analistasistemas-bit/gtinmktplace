@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   buscarConexaoPorHash, buscarPorTitulo, criadorAdminAtivo, gravarChamada, lerLoja, listarMlbs, marcarUso, orgAtivaComModulo, vinculos,
 } from '../deps-banco.ts';
@@ -391,6 +391,14 @@ describe('autenticação e auditoria', () => {
     expect(await criadorAdminAtivo(admin, ORG, null)).toBe(false);
     expect(chamadas).toHaveLength(0);
     expect(await criadorAdminAtivo(admin, ORG, 'u1')).toBe(false);
+  });
+
+  it('criadorAdminAtivo: erro de leitura loga só o código fixo (Emenda 7)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { admin } = fake({ profiles: [ERRO] });
+    await criadorAdminAtivo(admin, ORG, 'u1');
+    expect(warn.mock.calls).toEqual([['[agentes] criador: verificacao_falhou']]);
+    warn.mockRestore();
   });
 
   it.each([

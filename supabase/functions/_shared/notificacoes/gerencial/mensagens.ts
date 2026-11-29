@@ -34,6 +34,9 @@ export interface KpisPeriodo {
   hoje: Kpis; mes: Kpis; anterior: Kpis; rotuloMes: string; rotuloAnterior: string;
   ontem?: { kpis: Kpis; rotulo: string };
 }
+/** Só o que o `/hoje` e o `/mes` leem (Emenda 7 da ADR-0210: cada consulta lê só as suas janelas). */
+export type KpisHoje = Pick<KpisPeriodo, 'hoje' | 'ontem'>;
+export type KpisMes = Pick<KpisPeriodo, 'mes' | 'anterior' | 'rotuloMes' | 'rotuloAnterior'>;
 
 type Linha = string | null | false | undefined;
 /** Layout para celular: uma informação por linha, blocos separados por linha em branco; bloco vazio some. */
@@ -43,13 +46,13 @@ const blocos = (...bs: Linha[][]): string =>
 const linhasKpis = (x: Kpis): string[] =>
   [`💰 Faturamento: ${brl(x.faturamento)}`, `🧾 Pedidos: ${x.pedidos}`, `🎟️ Ticket médio: ${brl(x.ticket)}`];
 
-const linhaVariacao = (k: KpisPeriodo): string => {
+const linhaVariacao = (k: KpisMes): string => {
   const t = linhaCrescimento(k.mes.faturamento, k.anterior.faturamento, k.rotuloAnterior);
   return k.anterior.faturamento > 0 ? `${k.mes.faturamento < k.anterior.faturamento ? '📉' : '📈'} ${t}` : t;
 };
 
 /** Período resumido (contexto): faturamento e pedidos numa linha curta, ticket na seguinte. */
-const linhaDiaContraDia = (k: KpisPeriodo): string | undefined => {
+const linhaDiaContraDia = (k: KpisHoje): string | undefined => {
   if (!k.ontem) return undefined;
   const t = linhaCrescimento(k.hoje.faturamento, k.ontem.kpis.faturamento, k.ontem.rotulo);
   return k.ontem.kpis.faturamento > 0 ? `${k.hoje.faturamento < k.ontem.kpis.faturamento ? '📉' : '📈'} ${t}` : t;
@@ -175,11 +178,11 @@ export function montarResumoDiario(d: DadosResumo): string {
   );
 }
 
-export function montarHoje(k: KpisPeriodo, l: LucroPeriodo): string {
+export function montarHoje(k: KpisHoje, l: LucroPeriodo): string {
   return blocos(['📅 Hoje'], [...linhasKpis(k.hoje), linhaDiaContraDia(k), ...linhasLucro(l)], linhasCobertura(l));
 }
 
-export function montarMes(k: KpisPeriodo, l: LucroPeriodo): string {
+export function montarMes(k: KpisMes, l: LucroPeriodo): string {
   return blocos([`📆 ${k.rotuloMes}`], [...linhasKpis(k.mes), linhaVariacao(k), ...linhasLucro(l)], linhasCobertura(l));
 }
 

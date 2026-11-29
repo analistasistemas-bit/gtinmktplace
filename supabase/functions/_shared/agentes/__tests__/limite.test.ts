@@ -21,7 +21,7 @@ vi.mock('../../redis/client.ts', () => ({
   }),
 }));
 
-const { LIMITES, reservarChamada, reservarFalhaIp, reservarLeituras, reservarTarifas } = await import('../limite.ts');
+const { LIMITES, reservarChamada, reservarFalhaIp, reservarLeituras, reservarRecalculoVendas, reservarTarifas } = await import('../limite.ts');
 const { redisEvalInteiro } = await import('../../redis/client.ts');
 const evalMock = vi.mocked(redisEvalInteiro);
 
@@ -158,5 +158,21 @@ describe('reservarLeituras', () => {
   it('Redis falhando → falha', async () => {
     falhar = true;
     expect(await reservarLeituras('o1', 2, agora)).toBe('falha');
+  });
+});
+
+describe('reservarRecalculoVendas (Emenda 7)', () => {
+  it('1 por chamada na chave do dia em BRT da org, TTL 2 dias; 200ª ok, 201ª limite', async () => {
+    const r: string[] = [];
+    for (let i = 0; i < 201; i++) r.push(await reservarRecalculoVendas('o1', agora));
+    expect(r).toEqual([...Array(200).fill('ok'), 'limite']);
+    expect(db.get('agt:vrc:v1:o1:20261122')).toBe(200);
+    expect(ttl.get('agt:vrc:v1:o1:20261122')).toBe(172800);
+    expect(await reservarRecalculoVendas('o2', agora)).toBe('ok');
+  });
+
+  it('Redis falhando → falha', async () => {
+    falhar = true;
+    expect(await reservarRecalculoVendas('o1', agora)).toBe('falha');
   });
 });

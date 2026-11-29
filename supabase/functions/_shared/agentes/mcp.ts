@@ -10,6 +10,10 @@ export interface Ferramentas {
   catalogo(cursor: string | null, filtro: FiltroCatalogo): Promise<unknown>;
   simular(identificador: string, preco: unknown): Promise<unknown>;
   comparar(identificador: string, precos: unknown): Promise<unknown>;
+  /** Emenda 7: vendas (sem Mercado Livre). `diaOntem` vem do mesmo instante da chamada, para a auditoria. */
+  meuDia(): Promise<unknown>;
+  vendas(periodo: string): Promise<unknown>;
+  diaOntem(): string;
 }
 export type Auditar = (ferramenta: string, alvo: string | null, resultado: string) => Promise<void>;
 type Resposta = { status: number; corpo: unknown | null };
@@ -54,7 +58,7 @@ type Ferramenta = {
   /** Só ferramentas que declaram `identificador` o levam para a auditoria; as demais auditam alvo null. */
   comIdentificador?: true;
   /** Alvo da auditoria a partir dos argumentos JÁ validados (só roda se `preparar` aceitou) e do resultado; sem ele, alvo nulo. */
-  alvo?(a: Args, resultado: unknown): string | null;
+  alvo?(a: Args, resultado: unknown, f: Ferramentas): string | null;
   /** Argumentos válidos → execução; inválidos → null. Só lê os argumentos declarados no esquema. */
   preparar(a: Args, f: Ferramentas): (() => Promise<unknown>) | null;
 };
@@ -128,6 +132,22 @@ export const FERRAMENTAS: Record<string, Ferramenta> = {
     preparar: (a, f) => (typeof a.identificador === 'string' && a.precos_brl != null
       ? () => f.comparar(a.identificador as string, a.precos_brl) : null),
   },
+  publiai_meu_dia: {
+    descricao: 'Resumo do dia anterior (vendas, lucro e o que merece atenção), por seções. Requer permissão de vendas.',
+    permissao: 'vendas',
+    schema: { type: 'object', properties: {} },
+    alvo: (_a, _r, f) => `ontem:${f.diaOntem()}`,
+    preparar: (_a, f) => () => f.meuDia(),
+  },
+  publiai_vendas: {
+    descricao: 'Faturamento, pedidos, ticket e lucro de hoje até agora ou do mês corrente, com a comparação. Requer ' +
+      'permissão de vendas.',
+    permissao: 'vendas',
+    schema: { type: 'object', properties: { periodo: { type: 'string', enum: ['hoje', 'mes'] } }, required: ['periodo'] },
+    alvo: (a) => (a.periodo === 'hoje' || a.periodo === 'mes' ? a.periodo : null),
+    // Texto fora do enum chega ao serviço, que responde `periodo_invalido` sem tocar no cache.
+    preparar: (a, f) => (typeof a.periodo === 'string' ? () => f.vendas(a.periodo as string) : null),
+  },
 };
 
 const ok = (id: unknown, result: unknown): Resposta => ({ status: 200, corpo: { jsonrpc: '2.0', id, result } });
@@ -186,7 +206,7 @@ async function chamarFerramenta(
   // Calculado depois da execução: SKU só é gravado se o serviço o resolveu (estado 'ok' explícito).
   const resolvido = obj(resultado) && resultado.estado === 'ok';
   const alvo = !obj(args) ? null
-    : def.alvo ? (executar ? def.alvo(args, resultado) : null)
+    : def.alvo ? (executar ? def.alvo(args, resultado, f) : null)
     : def.comIdentificador ? alvoParaAuditoria(args.identificador, resolvido) : null;
   try {
     await auditar(nome, alvo, estado);

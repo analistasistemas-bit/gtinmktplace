@@ -36,6 +36,19 @@ export function permissoesDaLinha(x: unknown): Permissao[] {
   return [...new Set(x as Permissao[])];
 }
 
+/** `vendas` exige, a cada requisição, que quem criou a chave continue admin ativo da loja (Emenda 7). Sem isso (ou
+ *  com a verificação falhando) a chave segue só com as outras permissões; sem `vendas` na lista, nada é consultado. */
+export async function permissoesEfetivas(p: Permissao[], criadorAtivo: () => Promise<boolean>): Promise<Permissao[]> {
+  if (!p.includes('vendas')) return p;
+  let ok = false;
+  try {
+    ok = (await criadorAtivo()) === true;
+  } catch {
+    console.warn('[agentes] criador: verificacao_falhou');
+  }
+  return ok ? p : p.filter((x) => x !== 'vendas');
+}
+
 /** `expira_em` null = vale até revogar (Emenda 1). `permissoes` cru do banco: lido por `permissoesDaLinha`.
  *  `criada_por` (Emenda 7): quem criou a chave; `vendas` exige que continue admin ativo da loja. */
 export type LinhaConexao = {
