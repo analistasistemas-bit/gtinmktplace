@@ -594,7 +594,7 @@ Plano: `docs/superpowers/plans/2026-11-26-agentes-v2-passo-1.md` (6 tarefas, sub
 
 ## Emenda 7 — v2, passo 2: "meu dia", vendas e permissão `vendas` (PROPOSTA, 2026-11-29)
 
-**Status:** proposta, **aguardando aprovação do Diego**. Sem código, sem migration e sem chamada ao Mercado Livre.
+**Status:** **Aprovada pelo Diego em 2026-11-29** (decisões a–e do Pedido de OK), depois das revisões do Codex e do Grok. Medição autorizada no mesmo dia.
 
 **Origem:**
 - ideia 1 de `docs/superpowers/specs/2026-11-25-api-agentes-v2-solicitacoes-ideias.md` ("Tenho 5 minutos. O que merece minha atenção hoje?");
@@ -712,6 +712,22 @@ O limite de 60 por minuto é **por conexão**: cinco chaves da mesma loja somam 
 - o tempo no horário do resumo das 8h.
 
 O tempo do gateway acima inclui o envio ao Telegram.
+
+**Medição autorizada (2026-11-29, 21h de Brasília).**
+
+Feita por script local (Mac → banco de produção), só leitura, com a conexão de serviço e sem token do Mercado Livre. Cada consulta rodou 3 vezes seguidas, e só tempo e contagens foram guardados. O tempo inclui a latência da rede até o banco; não é o tempo dentro da edge.
+
+| Loja | `meu_dia` (montarDadosResumo) | `vendas` mês | `vendas` hoje |
+|---|---|---|---|
+| Loja de maior volume (3.171 vendas em 30 dias; 2.529 pedidos no mês) | 6,8 s a frio; 4,7 e 4,6 s | 2,5, 2,5 e 2,3 s | 0,36 a 0,40 s |
+| Zaven (180 vendas em 30 dias; 144 pedidos no mês) | 2,0 s a frio; 1,3 e 1,3 s | 0,5 s | 0,36 a 0,40 s |
+
+- `VolumeAcimaDoLimite` não disparou. O teto é de 5.000 vendas por janela; a loja maior tem 3.171 em 30 dias.
+- **Inferência:**
+  - O tempo cabe numa chamada de ferramenta.
+  - Sem cache, uma chave que repete "meu dia" ocupa o banco cerca de 5 s por chamada na loja maior. Por isso o cache de 10 minutos e o teto diário seguem necessários.
+  - O valor do teto fica com o Diego.
+- **Não medido:** o tempo dentro da edge, as chamadas simultâneas e o horário das 8h (quando o resumo agendado roda para todas as lojas).
 
 ### Instruções do `initialize` (a acrescentar)
 
