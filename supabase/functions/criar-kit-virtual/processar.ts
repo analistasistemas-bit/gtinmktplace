@@ -67,6 +67,28 @@ export interface CriarKitVirtualDeps {
   garantirDescricao: (itemId: string, texto: string) => Promise<void>;
   /** Capa IA (`/kit-virtual-ia/`) com entrega faturada (`kit_variacao_imagens.status='gerada'`) na org. Lança em falha de leitura. */
   capaIaGerada: (path: string) => Promise<boolean>;
+  /** Kits da org não encerrados e já no ML, com a composição. Lança em falha de leitura. */
+  kitsVivos: () => Promise<KitVivo[]>;
+}
+
+export interface KitVivo {
+  chaveCadastro: string;
+  mlItemId: string;
+  componentes: { userProductId: string; quantidade: number }[];
+}
+
+const assinatura = (comps: { userProductId: string; quantidade: number }[]) =>
+  comps.map((c) => `${c.userProductId}x${c.quantidade}`).sort().join(',');
+
+/**
+ * Kit vivo com a MESMA composição (produtos × quantidades, ordem não importa). A própria chave não conta:
+ * é o reenvio idempotente. Desconto, título e foto não entram — o ML trata a composição como o kit.
+ * ponytail: sem lock — duas criações simultâneas com chaves diferentes passam juntas; upgrade = coluna de
+ * assinatura + unique parcial.
+ */
+export function kitDuplicado(input: CriarKitVirtualInput, vivos: KitVivo[]): KitVivo | null {
+  const alvo = assinatura(input.componentes);
+  return vivos.find((k) => k.chaveCadastro !== input.chaveCadastro && assinatura(k.componentes) === alvo) ?? null;
 }
 
 export type MotivoCriarKitVirtual =
@@ -74,6 +96,7 @@ export type MotivoCriarKitVirtual =
   | 'titulo_invalido'
   | 'componentes_invalidos'
   | 'componente_duplicado'
+  | 'kit_duplicado'
   | 'quantidade_invalida'
   | 'desconto_invalido'
   | 'desconto_divergente'
@@ -426,6 +449,16 @@ export async function criarKitVirtual(
 ): Promise<ResultadoCriarKitVirtual> {
   const invalido = validarKitVirtual(input);
   if (invalido) return { ok: false, motivo: invalido };
+
+  let duplicado: KitVivo | null;
+  try { duplicado = kitDuplicado(input, await deps.kitsVivos()); }
+  catch (e) { return { ok: false, motivo: 'falha_leitura', mensagem: e instanceof Error ? e.message : String(e) }; }
+  if (duplicado) {
+    return {
+      ok: false, motivo: 'kit_duplicado',
+      mensagem: `Já existe um kit igual a este (${duplicado.mlItemId}). Encerre o atual antes de criar outro.`,
+    };
+  }
 
   const { admin, orgId } = deps;
 

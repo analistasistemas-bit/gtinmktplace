@@ -29,6 +29,7 @@ const STATUS_POR_MOTIVO: Record<MotivoCriarKitVirtual, number> = {
   titulo_invalido: 400,
   componentes_invalidos: 400,
   componente_duplicado: 400,
+  kit_duplicado: 409,
   quantidade_invalida: 400,
   desconto_invalido: 400,
   desconto_divergente: 400,
@@ -138,6 +139,18 @@ Deno.serve(async (req) => {
     criarKitML: (payload) => criarKitVirtualML(token, payload),
     garantirDescricao: (itemId, texto) => garantirDescricaoML(token, itemId, texto),
     capaIaGerada: (path) => capaIaGeradaNoBanco(admin, orgId, path),
+    async kitsVivos() {
+      const { data, error } = await admin.from('kits_virtuais')
+        .select('chave_cadastro, ml_item_id, kits_virtuais_componentes(user_product_id, quantidade)')
+        .eq('org_id', orgId).neq('status', 'encerrado').not('ml_item_id', 'is', null);
+      if (error) throw new Error(`kits vivos: ${error.message}`);
+      type Linha = { chave_cadastro: string; ml_item_id: string; kits_virtuais_componentes: { user_product_id: string; quantidade: number }[] };
+      return ((data ?? []) as Linha[]).map((k) => ({
+        chaveCadastro: k.chave_cadastro,
+        mlItemId: k.ml_item_id,
+        componentes: k.kits_virtuais_componentes.map((c) => ({ userProductId: c.user_product_id, quantidade: c.quantidade })),
+      }));
+    },
   }, input);
 
   if (!resultado.ok) {

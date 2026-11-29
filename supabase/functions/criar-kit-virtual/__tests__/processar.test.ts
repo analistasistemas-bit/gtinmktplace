@@ -3,7 +3,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import {
-  criarKitVirtual, montarPayloadKitVirtual, validarKitVirtual, resolverListingTypeKit, capaIaGeradaNoBanco,
+  criarKitVirtual, kitDuplicado, montarPayloadKitVirtual, validarKitVirtual, resolverListingTypeKit, capaIaGeradaNoBanco,
   type ComponenteKitVirtual, type CriarKitVirtualDeps, type CriarKitVirtualInput,
 } from '../processar.ts';
 import { criarKitVirtualML } from '../../_shared/ml/kit-virtual.ts';
@@ -171,6 +171,7 @@ function deps(st: EstadoFake, over: Partial<CriarKitVirtualDeps> = {}): CriarKit
     criarKitML: async () => ({ id: 'MLB999', userProductId: 'MLBU999', permalink: 'https://ml/kit', titulo: 'Kit expandido' }),
     garantirDescricao: async () => {},
     capaIaGerada: async () => true,
+    kitsVivos: async () => [],
     ...over,
   };
 }
@@ -1044,5 +1045,44 @@ describe('criarKitVirtual — capa IA gravada com picture_id já salvo (I1)', ()
     const r = await criarKitVirtual(deps(st, { capaIaGerada }), inputPadrao({ fotoStoragePath: null, fotoMlPictureId: null }));
     expect(r).toMatchObject({ ok: true, jaExistia: true });
     expect(capaIaGerada).not.toHaveBeenCalled();
+  });
+});
+
+// ── Kit duplicado (2026-11-29): mesma composição de um kit vivo no ML ─────────────────────
+
+describe('kit duplicado', () => {
+  const vivo = (chave: string, comps: [string, number][]) => ({
+    chaveCadastro: chave, mlItemId: 'MLB-VIVO',
+    componentes: comps.map(([userProductId, quantidade]) => ({ userProductId, quantidade })),
+  });
+
+  it('mesmos produtos e quantidades em outra ordem é duplicado', () => {
+    expect(kitDuplicado(inputPadrao(), [vivo('outra', [['MLBU2', 1], ['MLBU1', 1]])])?.mlItemId).toBe('MLB-VIVO');
+  });
+
+  it('quantidade diferente, produto a mais ou a mesma chave não são duplicados', () => {
+    expect(kitDuplicado(inputPadrao(), [vivo('outra', [['MLBU1', 2], ['MLBU2', 1]])])).toBeNull();
+    expect(kitDuplicado(inputPadrao(), [vivo('outra', [['MLBU1', 1], ['MLBU2', 1], ['MLBU3', 1]])])).toBeNull();
+    expect(kitDuplicado(inputPadrao(), [vivo('chave-1', [['MLBU1', 1], ['MLBU2', 1]])])).toBeNull();
+  });
+
+  it('recusa com kit_duplicado ANTES de gravar ou chamar o ML', async () => {
+    const st = novoEstado();
+    const criarKitML = vi.fn();
+    const r = await criarKitVirtual(
+      deps(st, { criarKitML, kitsVivos: async () => [vivo('outra', [['MLBU1', 1], ['MLBU2', 1]])] }),
+      inputPadrao(),
+    );
+    expect(r).toMatchObject({ ok: false, motivo: 'kit_duplicado' });
+    expect(r.ok === false && r.mensagem).toContain('MLB-VIVO');
+    expect(st.ops).toEqual([]);
+    expect(criarKitML).not.toHaveBeenCalled();
+  });
+
+  it('falha ao ler os kits vivos recusa (nunca presume que não há duplicado)', async () => {
+    const r = await criarKitVirtual(
+      deps(novoEstado(), { kitsVivos: async () => { throw new Error('rede'); } }), inputPadrao(),
+    );
+    expect(r).toMatchObject({ ok: false, motivo: 'falha_leitura' });
   });
 });

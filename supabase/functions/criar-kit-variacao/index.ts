@@ -40,7 +40,7 @@ const STATUS_POR_MOTIVO: Record<string, number> = {
   baseline_divergente: 409, up_ocupado: 409, pedido_diferente: 409, cadastro_parcial_divergente: 409,
   foto_nao_autorizada: 403, previa_usada: 409, previa_divergente: 409, previa_invalida: 400,
   kit_nao_encontrado: 404, sku_sem_anuncio: 409, combinacao_existente: 409, sku_inexistente: 409, versao: 409,
-  familia_divergente: 409,
+  familia_divergente: 409, kit_duplicado: 409,
 };
 
 type Linha = Record<string, unknown>;
@@ -106,6 +106,12 @@ function portas(admin: SupabaseClient, orgId: string, userId: string): DepsCriar
           user_product_id: v.user_product_id as string | null, catalog_listing_id: v.catalog_listing_id as string | null,
         })),
       };
+    },
+
+    async kitIgualVivo(codigoPaiBase, pecas) {
+      const kits = await ler(admin.from('kits_variacao').select('codigo_pai_kit').eq('org_id', orgId)
+        .eq('codigo_pai_base', codigoPaiBase).eq('pecas_por_kit', pecas).neq('status', 'encerrado').limit(1), 'kit igual');
+      return (kits?.[0]?.codigo_pai_kit as string | undefined) ?? null;
     },
 
     async existente(chave) {

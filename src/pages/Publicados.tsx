@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { RefreshCw, ExternalLink, Trash2, Pause, Play, PackageOpen, PackagePlus, ArrowUp, ArrowDown, ChevronsUpDown, Wallet, ChevronRight, AlertTriangle, RotateCcw, Boxes, Package, Split, Loader2, Layers, Settings2, MoreHorizontal } from 'lucide-react';
+import { RefreshCw, ExternalLink, Trash2, Pause, Play, PackageOpen, PackagePlus, ArrowUp, ArrowDown, ChevronsUpDown, Wallet, ChevronRight, AlertTriangle, RotateCcw, XCircle, Boxes, Package, Split, Loader2, Layers, Settings2, MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -1049,12 +1049,14 @@ interface LinhaKitVirtualProps {
   isAdmin: boolean;
   temFiscal: boolean;
   onRefazer: (kitId: string) => Promise<void>;
+  onEncerrar: (kitId: string) => Promise<void>;
   refazendo: boolean;
 }
 
-function LinhaKitVirtual({ item, isAdmin, temFiscal, onRefazer, refazendo }: LinhaKitVirtualProps) {
+function LinhaKitVirtual({ item, isAdmin, temFiscal, onRefazer, onEncerrar, refazendo }: LinhaKitVirtualProps) {
   // Confirmação controlada: segura aberta mostrando o sinal até a resposta do ML chegar.
   const [refazerAberto, setRefazerAberto] = useState(false);
+  const [encerrarAberto, setEncerrarAberto] = useState(false);
   return (
     <TableRow>
       <TableCell />
@@ -1143,6 +1145,46 @@ function LinhaKitVirtual({ item, isAdmin, temFiscal, onRefazer, refazendo }: Lin
                   }}
                 >
                   Encerrar e refazer
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+
+          <AlertDialog open={encerrarAberto} onOpenChange={setEncerrarAberto}>
+            <AlertDialogTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label="Encerrar kit"
+                title={!isAdmin ? 'Somente administradores podem encerrar o kit' : 'Encerrar kit'}
+                className="h-7 px-2 text-xs"
+                disabled={!isAdmin || refazendo}
+              >
+                <XCircle className="h-3 w-3" />
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent processando={refazendo} destrutivo rotuloProcessando="Encerrando kit">
+              <AlertDialogHeader>
+                <AlertDialogTitle>Encerrar kit?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  O kit sai do ar no Mercado Livre de forma definitiva. Os produtos dele continuam
+                  à venda normalmente. Depois de encerrado, dá para criar um kit igual de novo.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel disabled={refazendo}>Cancelar</AlertDialogCancel>
+                <AlertDialogAction
+                  disabled={refazendo}
+                  onClick={async (e) => {
+                    e.preventDefault();
+                    try {
+                      await onEncerrar(item.kitVirtualId!);
+                    } finally {
+                      setEncerrarAberto(false);
+                    }
+                  }}
+                >
+                  Encerrar kit
                 </AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>
@@ -1502,6 +1544,20 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
       toast.error('Falha ao encerrar kit', {
         description: err instanceof Error ? err.message : String(err),
       });
+    } finally {
+      setRefazendoKitId((s) => (s === kitId ? null : s));
+    }
+  };
+
+  // Só encerra no ML — sem reabrir o diálogo de criação (isso é o Refazer).
+  const handleEncerrarKit = async (kitId: string) => {
+    setRefazendoKitId(kitId);
+    try {
+      const r = await refazerKitMutAsync(kitId);
+      if (r.ok) toast.success('Kit encerrado no Mercado Livre');
+      else toast.error('Falha ao encerrar kit', { description: r.mensagem ?? r.motivo ?? 'Motivo não informado.' });
+    } catch (err) {
+      toast.error('Falha ao encerrar kit', { description: err instanceof Error ? err.message : String(err) });
     } finally {
       setRefazendoKitId((s) => (s === kitId ? null : s));
     }
@@ -2081,6 +2137,7 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
                         isAdmin={isAdmin}
                         temFiscal={temFiscal}
                         onRefazer={handleRefazerKit}
+                        onEncerrar={handleEncerrarKit}
                         refazendo={refazendoKit && refazendoKitId === item.kitVirtualId}
                       />
                     ) : (
