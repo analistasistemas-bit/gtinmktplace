@@ -234,9 +234,9 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
   /** Detalhe da recusa do galeria-gerar (cores, imagens ou (cor, imagem) bloqueadas). */
   function detalheRecusa(c: Record<string, unknown>): string | undefined {
     if (Array.isArray(c.bloqueadas)) return (c.bloqueadas as Array<{ cor: string; missao: number }>).map((b) => `${nomeDe(b.missao)} · ${rotuloCor(b.cor)}`).join(', ');
-    if (Array.isArray(c.cores)) return (c.cores as string[]).join(', ');
+    if (Array.isArray(c.cores)) return (c.cores as string[]).map(rotuloCor).join(', ');
     if (Array.isArray(c.missoes)) return (c.missoes as number[]).map(nomeDe).join(', ');
-    if (typeof c.cor === 'string') return c.cor;
+    if (typeof c.cor === 'string') return rotuloCor(c.cor);
     return undefined;
   }
 

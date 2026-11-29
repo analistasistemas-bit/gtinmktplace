@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { PainelImagens } from '../painel-imagens';
 import { CartaoImagem } from '../cartao-imagem';
 import { imagemValida } from '@/lib/galeria/exibicao';
+import { COR_PRODUTO_UNICO } from '@/lib/galeria/api';
 import type { ImagemGaleria, PosicaoGaleria, RespostaListar, Res } from '@/lib/galeria/api';
 
 const api = vi.hoisted(() => ({
@@ -336,6 +337,15 @@ describe('PainelImagens: recusas do pedido', () => {
     const [a, b] = api.gerarImagens.mock.calls.map((c) => c[1]);
     expect(b.pedidoId).toBe(a.pedidoId);
     expect(b.cores).toEqual(a.cores);
+  });
+
+  it('recusa com a chave de produto único mostra "Produto único", nunca a chave', async () => {
+    api.gerarImagens.mockResolvedValueOnce(falha(409, 'sem_referencia', { cores: [COR_PRODUTO_UNICO] }));
+    painel();
+    await gerarCapa();
+    expect(await within(dialogo()).findByText('Falta a foto real desta cor no cadastro.')).toBeInTheDocument();
+    expect(within(dialogo()).getByText('Produto único')).toBeInTheDocument();
+    expect(within(dialogo()).queryByText(/\(produto único\)/)).toBeNull();
   });
 
   it('sem foto de referência: motivo e as cores', async () => {
