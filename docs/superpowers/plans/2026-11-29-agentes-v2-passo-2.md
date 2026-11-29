@@ -24,7 +24,7 @@
   - Padrão (campo omitido): `margens`, `catalogo`. **`vendas` nunca por omissão.**
 - **Limites:**
   - Cache: 10 minutos.
-  - Teto diário de recálculos: **200 por loja** (dia de São Paulo), somando as duas ferramentas.
+  - Teto diário de recálculos: **200 por loja** (decisão do Diego, 29/11) (dia de São Paulo), somando as duas ferramentas.
   - Nomes de produto: no máximo 3 por cartão, cortados a 80 caracteres.
 - **Saída do "meu dia" (allowlist):**
   - Entram valores, contagens, nomes de produto e SKU do estoque.
@@ -48,8 +48,8 @@
 
 | Tarefa | Modelo |
 |---|---|
-| 1 (migration), 2 (permissão e revalidação), 3 (serviço de vendas, dado financeiro) | Opus |
-| 4 (MCP, tela, instruções e guias) | Sonnet medium |
+| 1 (migration), 2 (permissão e criador), 3 (serviço, seções, MCP e edge: caminho financeiro completo) | Opus |
+| 4 (tela, instruções e guias) | Sonnet medium |
 | Revisão final | Codex Sol high |
 
 ## Foco de revisão
@@ -75,93 +75,161 @@
   - insert com `'{vendas,x}'` falha com 23514;
   - o default continua `{margens,catalogo}`;
   - linhas existentes sem `vendas`;
-  - `platform_org_cost_catalog` da maior loja devolve o mesmo `md5` do jsonb antes e depois.
+  - `platform_org_cost_catalog` da maior loja devolve o mesmo `md5` do jsonb antes e depois; e, com uma variação sintética da loja A ligada a uma família sintética da loja B (inseridas na transação), a RPC de A exclui o vínculo cruzado e mantém o legítimo. Conferir a definição vigente da RPC no repositório (assinatura, corpo, `search_path`, owner, grants) antes de copiar.
 - [ ] **Passo 3:** commit `feat(agentes): check com permissão vendas e filtro de loja na RPC de custo (migration, não aplicada)`.
 
-### Task 2: Permissão `vendas` e revalidação do administrador
+### Task 2: Permissão `vendas` no padrão e consulta do criador
 
-**Arquivos:**
-- modificar `_shared/agentes/credencial.ts`, `conexoes.ts`, `mcp.ts`, `deps-banco.ts`, `auth-agente.ts` (se precisar) e `agentes/index.ts`;
-- testes: `credencial.test.ts`, `conexoes.test.ts`, `conexoes-http.test.ts`, `mcp.test.ts`, `deps-banco.test.ts`.
+**Arquivos:** modificar `_shared/agentes/credencial.ts`, `conexoes.ts` e `deps-banco.ts`; testes `credencial.test.ts`, `conexoes.test.ts`, `conexoes-http.test.ts` e `deps-banco.test.ts`.
 
-**Interfaces:**
+**Interfaces (produz):**
 - **`credencial.ts`:**
   - `Permissao = 'margens' | 'catalogo' | 'vendas'`;
   - `PERMISSOES` (aceitas, as três);
   - `PERMISSOES_PADRAO: readonly Permissao[] = ['margens', 'catalogo']`;
-  - `permissoesDaLinha` passa a aceitar `vendas`.
-- **`conexoes.ts`:** `validarNova` com `permissoes` omitido devolve `[...PERMISSOES_PADRAO]`.
-- **Revalidação** (o nome e o local da consulta ficam com o implementador, seguindo `deps-banco.ts`):
-  - `criadorAdminAtivo(orgId, conexaoId): Promise<boolean>` devolve `true` só se `agente_conexoes.criada_por` não é nulo e esse usuário ainda é administrador ativo da organização, pela mesma fonte que `requireUserOrg` usa para `isAdmin`;
-  - erro de leitura → `false` (fecha).
-- **`mcp.ts`:**
-  - ferramentas com `permissao: 'vendas'` exigem, depois do mapa, `await f.vendasAutorizada()` (nova dep em `Ferramentas`, ligada a `criadorAdminAtivo`);
-  - `false` → `sem_permissao`, auditado.
-  - Ordem: existe → permissão → (se `vendas`) criador ativo → argumentos.
+  - `LinhaConexao` ganha `criada_por: string | null`.
+- **`conexoes.ts`:** `validarNova` com `permissoes` omitido devolve `[...PERMISSOES_PADRAO]`; `validarPermissoes` aceita `vendas`.
+- **`deps-banco.ts`:**
+  - `buscarConexaoPorHash` passa a selecionar `criada_por`;
+  - nova `criadorAdminAtivo(admin, orgId, criadaPor: string | null): Promise<boolean>`:
+    - lê `profiles` por `id = criadaPor`;
+    - `true` só se `org_id = orgId`, `is_active` e `is_admin`;
+    - sessão de suporte nunca conta, porque `is_super_admin` não substitui `is_admin` da loja;
+    - `criadaPor` nulo ou erro → `false`.
 
 **Testes:**
 - [ ] **Testes que falham:**
-  - `validarNova({nome:'x', dias:null})` → `permissoes` `['margens','catalogo']`;
-  - `permissoesDaLinha(['vendas'])` → `['vendas']`;
+  - `validarNova({nome:'x', dias:null})` → `['margens','catalogo']`;
   - `validarPermissoes(['vendas'])` → `['vendas']`;
-  - `tools/list` com `['margens','catalogo']` não mostra ferramenta de vendas;
-  - com `['vendas']` e o criador ativo, `tools/call` executa;
-  - com o criador inativo → `sem_permissao` e auditoria `sem_permissao`; `publiai_margem_anuncio` com `['margens','vendas']` não consulta a revalidação;
-  - `criadorAdminAtivo`: `criada_por` nulo → `false`; erro → `false`; filtra a organização.
-- [ ] FAIL → implementar → PASS; lint; commit `feat(agentes): permissão vendas com revalidação do administrador`.
+  - **criação pelo HTTP com o campo omitido grava `['margens','catalogo']`** (mock do insert);
+  - `buscarConexaoPorHash` seleciona `criada_por`;
+  - `criadorAdminAtivo`:
+    - admin ativo da mesma loja → `true`;
+    - rebaixado (`is_admin` falso) → `false`;
+    - inativo → `false`;
+    - admin de **outra** loja → `false`;
+    - `criadaPor` nulo → `false`;
+    - erro → `false`.
+- [ ] FAIL → implementar → PASS; lint; commit `feat(agentes): permissão vendas no padrão e consulta do criador`.
 
-### Task 3: Serviço de vendas (`_shared/agentes/vendas.ts`)
+### Task 3: Serviço de vendas, seções tolerantes a falha, MCP e edge
 
 **Arquivos:**
-- criar `_shared/agentes/vendas.ts` e `__tests__/vendas.test.ts`;
-- modificar `_shared/agentes/limite.ts` (teto) e, de forma aditiva, `_shared/notificacoes/gerencial/devolucoes.ts`, só se for preciso separar vencidas de próximas, com um campo novo que o Telegram ignore.
+- **criar:** `_shared/agentes/vendas.ts` e `__tests__/vendas.test.ts`;
+- **modificar, de forma aditiva e preservando a saída do Telegram:**
+  - `_shared/notificacoes/gerencial/resumo-io.ts`;
+  - `devolucoes.ts`;
+  - `consultas.ts`;
+- **modificar:** `_shared/agentes/limite.ts`, `_shared/agentes/mcp.ts` (registro das 2 ferramentas e autorização) e `agentes/index.ts` (ligação);
+- **testes:** os existentes do resumo, do bot e de `consultas` passam **sem alteração**.
 
-**Interfaces (produz):**
-- `export function meuDia(d: DepsVendas): Promise<RespostaMeuDia>` e `export function vendas(periodo: unknown, d: DepsVendas): Promise<RespostaVendas>`.
-- `DepsVendas`:
-  - `{ agora: Date; dadosResumo(dia: string): Promise<DadosResumo>; consultarHoje(): Promise<...>; consultarMes(): Promise<...>; cache: { ler(chave): Promise<unknown | null>; gravar(chave, valor, ttlS): Promise<void>; trava(chave): Promise<'ok' | 'ocupado' | 'falha'> }; reservarRecalculo(): Promise<'ok' | 'limite' | 'falha'> }`;
-  - as funções de dados já fechadas no `orgId` pela edge.
-- **Respostas:**
-  - **`RespostaMeuDia`:** `{ estado: 'ok'; periodo; fuso; apurado_em; dia; ontem: Kpis; lucro_ontem: LucroPeriodo; mes: Kpis; anterior: Kpis; rotulo_mes; rotulo_anterior; atencao: Cartao[] } | { estado: 'volume_alto' | 'limite_vendas' | 'indisponivel' }`.
-  - **`Cartao`:** `{ secao: 'devolucao_vencida' | 'devolucao_48h' | 'estoque_campeao' | 'venda_prejuizo' | 'promocao_prejuizo' | 'promocao_prazo' | 'abaixo_minimo' | 'frete_subiu' | 'sem_custo'; estado: 'ok' | 'vazio' | 'indisponivel'; quantidade: number | null; valor_brl: number | null; nomes: string[] }`, sempre os 9 na ordem da emenda.
-  - **`RespostaVendas`:** `{ estado: 'ok'; periodo; fuso; apurado_em; tipo: 'hoje' | 'mes'; atual: Kpis; comparacao: { rotulo: string; kpis: Kpis }; lucro: LucroPeriodo } | { estado: 'periodo_invalido' | 'volume_alto' | 'limite_vendas' | 'indisponivel' }`.
-- **Cache:**
-  - chave `agt:vd:v1:<org>:<ferramenta>:<janela>`, com `<janela>` = dia de São Paulo (`meu_dia` usa o dia de ontem; `hoje`, o dia; `mes`, `AAAA-MM`);
-  - 600 s de validade;
-  - a trava de execução única espera até 15 s pelo resultado e depois responde `indisponivel`.
-- **Teto:** `reservarRecalculos(orgId, agora)`, `reservarDia('vrc', 200, ...)`, só em recálculo (acerto de cache não debita).
+**Seções tolerantes a falha (sem mudar o Telegram):**
+- Extrair de `montarDadosResumo` uma `lerSecoesResumo(admin, orgId, dia, agora)` que lê cada seção com `Promise.allSettled`.
+- **O que ela devolve:**
+  - KPIs e itens (leitura principal: a falha dela propaga, e `VolumeAcimaDoLimite` vira `volume_alto` na ferramenta);
+  - um mapa `secao → 'ok' | 'indisponivel'` para devoluções, frete, pisos, promoções e estoque.
+- `promocoes` distingue `modulo_desligado` (cartão `vazio`) de falha (cartão `indisponivel`).
+- `montarDadosResumo` passa a chamar `lerSecoesResumo` e **relança a primeira falha**, como hoje. Teste: o resumo do Telegram continua falhando nos mesmos casos e com o mesmo texto.
+- **Devoluções:** uma função nova devolve `{ vencidas, proximas48h }`, contando cada reclamação uma vez. `vencidas + proximas48h` = o `prazoProximo` atual (teste de paridade).
+- **Frete:** contagem total de pedidos com aviso (`ids.length`) mais os títulos. O corte em 5 continua só no Telegram; no cartão, até 3 nomes.
+- **Estoque:** o cartão leva nome e SKU (`ItemEstoque.codigo`).
 
-**Testes:**
-- [ ] **Testes que falham:**
-  - números de `meuDia` iguais aos de `DadosResumo` de entrada;
-  - allowlist: `JSON.stringify` da resposta não contém `orderId`, `packChave` nem nenhuma chave fora do contrato;
-  - nomes no máximo 3, cada um com até 80 caracteres;
-  - `estoque: null` → cartão `estoque_campeao` `indisponivel`;
-  - `promocoes: null` com módulo ligado e falha → `indisponivel`; sem módulo → `vazio` (decisão: módulo desligado é `vazio`);
-  - `VolumeAcimaDoLimite` → `volume_alto`;
-  - `vendas('ano')` → `periodo_invalido`;
-  - cache: segunda chamada não recalcula; virada do dia muda a chave;
-  - teto `limite` → `limite_vendas`; `falha` → `indisponivel`;
-  - trava `ocupado` por mais de 15 s → `indisponivel`;
-  - falha na gravação do cache não derruba a resposta.
-- [ ] FAIL → implementar → PASS; lint; commit `feat(agentes): serviço de vendas e meu dia`.
+**KPIs: de 4 para 2 RPCs** (`consultas.ts`): `kpisPeriodo` passa a receber o período e lê só as janelas usadas.
+- `hoje` lê hoje e ontem até a mesma hora.
+- `mes` lê o mês corrente e o mês anterior até o dia equivalente, inclusive em mês mais curto.
+- Testes:
+  - quais 2 janelas cada período consulta;
+  - o texto do `/hoje` e do `/mes` do bot continua igual.
 
-### Task 4: MCP, edge, tela, instruções e guias
+**Contrato público (nomes fixos):**
+- **`RespostaMeuDia`:** `{ estado: 'ok', periodo, fuso, apurado_em, dia, ontem: Kpis, mes: Kpis, anterior: Kpis, rotulo_mes, rotulo_anterior, lucro_ontem: Lucro, atencao: Cartao[] }`.
+- **`RespostaVendas`:** `{ estado: 'ok', periodo, fuso, apurado_em, tipo: 'hoje' | 'mes', atual: Kpis, comparacao: { rotulo, kpis: Kpis }, lucro: Lucro }`.
+- **`Lucro`:** `{ lucro_brl: number | null, motivo: 'aliquota_nao_confirmada' | null, cobertura: { venda_sem_custo_brl, venda_sem_imposto_brl, venda_custo_estimado_brl, pedidos_frete_nao_lido, pct_venda_com_lucro } }`, vindos de `LucroPeriodo` sem conta nova.
+- **`Cartao`:** `{ secao, estado: 'ok' | 'vazio' | 'indisponivel', quantidade: number | null, valor_brl: number | null, itens: { nome: string; sku?: string }[] }`, sempre os 9 na ordem da emenda. Até 3 itens, nome com até 80 caracteres.
+- **Estados:** `volume_alto`, `limite_vendas`, `periodo_invalido` e `indisponivel`.
 
-**Arquivos:** modificar `_shared/agentes/mcp.ts`, `agentes/index.ts`, `src/hooks/useAgenteConexoes.ts`, `src/components/configuracoes/secao-agentes.tsx` e os dois guias, com os testes correspondentes.
+**Cache, trava e teto:**
+- **Namespace:** fechado na edge com o `orgId` autenticado. `DepsVendas.cache` recebe só o sufixo e monta `agt:vd:v1:<orgId>:<ferramenta>:<janela>`.
+- **Janelas da chave:**
+  - `meu_dia` usa o dia de ontem;
+  - `hoje` usa o dia;
+  - `mes` usa `AAAA-MM-DD` (o dia entra, para a comparação virar à meia-noite).
+- **Um só `agora`** por chamada, para consulta, chave e auditoria.
+- **Fluxo de uma chamada:**
+  1. Ler o cache; acertou → responde, sem debitar.
+  2. Erro de leitura do cache → `indisponivel`, sem calcular.
+  3. Errou → adquirir a trava `SET NX PX 20000` com um token aleatório. Falha do Redis na trava → `indisponivel`.
+  4. **Venceu a trava:** relê o cache, reserva 1 no teto (`reservarDia('vrc', 200, orgId, 1, agora)`; `limite` → `limite_vendas`, `falha` → `indisponivel`), calcula e grava 600 s.
+     - **A falha de gravação não derruba a resposta:** o cálculo e o débito já aconteceram. Este é o único caso de falha que não fecha, e fica registrado em log.
+     - Libera a trava só se o token for o dela (Lua, comparar e apagar).
+  5. **Perdeu a trava:** relê o cache a cada 500 ms por até 15 s; acabou o tempo → `indisponivel`.
+  6. **Ordem do caso de vendas:** autorização e criador antes do passo 1, para nada ser lido do cache sem autorização.
 
-**Passos:**
-- [ ] **Ferramentas:**
-  - `publiai_meu_dia`: sem argumentos, `permissao: 'vendas'`, auditoria com alvo `ontem:<AAAA-MM-DD>`, descrição `'Resumo do dia anterior (vendas, lucro e o que merece atenção), por seções. Requer permissão de vendas.'`;
-  - `publiai_vendas`: `periodo` com enum `hoje` ou `mes`, alvo = o período, descrição `'Faturamento, pedidos, ticket e lucro de hoje até agora ou do mês corrente, com a comparação. Requer permissão de vendas.'`.
-- [ ] **Edge:** monta `DepsVendas` com `orgId` da autenticação e um `admin` (sem `depsMargens`).
+**MCP e edge:**
+- **Ferramentas:**
+  - `publiai_meu_dia` (sem argumentos): descrição `'Resumo do dia anterior (vendas, lucro e o que merece atenção), por seções. Requer permissão de vendas.'`;
+  - `publiai_vendas` (`periodo` com enum `hoje` ou `mes`): descrição `'Faturamento, pedidos, ticket e lucro de hoje até agora ou do mês corrente, com a comparação. Requer permissão de vendas.'`;
+  - as duas com `permissao: 'vendas'`.
+- **Ordem da chamada:**
+  1. a ferramenta existe;
+  2. o mapa de permissões libera;
+  3. `vendasAutorizada()` (nova dep de `Ferramentas`, ligada a `criadorAdminAtivo` com o `criada_por` da autenticação);
+  4. os argumentos são válidos;
+  5. só então o serviço roda.
+- Falhou o mapa ou o criador → `sem_permissao` com `isError`, auditado, e **nenhuma** leitura de cache ou de cálculo.
+- **Auditoria:**
+  - `ontem:<AAAA-MM-DD>` para o meu dia;
+  - `hoje` ou `mes` para vendas.
+- **Edge:**
+  - monta `DepsVendas` com o `orgId` da autenticação e o `admin`, sem `depsMargens` nem token de ML;
+  - o resultado de `autenticarAgente` passa a carregar `criadaPor`.
+
+**Testes que falham:**
+
+- **Paridade:**
+  - meu dia: números iguais aos de `lerSecoesResumo` e `DadosResumo`;
+  - `Lucro` mapeado campo a campo, com o caso de lucro `null`.
+- **Allowlist:**
+  - nem a resposta nem o objeto passado a `cache.gravar` contêm `orderId`, `packChave` ou chave fora do contrato;
+  - a comparação é por objeto esperado completo.
+- **Seções:** cada uma das falhas reais (devoluções, frete, pisos, promoções, estoque) deixa só o seu cartão `indisponivel`, e os KPIs sobrevivem.
+- **Volume:**
+  - `VolumeAcimaDoLimite` na leitura principal → `volume_alto`;
+  - no estoque → cartão `indisponivel`.
+- **Concorrência e isolamento:**
+  - duas chamadas simultâneas da mesma loja: **um** cálculo e **um** débito;
+  - duas lojas não compartilham cache.
+- **Teto:**
+  - a 200ª reserva passa e a 201ª é recusada;
+  - o teto soma as duas ferramentas e duas conexões.
+- **Falhas do Redis:**
+  - erro na leitura do cache, na trava ou na reserva → zero consultas financeiras;
+  - gravação que falha → a resposta sai mesmo assim.
+- **Virada do dia:** a chave `mes` muda à meia-noite.
+- **Autorização:**
+  - **chave com `['margens','catalogo']` chamando direto as duas ferramentas** (sabendo os nomes) → `sem_permissao`, `isError: true`, auditoria e zero acesso a cache ou cálculo;
+  - **criador rebaixado, inativo ou movido para outra loja, com o cache aquecido** → recusa antes do cache;
+  - nenhuma chamada ao Mercado Livre (`depsMargens` não é montado).
+
+Fechamento da tarefa:
+- [ ] FAIL → implementar → PASS (inclusive os testes atuais de resumo, bot e consultas sem alteração); lint; commit `feat(agentes): meu dia e vendas (serviço, seções, MCP e edge)`.
+
+### Task 4: Tela, instruções e guias
+
+**Arquivos:** `_shared/agentes/mcp.ts` (`INSTRUCOES`), `src/hooks/useAgenteConexoes.ts`, `src/components/configuracoes/secao-agentes.tsx` e os dois guias, com os testes correspondentes.
+
 - [ ] **`INSTRUCOES`:** acrescentar, literalmente:
   - `'"O que merece minha atenção hoje" ou "como foi ontem": use publiai_meu_dia. Mostre só os cartões com itens, na ordem recebida, sem criar seção; cartão indisponivel: diga que aquela parte não pôde ser lida.'`
   - `'"Como estão as vendas hoje / no mês": use publiai_vendas e diga com o que está comparando (rotulo da comparacao).'`
   - `'Lucro null: falta confirmar a alíquota da loja. Cobertura com valores: diga quanto ficou de fora e por quê; nunca estime.'`
-- [ ] **Tela:** terceira caixa "Vendas e lucro (faturamento, lucro e o resumo do dia)", desmarcada na criação e no padrão; lista e diálogo de Permissões mostram as três.
-- [ ] **Guias:** ferramentas, estados (`volume_alto`, `limite_vendas`, `periodo_invalido`), limites (cache de 10 min e teto de 200 por dia) e a permissão `vendas` com a revalidação. Medido separado de inferência (tabela da emenda, sem nome de loja cliente além da Zaven).
-- [ ] Testes, lint e `pnpm preflight` verdes; commit `feat(agentes): meu dia e vendas no MCP, tela e guias`.
+- [ ] **Tela:** terceira caixa "Vendas e lucro (faturamento, lucro e o resumo do dia)", desmarcada na criação. A lista e o diálogo de Permissões mostram as três.
+- [ ] **Guias:**
+  - ferramentas e contrato público (nomes da Task 3);
+  - estados `volume_alto`, `limite_vendas`, `periodo_invalido`;
+  - cache de 10 min e teto de 200 por dia por loja (decisão do Diego em 29/11);
+  - permissão `vendas` revalidada a cada chamada;
+  - medido separado de inferência, sem nome de loja cliente além da Zaven.
+- [ ] Testes, lint e `pnpm preflight` verdes; commit `feat(agentes): tela, instruções e guias de vendas`.
 
 ### Fechamento
 
@@ -173,5 +241,26 @@
 3. **Aceite na Zaven:**
    - chave sem `vendas` não vê as ferramentas novas;
    - o Diego marca `vendas` e pede "o que merece minha atenção hoje?" e "como estão as vendas hoje?";
-   - os números são comparados com o `/ontem` e o `/hoje` do Telegram no mesmo minuto.
+   - os números são comparados com o `/ontem` e o `/hoje` do Telegram a frio (primeira chamada ou mesmo `apurado_em`), já que o cache pode devolver um resultado de até 10 minutos antes.
 4. **Documentos:** ADR (aceite, com medido e inferência), `docs/project-status.md`, memória e cofre.
+
+## Revisão do plano (2026-11-29)
+
+**Codex gpt-6.2-astra high, pacote sanitizado: REVISAR.** Os 2 bloqueadores foram aplicados:
+- seções tolerantes a falha, extraídas de `montarDadosResumo` sem mudar o Telegram;
+- contrato de cache, trava e teto fechado.
+
+Os achados importantes também foram aplicados:
+- devoluções vencidas separadas das próximas 48 h, com paridade do total;
+- frete com contagem total;
+- SKU no cartão de estoque;
+- corte das RPCs de KPI de 4 para 2, com o texto do bot igual;
+- chave mensal com o dia;
+- contrato do lucro com nomes fixos e o cache também coberto pela lista fechada;
+- teste de chamada direta sem a permissão;
+- criador revalidado pela leitura do perfil (mesma loja, ativo, admin; suporte não conta), antes do cache;
+- ensaio da RPC de custo com vínculo cruzado sintético;
+- teto de 200 registrado como decisão do Diego;
+- integração de segurança movida para a Task 3 (Opus).
+
+Os ajustes não passaram por nova rodada.
