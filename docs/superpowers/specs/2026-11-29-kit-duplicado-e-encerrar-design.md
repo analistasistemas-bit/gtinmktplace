@@ -26,9 +26,16 @@ Desligar criação de kits por org; trava no banco (unique/trigger); encerrar em
   de assinatura + migration; caro para o ganho.
 - Só no front: contornável e não protege reenvio.
 
-## Teto conhecido
-Duas criações simultâneas com chaves diferentes podem passar juntas (sem lock). Aceito: exige dois
-cliques em diálogos distintos no mesmo segundo; upgrade = coluna de assinatura + unique parcial.
+## Teto conhecido (aceito após revisão Codex, 3 rodadas)
+- Duas criações simultâneas com chaves diferentes podem passar juntas (sem lock). Exige dois cliques
+  em diálogos distintos no mesmo segundo; upgrade = coluna de assinatura + unique parcial.
+- Kit Virtual só conta `publicado` (o que Publicados mostra e onde existe "Encerrar kit"). Kit preso
+  em `publicando`/`erro` com `ml_item_id` (falha rara de recuperação) não bloqueia — bloquear mandaria
+  encerrar um kit invisível; o reenvio da chave dele o recupera para `publicado`.
+- Candidatos = kits publicados que contêm o 1º componente (uma consulta, join interno); acima de 1.000
+  kits com o mesmo 1º componente a página corta — irreal na operação.
+- A checagem do Kit Virtual roda após `reivindicarKit`: a recusa deixa a linha nova em `erro` (mesmo
+  padrão de `recusaKitVariacao`).
 
 ## Mensagem
 "Já existe um kit igual a este (MLB…/código …). Encerre o atual antes de criar outro." — status 409.
