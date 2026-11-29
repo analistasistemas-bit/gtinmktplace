@@ -207,6 +207,15 @@ describe('galeria-gerar', () => {
     semCusto()
   })
 
+  it('item em migração de variações → 409 migracao_pendente, sem plano nem reserva', async () => {
+    itemML = { ...itemML, tags: ['variations_migration_pending'] }
+    const r = await chamar(pedido())
+    expect(r.status).toBe(409)
+    expect(r.body).toEqual({ error: 'migracao_pendente', cor: 'Rosa', item_id: 'MLB1' })
+    semCusto()
+    expect(f.planejar).not.toHaveBeenCalled()
+  })
+
   it('cor com conjunto incompleto → recusa sem pedido', async () => {
     // SKU vivo no anúncio sem variação em nenhuma família publicada.
     db.anuncios_externos[0].variacoes_externas = { '100R': {}, '100A': {}, '100X': {} }

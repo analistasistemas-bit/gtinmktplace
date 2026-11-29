@@ -141,7 +141,7 @@ Deno.serve(async (req) => {
         vistos.add(itemId);
         const item = await lerItem(itemId);
         if (!item) return json({ error: 'ml_indisponivel' }, 503);
-        const motivo = motivoElegibilidade(item);
+        const motivo = motivoElegibilidade(item) ?? (item.tags.includes('variations_migration_pending') ? 'migracao_pendente' : null);
         if (motivo) return json({ error: motivo, cor, item_id: itemId }, 409);
       }
     }
