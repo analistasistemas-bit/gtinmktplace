@@ -10,6 +10,7 @@ import { escolherNoSelect } from '@/test/select';
 import GaleriaIA from '../GaleriaIA';
 import { BotaoGaleria } from '@/components/galeria/botao-galeria';
 import { guardarRetorno, lerRetorno } from '@/lib/galeria/retorno';
+import { COR_PRODUTO_UNICO } from '@/lib/galeria/api';
 import type { ImagemGaleria, RespostaListar, Res } from '@/lib/galeria/api';
 
 const api = vi.hoisted(() => ({
@@ -257,6 +258,30 @@ describe('GaleriaIA: seção "Colocar no anúncio"', () => {
     await waitFor(() => expect(api.listarImagens).toHaveBeenCalledTimes(2));
     expect(await screen.findByText(/cadastro do anúncio mudou/)).toBeInTheDocument();
     expect(screen.getAllByText(/cadastro do anúncio mudou/)).toHaveLength(1);
+  });
+});
+
+describe('GaleriaIA: produto único', () => {
+  it('sem seletor de cor: mostra "Produto único" e gera com a chave interna', async () => {
+    api.listarImagens.mockResolvedValue(ok(lista([], { cores: [COR_PRODUTO_UNICO], posicoes: [{ posicao: 1, nome: 'Capa' }] })));
+    api.gerarImagens.mockResolvedValue(ok({ pedido_id: 'p', imagens: [] }));
+    abrir();
+    const botao = await screen.findByRole('button', { name: /Gerar todas \(1 imagem/ });
+    expect(screen.queryByRole('combobox', { name: 'Cor das imagens' })).toBeNull();
+    expect(screen.getByText('Produto único')).toBeInTheDocument();
+    expect(screen.queryByText(/\(produto único\)/)).toBeNull();
+    expect(botao).toBeEnabled();
+    await userEvent.click(botao);
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^(Confirmar|Tentar de novo)$/ }));
+    await waitFor(() => expect(api.gerarImagens).toHaveBeenCalledTimes(1));
+    expect(api.gerarImagens.mock.calls[0][1]).toMatchObject({ cores: [COR_PRODUTO_UNICO] });
+  });
+
+  it('cor real "Único" é cor normal: seletor presente e sem "Produto único"', async () => {
+    api.listarImagens.mockResolvedValue(ok(lista([], { cores: ['Único'] })));
+    abrir();
+    expect(await screen.findByRole('combobox', { name: 'Cor das imagens' })).toBeInTheDocument();
+    expect(screen.queryByText('Produto único')).toBeNull();
   });
 });
 

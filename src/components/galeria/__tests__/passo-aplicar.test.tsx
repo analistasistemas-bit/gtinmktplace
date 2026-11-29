@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { escolherNoSelect } from '@/test/select';
 import { PassoAplicar } from '../passo-aplicar';
+import { COR_PRODUTO_UNICO } from '@/lib/galeria/api';
 import type { EstadoAplicacao, ItemAplicacao, Res } from '@/lib/galeria/api';
 
 const api = vi.hoisted(() => ({
@@ -485,5 +486,20 @@ describe('PassoAplicar: prévia e acompanhamento (Fase C2)', () => {
     await preparar();
     expect(await screen.findByRole('list', { name: 'Anúncios afetados' })).toBeInTheDocument();
     expect(screen.queryByText(/Hoje no anúncio/)).not.toBeInTheDocument();
+  });
+});
+
+describe('PassoAplicar: produto único', () => {
+  it('a chave interna nunca aparece: a prévia e o diálogo falam "Produto único"', async () => {
+    api.prepararAplicacao.mockResolvedValue(ok(preparada));
+    render(<PassoAplicar mlItemId="MLB3M" cores={[COR_PRODUTO_UNICO]} corFixa={COR_PRODUTO_UNICO} isAdmin aprovadasPorCor={{ [COR_PRODUTO_UNICO]: 3 }}
+      aoFamiliaMudou={vi.fn()} aoIrParaGerar={vi.fn()} aoVoltar={vi.fn()} />);
+    await preparar();
+    expect(api.prepararAplicacao).toHaveBeenCalledWith('MLB3M', COR_PRODUTO_UNICO, 'substituir');
+    await userEvent.click(await screen.findByRole('button', { name: /^Aplicar/ }));
+    await screen.findByRole('alertdialog');
+    expect(screen.queryByText(/\(produto único\)/)).toBeNull();
+    expect(screen.getAllByText(/Produto único/).length).toBeGreaterThan(0);
+    expect(document.body.textContent).not.toContain('(produto único)');
   });
 });

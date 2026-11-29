@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { StatusPill } from '@/components/ui/status-pill';
 import { emAndamento, imagemValida } from '@/lib/galeria/exibicao';
-import { mensagemErro, type AlertaImagem, type ImagemGaleria } from '@/lib/galeria/api';
+import { mensagemErro, rotuloCor, type AlertaImagem, type ImagemGaleria } from '@/lib/galeria/api';
 
 type EstadoCartao = 'vazio' | 'indisponivel' | 'gerando' | 'pronta' | 'aprovada' | 'falhou';
 function estadoDoCartao(i: ImagemGaleria | undefined, indisponivel?: string): EstadoCartao {
@@ -109,7 +109,7 @@ export function CartaoImagem({ nome, cor, preco, imagem, indisponivel, antiga = 
         </BorderTrail>
       ) : (estado === 'pronta' || estado === 'aprovada') && imagem?.url && !quebrou ? (
         <button type="button" aria-label={`Ampliar ${nome}`} className="block w-full cursor-zoom-in rounded-lg" onClick={() => setAmpliada(true)}>
-          <img src={imagem.url} alt={`${nome} · ${cor}`} crossOrigin="anonymous" className={`${MOLDURA} object-cover`}
+          <img src={imagem.url} alt={`${nome} · ${rotuloCor(cor)}`} crossOrigin="anonymous" className={`${MOLDURA} object-cover`}
             onLoad={(e) => carregou(e.currentTarget)} onError={() => { setUrlQuebrada(imagem.url); onFalhaCarga?.(imagem.id); }} />
         </button>
       ) : estado === 'pronta' || estado === 'aprovada' ? (
@@ -155,10 +155,10 @@ export function CartaoImagem({ nome, cor, preco, imagem, indisponivel, antiga = 
       <Dialog open={ampliada} onOpenChange={setAmpliada}>
         <DialogContent className="max-w-3xl">
           <DialogHeader>
-            <DialogTitle>{nome} · {cor}</DialogTitle>
+            <DialogTitle>{nome} · {rotuloCor(cor)}</DialogTitle>
             <DialogDescription className="sr-only">Imagem ampliada</DialogDescription>
           </DialogHeader>
-          {imagem?.url && <img src={imagem.url} alt={`${nome} · ${cor} (ampliada)`} className="mx-auto max-h-[90vh] w-auto max-w-full object-contain" />}
+          {imagem?.url && <img src={imagem.url} alt={`${nome} · ${rotuloCor(cor)} (ampliada)`} className="mx-auto max-h-[90vh] w-auto max-w-full object-contain" />}
           <Alertas alertas={alertas} />
         </DialogContent>
       </Dialog>

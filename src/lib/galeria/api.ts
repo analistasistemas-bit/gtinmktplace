@@ -36,6 +36,10 @@ export interface RespostaListar {
   posicoes: PosicaoGaleria[]; plano_id: string | null; imagens: ImagemGaleria[];
 }
 
+/** Chave interna de produto sem cor (a edge a devolve em `cores`); nunca vira texto de tela. */
+export const COR_PRODUTO_UNICO = '(produto único)';
+export const rotuloCor = (cor: string): string => (cor === COR_PRODUTO_UNICO ? 'Produto único' : cor);
+
 export const listarImagens = (mlItemId: string) =>
   chamar<RespostaListar>('galeria-imagens', { acao: 'listar', ml_item_id: mlItemId });
 export const confirmarExibicao = (mlItemId: string, imagemIds: string[]) =>

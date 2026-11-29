@@ -18,8 +18,8 @@ import {
   AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import {
-  APLICACAO_EM_ANDAMENTO, confirmarAplicacao, estadoAplicacoes, mensagemErro, prepararAplicacao,
-  reverterAplicacao, type AplicacaoPreparada, type EstadoAplicacao, type ItemAplicacao, type ModoAplicar,
+  APLICACAO_EM_ANDAMENTO, COR_PRODUTO_UNICO, confirmarAplicacao, estadoAplicacoes, mensagemErro, prepararAplicacao,
+  reverterAplicacao, rotuloCor, type AplicacaoPreparada, type EstadoAplicacao, type ItemAplicacao, type ModoAplicar,
   type PreviaItem, type Res,
 } from '@/lib/galeria/api';
 import { cn } from '@/lib/utils';
@@ -71,6 +71,9 @@ type Falha = Extract<Res<unknown>, { ok: false }>;
 /** Pedido preparado com a cor e o modo do clique (a edge não os devolve). `confirmada` = a saga já foi disparada. */
 type Preparada = AplicacaoPreparada & { cor: string; modo: ModoAplicar; confirmada: boolean };
 
+/** Frases da cor: produto único não tem cor, então diz "do produto único" (nunca a chave interna). */
+const daCor = (c: string) => (c === COR_PRODUTO_UNICO ? 'do produto único' : `da cor ${c}`);
+const naCor = (c: string) => (c === COR_PRODUTO_UNICO ? 'no produto único' : `na cor ${c}`);
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 const lista = (ids: string[]) => (ids.length <= 1 ? ids.join('') : `${ids.slice(0, -1).join(', ')} e ${ids.at(-1)}`);
 
@@ -157,7 +160,7 @@ function LinhaMLB({ itemId, cor, formato, item, ida = false }: { itemId: string;
     <div className={cn('flex min-h-16 flex-wrap items-center gap-3', ruim && 'text-destructive')}>
       <div className="min-w-40 flex-1">
         <p className="font-semibold tabular-nums">{itemId}</p>
-        <p className="text-xs text-muted-foreground">{formato} · cor {cor}</p>
+        <p className="text-xs text-muted-foreground">{formato} · {cor === COR_PRODUTO_UNICO ? rotuloCor(cor) : `cor ${cor}`}</p>
         {motivo && (
           <p className="mt-1 flex items-start gap-1.5 text-xs text-destructive" title={item?.erro ?? undefined}>
             <AlertTriangle aria-hidden className="mt-0.5 size-3.5 shrink-0" />{motivo}
@@ -182,7 +185,7 @@ function CartaoAplicacao({ a, formato, isAdmin, ocupado, bloqueio, aoReverter }:
     <li className="rounded-xl bg-card text-card-foreground shadow-sm ring-1 ring-foreground/5 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2">
         <p className={PROBLEMA.has(a.status) ? 'font-medium text-destructive' : 'font-medium'}>
-          Cor {a.cor} · {a.modo === 'substituir' ? 'Substituir' : 'Adicionar'} · {STATUS[a.status] ?? a.status}
+          {a.cor === COR_PRODUTO_UNICO ? rotuloCor(a.cor) : `Cor ${a.cor}`} · {a.modo === 'substituir' ? 'Substituir' : 'Adicionar'} · {STATUS[a.status] ?? a.status}
         </p>
         {a.status === 'aplicada' && (
           <Button variant="outline" className="h-11 px-4" disabled={!isAdmin || ocupado} title={bloqueio ?? 'Voltar as fotos anteriores'}
@@ -316,15 +319,15 @@ export function PassoAplicar({ mlItemId, cores: coresDoAnuncio, isAdmin, nomes =
   const rodape = semAprovadas ? { texto: 'Aprove ao menos 1 imagem', ok: false }
     : !isAdmin ? { texto: 'Somente administradores aplicam as fotos no anúncio.', ok: false }
     : andando ? { texto: estadoAtual?.status === 'revertendo' ? 'Desfazendo no Mercado Livre…' : 'Aplicando no Mercado Livre…', ok: false }
-    : estadoAtual?.status === 'revertida' ? { texto: `Aplicação desfeita. As fotos anteriores da cor ${atual!.cor} voltaram.`, ok: false }
+    : estadoAtual?.status === 'revertida' ? { texto: `Aplicação desfeita. As fotos anteriores ${daCor(atual!.cor)} voltaram.`, ok: false }
     : encerrada ? { texto: 'Não foi aplicado em todos os anúncios. Veja o motivo abaixo e clique em Refazer prévia.', ok: false }
-    : estadoAtual?.status === 'aplicada' ? { texto: `Fotos aplicadas na cor ${atual!.cor}. Você pode desfazer a qualquer momento.`, ok: true, concluido: true }
-    : atual && !atual.confirmada ? { texto: `${atual.modo === 'substituir' ? 'Substitui as' : 'Adiciona às'} fotos da cor ${atual.cor} em ${plural(atual.itens.length, 'anúncio', 'anúncios')}`, ok: true }
+    : estadoAtual?.status === 'aplicada' ? { texto: `Fotos aplicadas ${naCor(atual!.cor)}. Você pode desfazer a qualquer momento.`, ok: true, concluido: true }
+    : atual && !atual.confirmada ? { texto: `${atual.modo === 'substituir' ? 'Substitui as' : 'Adiciona às'} fotos ${daCor(atual.cor)} em ${plural(atual.itens.length, 'anúncio', 'anúncios')}`, ok: true }
     : { texto: 'Veja a prévia antes de aplicar', ok: false };
 
   return (
     <>
-      <MioloPasso titulo="Colocar no anúncio" frase={`Escolha como as imagens aprovadas entram nas fotos da cor${cor ? ` ${cor}` : ''}.`}>
+      <MioloPasso titulo="Colocar no anúncio" frase={`Escolha como as imagens aprovadas entram nas fotos ${cor ? daCor(cor) : 'da cor'}.`}>
         <div className="max-w-[760px] space-y-4">
           {erro && <p role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm ring-1 ring-destructive/25">{erro}</p>}
           {avisoLeitura && (
@@ -355,7 +358,7 @@ export function PassoAplicar({ mlItemId, cores: coresDoAnuncio, isAdmin, nomes =
                     <Select value={cor} disabled={ocupado || andando} onValueChange={(v) => trocar(() => setCor(v))}>
                       <SelectTrigger aria-label="Cor" className="h-11 w-44"><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        {cores.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
+                        {cores.map((c) => <SelectItem key={c} value={c}>{rotuloCor(c)}</SelectItem>)}
                       </SelectContent>
                     </Select>
                   </div>
@@ -432,26 +435,26 @@ export function PassoAplicar({ mlItemId, cores: coresDoAnuncio, isAdmin, nomes =
 
       <Rodape {...rodape} seta={false} ocupado={ocupado && !!atual}
         variante={'concluido' in rodape ? 'outline' : 'default'}
-        rotulo={'concluido' in rodape ? 'Voltar a Publicados' : (atual?.cor ?? cor) ? `Aplicar na cor ${atual?.cor ?? cor}` : 'Aplicar'}
+        rotulo={'concluido' in rodape ? 'Voltar a Publicados' : (atual?.cor ?? cor) ? `Aplicar ${naCor((atual?.cor ?? cor)!)}` : 'Aplicar'}
         aoClicar={'concluido' in rodape ? aoVoltar : () => setConfirmando(true)} />
 
       <AlertDialog open={confirmando && !!atual} onOpenChange={setConfirmando}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Aplicar {plural(nNovas, 'imagem', 'imagens')} na cor {atual?.cor}?</AlertDialogTitle>
+            <AlertDialogTitle>Aplicar {plural(nNovas, 'imagem', 'imagens')} {naCor(atual?.cor ?? '')}?</AlertDialogTitle>
             <AlertDialogDescription>
               {atual?.modo === 'substituir'
                 ? nSaem === 0
-                  ? `Vai adicionar ${plural(nNovas, 'imagem aprovada', 'imagens aprovadas')} às fotos da cor ${atual?.cor} ${anuncios} e manter as fotos atuais.`
-                  : `Vai trocar ${nSaem === undefined ? 'as fotos' : plural(nSaem, 'foto', 'fotos')} da cor ${atual?.cor} ${anuncios} pelas ${plural(nNovas, 'imagem aprovada', 'imagens aprovadas')}.`
-                : `Vai adicionar ${plural(nNovas, 'imagem aprovada', 'imagens aprovadas')} às fotos da cor ${atual?.cor} ${anuncios}.`}
+                  ? `Vai adicionar ${plural(nNovas, 'imagem aprovada', 'imagens aprovadas')} às fotos ${daCor(atual?.cor ?? '')} ${anuncios} e manter as fotos atuais.`
+                  : `Vai trocar ${nSaem === undefined ? 'as fotos' : plural(nSaem, 'foto', 'fotos')} ${daCor(atual?.cor ?? '')} ${anuncios} pelas ${plural(nNovas, 'imagem aprovada', 'imagens aprovadas')}.`
+                : `Vai adicionar ${plural(nNovas, 'imagem aprovada', 'imagens aprovadas')} às fotos ${daCor(atual?.cor ?? '')} ${anuncios}.`}
               {avisoVariacoes}
               {' '}Isso é visível para compradores imediatamente. Você pode desfazer depois.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel className="h-11 px-4">Cancelar</AlertDialogCancel>
-            <AlertDialogAction className="h-11 px-4" onClick={() => void confirmar()}>Aplicar na cor {atual?.cor}</AlertDialogAction>
+            <AlertDialogAction className="h-11 px-4" onClick={() => void confirmar()}>Aplicar {naCor(atual?.cor ?? '')}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -459,9 +462,9 @@ export function PassoAplicar({ mlItemId, cores: coresDoAnuncio, isAdmin, nomes =
       <AlertDialog open={!!reverterEm} onOpenChange={(o) => { if (!o) setReverterEm(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Desfazer a aplicação na cor {reverterEm?.cor}?</AlertDialogTitle>
+            <AlertDialogTitle>Desfazer a aplicação {naCor(reverterEm?.cor ?? '')}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Isto volta as fotos anteriores da cor {reverterEm?.cor} {reverterEm && reverterEm.itens.length > 1 ? 'nos anúncios' : 'no anúncio'}{' '}
+              Isto volta as fotos anteriores {daCor(reverterEm?.cor ?? '')} {reverterEm && reverterEm.itens.length > 1 ? 'nos anúncios' : 'no anúncio'}{' '}
               {lista(reverterEm?.itens.map((i) => i.item_id) ?? [])}. Isso é visível para compradores imediatamente.
             </AlertDialogDescription>
           </AlertDialogHeader>

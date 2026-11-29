@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StatusPill } from '@/components/ui/status-pill';
+import { rotuloCor } from '@/lib/galeria/api';
 import { guardarRetorno } from '@/lib/galeria/retorno';
 import { useGaleriaPendentes } from '@/hooks/useGaleriaPendentes';
 
@@ -31,7 +32,7 @@ export function ListaPendentesGaleria() {
         <li key={`${p.ml_item_id}:${p.cor}`} className="flex flex-wrap items-center gap-x-4 gap-y-2 p-3">
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium">{p.titulo}</p>
-            <p className="text-xs text-muted-foreground"><span className="tabular-nums">{p.ml_item_id}</span> · <span>{p.cor}</span></p>
+            <p className="text-xs text-muted-foreground"><span className="tabular-nums">{p.ml_item_id}</span> · <span>{rotuloCor(p.cor)}</span></p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
             {p.prontas > 0 && <StatusPill tone="success">{plural(p.prontas, 'pronta', 'prontas')} para aplicar</StatusPill>}

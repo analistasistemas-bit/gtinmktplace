@@ -14,7 +14,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { CarregandoMarca } from '@/components/ui/carregando-marca';
 import { fmtBRL } from '@/lib/formato';
 import {
-  aprovarFinal, confirmarExibicao, enviarFinal, gerarImagens, listarImagens, mensagemErro, prepararUploadFinal, reportarInvalida,
+  aprovarFinal, confirmarExibicao, enviarFinal, gerarImagens, listarImagens, mensagemErro, prepararUploadFinal, reportarInvalida, rotuloCor,
   type ImagemGaleria, type RespostaListar,
 } from '@/lib/galeria/api';
 import { montarArquivoFinal } from '@/lib/galeria/final';
@@ -233,7 +233,7 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
 
   /** Detalhe da recusa do galeria-gerar (cores, imagens ou (cor, imagem) bloqueadas). */
   function detalheRecusa(c: Record<string, unknown>): string | undefined {
-    if (Array.isArray(c.bloqueadas)) return (c.bloqueadas as Array<{ cor: string; missao: number }>).map((b) => `${nomeDe(b.missao)} · ${b.cor}`).join(', ');
+    if (Array.isArray(c.bloqueadas)) return (c.bloqueadas as Array<{ cor: string; missao: number }>).map((b) => `${nomeDe(b.missao)} · ${rotuloCor(b.cor)}`).join(', ');
     if (Array.isArray(c.cores)) return (c.cores as string[]).join(', ');
     if (Array.isArray(c.missoes)) return (c.missoes as number[]).map(nomeDe).join(', ');
     if (typeof c.cor === 'string') return c.cor;
@@ -353,7 +353,7 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
       {falhas.length > 0 && (
         <div role="alert" className="flex items-start justify-between gap-3 rounded-lg bg-destructive/10 p-3 text-sm ring-1 ring-destructive/25">
           <ul className="min-w-0 space-y-1">
-            {falhas.map((f, k) => <li key={k}>Não foi possível aprovar: {f.nome} ({f.cor}): {f.motivo}</li>)}
+            {falhas.map((f, k) => <li key={k}>Não foi possível aprovar: {f.nome} ({rotuloCor(f.cor)}): {f.motivo}</li>)}
           </ul>
           <Button variant="outline" size="sm" onClick={() => setFalhas([])}>Fechar</Button>
         </div>
@@ -361,8 +361,8 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
       {erroLista && <p role="alert" className="text-sm text-destructive">{erroLista}</p>}
 
       {coresEscopo.map((c) => (
-        <section key={c} aria-label={cor === null ? `Imagens da cor ${c}` : 'Imagens'} className="space-y-2">
-          {cor === null && <h2 className="text-sm font-semibold">{c}</h2>}
+        <section key={c} aria-label={cor === null ? `Imagens da cor ${rotuloCor(c)}` : 'Imagens'} className="space-y-2">
+          {cor === null && <h2 className="text-sm font-semibold">{rotuloCor(c)}</h2>}
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4 2xl:grid-cols-7">
             {lista.posicoes.map((p) => {
               const gs = lista.imagens.filter((i) => i.cor === c && i.missao === p.posicao);
