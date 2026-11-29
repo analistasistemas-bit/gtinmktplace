@@ -591,3 +591,62 @@ Plano: `docs/superpowers/plans/2026-11-26-agentes-v2-passo-1.md` (6 tarefas, sub
   - O argumento enviado não é guardado.
 
 **Não verificado:** criação de chave nova com uma permissão só (coberta por teste), outros clientes e outra loja.
+
+## Emenda 7 — v2, passo 2: "meu dia", vendas e permissão `vendas` (PROPOSTA, 2026-11-29)
+
+**Status:** proposta, **aguardando aprovação do Diego**. Sem código, sem migration, sem chamada ao Mercado Livre. Origem: ideia 1 de `docs/superpowers/specs/2026-11-25-api-agentes-v2-solicitacoes-ideias.md` ("Tenho 5 minutos. O que merece minha atenção hoje?") e decisão 1 da Emenda 6 (faturamento e lucro só em chave marcada).
+
+### Reaproveitamento (ladder: o cálculo já existe)
+
+O resumo diário do Telegram (ADR-0190) já calcula, só a partir do banco e sem chamada ao Mercado Livre, tudo o que o "meu dia" precisa: `montarDadosResumo` (`_shared/notificacoes/gerencial/resumo-io.ts`) devolve vendas de ontem e do mês, lucro com cobertura, os mais lucrativos, atenção (venda com prejuízo, abaixo do mínimo, sem custo), estoque acabando nos campeões, devoluções com prazo, promoções com prejuízo ou prazo e frete que subiu. O bot do Telegram responde `/hoje`, `/mes` e `/ontem` com `consultarHoje`, `consultarMes` e `consultarOntem` (`consultas.ts`). Nenhuma fórmula nova: o lucro é o "Lucro (do pedido)" da tela, ao centavo (ADR-0190 D-2).
+
+### Ferramentas novas (somente leitura, permissão `vendas`)
+
+1. **`publiai_meu_dia`** (sem argumentos): o resumo do dia anterior fechado (fuso de São Paulo), igual ao do Telegram, mais `prioridades`: até 3 itens escolhidos **no servidor**, numa ordem fixa, cada um com `tipo`, `motivo` (frase curta) e os números de origem. Ordem proposta (a primeira que tiver item entra primeiro):
+   1. venda de ontem com prejuízo;
+   2. campeão de lucro com estoque zerado ou acabando em menos de 7 dias;
+   3. promoção ativa com prejuízo ou com prazo de adesão perto;
+   4. devolução com prazo perto;
+   5. venda abaixo do preço mínimo;
+   6. frete que subiu;
+   7. vendas sem custo cadastrado (lucro parcial).
+   Sem item em nenhuma: `prioridades: []`. O agente não escolhe nem reordena.
+2. **`publiai_vendas`** (`periodo`: `hoje` ou `mes`): faturamento, pedidos, ticket e lucro do dia até agora ou do mês corrente, com o mês anterior para comparação, iguais ao `/hoje` e ao `/mes` do Telegram.
+
+Contrato comum: `periodo` (início e fim em ISO), `fuso`, `apurado_em`; lucro `null` quando a alíquota da loja não está confirmada (ADR-0055) e cobertura (quantos itens ficaram sem lucro e por quê: `sem_custo`, `frete_nao_lido`, `aliquota_nao_confirmada`). Nomes de produto saem como dado (aviso de dado não confiável). **Nunca** dado de comprador, endereço, número de pedido ou de devolução: só contagens e nomes de produto.
+
+### Permissão `vendas`
+
+- Terceiro valor de `permissoes`: a migration troca o check para `permissoes <@ '{margens,catalogo,vendas}'`. O **default continua `{margens,catalogo}`**: nenhuma chave existente ganha `vendas` sem o administrador marcar.
+- Na tela, terceira caixa "Vendas e lucro (faturamento, lucro e o resumo do dia)", **desmarcada por padrão** na criação.
+- Mesmo mapa e mesma ordem da Emenda 6 (existe → permissão → argumentos); sem `vendas` → `sem_permissao`.
+- Equivale à regra do Telegram (ADR-0190): lá, faturamento e lucro só vão a administrador em chat privado; aqui, só a chave que um administrador marcou.
+
+### Custo e carga
+
+**Medido (2026-11-29, log do gateway, últimas 24 h):** a função `resumo-diario` rodou 6 vezes (o disparo agendado e um resumo por loja, este já com o envio ao Telegram): mediana 7,4 s, máximo 10,3 s. O `telegram-bot` respondeu 288 pedidos (comandos e outras mensagens misturados): mediana 2,6 s, máximo 8,7 s.
+
+**Inferência:** um "meu dia" leva alguns segundos de banco por chamada (lê 30 dias de vendas para o estoque acabando). Repetido por um agente, pesa no banco compartilhado por todas as lojas (mesmo risco da Emenda 3). Proposta: **cache de 10 minutos por loja e por ferramenta/período** no Redis, com `apurado_em` na resposta; Redis fora → calcula sem cache (é leitura). O limite de 60 chamadas por minuto por conexão continua valendo.
+
+**Não medido:** o tempo só do cálculo, sem o envio ao Telegram, por loja; o tempo na Avil (maior volume de vendas).
+
+### Instruções do `initialize` (a acrescentar)
+
+- "O que merece minha atenção hoje" / "como foi ontem": `publiai_meu_dia`; apresente as `prioridades` na ordem recebida, com o motivo, sem inventar outras.
+- "Como estão as vendas hoje / no mês": `publiai_vendas`.
+- Lucro `null` ou cobertura parcial: diga quantos itens ficaram sem lucro e por quê; nunca estime.
+
+### Fora deste passo
+
+Pedido de preço (passo 4), Ads (passo 3), reposição e promoções (passo 5). A API de escrita de estoque pedida por um cliente em 29/11 é tarefa separada, fora da v2.
+
+### Pedido de OK
+
+1. Aprovar esta emenda ou ajustar. Decisões que recomendo:
+   - (a) duas ferramentas (`publiai_meu_dia` e `publiai_vendas`), as duas com a permissão `vendas`;
+   - (b) `vendas` desmarcada por padrão, inclusive nas chaves existentes;
+   - (c) prioridades escolhidas no servidor, na ordem acima;
+   - (d) cache de 10 minutos.
+2. Revisão externa da proposta antes do código (como na Emenda 6), se quiser.
+
+Classificação: **crítica** (dado financeiro, permissão nova e migration). Depois da aprovação: plano curto, TDD, revisão independente do código (Codex Sol high) antes do merge.
