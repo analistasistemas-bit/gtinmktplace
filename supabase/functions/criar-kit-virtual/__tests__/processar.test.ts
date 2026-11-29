@@ -1064,15 +1064,18 @@ describe('kit duplicado', () => {
     expect(kitDuplicado(inputPadrao(), [vivo('outra', [['MLBU1', 2], ['MLBU2', 1]])])).toBeNull();
     expect(kitDuplicado(inputPadrao(), [vivo('outra', [['MLBU1', 1], ['MLBU2', 1], ['MLBU3', 1]])])).toBeNull();
     expect(kitDuplicado(inputPadrao(), [vivo('chave-1', [['MLBU1', 1], ['MLBU2', 1]])])).toBeNull();
+    // Reenvio da própria chave com um duplicado antigo de outra chave: segue idempotente, sem 409.
+    expect(kitDuplicado(inputPadrao(), [
+      vivo('outra', [['MLBU1', 1], ['MLBU2', 1]]), vivo('chave-1', [['MLBU1', 1], ['MLBU2', 1]]),
+    ])).toBeNull();
   });
 
   it('recusa com kit_duplicado ANTES de gravar ou chamar o ML', async () => {
     const st = novoEstado();
     const criarKitML = vi.fn();
-    const r = await criarKitVirtual(
-      deps(st, { criarKitML, kitsVivos: async () => [vivo('outra', [['MLBU1', 1], ['MLBU2', 1]])] }),
-      inputPadrao(),
-    );
+    const kitsVivos = vi.fn(async () => [vivo('outra', [['MLBU1', 1], ['MLBU2', 1]])]);
+    const r = await criarKitVirtual(deps(st, { criarKitML, kitsVivos }), inputPadrao());
+    expect(kitsVivos).toHaveBeenCalledWith('MLBU1');
     expect(r).toMatchObject({ ok: false, motivo: 'kit_duplicado' });
     expect(r.ok === false && r.mensagem).toContain('MLB-VIVO');
     expect(st.ops).toEqual([]);
