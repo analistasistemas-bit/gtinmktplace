@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import type { ItemElegibilidade } from '../alvos'
+import { alvosDaCor, type ItemElegibilidade, type LeitorML } from '../alvos'
+import { COR_PRODUTO_UNICO } from '../anuncio'
+import { fakeAdmin } from './fake-admin'
 import { CORPO_MINIMO, fotosDaCorNoItem, planejarFotosItem, type EntradaIda, type EntradaVolta } from '../aplicar'
 
 // Legacy Rosa (var 11) + Azul (var 12); 'CAPA' é comum às duas; 'SOLTA' só no item (nenhuma variação a usa).
@@ -238,21 +240,33 @@ describe('fotosDaCorNoItem', () => {
   })
 })
 
-describe('planejarFotosItem — produto sem cor (alvo do SKU local, cor null)', () => {
-  it('item plano (variation_id = sentinela -> null): corpo só { pictures }', () => {
-    const a = plano(['F1', 'F2'], { sku: '00132446' })
-    const r = planejarFotosItem(ida(a, { variacoesAlvo: [{ sku: '00132446', variationId: null }] }))
-    expect(r.ok && Object.keys(r.corpo)).toEqual([...CORPO_MINIMO.plano])
-    expect(r.ok && r.corpo.pictures.map((p) => p.id)).toEqual(expect.arrayContaining(['N1', 'N7']))
+describe('planejarFotosItem — produto sem cor (alvos reais de alvosDaCor)', () => {
+  const SKU = '00132446'
+  const alvosReais = async (item: ItemElegibilidade) => {
+    const db = { anuncios_externos: [{ id: 'an1', org_id: 'org', canal: 'mercado_livre', codigo_pai: '100', item_externo_id: 'MLB1', variacoes_externas: {} }],
+      anuncios_externos_itens: [],
+      familias: [{ id: 'famA', org_id: 'org', codigo_pai: '100', publicado_em: '2026-11-01T10:00:00Z', variacoes: [{ codigo: SKU, cor: null, imagem_path: null }] }] }
+    const leitor = { lerItem: async () => item, lerBackfill: async () => null }
+    const r = await alvosDaCor(fakeAdmin(db).admin as never, 'org', 'an1', COR_PRODUTO_UNICO, leitor as LeitorML)
+    if ('erro' in r) throw new Error(r.erro)
+    return r.alvos[0].variacoes
+  }
+
+  it('item plano: corpo completo é só { pictures }', async () => {
+    const a = plano(['F1', 'F2'], { sku: SKU })
+    const r = planejarFotosItem(ida(a, { variacoesAlvo: await alvosReais(a) }))
+    expect(r).toEqual({ ok: true, corpo: { pictures: ['N1', 'N2', 'N3', 'N4', 'N5', 'N6', 'N7'].map((id) => ({ id })) } })
+    if (r.ok) SEM_ESCRITA_PROIBIDA(r.corpo)
   })
 
-  it('1 variação "Único" com seller_custom_field = SKU: variations só com a única variação e picture_ids, sem atributo', () => {
-    const a = legacy({ pictures: ['U1', 'U2'], variacoes: [{ id: 77, sku: '00132446', pictureIds: ['U1', 'U2'] }] })
-    const r = planejarFotosItem(ida(a, { variacoesAlvo: [{ sku: '00132446', variationId: 77 }] }))
-    expect(r.ok).toBe(true)
-    if (!r.ok) return
-    expect(r.corpo.variations).toEqual([{ id: 77, picture_ids: ['N1', 'N2', 'N3', 'N4', 'N5', 'N6', 'N7'] }])
-    expect(JSON.stringify(r.corpo)).not.toMatch(/attribute_combinations|COLOR/)
-    SEM_ESCRITA_PROIBIDA(r.corpo)
+  it('1 variação com seller_custom_field = SKU: corpo completo sem atributo de cor', async () => {
+    const a = legacy({ pictures: ['U1', 'U2'], variacoes: [{ id: 77, sku: SKU, pictureIds: ['U1', 'U2'] }] })
+    const r = planejarFotosItem(ida(a, { variacoesAlvo: await alvosReais(a) }))
+    expect(r).toEqual({ ok: true, corpo: {
+      pictures: ['N1', 'N2', 'N3', 'N4', 'N5', 'N6', 'N7'].map((id) => ({ id })),
+      variations: [{ id: 77, picture_ids: ['N1', 'N2', 'N3', 'N4', 'N5', 'N6', 'N7'] }],
+    } })
+    expect(JSON.stringify(r)).not.toMatch(/attribute_combinations|COLOR/)
+    if (r.ok) SEM_ESCRITA_PROIBIDA(r.corpo)
   })
 })

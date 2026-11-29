@@ -61,7 +61,7 @@ export default function GaleriaIA() {
   const cores = lista?.cores ?? [];
   // Padrão: a primeira cor (todas as cores de uma vez é escolha do operador, pelo custo e pelo tamanho da tela).
   const produtoUnico = cores.length === 1 && cores[0] === COR_PRODUTO_UNICO;
-  const cor: string | null = escolha === TODAS ? null : escolha && cores.includes(escolha) ? escolha : cores[0] ?? null;
+  const cor: string | null = produtoUnico ? COR_PRODUTO_UNICO : escolha === TODAS ? null : escolha && cores.includes(escolha) ? escolha : cores[0] ?? null;
   const titulo = lista?.titulo ?? anuncio?.titulo ?? 'Fotos com IA';
   const formato = anuncio ? (anuncio.userProducts ? 'User Products' : 'Legacy') : 'Anúncio';
   const familiaId = anuncio?.familiaId;

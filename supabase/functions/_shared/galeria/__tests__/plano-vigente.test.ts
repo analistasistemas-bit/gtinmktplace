@@ -319,17 +319,18 @@ describe('garantirPlano — produto sem cor', () => {
     expect(JSON.stringify(q)).not.toContain(COR_PRODUTO_UNICO)
   })
 
-  it('com cor Azul: dados idênticos à regra antiga e mesmo hashDados', async () => {
+  it('com cor Azul: dados e dados_hash idênticos aos do código anterior (hash literal, sem o atributo de cor)', async () => {
     const a = anuncio()
     a.porSku = { '100A': a.porSku['100A'] }; a.skus = ['100A']
+    ficha = [...FICHA, { id: 'COLOR', name: 'Cor', value_name: 'Azul Und 3528' }]
     await garantir({ a })
     const q = planejar.mock.calls[0][0] as { dados: DadosPlanejador; cores: string[] }
-    const antigo: DadosPlanejador = {
+    expect(q.dados).toEqual({
       nome: 'Fio Amigurumi', descricao_fornecedor: 'Fio 100% algodão, 254 m', marca: 'Círculo',
-      ficha_do_anuncio: filtrarFicha(FICHA, ['Azul Und 3528']), total_de_cores: 1, conteudo_da_embalagem: '1 unidade na cor escolhida',
-    }
-    expect(q.dados).toEqual(antigo)
-    expect(hashDados(q.dados)).toBe(hashDados(antigo))
+      ficha_do_anuncio: { Marca: 'Círculo', Material: 'Algodão' }, total_de_cores: 1, conteudo_da_embalagem: '1 unidade na cor escolhida',
+    })
+    // Calculado rodando este cenário no commit 636f8d81 (antes da branch).
+    expect(hashDados(q.dados)).toBe('062f5328202226645c004f41e914fa6f710d173e2108182fc6bf3dda80134d82')
     expect(q.cores).toEqual(['Azul Und 3528'])
   })
 })

@@ -277,6 +277,18 @@ describe('GaleriaIA: produto único', () => {
     expect(api.gerarImagens.mock.calls[0][1]).toMatchObject({ cores: [COR_PRODUTO_UNICO] });
   });
 
+  it('escolha "Todas as cores" e a lista vira produto único com imagem aprovada: o passo de aplicar aparece', async () => {
+    // 1ª lista: 2 cores com uma imagem em andamento (o polling relê em 5 s); 2ª: produto único com aprovada.
+    api.listarImagens
+      .mockResolvedValueOnce(ok(lista([imagem({ status: 'pendente' })])))
+      .mockResolvedValue(ok(lista([aprovada({ cor: COR_PRODUTO_UNICO })], { cores: [COR_PRODUTO_UNICO] })));
+    abrir();
+    await screen.findByRole('combobox', { name: 'Cor das imagens' });
+    const user = userEvent.setup();
+    await escolherNoSelect(user, 'Cor das imagens', 'Todas as cores');
+    expect(await screen.findByRole('heading', { name: 'Colocar no anúncio' }, { timeout: 9000 })).toBeInTheDocument();
+  }, 15000);
+
   it('cor real "Único" é cor normal: seletor presente e sem "Produto único"', async () => {
     api.listarImagens.mockResolvedValue(ok(lista([], { cores: ['Único'] })));
     abrir();
