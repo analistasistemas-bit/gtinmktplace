@@ -594,59 +594,178 @@ Plano: `docs/superpowers/plans/2026-11-26-agentes-v2-passo-1.md` (6 tarefas, sub
 
 ## Emenda 7 — v2, passo 2: "meu dia", vendas e permissão `vendas` (PROPOSTA, 2026-11-29)
 
-**Status:** proposta, **aguardando aprovação do Diego**. Sem código, sem migration, sem chamada ao Mercado Livre. Origem: ideia 1 de `docs/superpowers/specs/2026-11-25-api-agentes-v2-solicitacoes-ideias.md` ("Tenho 5 minutos. O que merece minha atenção hoje?") e decisão 1 da Emenda 6 (faturamento e lucro só em chave marcada).
+**Status:** proposta, **aguardando aprovação do Diego**. Sem código, sem migration e sem chamada ao Mercado Livre.
 
-### Reaproveitamento (ladder: o cálculo já existe)
+**Origem:**
+- ideia 1 de `docs/superpowers/specs/2026-11-25-api-agentes-v2-solicitacoes-ideias.md` ("Tenho 5 minutos. O que merece minha atenção hoje?");
+- decisão 1 da Emenda 6: faturamento e lucro só em chave marcada.
 
-O resumo diário do Telegram (ADR-0190) já calcula, só a partir do banco e sem chamada ao Mercado Livre, tudo o que o "meu dia" precisa: `montarDadosResumo` (`_shared/notificacoes/gerencial/resumo-io.ts`) devolve vendas de ontem e do mês, lucro com cobertura, os mais lucrativos, atenção (venda com prejuízo, abaixo do mínimo, sem custo), estoque acabando nos campeões, devoluções com prazo, promoções com prejuízo ou prazo e frete que subiu. O bot do Telegram responde `/hoje`, `/mes` e `/ontem` com `consultarHoje`, `consultarMes` e `consultarOntem` (`consultas.ts`). Nenhuma fórmula nova: o lucro é o "Lucro (do pedido)" da tela, ao centavo (ADR-0190 D-2).
+### Reaproveitamento (o cálculo já existe)
+
+O resumo diário do Telegram (ADR-0190) calcula tudo só a partir do banco, sem chamada ao Mercado Livre. `montarDadosResumo` (`_shared/notificacoes/gerencial/resumo-io.ts`) traz:
+- vendas de ontem e do mês fechado em ontem, com lucro e cobertura;
+- os mais lucrativos;
+- atenção: venda com prejuízo, abaixo do mínimo, sem custo;
+- estoque acabando nos campeões;
+- devoluções com valor estornado e prazo;
+- promoções com prejuízo ou prazo;
+- frete que subiu.
+
+O bot responde `/hoje`, `/mes` e `/ontem` com `consultarHoje`, `consultarMes` e `consultarOntem` (`consultas.ts`; `telegram-bot/handler.ts`). Nenhuma fórmula nova: o lucro é o "Lucro (do pedido)" da tela, ao centavo (ADR-0190 D-2). A única diferença registrada é a alíquota não confirmada: lucro `null` aqui, imposto 0 na tela.
 
 ### Ferramentas novas (somente leitura, permissão `vendas`)
 
-1. **`publiai_meu_dia`** (sem argumentos): o resumo do dia anterior fechado (fuso de São Paulo), igual ao do Telegram, mais `prioridades`: até 3 itens escolhidos **no servidor**, numa ordem fixa, cada um com `tipo`, `motivo` (frase curta) e os números de origem. Ordem proposta (a primeira que tiver item entra primeiro):
-   1. venda de ontem com prejuízo;
-   2. campeão de lucro com estoque zerado ou acabando em menos de 7 dias;
-   3. promoção ativa com prejuízo ou com prazo de adesão perto;
-   4. devolução com prazo perto;
-   5. venda abaixo do preço mínimo;
-   6. frete que subiu;
-   7. vendas sem custo cadastrado (lucro parcial).
-   Sem item em nenhuma: `prioridades: []`. O agente não escolhe nem reordena.
-2. **`publiai_vendas`** (`periodo`: `hoje` ou `mes`): faturamento, pedidos, ticket e lucro do dia até agora ou do mês corrente, com o mês anterior para comparação, iguais ao `/hoje` e ao `/mes` do Telegram.
+**1. `publiai_meu_dia`** (sem argumentos): o dia anterior fechado (fuso de São Paulo).
 
-Contrato comum: `periodo` (início e fim em ISO), `fuso`, `apurado_em`; lucro `null` quando a alíquota da loja não está confirmada (ADR-0055) e cobertura (quantos itens ficaram sem lucro e por quê: `sem_custo`, `frete_nao_lido`, `aliquota_nao_confirmada`). Nomes de produto saem como dado (aviso de dado não confiável). **Nunca** dado de comprador, endereço, número de pedido ou de devolução: só contagens e nomes de produto.
+- **Números do dia:** os KPIs de ontem e do mês fechado em ontem, como no resumo das 8h.
+- **`atencao`:** uma lista de **cartões, um por seção**, sempre na mesma ordem e sem corte em 3.
+  - **Cada cartão traz:**
+    - `secao`;
+    - `quantidade`;
+    - até 3 nomes de produto, no mesmo limite do Telegram (`mensagens.ts`, `MAX_LINHAS`);
+    - o valor em reais, quando houver;
+    - `estado`: `ok`, `vazio` ou `indisponivel`.
+
+    `indisponivel` vale quando a leitura daquela seção falhou ou o volume estourou. Nunca vira "nada a fazer".
+  - **Ordem dos cartões:**
+    1. devolução com prazo, separando vencida de "nas próximas 48 h" (hoje o dado mistura as duas: separar na leitura);
+    2. campeão de lucro com estoque zerado ou acabando em menos de 7 dias;
+    3. venda de ontem com prejuízo;
+    4. promoção ativa com prejuízo;
+    5. promoção com prazo de adesão perto (oportunidade, separada do prejuízo);
+    6. venda abaixo do preço mínimo;
+    7. frete que subiu;
+    8. vendas sem custo cadastrado.
+  - O agente apresenta só os cartões com itens, na ordem recebida, e não cria seção. Lista sem item = nada detectado **nas seções apuradas**.
+- **Diferença deliberada para o Telegram:** promoção e prazo são lidos na hora da chamada. Às 18h, a resposta não é a mensagem das 8h. Os números de venda do dia fechado são os mesmos.
+
+**2. `publiai_vendas`** (`periodo`: `hoje` ou `mes`), com os mesmos números do `/hoje` e do `/mes`:
+
+- **`hoje`:**
+  - faturamento, pedidos, ticket e lucro do dia até agora;
+  - comparado com ontem até a mesma hora (`janelaOntemAteAgora`).
+- **`mes`:**
+  - o mês corrente até agora;
+  - comparado com o mês anterior até o dia equivalente, sem lucro do mês anterior (o cálculo atual não o faz).
+
+**Contrato comum:**
+
+- **Datas:** `periodo` (início e fim em ISO), `fuso` e `apurado_em`.
+- **Lucro:** `null` com a alíquota não confirmada (ADR-0055).
+- **`cobertura`:** exatamente o `LucroPeriodo` de hoje.
+  - Traz valores em reais por motivo (sem custo, sem imposto), pedidos com frete não lido e o aviso de custo estimado.
+  - Não traz "quantos itens por motivo", que não existe no cálculo.
+- **`volume_alto`:** estado próprio, equivalente ao `TEXTO_VOLUME` do bot. Hoje o `catch` do MCP o transformaria em `indisponivel`.
+- **Saída por lista explícita de campos (allowlist):** valores, contagens, nomes de produto (cortados a 80 caracteres) e SKU do estoque.
+  - Nunca entram `orderId`, `packChave`, linha de devolução, comprador, endereço ou número de pedido.
+  - A lista vale também para o que vai ao cache.
+  - O aviso de dado não confiável continua; ele não garante que o texto do produto não traga dado pessoal.
+- **Auditoria:** `alvo` = `ontem:<AAAA-MM-DD>`, `hoje` ou `mes`. Nunca título nem SKU.
+- **Sem token de ML:** essas ferramentas não passam por `depsMargens` (que abre token do Mercado Livre). A edge passa só o `orgId` da autenticação, nunca vindo de argumento.
+  - Chamar `processarJobResumo` sem `orgId` enfileira o resumo de todas as lojas, então ele não é usado.
+  - O código chama `montarDadosResumo`, `consultarHoje` e `consultarMes` diretamente.
 
 ### Permissão `vendas`
 
-- Terceiro valor de `permissoes`: a migration troca o check para `permissoes <@ '{margens,catalogo,vendas}'`. O **default continua `{margens,catalogo}`**: nenhuma chave existente ganha `vendas` sem o administrador marcar.
-- Na tela, terceira caixa "Vendas e lucro (faturamento, lucro e o resumo do dia)", **desmarcada por padrão** na criação.
-- Mesmo mapa e mesma ordem da Emenda 6 (existe → permissão → argumentos); sem `vendas` → `sem_permissao`.
-- Equivale à regra do Telegram (ADR-0190): lá, faturamento e lucro só vão a administrador em chat privado; aqui, só a chave que um administrador marcou.
+- **Duas listas no código:** separar `PERMISSOES_ACEITAS` (`margens`, `catalogo`, `vendas`) de `PERMISSOES_PADRAO` (`margens`, `catalogo`).
+  - Hoje `validarNova` usa a lista inteira quando o campo vem omitido (`conexoes.ts:26`). Só acrescentar `vendas` a ela daria a permissão às chaves novas criadas por cliente antigo, mesmo com a caixa desmarcada.
+  - Omitir `permissoes` = só `margens` e `catalogo`, no banco, na edge e na tela.
+- **Migration:**
+  - um único `alter table`, com `drop constraint` e `add constraint`, check `permissoes <@ '{margens,catalogo,vendas}' and cardinality(permissoes) >= 1`;
+  - default intocado (`{margens,catalogo}`) e **nenhum `update`**;
+  - o padrão `exception when duplicate_object` da migration anterior não troca um check que já existe, por isso não é reaproveitado.
+- **Tela:** terceira caixa "Vendas e lucro (faturamento, lucro e o resumo do dia)", desmarcada na criação. Ausente no JSON = desmarcada.
+- **Ordem de deploy:** a mesma da Emenda 6 (migration → `agentes` → `agente-conexoes` → merge).
+  - No rollback, uma edge antiga lê uma lista com `vendas` como inválida e tranca a chave (só `publiai_loja`). Ela fecha, não abre.
+- **Delegação revalidada:**
+  - O Telegram confere, a cada comando, administrador ativo e chat privado (ADR-0190).
+  - A chave confere o administrador só na emissão.
+  - Para as ferramentas `vendas`, a edge passa a conferir a cada chamada que quem criou a chave **continua administrador ativo da loja**. Se não, responde `sem_permissao`.
+  - Custo: uma leitura a mais por chamada.
+- **Isolamento na RPC de custo:**
+  - `platform_org_cost_catalog` filtra `variacoes.org_id`, mas junta `familias` só pelo id.
+  - Medido em 2026-11-29 (SQL só leitura): 0 de 15.622 variações apontam para família de outra loja.
+  - O banco não impede isso. A migration acrescenta `f.org_id = p_org` ao join, sem mudar nenhum resultado atual.
 
 ### Custo e carga
 
-**Medido (2026-11-29, log do gateway, últimas 24 h):** a função `resumo-diario` rodou 6 vezes (o disparo agendado e um resumo por loja, este já com o envio ao Telegram): mediana 7,4 s, máximo 10,3 s. O `telegram-bot` respondeu 288 pedidos (comandos e outras mensagens misturados): mediana 2,6 s, máximo 8,7 s.
+**Medido (2026-11-29, log do gateway, últimas 24 h):**
+- `resumo-diario`: 6 execuções (o disparo agendado e um resumo por loja, este já com o envio ao Telegram), mediana 7,4 s, máximo 10,3 s;
+- `telegram-bot`: 288 pedidos (comandos e outras mensagens misturados), mediana 2,6 s, máximo 8,7 s.
 
-**Inferência:** um "meu dia" leva alguns segundos de banco por chamada (lê 30 dias de vendas para o estoque acabando). Repetido por um agente, pesa no banco compartilhado por todas as lojas (mesmo risco da Emenda 3). Proposta: **cache de 10 minutos por loja e por ferramenta/período** no Redis, com `apurado_em` na resposta; Redis fora → calcula sem cache (é leitura). O limite de 60 chamadas por minuto por conexão continua valendo.
+**Inferência:**
+- "meu dia" lê o dia fechado mais 30 dias de vendas;
+- `mes` lê o mês inteiro de itens;
+- `kpisPeriodo` dispara 4 RPCs por chamada, embora cada resposta use 2: cortar as que não servem.
 
-**Não medido:** o tempo só do cálculo, sem o envio ao Telegram, por loja; o tempo na Avil (maior volume de vendas).
+O limite de 60 por minuto é **por conexão**: cinco chaves da mesma loja somam 300. Ele não protege o banco compartilhado (mesmo risco da Emenda 3).
+
+**Proposta:**
+- **Cache:** 10 minutos no Redis, com chave `org + ferramenta + janela canônica` (dia de São Paulo, para "ontem" virar à meia-noite). A permissão é conferida antes de qualquer acerto de cache.
+- **Uma execução por vez** por chave de cache: a segunda chamada espera o resultado da primeira.
+- **Teto diário de recálculos caros por loja**, separado das 60 por minuto, que fecha quando o Redis falha. Valor a definir pelo Diego depois da medição.
+
+**Medir antes de prometer** (com OK, só leitura de banco, sem token de ML):
+- p50 e p95 só do cálculo de `montarDadosResumo` e de `consultarMes`, a frio e com cache;
+- linhas lidas;
+- se `VolumeAcimaDoLimite` dispara na loja de maior volume de vendas;
+- o tempo no horário do resumo das 8h.
+
+O tempo do gateway acima inclui o envio ao Telegram.
 
 ### Instruções do `initialize` (a acrescentar)
 
-- "O que merece minha atenção hoje" / "como foi ontem": `publiai_meu_dia`; apresente as `prioridades` na ordem recebida, com o motivo, sem inventar outras.
-- "Como estão as vendas hoje / no mês": `publiai_vendas`.
-- Lucro `null` ou cobertura parcial: diga quantos itens ficaram sem lucro e por quê; nunca estime.
+- **"O que merece minha atenção hoje" ou "como foi ontem":** `publiai_meu_dia`. Mostre só os cartões com itens, na ordem recebida, sem criar seção. Cartão `indisponivel`: diga que aquela parte não pôde ser lida.
+- **"Como estão as vendas hoje / no mês":** `publiai_vendas`. Diga com o que está comparando (ontem até a mesma hora; mês anterior até o dia equivalente).
+- **Lucro:**
+  - `null`: diga que falta confirmar a alíquota.
+  - `cobertura` com valores: diga quanto ficou de fora e por quê, nunca estime.
 
 ### Fora deste passo
 
-Pedido de preço (passo 4), Ads (passo 3), reposição e promoções (passo 5). A API de escrita de estoque pedida por um cliente em 29/11 é tarefa separada, fora da v2.
+- Pedido de preço (passo 4), Ads (passo 3), reposição e promoções (passo 5).
+- A API de escrita de estoque pedida por um cliente em 29/11 é tarefa separada, fora da v2.
+
+### Revisões da proposta (2026-11-29)
+
+Pacote sanitizado (lojas anonimizadas, sem `.env`); um revisor sem ver o outro.
+
+- **Codex gpt-6.2-sol high: REVISAR.** 2 bloqueadores, ambos aplicados acima:
+  - `PERMISSOES_PADRAO` separado das aceitas;
+  - isolamento e saída por lista explícita, com o join da RPC de custo.
+
+  Também aplicados:
+  - paridade explicada por período;
+  - cobertura em reais, não em itens;
+  - devolução vencida separada da próxima;
+  - promoção no prejuízo separada da oportunidade;
+  - seção indisponível explícita;
+  - uma execução por vez e teto por loja;
+  - cortar as RPCs de KPI que não servem;
+  - revalidar o administrador a cada chamada.
+- **Grok 4.7 xhigh: APROVAR COM AJUSTES.** 2 bloqueadores, ambos aplicados acima:
+  - migration com `drop` e `add` do check, sem `update`;
+  - o cache não é o limite do banco.
+
+  Também aplicados:
+  - fila de 3 trocada por cartões por seção;
+  - comparação do `/hoje` corrigida;
+  - estado `volume_alto`;
+  - auditoria por período;
+  - sem `depsMargens`;
+  - listas no teto de 3 nomes.
+
+  Conferido no código: `exigirModulo` fecha em `false` quando a leitura falha (`_shared/produto/modulo.ts`). A dúvida dele não procede.
+- Os ajustes não passaram por nova rodada.
 
 ### Pedido de OK
 
-1. Aprovar esta emenda ou ajustar. Decisões que recomendo:
-   - (a) duas ferramentas (`publiai_meu_dia` e `publiai_vendas`), as duas com a permissão `vendas`;
-   - (b) `vendas` desmarcada por padrão, inclusive nas chaves existentes;
-   - (c) prioridades escolhidas no servidor, na ordem acima;
-   - (d) cache de 10 minutos.
-2. Revisão externa da proposta antes do código (como na Emenda 6), se quiser.
+1. **Aprovar esta emenda ou ajustar.** Decisões que recomendo:
+   - (a) duas ferramentas com a permissão `vendas`;
+   - (b) `vendas` desmarcada por padrão e nunca dada por omissão;
+   - (c) cartões por seção, em vez de 3 prioridades;
+   - (d) administrador revalidado a cada chamada;
+   - (e) cache, uma execução por vez e teto diário por loja.
+2. **OK para medir o tempo do cálculo na loja de maior volume.** É só leitura de banco, por script local com a conexão de serviço e sem token do Mercado Livre. Rodo cada consulta 3 vezes e guardo só tempo e quantidade de linhas, nunca o conteúdo.
 
-Classificação: **crítica** (dado financeiro, permissão nova e migration). Depois da aprovação: plano curto, TDD, revisão independente do código (Codex Sol high) antes do merge.
+**Classificação: crítica** (dado financeiro, permissão nova e migration). Depois da aprovação: plano curto, TDD, revisão independente do código (Codex Sol high) antes do merge.
