@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { BLOCO_TECNICO } from '../regras'
+import { COR_PRODUTO_UNICO } from '../anuncio'
 import { ehPlano, montarPromptImagem, validarPlano, type ImagemPlano, type Plano } from '../plano'
 
 const DADOS = JSON.stringify({
@@ -214,5 +215,38 @@ describe('montarPromptImagem', () => {
     expect(s).toContain('RÓTULO')
     expect(s).not.toContain('{{COR}}')
     expect(s.endsWith(BLOCO_TECNICO)).toBe(true)
+  })
+})
+
+describe('produto sem cor no plano', () => {
+  it('validarPlano com cores [] aceita texto "USO ÚNICO"', () => {
+    const p = fx()
+    p.imagens[1] = img(2, 'Em uso', ['USO ÚNICO', 'Fio de algodão mercerizado'])
+    const r = validarPlano(p, { ...CTX, cores: [] })
+    expect(erros(r)).toEqual([])
+    expect('plano' in r).toBe(true)
+  })
+
+  const comPrompt = (prompt: string): Plano => {
+    const p = fx()
+    p.imagens[0] = { ...p.imagens[0], prompt }
+    return p
+  }
+  it.each([
+    ['Frasco {{COR}} sobre mesa', 'Frasco sobre mesa'],
+    ['produto na cor {{COR}}', 'produto na cor original da foto de referência'],
+  ])('sentinela em "%s"', (prompt, esperado) => {
+    const s = montarPromptImagem(comPrompt(prompt), 1, COR_PRODUTO_UNICO)
+    expect(s).toContain(esperado)
+    expect(s).not.toContain('produto único')
+    expect(s).not.toContain('cor na cor')
+    expect(s.endsWith(BLOCO_TECNICO)).toBe(true)
+  })
+  it('cor real segue literal (Azul e Único)', () => {
+    for (const cor of ['Azul', 'Único']) {
+      const s = montarPromptImagem(comPrompt('Frasco {{COR}} sobre mesa'), 1, cor)
+      expect(s).toContain(`Frasco ${cor} sobre mesa`)
+      expect(s.endsWith(BLOCO_TECNICO)).toBe(true)
+    }
   })
 })

@@ -2,6 +2,7 @@
 // Roda igual na edge (Deno) e no vitest.
 import { BLOCO_TECNICO, termosProibidos } from './regras.ts'
 import { NUM, numero } from './fatos.ts'
+import { COR_PRODUTO_UNICO } from './anuncio.ts'
 
 export interface CorPaleta { nome: string; hex: string }
 export interface ImagemPlano { posicao: 1 | 2 | 3 | 4 | 5 | 6 | 7; funcao: string; textos: string[]; prompt: string; indisponivel?: string }
@@ -109,7 +110,11 @@ export function validarPlano(
 export function montarPromptImagem(plano: Plano, posicao: number, cor: string): string {
   const i = plano.imagens.find((x) => x.posicao === posicao)
   if (!i) throw new Error(`posicao_inexistente:${posicao}`)
-  const partes = [i.prompt.replaceAll('{{COR}}', cor), FIDELIDADE]
+  // Produto sem cor: a sentinela não vai ao texto; "na cor {{COR}}" vira a cor da foto de referência.
+  const prompt = cor === COR_PRODUTO_UNICO
+    ? i.prompt.replaceAll('na cor {{COR}}', 'na cor original da foto de referência').replaceAll(' {{COR}}', '').replaceAll('{{COR}}', '')
+    : i.prompt.replaceAll('{{COR}}', cor)
+  const partes = [prompt, FIDELIDADE]
   if (i.textos.length > 0) partes.push(estilo(plano.paleta.cor1, plano.paleta.cor2))
   partes.push(BLOCO_TECNICO)
   return partes.join('\n\n')

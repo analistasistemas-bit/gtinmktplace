@@ -4,6 +4,7 @@ import { filtrarFicha, garantirPlano, type AtributoML } from '../plano-vigente.t
 import { hashDados, type DadosPlanejador } from '../planejador.ts'
 import type { Plano } from '../plano.ts'
 import type { AnuncioGaleria } from '../anuncio.ts'
+import { COR_PRODUTO_UNICO } from '../anuncio.ts'
 
 vi.mock('../../ai/client.ts', () => ({ openrouterClient: () => { throw new Error('nunca chama IA real') } }))
 
@@ -296,5 +297,39 @@ describe('garantirPlano', () => {
     expect(await garantir()).toEqual(r1) // mesmo hash → reaproveita
     expect(planejar).toHaveBeenCalledTimes(1)
     expect(Object.keys(filtrarFicha([...FICHA].reverse(), []))).toEqual(['Marca', 'Material'])
+  })
+})
+
+describe('garantirPlano — produto sem cor', () => {
+  const semCor = (): AnuncioGaleria => {
+    const a = anuncio()
+    a.skus = ['100U']; a.itemPorSku = { '100U': 'MLB1' }
+    a.porSku = { '100U': { codigo: '100U', cor: null, imagem_path: null, familia_id: 'famB', publicado_em: '2026-11-05T10:00:00Z' } }
+    return a
+  }
+
+  it('planejador recebe cores [], 1 unidade e ficha com "Único" preservado', async () => {
+    ficha = [...FICHA, { id: 'USAGE', name: 'Tipo de uso', value_name: 'Único' }]
+    await garantir({ a: semCor() })
+    const q = planejar.mock.calls[0][0] as { dados: DadosPlanejador; cores: string[] }
+    expect(q.cores).toEqual([])
+    expect(q.dados.conteudo_da_embalagem).toBe('1 unidade')
+    expect(q.dados.total_de_cores).toBe(1)
+    expect(q.dados.ficha_do_anuncio['Tipo de uso']).toBe('Único')
+    expect(JSON.stringify(q)).not.toContain(COR_PRODUTO_UNICO)
+  })
+
+  it('com cor Azul: dados idênticos à regra antiga e mesmo hashDados', async () => {
+    const a = anuncio()
+    a.porSku = { '100A': a.porSku['100A'] }; a.skus = ['100A']
+    await garantir({ a })
+    const q = planejar.mock.calls[0][0] as { dados: DadosPlanejador; cores: string[] }
+    const antigo: DadosPlanejador = {
+      nome: 'Fio Amigurumi', descricao_fornecedor: 'Fio 100% algodão, 254 m', marca: 'Círculo',
+      ficha_do_anuncio: filtrarFicha(FICHA, ['Azul Und 3528']), total_de_cores: 1, conteudo_da_embalagem: '1 unidade na cor escolhida',
+    }
+    expect(q.dados).toEqual(antigo)
+    expect(hashDados(q.dados)).toBe(hashDados(antigo))
+    expect(q.cores).toEqual(['Azul Und 3528'])
   })
 })

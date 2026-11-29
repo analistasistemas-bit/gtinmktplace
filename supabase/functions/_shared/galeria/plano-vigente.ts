@@ -3,7 +3,7 @@
 // seguem sem migration). Chamada só depois de elegibilidade, preço e referências: nenhuma recusa anterior paga IA.
 // `admin` entra por parâmetro (só tipo importado) para os testes não carregarem `supabase.ts`.
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
-import { coresDoAnuncio, type AnuncioGaleria } from './anuncio.ts';
+import { coresDoAnuncio, ehProdutoSemCor, type AnuncioGaleria } from './anuncio.ts';
 import { gerarPlanoIA, hashDados, type DadosPlanejador } from './planejador.ts';
 import { ehPlano, type Plano } from './plano.ts';
 import { ehModa } from './regras.ts';
@@ -45,6 +45,9 @@ export async function garantirPlano(admin: SupabaseClient, p: {
   };
 
   const cores = coresDoAnuncio(a);
+  const semCor = ehProdutoSemCor(a);
+  // Produto sem cor: a sentinela nunca chega ao planejador nem filtra a ficha (ex.: "Tipo de uso: Único" fica).
+  const coresReais = semCor ? [] : cores;
   // As duas leituras no ML em paralelo: a edge tem 150 s e o planejador pode levar 90.
   const [atributos, path] = await Promise.all([
     p.lerFichaML(),
@@ -53,7 +56,8 @@ export async function garantirPlano(admin: SupabaseClient, p: {
   if (!atributos) return { erro: 'ml_indisponivel' };
   const dados: DadosPlanejador = {
     nome: a.vigente.nome_pai ?? '', descricao_fornecedor: a.vigente.descricao_pai ?? null, marca: a.vigente.marca ?? null,
-    ficha_do_anuncio: filtrarFicha(atributos, cores), total_de_cores: cores.length, conteudo_da_embalagem: '1 unidade na cor escolhida',
+    ficha_do_anuncio: filtrarFicha(atributos, coresReais), total_de_cores: cores.length,
+    conteudo_da_embalagem: semCor ? '1 unidade' : '1 unidade na cor escolhida',
   };
   const dadosHash = hashDados(dados);
   if (!path) return { erro: 'categoria_indisponivel' };
@@ -87,7 +91,7 @@ export async function garantirPlano(admin: SupabaseClient, p: {
     }
   }
 
-  const r = await (p.planejar ?? gerarPlanoIA)({ modelo: p.modelo, dados, refUrl: p.refUrl, moda, cores });
+  const r = await (p.planejar ?? gerarPlanoIA)({ modelo: p.modelo, dados, refUrl: p.refUrl, moda, cores: coresReais });
   if ('erro' in r) {
     console.error('[galeria] plano', r.erro, r.erros ?? []);
     return { erro: r.erro };

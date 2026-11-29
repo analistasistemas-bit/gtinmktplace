@@ -8,7 +8,7 @@ import { validarPlano, type Plano } from './plano.ts'
 export interface DadosPlanejador {
   nome: string; descricao_fornecedor: string | null; marca: string | null
   ficha_do_anuncio: Record<string, string>
-  total_de_cores: number; conteudo_da_embalagem: '1 unidade na cor escolhida'
+  total_de_cores: number; conteudo_da_embalagem: '1 unidade na cor escolhida' | '1 unidade'
 }
 
 export const TIMEOUT_PLANO_MS = [60_000, 30_000] as const // medido 12/11: 34 s na 1ª chamada; a edge galeria-gerar tem de caber em 150 s

@@ -237,3 +237,22 @@ describe('fotosDaCorNoItem', () => {
     expect(fotosDaCorNoItem(legacy(), [{ sku: '100R', variationId: 99 }])).toBeNull()
   })
 })
+
+describe('planejarFotosItem — produto sem cor (alvo do SKU local, cor null)', () => {
+  it('item plano (variation_id = sentinela -> null): corpo só { pictures }', () => {
+    const a = plano(['F1', 'F2'], { sku: '00132446' })
+    const r = planejarFotosItem(ida(a, { variacoesAlvo: [{ sku: '00132446', variationId: null }] }))
+    expect(r.ok && Object.keys(r.corpo)).toEqual([...CORPO_MINIMO.plano])
+    expect(r.ok && r.corpo.pictures.map((p) => p.id)).toEqual(expect.arrayContaining(['N1', 'N7']))
+  })
+
+  it('1 variação "Único" com seller_custom_field = SKU: variations só com a única variação e picture_ids, sem atributo', () => {
+    const a = legacy({ pictures: ['U1', 'U2'], variacoes: [{ id: 77, sku: '00132446', pictureIds: ['U1', 'U2'] }] })
+    const r = planejarFotosItem(ida(a, { variacoesAlvo: [{ sku: '00132446', variationId: 77 }] }))
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.corpo.variations).toEqual([{ id: 77, picture_ids: ['N1', 'N2', 'N3', 'N4', 'N5', 'N6', 'N7'] }])
+    expect(JSON.stringify(r.corpo)).not.toMatch(/attribute_combinations|COLOR/)
+    SEM_ESCRITA_PROIBIDA(r.corpo)
+  })
+})
