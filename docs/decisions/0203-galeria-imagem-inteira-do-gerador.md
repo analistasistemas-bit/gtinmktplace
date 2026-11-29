@@ -43,3 +43,17 @@ Medição de 12/11/2026 (Fita Velcro Búfalo e Fio Amigurumi Círculo, Nano Bana
 - O custo por imagem sobe de cerca de US$ 0,04 para US$ 0,06 (2K), mais a regeração automática. O preço por imagem cobrado do cliente é decisão comercial separada.
 - O risco de texto errado passa a ser tratado por conferência automática mais aprovação humana, e não por construção.
 - Letra miúda do rótulo pode sair embaralhada; o operador decide na aprovação.
+
+## Emenda — produto sem cor (28/11/2026)
+
+Desde o ADR-0198, produto simples sem cor é gravado com `variacoes.cor = null`. A galeria agrupava tudo por cor e descartava a cor vazia. O anúncio ficava sem nenhuma cor e o botão "Gerar todas" ficava desabilitado, como aconteceu no MLB8070532208.
+
+1. **Chave interna `(produto único)`.** Quando todos os SKUs vivos do anúncio têm variação conhecida e nenhum tem cor, a galeria usa a chave `(produto único)` (`COR_PRODUTO_UNICO`, em `_shared/galeria/anuncio.ts` e `src/lib/galeria/api.ts`). Ela segue o mesmo padrão de `(sem cor identificada)` e nunca é uma cor cadastrada. As tabelas gravam esse texto em `cor`, e o slug no Storage é `produto-unico`. Não há migration.
+2. **Anúncio com cor não muda.** Basta uma cor cadastrada para o comportamento ser o de antes: as mesmas cores, os mesmos `dados_hash` e `fatos_hash`, e o mesmo plano aprovado. SKUs sem cor num anúncio misto continuam fora da galeria. Uma cor real chamada "Único" continua sendo uma cor normal.
+3. **Planejador e prompt.** A chave não entra na trava "cor no texto" nem na filtragem da ficha, então "uso único" ou um atributo "Único" continuam válidos. A embalagem é descrita como `1 unidade`. No prompt da imagem, `na cor {{COR}}` vira `na cor original da foto de referência`, e as demais ocorrências de `{{COR}}` são removidas.
+4. **Tela.** Aparece "Produto único" no lugar do seletor de cor, na imagem ampliada, na prévia de aplicação e na lista de pendentes.
+5. **Item em migração de variações.** A `galeria-gerar` passa a recusar com `migracao_pendente` o item com a tag `variations_migration_pending`, antes do planejador e da reserva. É a mesma regra da `galeria-aplicar`, e evita cobrar imagem que não pode ser aplicada. A regra vale para qualquer anúncio.
+
+Risco residual aceito: alguém cadastrar à mão uma cor com o nome literal `(produto único)` e depois o anúncio ficar sem cor. Nesse caso a galeria reaproveitaria a referência dela. Isso exige duas ações improváveis, então não entra validação no cadastro.
+
+Plano revisado pelo Codex `gpt-6.2-sol` (3 rodadas) e pelo Grok 4.7 xhigh: `docs/superpowers/plans/2026-11-28-galeria-produto-sem-cor.md`.

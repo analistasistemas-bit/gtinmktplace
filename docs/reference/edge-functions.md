@@ -1579,7 +1579,8 @@ Lógica em `supabase/functions/_shared/galeria/`. Nenhuma edge desta família es
   unit_cents_exibido}`. Gates em ordem: módulo, anúncio, repetição, roteiro aprovado vigente, elegibilidade no ML (só GET),
   preço do mês, ciência/vistas por cor, lupa por (cor, missão), `galeria_reservar_pedido`. Missão com lupa travada
   (`MISSOES_LUPA_PENDENTE`) é recusada sem reservar nem chamar provedor. Depois da reserva publica 1 job por imagem
-  `gerador`.
+  `gerador`. Item com tag `variations_migration_pending` é recusado com 409 `migracao_pendente` antes do planejador e da
+  reserva (emenda de 28/11 ao ADR-0203). Produto sem cor chega com `cores: ['(produto único)']` (`COR_PRODUTO_UNICO`).
 - **galeria-imagens** *(`verify_jwt=true`)* — ações `listar` (imagens que ainda importam, URL assinada, preço congelado,
   caixas/hash da lupa; nunca cobra nem grava), `confirmar_exibicao` (`galeria_confirmar_exibicao`: **a cobrança é da
   exibição**, idempotente) e `reportar_invalida` (`falhou` sem cobrança).

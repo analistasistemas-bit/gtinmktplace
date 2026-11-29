@@ -1,5 +1,12 @@
 # PubliAI — Tasks
 
+## Galeria IA para produto sem cor (emenda ao ADR-0203) — 2026-11-28
+
+- [x] Diagnóstico: MLB8070532208 (Hairfly) com `cor = null` → `cores = []` → "Gerar todas" desabilitado.
+- [x] Plano revisado: Codex `gpt-6.2-sol` (3 rodadas) e Grok 4.7 xhigh.
+- [x] Código na branch `worktree-galeria-produto-sem-cor`: chave `(produto único)`, prompt/ficha/planejador, tela "Produto único", `galeria-gerar` recusa `migracao_pendente`. Sem migration.
+- [ ] Revisão final do código pelo Codex Sol, merge, deploy das importadoras e aceite real no MLB8070532208.
+
 ## Repor envio cancelado cuja etiqueta nunca foi impressa (emenda 8 ao ADR-0121) — 2026-11-24
 
 - [x] Código na branch `fix/repor-envio-nunca-impresso`: `_shared/estoque/nunca-saiu.ts` (prova pelo histórico do envio, baixas abertas do ledger, trava de saldo mexido, dedupe e fila que assume), ramo novo em `tratarPedidoCancelado`, estado misto e 3ª tentativa na fila do ADR-0211, claims com `repetir`. Sem migration.
