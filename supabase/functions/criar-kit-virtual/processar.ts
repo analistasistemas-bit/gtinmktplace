@@ -81,13 +81,12 @@ const assinatura = (comps: { userProductId: string; quantidade: number }[]) =>
   comps.map((c) => `${c.userProductId}x${c.quantidade}`).sort().join(',');
 
 /**
- * Kit vivo com a MESMA composição (produtos × quantidades, ordem não importa). Se a própria chave já está viva é
- * reenvio idempotente: nunca recusa (mesmo com um duplicado antigo de outra chave). Desconto, título e foto não entram — o ML trata a composição como o kit.
+ * Kit vivo com a MESMA composição (produtos × quantidades, ordem não importa), de outra chave. Roda depois da
+ * idempotência: o reenvio de um kit que já foi ao ML volta antes daqui. Desconto, título e foto não entram — o ML trata a composição como o kit.
  * ponytail: sem lock — duas criações simultâneas com chaves diferentes passam juntas; upgrade = coluna de
  * assinatura + unique parcial.
  */
 export function kitDuplicado(input: CriarKitVirtualInput, vivos: KitVivo[]): KitVivo | null {
-  if (vivos.some((k) => k.chaveCadastro === input.chaveCadastro)) return null;
   const alvo = assinatura(input.componentes);
   return vivos.find((k) => k.chaveCadastro !== input.chaveCadastro && assinatura(k.componentes) === alvo) ?? null;
 }
@@ -451,16 +450,6 @@ export async function criarKitVirtual(
   const invalido = validarKitVirtual(input);
   if (invalido) return { ok: false, motivo: invalido };
 
-  let duplicado: KitVivo | null;
-  try { duplicado = kitDuplicado(input, await deps.kitsVivos(input.componentes[0].userProductId)); }
-  catch (e) { return { ok: false, motivo: 'falha_leitura', mensagem: e instanceof Error ? e.message : String(e) }; }
-  if (duplicado) {
-    return {
-      ok: false, motivo: 'kit_duplicado',
-      mensagem: `Já existe um kit igual a este (${duplicado.mlItemId}). Encerre o atual antes de criar outro.`,
-    };
-  }
-
   const { admin, orgId } = deps;
 
   // A foto é assinada com a service role: path de outra org (vindo do cliente) vazaria a foto dela
@@ -538,6 +527,17 @@ export async function criarKitVirtual(
       mlPermalink: kit.ml_permalink,
       jaExistia: true,
     };
+  }
+
+  // ── 1a'. Kit duplicado (2026-11-29): depois da idempotência — reenvio de kit já no ML voltou acima ────────
+  let recusaDup: { motivo: MotivoCriarKitVirtual; mensagem: string } | null = null;
+  try {
+    const dup = kitDuplicado(input, await deps.kitsVivos(input.componentes[0].userProductId));
+    if (dup) recusaDup = { motivo: 'kit_duplicado', mensagem: `Já existe um kit igual a este (${dup.mlItemId}). Encerre o atual antes de criar outro.` };
+  } catch (e) { recusaDup = { motivo: 'falha_leitura', mensagem: e instanceof Error ? e.message : String(e) }; }
+  if (recusaDup) {
+    await marcarErro(deps, kit.id, recusaDup.mensagem);
+    return { ok: false, ...recusaDup, kitId: kit.id };
   }
 
   // ── 1a. Kit com variação (ADR-0200): mesmo ponto e mesma liberação de lease do fiscal ────────

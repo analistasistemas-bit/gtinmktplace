@@ -139,17 +139,13 @@ Deno.serve(async (req) => {
     criarKitML: (payload) => criarKitVirtualML(token, payload),
     garantirDescricao: (itemId, texto) => garantirDescricaoML(token, itemId, texto),
     capaIaGerada: (path) => capaIaGeradaNoBanco(admin, orgId, path),
-    // Só `publicado`: é o que Publicados mostra (e onde o "Encerrar kit" existe). Filtra pelo 1º componente
-    // para não depender do limite de linhas do PostgREST.
+    // Só `publicado`: é o que Publicados mostra (e onde o "Encerrar kit" existe). O join interno pelo 1º componente
+    // resolve no banco — poucas linhas, sem depender do limite de página do PostgREST.
     async kitsVivos(userProductId) {
-      const { data: ids, error: e1 } = await admin.from('kits_virtuais_componentes').select('kit_id')
-        .eq('org_id', orgId).eq('user_product_id', userProductId);
-      if (e1) throw new Error(`kits vivos: ${e1.message}`);
-      if (!ids?.length) return [];
       const { data, error } = await admin.from('kits_virtuais')
-        .select('chave_cadastro, ml_item_id, kits_virtuais_componentes(user_product_id, quantidade)')
+        .select('chave_cadastro, ml_item_id, kits_virtuais_componentes(user_product_id, quantidade), filtro:kits_virtuais_componentes!inner(user_product_id)')
         .eq('org_id', orgId).eq('status', 'publicado').not('ml_item_id', 'is', null)
-        .in('id', ids.map((r: { kit_id: string }) => r.kit_id));
+        .eq('filtro.user_product_id', userProductId);
       if (error) throw new Error(`kits vivos: ${error.message}`);
       type Linha = { chave_cadastro: string; ml_item_id: string; kits_virtuais_componentes: { user_product_id: string; quantidade: number }[] };
       return ((data ?? []) as Linha[]).map((k) => ({
