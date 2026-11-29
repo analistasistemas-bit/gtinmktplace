@@ -108,12 +108,22 @@ export async function carregarAnuncio(
   return { anuncioId, codigoPai: an.codigo_pai, skus, itemPorSku, vigente, porSku };
 }
 
+/** Chave da galeria para produto sem cor (todas as `variacoes.cor` vazias, ADR-0198). Nunca é gravada em `variacoes.cor`. */
+export const COR_PRODUTO_UNICO = '(produto único)';
+
+/** Todo SKU vivo tem dados e nenhum tem cor cadastrada. Um SKU sem dados em `porSku` desqualifica. */
+export function ehProdutoSemCor(a: AnuncioGaleria): boolean {
+  return a.skus.length > 0 && a.skus.every((s) => a.porSku[s] && (a.porSku[s].cor ?? '').trim() === '');
+}
+
 /** SKUs vivos da cor (comparação pelo nome cadastrado, sem espaços nas pontas). */
 export function skusDaCor(a: AnuncioGaleria, cor: string): string[] {
+  if (ehProdutoSemCor(a)) return cor.trim() === COR_PRODUTO_UNICO ? [...a.skus] : [];
   return a.skus.filter((s) => (a.porSku[s]?.cor ?? '').trim() === cor.trim());
 }
 
 /** Cores do anúncio (dos SKUs vivos com variação conhecida). */
 export function coresDoAnuncio(a: AnuncioGaleria): string[] {
+  if (ehProdutoSemCor(a)) return [COR_PRODUTO_UNICO];
   return [...new Set(a.skus.map((s) => (a.porSku[s]?.cor ?? '').trim()).filter((c) => c !== ''))];
 }

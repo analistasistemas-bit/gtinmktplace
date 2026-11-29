@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fakeAdmin } from './fake-admin'
+import { COR_PRODUTO_UNICO } from '../anuncio'
 import { alvosDaCor, lerElegibilidadeItemML, motivoElegibilidade, type ItemElegibilidade, type LeitorML } from '../alvos'
 
 type Linha = Record<string, unknown>
 
-const fam = (id: string, publicado_em: string, variacoes: Array<[string, string]>, extra: Linha = {}) => ({
+const fam = (id: string, publicado_em: string, variacoes: Array<[string, string | null]>, extra: Linha = {}) => ({
   id, org_id: 'org', codigo_pai: '100', publicado_em, variacoes: variacoes.map(([codigo, cor]) => ({ codigo, cor, imagem_path: null })), ...extra,
 })
 const legacy = (id: string, mlb: string | null, skus: string[], extra: Linha = {}) => ({
@@ -172,6 +173,15 @@ describe('alvosDaCor — Legacy (variações no item, partições)', () => {
     const db = { anuncios_externos: [legacy('an1', null, ['100R'])], anuncios_externos_itens: [],
       familias: [fam('famA', '2026-11-01T10:00:00Z', [['100R', 'Rosa']])] }
     expect(await alvosDaCor(fakeAdmin(db).admin as never, 'org', 'an1', 'Rosa', leitor({}))).toMatchObject({ erro: 'conjunto_incompleto' })
+  })
+
+  it('produto sem cor (Legacy plano): sentinela casa pelo SKU do item, com e sem variação', async () => {
+    const db = { anuncios_externos: [legacy('an1', 'MLB1', [])], anuncios_externos_itens: [],
+      familias: [fam('famA', '2026-11-01T10:00:00Z', [['00132446', null]])] }
+    const plano = await alvosDaCor(fakeAdmin(db).admin as never, 'org', 'an1', COR_PRODUTO_UNICO, leitor({ MLB1: itemVar('MLB1', [], { sku: '00132446' }) }))
+    expect(plano).toEqual({ alvos: [{ itemId: 'MLB1', variacoes: [{ sku: '00132446', variationId: null }] }] })
+    const comVar = await alvosDaCor(fakeAdmin(db).admin as never, 'org', 'an1', COR_PRODUTO_UNICO, leitor({ MLB1: itemVar('MLB1', [[123, '00132446']]) }))
+    expect(comVar).toEqual({ alvos: [{ itemId: 'MLB1', variacoes: [{ sku: '00132446', variationId: 123 }] }] })
   })
 
   it('anúncio de outra org ou de outro canal → sem_anuncio', async () => {
