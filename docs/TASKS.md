@@ -5,7 +5,9 @@
 - [x] Diagnóstico: MLB8070532208 (Hairfly) com `cor = null` → `cores = []` → "Gerar todas" desabilitado.
 - [x] Plano revisado: Codex `gpt-6.2-sol` (3 rodadas) e Grok 4.7 xhigh.
 - [x] Código na branch `worktree-galeria-produto-sem-cor`: chave `(produto único)`, prompt/ficha/planejador, tela "Produto único", `galeria-gerar` recusa `migracao_pendente`. Sem migration.
-- [ ] Revisão final do código pelo Codex Sol, merge, deploy das importadoras e aceite real no MLB8070532208.
+- [x] Revisão final: Codex `gpt-6.2-sol` REVISE → 3 ajustes corrigidos → re-revisão APPROVED. Risco residual aceito: cor cadastrada com o literal `(produto único)`.
+- [x] No ar 28/11 23:46 BRT (main `081b0c42`): `galeria-worker` v17, `galeria-aprovar` v17, `galeria-aplicar` v21, `galeria-aplicar-worker` v10, `galeria-despachante` v10, `publicar-split-ml` v151, `remover-publicado` v100, `update-familia-ml` v180, `galeria-gerar` v18, `galeria-imagens` v6; front live no Render.
+- [ ] Aceite real no MLB8070532208: gerar 1 imagem, conferir rótulo, aprovar e aplicar pela prévia.
 
 ## Repor envio cancelado cuja etiqueta nunca foi impressa (emenda 8 ao ADR-0121) — 2026-11-24
 
