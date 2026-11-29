@@ -1087,9 +1087,13 @@ describe('kit duplicado', () => {
   });
 
   it('falha ao ler os kits vivos recusa (nunca presume que não há duplicado)', async () => {
+    const st = novoEstado();
+    const criarKitML = vi.fn();
     const r = await criarKitVirtual(
-      deps(novoEstado(), { kitsVivos: async () => { throw new Error('rede'); } }), inputPadrao(),
+      deps(st, { criarKitML, kitsVivos: async () => { throw new Error('rede'); } }), inputPadrao(),
     );
     expect(r).toMatchObject({ ok: false, motivo: 'falha_leitura' });
+    expect(st.ops).toEqual(['kits.insert', 'kits.update:erro']);
+    expect(criarKitML).not.toHaveBeenCalled();
   });
 });
