@@ -576,4 +576,18 @@ Plano: `docs/superpowers/plans/2026-11-26-agentes-v2-passo-1.md` (6 tarefas, sub
 - Catálogo sem filtro: resposta com `examinados: 50`, `sem_numero_por_motivo: {}`, `com_margem_ate_zero: 0`, `filtro: null` e margens iguais às da M1 (ex.: `MLB5419187671` 17,9964%).
 - O conector desta sessão guardou a lista de ferramentas antiga e mandou `abaixo_de_pct` como texto: a edge recusou com `argumento_invalido` e a auditoria gravou `erro` com alvo nulo, como especificado.
 
-**Falta (precisa de conversa nova no conector, que relê a lista):** 5 ferramentas em `tools/list`; `abaixo_de_pct: 18` até o cursor nulo; `sem_numero`; `publiai_comparar_precos` em `MLB5419187671` com `[55.7, 57.37, 61.17]`; chave só com `margens` recebendo `sem_permissao` no catálogo; tela de permissões aberta por um administrador.
+**Aceite completo (2026-11-29, Zaven, conduzido pelo Diego em conversas novas do claude.ai e do Claude Desktop; auditoria conferida por SQL só leitura):**
+
+- **Recorte:** "abaixo de 18%" leu o catálogo até o cursor nulo (5 páginas). Margens iguais às da M1: camisas 17,996%, calças skinny 17,993%, Jeans Escuro 16,17%, Sarja 12,63% a 14,05%.
+- **Sem número:** nenhum anúncio sem margem calculada e nenhum com margem ≤ 0.
+- **Erro de soma do agente:** o modelo somou as páginas como "197 examinados". O certo é 50 + 50 + 50 + 50 + 47 = 247, igual à contagem do banco. A API devolve as contagens por página. A soma entre páginas fica a cargo do agente e não é garantida.
+- **Permissões:** chave "Claude Desktop" alterada pela tela para só `margens`.
+  - Catálogo: `sem_permissao`, auditado às 18h12. O agente avisou e não tentou outra ferramenta.
+  - `publiai_margem_anuncio` de `MLB5419187671`: `ok`, 17,996%.
+  - A chave voltou para `{margens,catalogo}`.
+  - O cliente chamou o catálogo mesmo com a ferramenta fora de `tools/list`. Inferência: lista guardada pelo aplicativo. Foi recusado no servidor.
+- **Comparação:** `MLB5419187671` com 55,70, 57,37 e 61,17 deu 17,996%, 19,860% e 23,720%. São os mesmos números das simulações da M1. O agente escolheu 61,17 para 20%.
+  - Antes do `ok`, houve uma chamada `erro` sem alvo, pelo registro um argumento inválido, corrigida pelo próprio cliente na segunda tentativa.
+  - O argumento enviado não é guardado.
+
+**Não verificado:** criação de chave nova com uma permissão só (coberta por teste), outros clientes e outra loja.
