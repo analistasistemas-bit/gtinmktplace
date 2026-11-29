@@ -2,104 +2,136 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Liberar a Galeria IA para anúncios de produto sem cor (`variacoes.cor = null`, ADR-0198), hoje travados com "Gerar todas" desabilitado.
+**Goal:** Liberar a Galeria IA para anúncios de produto sem cor (todas as variações vivas com `cor = null`, ADR-0198). Hoje esses anúncios ficam travados com "Gerar todas" desabilitado.
 
-**Architecture:** O anúncio sem cor passa a ter uma cor fixa chamada `Único` dentro da galeria. A troca fica num único ponto (`_shared/galeria/anuncio.ts`). As tabelas da galeria gravam o texto `Único` (`cor text not null` continua valendo, sem migration). Dois ajustes evitam efeitos colaterais: o sentinela não entra na trava "cor no texto" do planejador e não vai literal para o prompt da imagem. Na tela, aparece "Produto único" no lugar do seletor de cor.
+**Architecture:** O anúncio em que **nenhum** SKU vivo tem cor passa a ter uma chave de cor fixa, `(produto único)`, dentro da galeria. A chave nunca é uma cor cadastrada, mesmo padrão de `(sem cor identificada)`, e a tela mostra "Produto único". Anúncio com pelo menos uma cor cadastrada não muda em nada: mesmas cores, mesmo hash, mesmo plano, mesmos alvos. A troca fica em `_shared/galeria/anuncio.ts`. As tabelas gravam o texto `(produto único)`; o slug no Storage fica `produto-unico` (`cor text not null` vale, sem migration). Dois cuidados: o sentinela não entra na trava "cor no texto" do planejador nem na filtragem da ficha, e não vai literal ao prompt da imagem. Na tela aparece "Produto único" no lugar do seletor de cor.
 
 **Tech Stack:** Deno Edge Functions (Supabase), React + TS, vitest.
 
-**Spec:** diagnóstico desta sessão (28/11): MLB8070532208 (Hairfly, SKU `00132446`, `cor = null`). `coresDoAnuncio` descarta cor vazia → `cores = []` → `nTodas = 0` → botão desabilitado (`src/components/galeria/painel-imagens.tsx:346`). Opção aprovada pelo Diego: sentinela `Único` (o rótulo que o ML já mostra nesses anúncios).
+**Spec:** diagnóstico de 28/11. MLB8070532208 (Hairfly, SKU `00132446`, `cor = null`): `coresDoAnuncio` descarta a cor vazia → `cores = []` → `nTodas = 0` → botão desabilitado (`src/components/galeria/painel-imagens.tsx:346`). Opção aprovada pelo Diego: sentinela (rótulo na tela "Produto único"). Revisão do plano feita pelo Codex `gpt-6.2-sol` (high) em 2 rodadas, as duas com veredito REVISE. Os achados estão incorporados, incluindo a troca de `Único` por `(produto único)`, que evita colisão com cor real.
 
-**Classificação (§0.1):** **Crítica.** Toca a cobrança por imagem (R$ 0,50) e a aplicação de fotos em anúncio real no ML.
+**Classificação (§0.1):** **Crítica.** Toca a cobrança por imagem e a aplicação de fotos em anúncio real no ML.
 - Implementação: subagente **Sonnet 5.5, effort medium**, uma task por vez.
-- Revisão crítica obrigatória: **Codex Sol** (maior `gpt-N.M-sol` em `codex debug models`), effort high, read-only, só com o diff e os arquivos relacionados, `< /dev/null`.
-- Validações determinísticas (`pnpm preflight`) antes da revisão.
+- Revisão crítica obrigatória do código: **Codex Sol mais recente** (`codex debug models`), effort high, read-only, `< /dev/null`.
+- `pnpm preflight` verde antes da revisão.
 
 ## Global Constraints
 
-- Constante única no backend: `export const COR_PRODUTO_UNICO = 'Único'` em `supabase/functions/_shared/galeria/anuncio.ts`. No front, a mesma string vem como constante em `src/lib/galeria/api.ts`. Não pode haver literal `'Único'` espalhado.
-- Sem migration e sem mudar o contrato das edges. `cores` continua `string[]` e só passa a conter `'Único'`.
-- Comparação de cor continua com `trim()` (igual a hoje).
-- Nunca editar anúncio publicado fora do fluxo do app. O aceite real é feito pelo Diego pela tela.
-- Mudança em `_shared/galeria/` → redeploy de todas as edges `galeria-*` + conferência da versão (o CI não deploya).
-- Textos de UI em pt-BR. Dropdown: só `Select` de `src/components/ui/select.tsx` (não muda aqui).
+- Constante única no backend: `export const COR_PRODUTO_UNICO = '(produto único)'` em `supabase/functions/_shared/galeria/anuncio.ts`. No front, a mesma string vem como constante em `src/lib/galeria/api.ts`. Não pode haver o literal espalhado; tudo compara com a constante.
+- **Sentinela só quando todos os SKUs vivos têm entrada em `porSku` e todos têm cor vazia/null.** Se houver qualquer cor cadastrada, o comportamento de hoje fica idêntico, inclusive ignorando SKUs sem cor. Isso elimina a troca de plano em anúncio misto. Uma cor real `Único` continua cor normal: vai literal ao prompt, aparece no seletor e usa referências próprias.
+- Para anúncio com cor, nada que entra em `dados_hash`, `fatos_hash` ou nas chaves de referência pode mudar. Os planos aprovados existentes continuam valendo.
+- Sem migration e sem mudar o contrato das edges (`cores: string[]`).
+- Nunca editar anúncio publicado fora do fluxo do app. O aceite real é do Diego pela tela, com prévia antes da escrita.
+- Mudança em `_shared/` → redeploy de **todos os importadores transitivos**, na ordem da Task 4.
 
 ## Review Focus
 
-1. **Família com SKUs com cor e um SKU sem cor** (legado misto): lista `['Azul', 'Único']`, e `skusDaCor('Único')` devolve só o SKU sem cor. Teste na Task 1.
-2. **Cor real gravada como `'Único'` e outro SKU com `null`**: os dois caem na mesma "cor" da galeria. Comportamento aceito, coberto pelo teste da Task 1.
-3. **Plano da IA com texto "uso único" / "frasco único"**: não pode ser recusado como `cor_no_texto`. Teste na Task 2.
-4. **Prompt da imagem**: nunca pode conter `Único` como cor. Teste na Task 2.
-5. **Anúncio com `cores = []` por outro motivo** (SKU sem variação publicada): a tela continua como hoje. Fora de escopo, sem teste novo.
+1. **Anúncio misto (`Azul` + SKU `null`)**: continua `['Azul']`, com `skusDaCor(a, COR_PRODUTO_UNICO) = []`. Teste na Task 1.
+2. **Cor real `'Único'`**: segue cor normal no anúncio, no prompt (`'Frasco Único'`) e na tela (seletor). Testes nas Tasks 1, 2 e 3.
+3. **Texto do plano com "USO ÚNICO" / "frasco único"** passa no validador real (`validarPlano`), sem `cor_no_texto`. Teste na Task 2.
+4. **Molde `na cor {{COR}}`** não vira "na cor na cor …" nem leva o sentinela ao prompt. Teste na Task 2.
+5. **Item com `variations_migration_pending`**: `galeria-gerar` recusa com `migracao_pendente` antes de reservar ou cobrar, igual à `galeria-aplicar`. Teste na Task 2c. O corpo do PUT do item plano (só `pictures`) é testado na Task 2b.
 
 ---
 
-### Task 1: Sentinela `Único` em `coresDoAnuncio` / `skusDaCor`
+### Task 1: Sentinela em `coresDoAnuncio` / `skusDaCor`
 
 **Files:**
 - Modify: `supabase/functions/_shared/galeria/anuncio.ts:110-119`
 - Create: `supabase/functions/_shared/galeria/__tests__/anuncio-sem-cor.test.ts`
+- Test: `supabase/functions/_shared/galeria/__tests__/alvos.test.ts` (um caso novo)
 
 **Interfaces:**
-- Produces: `COR_PRODUTO_UNICO: 'Único'`; `coresDoAnuncio(a: AnuncioGaleria): string[]` e `skusDaCor(a: AnuncioGaleria, cor: string): string[]`, ambas tratando cor `null`/vazia como `COR_PRODUTO_UNICO`. Helper interno `corDaGaleria(cor: string | null | undefined): string` (não exportado).
+- Produces: `COR_PRODUTO_UNICO = '(produto único)'`; `ehProdutoSemCor(a: AnuncioGaleria): boolean` (exportado: `a.skus.length > 0`, todo SKU vivo tem `porSku`, e todos têm `cor?.trim()` vazio); `coresDoAnuncio` → `[COR_PRODUTO_UNICO]` quando `ehProdutoSemCor`, senão o resultado de hoje; `skusDaCor(a, COR_PRODUTO_UNICO)` → todos os SKUs quando `ehProdutoSemCor`, senão o comportamento de hoje.
 
-- [ ] **Step 1: Escrever o teste que falha** (`anuncio-sem-cor.test.ts`, `AnuncioGaleria` montado à mão, sem admin):
-  - `coresDoAnuncio` de um anúncio com 1 SKU `cor: null` → `['Único']`
-  - mesmo anúncio: `skusDaCor(a, 'Único')` → `['00132446']`
-  - misto `{A: 'Azul', B: null, C: '  '}` → `coresDoAnuncio` = `['Azul', 'Único']`; `skusDaCor(a, 'Único')` = `['B', 'C']`; `skusDaCor(a, 'Azul')` = `['A']`
-  - SKU sem entrada em `porSku` continua fora de `coresDoAnuncio` (hoje `?? ''` faz ele sumir). Teste: `skus: ['X']`, `porSku: {}` → `[]`.
-- [ ] **Step 2:** `pnpm vitest run supabase/functions/_shared/galeria/__tests__/anuncio-sem-cor.test.ts` → FAIL (`[]` ≠ `['Único']`).
-- [ ] **Step 3: Implementar.** `corDaGaleria = (c) => c?.trim() || COR_PRODUTO_UNICO`. `coresDoAnuncio` filtra os SKUs com `a.porSku[s]` presente e mapeia por `corDaGaleria`. `skusDaCor` compara `corDaGaleria(a.porSku[s]?.cor) === cor.trim()`, só para SKU com `porSku`.
-- [ ] **Step 4:** mesmo comando → PASS. Depois `pnpm vitest run supabase/functions/_shared/galeria` → toda a suíte da galeria verde (nenhuma regressão em `referencias`, `alvos`, `vigencia`, `aplicar`).
+- [ ] **Step 1: Testes que falham** (`anuncio-sem-cor.test.ts`, `AnuncioGaleria` montado à mão):
+  - 1 SKU `cor: null` → `coresDoAnuncio` = `['(produto único)']`, `skusDaCor(a, COR_PRODUTO_UNICO)` = `['00132446']`
+  - SKUs `{B: null, C: '  '}` → `['(produto único)']`, `skusDaCor` = `['B','C']`
+  - misto `{A:'Azul', B:null}` → `['Azul']`; `skusDaCor(a, COR_PRODUTO_UNICO)` = `[]`; `skusDaCor(a,'Azul')` = `['A']`
+  - cor real só `{A:'Único'}` → `['Único']`; `skusDaCor(a,'Único')` = `['A']`; `skusDaCor(a, COR_PRODUTO_UNICO)` = `[]`
+  - `skus:['X','Y'], porSku:{Y:{cor:null}}` (X sem dados) → `[]` (sem sentinela; igual a hoje)
+  - `skus:['X'], porSku:{}` → `[]`
+  - `alvos.test.ts`: anúncio Legacy plano com o único SKU `cor: null` → `alvosDaCor(..., COR_PRODUTO_UNICO)` devolve 1 alvo com aquele SKU/MLB (seguir o fake-admin que já existe).
+- [ ] **Step 2:** `pnpm vitest run supabase/functions/_shared/galeria/__tests__/anuncio-sem-cor.test.ts supabase/functions/_shared/galeria/__tests__/alvos.test.ts` → FAIL.
+- [ ] **Step 3: Implementar** em `anuncio.ts`. Sem `ehProdutoSemCor`, as duas funções mantêm o corpo exato de hoje.
+- [ ] **Step 4:** mesmo comando → PASS; `pnpm vitest run supabase/functions/_shared/galeria` → verde.
 - [ ] **Step 5:** commit `fix(galeria-ia): produto sem cor vira a cor "Único" na galeria`.
 
-### Task 2: Planejador e prompt não tratam `Único` como cor
+### Task 2: Planejador, ficha e prompt
 
 **Files:**
-- Modify: `supabase/functions/_shared/galeria/plano-vigente.ts:90` (chamada do `planejar`)
-- Modify: `supabase/functions/_shared/galeria/plano.ts:109-116` (`montarPromptImagem`)
-- Test: `supabase/functions/_shared/galeria/__tests__/plano.test.ts`, `plano-vigente.test.ts`
+- Modify: `supabase/functions/_shared/galeria/plano-vigente.ts:47-57,90`
+- Modify: `supabase/functions/_shared/galeria/planejador.ts:11` (tipo de `conteudo_da_embalagem`)
+- Modify: `supabase/functions/_shared/galeria/plano.ts:109-116`
+- Test: `__tests__/plano.test.ts`, `__tests__/plano-vigente.test.ts`, `__tests__/aplicar.test.ts`
 
 **Interfaces:**
-- Consumes: `COR_PRODUTO_UNICO` (Task 1).
-- Produces: `montarPromptImagem(plano, posicao, cor)` com a mesma assinatura. Com `cor === COR_PRODUTO_UNICO`, `{{COR}}` vira `'na cor original da foto de referência'`.
+- Consumes: `COR_PRODUTO_UNICO`, `ehProdutoSemCor` (Task 1).
+- Produces: `DadosPlanejador.conteudo_da_embalagem: '1 unidade na cor escolhida' | '1 unidade'`; `montarPromptImagem(plano, posicao, cor)` com a mesma assinatura.
 
 - [ ] **Step 1: Testes que falham:**
-  - `plano.test.ts`: um plano cujo prompt da posição 1 é `'Frasco {{COR}} sobre mesa'` → `montarPromptImagem(plano, 1, 'Único')` não contém `'Único'` e contém `'na cor original da foto de referência'`. Com `'Azul'`, o resultado continua contendo `'Frasco Azul'` (regressão).
-  - `plano-vigente.test.ts`: `garantirPlano` com anúncio sem cor e `planejar` falso (`vi.fn`) → o `cores` recebido pelo `planejar` é `[]`. `dados.total_de_cores` continua `1`.
+  - `plano-vigente.test.ts` (sem cor, `planejar` = `vi.fn`): o `cores` recebido é `[]`; `dados.conteudo_da_embalagem === '1 unidade'`; `dados.total_de_cores === 1`; ficha com atributo `{name:'Tipo de uso', value_name:'Único'}` **continua** em `ficha_do_anuncio`.
+  - `plano-vigente.test.ts` (com cor `Azul`, regressão): `dados` idênticos a hoje (`'1 unidade na cor escolhida'`, `filtrarFicha` com `['Azul']`) e `hashDados` igual ao do fixture atual.
+  - `plano.test.ts`: o validador real `validarPlano` com `ctx.cores = []` aceita um plano com texto `'USO ÚNICO'`.
+  - `plano.test.ts`: prompts `'Frasco {{COR}} sobre mesa'` e `'produto na cor {{COR}}'` com `cor=COR_PRODUTO_UNICO` → não contêm `'produto único'` nem `'cor na cor'`. Ficam respectivamente `'Frasco sobre mesa'` e `'produto na cor original da foto de referência'`. Com `'Azul'`: `'Frasco Azul sobre mesa'`. Com a cor real `'Único'`: `'Frasco Único sobre mesa'` (regressão).
 - [ ] **Step 2:** `pnpm vitest run supabase/functions/_shared/galeria/__tests__/plano.test.ts supabase/functions/_shared/galeria/__tests__/plano-vigente.test.ts` → FAIL.
-- [ ] **Step 3: Implementar.** Em `plano-vigente.ts:90`, passar `cores: cores.filter((c) => c !== COR_PRODUTO_UNICO)` para o `planejar`. `filtrarFicha` e `total_de_cores` não mudam. Em `montarPromptImagem`, trocar o valor do `replaceAll` quando `cor === COR_PRODUTO_UNICO`.
-- [ ] **Step 4:** mesmo comando → PASS. Depois `pnpm vitest run supabase/functions/_shared/galeria` → verde.
-- [ ] **Step 5:** commit `fix(galeria-ia): "Único" não vai ao prompt nem trava texto do plano`.
+- [ ] **Step 3: Implementar.**
+  - Em `garantirPlano`: `const coresReais = ehProdutoSemCor(a) ? [] : cores`. Usar `coresReais` em `filtrarFicha` e no `planejar`. `total_de_cores: cores.length`. `conteudo_da_embalagem: ehProdutoSemCor(a) ? '1 unidade' : '1 unidade na cor escolhida'`.
+  - Em `montarPromptImagem`, quando `cor === COR_PRODUTO_UNICO`: primeiro `replaceAll('na cor {{COR}}', 'na cor original da foto de referência')`, depois `replaceAll(' {{COR}}', '')`, depois `replaceAll('{{COR}}', '')`.
+- [ ] **Step 4:** mesmo comando → PASS; `pnpm vitest run supabase/functions/_shared/galeria` → verde.
+- [ ] **Step 5 (2b): teste de corpo do PUT.** Em `aplicar.test.ts`, item plano (`variacoes: []`) com alvo do SKU sem cor: o corpo é exatamente `{ pictures: [...] }`, sem `variations` nem atributos. Deve passar sem mudar código. Se falhar, parar e reportar.
+- [ ] **Step 6:** commit `fix(galeria-ia): sentinela de produto único fora do prompt, da ficha e da trava do planejador`.
 
-### Task 3: Tela mostra "Produto único" no lugar do seletor
+### Task 2c: `galeria-gerar` recusa item em migração de variações
 
 **Files:**
-- Modify: `src/lib/galeria/api.ts` (exportar `COR_PRODUTO_UNICO = 'Único'`)
-- Modify: `src/pages/GaleriaIA.tsx:116-124` (bloco do `Select`)
+- Modify: `supabase/functions/galeria-gerar/index.ts:144`
+- Test: `supabase/functions/galeria-gerar/__tests__/galeria-gerar.test.ts`
+
+- [ ] **Step 1: Teste que falha.** Item do ML com `tags: ['variations_migration_pending']` → resposta 409 `{ error: 'migracao_pendente', cor, item_id }`, e nenhuma reserva ou insert em `galeria_imagens` e nenhuma chamada ao planejador (seguir os mocks do arquivo).
+- [ ] **Step 2:** `pnpm vitest run supabase/functions/galeria-gerar/__tests__/galeria-gerar.test.ts` → FAIL.
+- [ ] **Step 3: Implementar.** `motivoElegibilidade(item) ?? (item.tags.includes('variations_migration_pending') ? 'migracao_pendente' : null)`, a mesma expressão de `galeria-aplicar/index.ts:192`. A mensagem `migracao_pendente` já existe em `src/lib/galeria/api.ts:154`.
+- [ ] **Step 4:** mesmo comando → PASS.
+- [ ] **Step 5:** commit `fix(galeria-ia): não gera nem cobra imagem de item em migração de variações`.
+
+### Task 3: Tela mostra "Produto único"
+
+**Files:**
+- Modify: `src/lib/galeria/api.ts` (exportar `COR_PRODUTO_UNICO = '(produto único)'` e `rotuloCor(cor: string): string`, que devolve `'Produto único'` para a constante e a própria cor nos demais casos)
+- Modify: `src/components/galeria/cartao-imagem.tsx:158` (`{nome} · {rotuloCor(cor)}`)
+- Modify: `src/components/galeria/passo-aplicar.tsx:160` (`{formato} · {cor === COR_PRODUTO_UNICO ? 'Produto único' : `cor ${cor}`}`)
+- Modify: `src/pages/GaleriaIA.tsx:116-124`
 - Test: `src/pages/__tests__/GaleriaIA.test.tsx`
 
-**Interfaces:**
-- Consumes: resposta do `listar` com `cores: ['Único']` (Tasks 1–2).
-
-- [ ] **Step 1: Teste que falha** em `GaleriaIA.test.tsx`, seguindo o mock de `listar` que já existe no arquivo: `cores: ['Único']`, 1 posição disponível, nenhuma imagem →
+- [ ] **Step 1: Teste que falha** (mock de `listar` que já existe no arquivo): `cores: [COR_PRODUTO_UNICO]`, 1 posição disponível, nenhuma imagem →
   - `queryByRole('combobox', { name: 'Cor das imagens' })` é `null`
   - `getByText('Produto único')` existe
   - o botão `/Gerar todas \(1 imagem/` está habilitado
+  - um clique abre o diálogo, e ao confirmar `gerarImagens` é chamado com `cores: [COR_PRODUTO_UNICO]`
+  - nenhum texto visível contém `(produto único)` (`queryByText(/\(produto único\)/)` é `null`)
+  - regressão: `cores: ['Único']` (cor real) → o combobox `Cor das imagens` existe e o texto "Produto único" não aparece
 - [ ] **Step 2:** `pnpm vitest run src/pages/__tests__/GaleriaIA.test.tsx` → FAIL.
-- [ ] **Step 3: Implementar.** `const produtoUnico = cores.length === 1 && cores[0] === COR_PRODUTO_UNICO`. Se for produto único, renderizar `<span className="text-sm text-muted-foreground">Produto único</span>`; senão, o `Select` atual (condição `cores.length > 0` mantida).
+- [ ] **Step 3: Implementar.** `produtoUnico = cores.length === 1 && cores[0] === COR_PRODUTO_UNICO`. Se verdadeiro, renderizar `<span className="text-sm text-muted-foreground">Produto único</span>`; senão, o `Select` atual.
 - [ ] **Step 4:** mesmo comando → PASS.
 - [ ] **Step 5:** commit `feat(galeria-ia): tela de produto único sem seletor de cor`.
 
-### Task 4: Emenda ao ADR, validação, revisão e deploy (orquestrador, não subagente)
+### Task 4: ADR, validação, revisão e deploy (orquestrador)
 
-**Files:**
-- Modify: `docs/decisions/0203-galeria-imagem-inteira-do-gerador.md` (nova seção "Emenda — produto sem cor (28/11)": sentinela `Único`, fora da trava do planejador, troca no prompt, sem migration, motivo ADR-0198)
-- Docs vivos conforme a skill `docs-update-checklist`
+- [ ] **Step 1:** emenda em `docs/decisions/0203-galeria-imagem-inteira-do-gerador.md`, seção "Emenda — produto sem cor (28/11)". Registrar: chave `(produto único)` só com todas as cores vazias, anúncio com cor inalterado, troca no prompt, embalagem `'1 unidade'`, trava `migracao_pendente` na geração, sem migration, motivo ADR-0198. Risco residual aceito, apontado pela revisão Codex na rodada 3: uma cor cadastrada à mão com o nome literal `(produto único)`, seguida de transição para sem cor, reaproveitaria a referência dela. Isso exige duas ações improváveis, então não entra validação no cadastro. Docs vivos via a skill `docs-update-checklist`.
+- [ ] **Step 2:** `pnpm preflight` → verde.
+- [ ] **Step 3: Revisão crítica do código.** Codex Sol mais recente, effort high, read-only, com objetivo + `git diff main...HEAD` + arquivos tocados. Corrigir o que for real e repetir o Step 2.
+- [ ] **Step 4:** push, CI verde (`frontend`, `backend-lint`), merge fast-forward na `main` **com OK do Diego**.
+- [ ] **Step 5: Lista de deploy calculada, não digitada.** Para cada `supabase/functions/*/index.ts`, rodar `deno info --json --config supabase/functions/deno.json <index>` e selecionar as funções cujo grafo inclui algum arquivo de `git diff --name-only main~N..main -- supabase/functions/_shared`. Já se sabe que inclui pelo menos as `galeria-*`, `publicar-split-ml`, `remover-publicado` e `update-familia-ml` (via `trava-item → despacho → aviso-pronto → plano.ts`).
+- [ ] **Step 6: Ordem de deploy.**
+  1. Todas as importadoras exceto `galeria-gerar` e `galeria-imagens`. Primeiro o `galeria-worker`, porque o prompt sem o sentinela precisa estar no ar antes de qualquer pedido de produto único.
+  2. `galeria-gerar`.
+  3. `galeria-imagens` por último, porque é ela que expõe o sentinela na tela.
 
-- [ ] **Step 1:** `pnpm preflight` → verde (lint, deno check, tsc, build, vitest).
-- [ ] **Step 2: Revisão crítica.** Resolver o Sol com `codex debug models`, depois `codex exec -m <sol> -c model_reasoning_effort=high -s read-only "<objetivo + git diff main...HEAD>" < /dev/null`. Corrigir os achados reais e rodar o Step 1 de novo.
-- [ ] **Step 3:** commit da emenda + docs. Push da branch, CI verde (`frontend`, `backend-lint`), merge fast-forward na `main` **só com OK do Diego**.
-- [ ] **Step 4: Deploy** depois do push confirmado: `supabase functions deploy galeria-imagens galeria-gerar galeria-worker galeria-aprovar galeria-aplicar galeria-aplicar-worker galeria-despachante galeria-pendentes galeria-retencao --project-ref txvncrgkoynoxwopfkbp` (o `verify_jwt` vem do `supabase/config.toml`). Conferir versão e `verify_jwt` de cada uma depois.
-- [ ] **Step 5: Aceite real (Diego):** abrir Publicados → MLB8070532208 → Galeria IA → "Produto único" aparece, "Gerar todas (7 imagens · R$ 3,50)" habilitado (ou N conforme posições disponíveis). Gerar 1 imagem e conferir se ela respeita o rótulo/cor do frasco. Aprovar e aplicar segue o fluxo normal, com revisão humana.
-- [ ] **Step 6:** atualizar a memória/vault (projeto Galeria da cor) e remover a worktree e a branch depois do merge.
+  Conferir a versão e o `verify_jwt` de cada uma contra o `supabase/config.toml`.
+- [ ] **Step 7: Aceite real (Diego).** Publicados → MLB8070532208 → Galeria IA.
+  1. Confirmar "Produto único" e o botão habilitado com o preço que o servidor devolveu para a org.
+  2. Gerar 1 imagem e conferir que o frasco/rótulo bate com a foto.
+  3. Aprovar.
+  4. Na prévia de aplicação, conferir o MLB e o modo antes de escrever.
+  5. Aplicar.
+- [ ] **Step 8:** atualizar a memória/vault (Galeria da cor). Depois do merge, remover a worktree e a branch.
