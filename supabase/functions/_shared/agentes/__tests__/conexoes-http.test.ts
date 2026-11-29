@@ -71,6 +71,16 @@ describe('tratarConexoes: portões', () => {
 });
 
 describe('tratarConexoes: ações', () => {
+  it('criar sem permissoes grava o padrão, nunca vendas (Emenda 7)', async () => {
+    const { d, acoes } = deps();
+    expect((await tratarConexoes(post({ acao: 'criar', nome: 'x', dias: 30 }), d)).status).toBe(200);
+    expect(acoes.criar).toHaveBeenCalledWith(ORG, USER, { nome: 'x', dias: 30, permissoes: ['margens', 'catalogo'] });
+  });
+  it('criar com vendas explícita grava vendas', async () => {
+    const { d, acoes } = deps();
+    await tratarConexoes(post({ acao: 'criar', nome: 'x', dias: 30, permissoes: ['vendas'] }), d);
+    expect(acoes.criar).toHaveBeenCalledWith(ORG, USER, { nome: 'x', dias: 30, permissoes: ['vendas'] });
+  });
   it('org_id e criada_por forjados no corpo são ignorados', async () => {
     const { d, acoes } = deps();
     await tratarConexoes(post({ acao: 'criar', nome: 'x', dias: 90, org_id: 'org-B', orgId: 'org-B', criada_por: 'u-B', userId: 'u-B' }), d);
@@ -98,7 +108,7 @@ describe('tratarConexoes: ações', () => {
     expect((await tratarConexoes(post({ acao: 'criar', nome: 'x', dias: 90, permissoes: ['catalogo'] }), d)).status).toBe(200);
     expect(acoes.criar).toHaveBeenCalledWith(ORG, USER, { nome: 'x', dias: 90, permissoes: ['catalogo'] });
     acoes.criar.mockClear();
-    const r = await tratarConexoes(post({ acao: 'criar', nome: 'x', dias: 90, permissoes: ['vendas'] }), d);
+    const r = await tratarConexoes(post({ acao: 'criar', nome: 'x', dias: 90, permissoes: ['outra'] }), d);
     expect(r.status).toBe(400);
     expect(await r.json()).toEqual({ erro: 'Escolha ao menos uma permissão válida.' });
     expect(acoes.contarAtivas).toHaveBeenCalledTimes(1);
@@ -125,7 +135,7 @@ describe('tratarConexoes: ações', () => {
 
   it('permissoes: lista vazia ou inválida → 400 sem chamar a ação', async () => {
     const { d, acoes } = deps();
-    for (const permissoes of [[], ['vendas'], 'margens', ['margens', 'margens'], undefined]) {
+    for (const permissoes of [[], ['outra'], 'margens', ['margens', 'margens'], undefined]) {
       const r = await tratarConexoes(post({ acao: 'permissoes', id: ID, permissoes }), d);
       expect(r.status).toBe(400);
       expect(await r.json()).toEqual({ erro: 'Escolha ao menos uma permissão válida.' });

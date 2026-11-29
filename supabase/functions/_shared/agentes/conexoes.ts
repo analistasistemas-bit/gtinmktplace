@@ -2,7 +2,7 @@
 // Service role: toda consulta leva `.eq('org_id', orgId)`. O `hash` nunca é lido de volta. Erro de banco LANÇA
 // com mensagem fixa (sem `error.message`, que pode citar o hash numa colisão de unique).
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
-import { PERMISSOES, type Permissao, permissoesDaLinha } from './credencial.ts';
+import { PERMISSOES, PERMISSOES_PADRAO, type Permissao, permissoesDaLinha } from './credencial.ts';
 
 export const LIMITE_CONEXOES_ATIVAS = 10;
 /** `null` = até revogar (Emenda 1); precisa vir explícito, ausente é inválido. */
@@ -22,8 +22,8 @@ export function validarNova(
   const nome = typeof c.nome === 'string' ? c.nome.trim() : '';
   if (nome.length < 1 || nome.length > 60) return { erro: 'nome_invalido' };
   if (!VALIDADES.includes(c.dias as Validade)) return { erro: 'validade_invalida' };
-  // Ausente = as duas (chave nova nasce com tudo marcado); presente tem de ser válida.
-  const permissoes = c.permissoes === undefined ? [...PERMISSOES] : validarPermissoes(c.permissoes);
+  // Ausente = padrão (Emenda 7: nunca `vendas`); presente tem de ser válida.
+  const permissoes = c.permissoes === undefined ? [...PERMISSOES_PADRAO] : validarPermissoes(c.permissoes);
   if (!permissoes) return { erro: 'permissoes_invalidas' };
   return { nome, dias: c.dias as Validade, permissoes };
 }

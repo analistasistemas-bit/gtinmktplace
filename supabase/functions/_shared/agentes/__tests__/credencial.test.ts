@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  extrairChave, gerarChave, hashChave, type LinhaConexao, permissoesDaLinha, situacaoDaConexao,
+  extrairChave, gerarChave, hashChave, type LinhaConexao, PERMISSOES, PERMISSOES_PADRAO, permissoesDaLinha, situacaoDaConexao,
 } from '../credencial.ts';
 
 const FORMATO = /^pai_[0-9a-f]{8}_[A-Za-z0-9_-]{43}$/;
@@ -54,7 +54,7 @@ describe('extrairChave', () => {
 describe('situacaoDaConexao', () => {
   const agora = new Date('2026-11-22T12:00:00.000Z');
   const base: LinhaConexao = {
-    id: 'c1', org_id: 'o1', expira_em: '2026-12-22T12:00:00.000Z', revogada_em: null, permissoes: ['margens'],
+    id: 'c1', org_id: 'o1', expira_em: '2026-12-22T12:00:00.000Z', revogada_em: null, permissoes: ['margens'], criada_por: 'u1',
   };
 
   it('ok, revogada, expirada (expira exatamente agora = expirada)', () => {
@@ -89,10 +89,18 @@ describe('permissoesDaLinha', () => {
   });
 
   it('valor desconhecido, não-string ou lista vazia → nenhuma (Emenda 6); repetidos válidos deduplicados', () => {
-    expect(permissoesDaLinha(['vendas', 'margens', 'margens'])).toEqual([]);
+    expect(permissoesDaLinha(['vendas', 'margens', 'margens'])).toEqual(['vendas', 'margens']);
+    expect(permissoesDaLinha(['vendas', 'valor_desconhecido'])).toEqual([]);
     expect(permissoesDaLinha(['catalogo', 'valor_desconhecido'])).toEqual([]);
     expect(permissoesDaLinha(['catalogo', 'margens', null, 1])).toEqual([]);
     expect(permissoesDaLinha([])).toEqual([]);
     expect(permissoesDaLinha(['margens', 'margens', 'catalogo'])).toEqual(['margens', 'catalogo']);
+  });
+});
+
+describe('permissões aceitas × padrão (Emenda 7)', () => {
+  it('aceita as três; o padrão nunca inclui vendas', () => {
+    expect(PERMISSOES).toEqual(['margens', 'catalogo', 'vendas']);
+    expect(PERMISSOES_PADRAO).toEqual(['margens', 'catalogo']);
   });
 });

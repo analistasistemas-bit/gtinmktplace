@@ -24,8 +24,11 @@ export function extrairChave(req: Request): string | null {
 }
 
 /** Permissões por chave (Emenda 6). `publiai_loja` não exige nenhuma; nenhuma dá escrita. */
-export type Permissao = 'margens' | 'catalogo';
-export const PERMISSOES: readonly Permissao[] = ['margens', 'catalogo'];
+export type Permissao = 'margens' | 'catalogo' | 'vendas';
+/** Aceitas (Emenda 7). */
+export const PERMISSOES: readonly Permissao[] = ['margens', 'catalogo', 'vendas'];
+/** Campo omitido ao criar (Emenda 7): `vendas` nunca vem por omissão, só marcada de propósito. */
+export const PERMISSOES_PADRAO: readonly Permissao[] = ['margens', 'catalogo'];
 
 /** Fecha em dado ruim (Emenda 6): não-lista, lista vazia ou qualquer valor desconhecido → nenhuma; repetidos válidos saem uma vez. */
 export function permissoesDaLinha(x: unknown): Permissao[] {
@@ -33,9 +36,11 @@ export function permissoesDaLinha(x: unknown): Permissao[] {
   return [...new Set(x as Permissao[])];
 }
 
-/** `expira_em` null = vale até revogar (Emenda 1). `permissoes` cru do banco: lido por `permissoesDaLinha`. */
+/** `expira_em` null = vale até revogar (Emenda 1). `permissoes` cru do banco: lido por `permissoesDaLinha`.
+ *  `criada_por` (Emenda 7): quem criou a chave; `vendas` exige que continue admin ativo da loja. */
 export type LinhaConexao = {
   id: string; org_id: string; expira_em: string | null; revogada_em: string | null; permissoes: unknown;
+  criada_por: string | null;
 };
 
 /** Revogada vence expirada; expira exatamente em `agora` já é expirada. Fecha em dado ruim: `revogada_em` não nulo

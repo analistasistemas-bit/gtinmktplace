@@ -45,10 +45,11 @@ describe('validarNova', () => {
   it('dias null explícito = até revogar (Emenda 1)', () => {
     expect(validarNova({ nome: 'a', dias: null })).toEqual({ nome: 'a', dias: null, permissoes: TODAS });
   });
-  it('permissoes ausente = as duas; presente vale como veio; inválida → permissoes_invalidas', () => {
+  it('permissoes ausente = padrão sem vendas (Emenda 7); presente vale como veio; inválida → permissoes_invalidas', () => {
     expect(validarNova({ nome: 'x', dias: null })).toEqual({ nome: 'x', dias: null, permissoes: ['margens', 'catalogo'] });
     expect(validarNova({ nome: 'x', dias: 90, permissoes: ['catalogo'] })).toEqual({ nome: 'x', dias: 90, permissoes: ['catalogo'] });
-    for (const permissoes of [[], ['vendas'], 'margens', ['margens', 'margens'], null]) {
+    expect(validarNova({ nome: 'x', dias: 90, permissoes: ['vendas'] })).toEqual({ nome: 'x', dias: 90, permissoes: ['vendas'] });
+    for (const permissoes of [[], ['outra'], 'margens', ['margens', 'margens'], ['vendas', 'vendas'], null]) {
       expect(validarNova({ nome: 'x', dias: 90, permissoes })).toEqual({ erro: 'permissoes_invalidas' });
     }
   });
@@ -72,7 +73,9 @@ describe('validarPermissoes', () => {
   it('lista não vazia, só conhecidas, sem repetir', () => {
     expect(validarPermissoes(['margens'])).toEqual(['margens']);
     expect(validarPermissoes(['catalogo', 'margens'])).toEqual(['catalogo', 'margens']);
-    for (const x of [[], ['vendas'], 'margens', ['margens', 'margens'], ['margens', 'vendas'], null, undefined, [null]]) {
+    expect(validarPermissoes(['vendas'])).toEqual(['vendas']);
+    expect(validarPermissoes(['margens', 'catalogo', 'vendas'])).toEqual(['margens', 'catalogo', 'vendas']);
+    for (const x of [[], ['outra'], 'margens', ['margens', 'margens'], ['margens', 'outra'], null, undefined, [null]]) {
       expect(validarPermissoes(x)).toBeNull();
     }
   });
@@ -102,7 +105,7 @@ describe('listarConexoes', () => {
     const linha = {
       id: 'c1', nome: 'Claude', prefixo: 'ab12cd34', criada_em: '2026-11-01T00:00:00Z', expira_em: '2027-01-30T00:00:00Z',
       revogada_em: null, ultimo_uso_em: null, hash: 'nao-pode-sair', org_id: ORG, criada_por: 'u1',
-      permissoes: ['margens', 'vendas', 'margens'],
+      permissoes: ['margens', 'outra', 'margens'],
     };
     const { admin, chamadas } = fake({ agente_conexoes: [ok([linha])] });
     const r = await listarConexoes(admin, ORG);

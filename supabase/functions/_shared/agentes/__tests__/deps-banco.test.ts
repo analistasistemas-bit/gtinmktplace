@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buscarConexaoPorHash, buscarPorTitulo, gravarChamada, lerLoja, listarMlbs, marcarUso, orgAtivaComModulo, vinculos,
+  buscarConexaoPorHash, buscarPorTitulo, criadorAdminAtivo, gravarChamada, lerLoja, listarMlbs, marcarUso, orgAtivaComModulo, vinculos,
 } from '../deps-banco.ts';
 
 const ORG = 'org-A';
@@ -367,8 +367,30 @@ describe('autenticação e auditoria', () => {
     expect(await buscarConexaoPorHash(admin, 'h')).toEqual(linha);
     expect(tem(chamadas[0], 'eq', 'hash', 'h')).toBe(true);
     expect(chamadas[0].ops.find(([m]) => m === 'select')?.[1]).toContain('permissoes');
+    expect(chamadas[0].ops.find(([m]) => m === 'select')?.[1]).toContain('criada_por');
     expect(await buscarConexaoPorHash(admin, 'h')).toBeNull();
     await expect(buscarConexaoPorHash(admin, 'h')).rejects.toThrow();
+  });
+
+  it.each([
+    ['admin ativo da mesma loja', { org_id: ORG, is_active: true, is_admin: true, is_super_admin: false }, true],
+    ['rebaixado', { org_id: ORG, is_active: true, is_admin: false, is_super_admin: false }, false],
+    ['inativo', { org_id: ORG, is_active: false, is_admin: true, is_super_admin: false }, false],
+    ['admin de outra loja', { org_id: 'org-B', is_active: true, is_admin: true, is_super_admin: false }, false],
+    ['suporte sem is_admin da loja', { org_id: ORG, is_active: true, is_admin: false, is_super_admin: true }, false],
+    ['perfil inexistente', null, false],
+  ])('criadorAdminAtivo: %s → %s, lendo o perfil pelo id do criador', async (_n, perfil, esperado) => {
+    const { admin, chamadas } = fake({ profiles: [ok(perfil)] });
+    expect(await criadorAdminAtivo(admin, ORG, 'u1')).toBe(esperado);
+    expect(chamadas[0].tabela).toBe('profiles');
+    expect(tem(chamadas[0], 'eq', 'id', 'u1')).toBe(true);
+  });
+
+  it('criadorAdminAtivo: criador nulo → false sem consultar; erro de leitura → false', async () => {
+    const { admin, chamadas } = fake({ profiles: [ERRO] });
+    expect(await criadorAdminAtivo(admin, ORG, null)).toBe(false);
+    expect(chamadas).toHaveLength(0);
+    expect(await criadorAdminAtivo(admin, ORG, 'u1')).toBe(false);
   });
 
   it.each([

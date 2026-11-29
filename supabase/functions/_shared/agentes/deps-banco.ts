@@ -229,8 +229,18 @@ export async function listarMlbs(admin: SupabaseClient, orgId: string, depois: s
 
 /** Única consulta sem org: a org ainda é desconhecida e sai daqui. */
 export async function buscarConexaoPorHash(admin: SupabaseClient, hash: string): Promise<LinhaConexao | null> {
-  return dado('conexao', await admin.from('agente_conexoes').select('id, org_id, expira_em, revogada_em, permissoes')
+  return dado('conexao', await admin.from('agente_conexoes').select('id, org_id, expira_em, revogada_em, permissoes, criada_por')
     .eq('hash', hash).maybeSingle() as Res<LinhaConexao>);
+}
+
+/** Emenda 7: quem criou a chave continua admin ativo desta loja. Mesmo critério de `requireUserOrg` para a loja,
+ *  sem sessão de suporte (`is_super_admin` não substitui `is_admin`). Criador nulo, perfil ausente ou erro → `false`
+ *  (fecha: a ferramenta de vendas recusa). */
+export async function criadorAdminAtivo(admin: SupabaseClient, orgId: string, criadaPor: string | null): Promise<boolean> {
+  if (!criadaPor) return false;
+  const { data, error } = await admin.from('profiles').select('org_id, is_active, is_admin')
+    .eq('id', criadaPor).maybeSingle() as Res<{ org_id: string | null; is_active: boolean | null; is_admin: boolean | null }>;
+  return !error && !!data && data.org_id === orgId && data.is_active === true && data.is_admin === true;
 }
 
 /** Org existe, não está arquivada e tem o módulo `agentes`. Erro de leitura lança (a autenticação responde 503). */
