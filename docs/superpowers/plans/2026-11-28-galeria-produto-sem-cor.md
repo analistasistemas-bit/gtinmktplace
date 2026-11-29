@@ -51,11 +51,11 @@
   - cor real só `{A:'Único'}` → `['Único']`; `skusDaCor(a,'Único')` = `['A']`; `skusDaCor(a, COR_PRODUTO_UNICO)` = `[]`
   - `skus:['X','Y'], porSku:{Y:{cor:null}}` (X sem dados) → `[]` (sem sentinela; igual a hoje)
   - `skus:['X'], porSku:{}` → `[]`
-  - `alvos.test.ts`: anúncio Legacy plano com o único SKU `cor: null` → `alvosDaCor(..., COR_PRODUTO_UNICO)` devolve 1 alvo com aquele SKU/MLB (seguir o fake-admin que já existe).
+  - `alvos.test.ts`: anúncio Legacy plano com o único SKU `cor: null` → `alvosDaCor(..., COR_PRODUTO_UNICO)` devolve 1 alvo com aquele SKU/MLB e `variationId: null`. No fake, o item lido tem `variacoes: []` e `sku` igual ao código da variação (`itemVar(..., [], { sku: '00132446' })`), como no caso de `alvos.test.ts:139` invertido. O casamento por SKU não pode ser afrouxado. Segundo caso: item com 1 variação `[[123, '00132446']]` → alvo com `variationId: 123`.
 - [ ] **Step 2:** `pnpm vitest run supabase/functions/_shared/galeria/__tests__/anuncio-sem-cor.test.ts supabase/functions/_shared/galeria/__tests__/alvos.test.ts` → FAIL.
 - [ ] **Step 3: Implementar** em `anuncio.ts`. Sem `ehProdutoSemCor`, as duas funções mantêm o corpo exato de hoje.
 - [ ] **Step 4:** mesmo comando → PASS; `pnpm vitest run supabase/functions/_shared/galeria` → verde.
-- [ ] **Step 5:** commit `fix(galeria-ia): produto sem cor vira a cor "Único" na galeria`.
+- [ ] **Step 5:** commit `fix(galeria-ia): produto sem cor ganha a chave (produto único) na galeria`.
 
 ### Task 2: Planejador, ficha e prompt
 
@@ -73,13 +73,17 @@
   - `plano-vigente.test.ts` (sem cor, `planejar` = `vi.fn`): o `cores` recebido é `[]`; `dados.conteudo_da_embalagem === '1 unidade'`; `dados.total_de_cores === 1`; ficha com atributo `{name:'Tipo de uso', value_name:'Único'}` **continua** em `ficha_do_anuncio`.
   - `plano-vigente.test.ts` (com cor `Azul`, regressão): `dados` idênticos a hoje (`'1 unidade na cor escolhida'`, `filtrarFicha` com `['Azul']`) e `hashDados` igual ao do fixture atual.
   - `plano.test.ts`: o validador real `validarPlano` com `ctx.cores = []` aceita um plano com texto `'USO ÚNICO'`.
-  - `plano.test.ts`: prompts `'Frasco {{COR}} sobre mesa'` e `'produto na cor {{COR}}'` com `cor=COR_PRODUTO_UNICO` → não contêm `'produto único'` nem `'cor na cor'`. Ficam respectivamente `'Frasco sobre mesa'` e `'produto na cor original da foto de referência'`. Com `'Azul'`: `'Frasco Azul sobre mesa'`. Com a cor real `'Único'`: `'Frasco Único sobre mesa'` (regressão).
+  - `plano.test.ts`: prompts `'Frasco {{COR}} sobre mesa'` e `'produto na cor {{COR}}'` com `cor=COR_PRODUTO_UNICO` → não contêm `'produto único'` nem `'cor na cor'`. Asserções com `toContain` e `not.toContain`, nunca igualdade (o resultado sempre acrescenta `FIDELIDADE` e `BLOCO_TECNICO`). Os resultados contêm respectivamente `'Frasco sobre mesa'` e `'produto na cor original da foto de referência'`. Com `'Azul'`: contém `'Frasco Azul sobre mesa'`. Com a cor real `'Único'`: contém `'Frasco Único sobre mesa'` (regressão). Em todos os casos o resultado termina com `BLOCO_TECNICO`.
 - [ ] **Step 2:** `pnpm vitest run supabase/functions/_shared/galeria/__tests__/plano.test.ts supabase/functions/_shared/galeria/__tests__/plano-vigente.test.ts` → FAIL.
 - [ ] **Step 3: Implementar.**
   - Em `garantirPlano`: `const coresReais = ehProdutoSemCor(a) ? [] : cores`. Usar `coresReais` em `filtrarFicha` e no `planejar`. `total_de_cores: cores.length`. `conteudo_da_embalagem: ehProdutoSemCor(a) ? '1 unidade' : '1 unidade na cor escolhida'`.
   - Em `montarPromptImagem`, quando `cor === COR_PRODUTO_UNICO`: primeiro `replaceAll('na cor {{COR}}', 'na cor original da foto de referência')`, depois `replaceAll(' {{COR}}', '')`, depois `replaceAll('{{COR}}', '')`.
 - [ ] **Step 4:** mesmo comando → PASS; `pnpm vitest run supabase/functions/_shared/galeria` → verde.
-- [ ] **Step 5 (2b): teste de corpo do PUT.** Em `aplicar.test.ts`, item plano (`variacoes: []`) com alvo do SKU sem cor: o corpo é exatamente `{ pictures: [...] }`, sem `variations` nem atributos. Deve passar sem mudar código. Se falhar, parar e reportar.
+- [ ] **Step 5 (2b): teste de corpo do PUT nos dois formatos do ML.** Produto sem cor existe como item plano (caso do MLB8070532208: `variation_id` = MLB, sentinela ADR-0084) ou com 1 variação `COLOR = 'Único'` (`_shared/ml/publicar.ts:252`, `COR_UNITARIA`). Em `aplicar.test.ts`, os dois casos com alvo do SKU de cor local `null`:
+  - item plano: o corpo é `{ pictures: [...] }` (já coberto em `aplicar.test.ts:76`; só confirmar com o alvo vindo de `COR_PRODUTO_UNICO`);
+  - 1 variação com `seller_custom_field` = SKU: o corpo leva `variations: [{ id, picture_ids: [novas] }]` com **a única variação presente** (o ML apaga variação omitida). Não manda `attribute_combinations` nem nenhum atributo de cor.
+
+  Deve passar sem mudar código. Se falhar, parar e reportar. Não criar um ramo `{ pictures }` especial para `(produto único)`.
 - [ ] **Step 6:** commit `fix(galeria-ia): sentinela de produto único fora do prompt, da ficha e da trava do planejador`.
 
 ### Task 2c: `galeria-gerar` recusa item em migração de variações
@@ -99,16 +103,18 @@
 **Files:**
 - Modify: `src/lib/galeria/api.ts` (exportar `COR_PRODUTO_UNICO = '(produto único)'` e `rotuloCor(cor: string): string`, que devolve `'Produto único'` para a constante e a própria cor nos demais casos)
 - Modify: `src/components/galeria/cartao-imagem.tsx:158` (`{nome} · {rotuloCor(cor)}`)
-- Modify: `src/components/galeria/passo-aplicar.tsx:160` (`{formato} · {cor === COR_PRODUTO_UNICO ? 'Produto único' : `cor ${cor}`}`)
+- Modify: `src/components/galeria/passo-aplicar.tsx` em toda frase que mostra a cor (`:160`, `:185`, `:319`, `:321`, `:327`, `:435`, `:441`, `:454`, `:462`; conferir com `grep -n 'cor' passo-aplicar.tsx`). Usar `rotuloCor(cor)`; onde o texto é `cor ${cor}`, para produto único a frase fica só `Produto único`.
+- Modify: `src/components/galeria/lista-pendentes.tsx:34` (`rotuloCor`)
+- Modify: `src/components/galeria/passo-aplicar.tsx:355` (texto dos `SelectItem` de cor via `rotuloCor`; o `value` continua a chave)
 - Modify: `src/pages/GaleriaIA.tsx:116-124`
 - Test: `src/pages/__tests__/GaleriaIA.test.tsx`
 
-- [ ] **Step 1: Teste que falha** (mock de `listar` que já existe no arquivo): `cores: [COR_PRODUTO_UNICO]`, 1 posição disponível, nenhuma imagem →
+- [ ] **Step 1: Testes que falham** (mock de `listar` que já existe no arquivo). Caso A: `cores: [COR_PRODUTO_UNICO]`, 1 posição disponível, nenhuma imagem →
   - `queryByRole('combobox', { name: 'Cor das imagens' })` é `null`
   - `getByText('Produto único')` existe
   - o botão `/Gerar todas \(1 imagem/` está habilitado
   - um clique abre o diálogo, e ao confirmar `gerarImagens` é chamado com `cores: [COR_PRODUTO_UNICO]`
-  - nenhum texto visível contém `(produto único)` (`queryByText(/\(produto único\)/)` é `null`)
+  - caso B: `cores: [COR_PRODUTO_UNICO]` com 1 imagem `aprovada` do plano vigente. O `PassoAplicar` monta; abrir a prévia/diálogo de aplicação com o mock da prévia que já existe no arquivo. Nenhum texto visível contém `(produto único)` (`queryByText(/\(produto único\)/)` é `null`) e `Produto único` aparece na prévia.
   - regressão: `cores: ['Único']` (cor real) → o combobox `Cor das imagens` existe e o texto "Produto único" não aparece
 - [ ] **Step 2:** `pnpm vitest run src/pages/__tests__/GaleriaIA.test.tsx` → FAIL.
 - [ ] **Step 3: Implementar.** `produtoUnico = cores.length === 1 && cores[0] === COR_PRODUTO_UNICO`. Se verdadeiro, renderizar `<span className="text-sm text-muted-foreground">Produto único</span>`; senão, o `Select` atual.
