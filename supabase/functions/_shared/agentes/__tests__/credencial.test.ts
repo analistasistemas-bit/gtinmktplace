@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
-  extrairChave, gerarChave, hashChave, type LinhaConexao, PERMISSOES, PERMISSOES_PADRAO, permissoesDaLinha, situacaoDaConexao,
+  extrairChave, gerarChave, hashChave, type LinhaConexao, PERMISSOES, PERMISSOES_PADRAO, permissoesDaLinha, permissoesEfetivas,
+  situacaoDaConexao,
 } from '../credencial.ts';
 
 const FORMATO = /^pai_[0-9a-f]{8}_[A-Za-z0-9_-]{43}$/;
@@ -99,8 +100,27 @@ describe('permissoesDaLinha', () => {
 });
 
 describe('permissões aceitas × padrão (Emenda 7)', () => {
-  it('aceita as três; o padrão nunca inclui vendas', () => {
-    expect(PERMISSOES).toEqual(['margens', 'catalogo', 'vendas']);
+  it('aceita as quatro (Emenda 8); o padrão nunca inclui vendas nem ads', () => {
+    expect(PERMISSOES).toEqual(['margens', 'catalogo', 'vendas', 'ads']);
     expect(PERMISSOES_PADRAO).toEqual(['margens', 'catalogo']);
+  });
+});
+
+describe('permissão ads (Emenda 8)', () => {
+  it('permissoesDaLinha aceita ads', () => {
+    expect(permissoesDaLinha(['ads'])).toEqual(['ads']);
+  });
+  it('criador rebaixado tira ads (como vendas); margens segue', async () => {
+    expect(await permissoesEfetivas(['margens', 'ads'], async () => false)).toEqual(['margens']);
+  });
+  it('sem vendas nem ads na lista: não consulta o criador', async () => {
+    const spy = vi.fn(async () => true);
+    expect(await permissoesEfetivas(['margens', 'catalogo'], spy)).toEqual(['margens', 'catalogo']);
+    expect(spy).not.toHaveBeenCalled();
+  });
+  it('verificação que lança tira ads e vendas', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(await permissoesEfetivas(['ads', 'vendas'], async () => { throw 0; })).toEqual([]);
+    warn.mockRestore();
   });
 });

@@ -45,11 +45,12 @@ describe('validarNova', () => {
   it('dias null explícito = até revogar (Emenda 1)', () => {
     expect(validarNova({ nome: 'a', dias: null })).toEqual({ nome: 'a', dias: null, permissoes: TODAS });
   });
-  it('permissoes ausente = padrão sem vendas (Emenda 7); presente vale como veio; inválida → permissoes_invalidas', () => {
+  it('permissoes ausente = padrão sem vendas nem ads (Emendas 7 e 8); presente vale como veio; inválida → permissoes_invalidas', () => {
     expect(validarNova({ nome: 'x', dias: null })).toEqual({ nome: 'x', dias: null, permissoes: ['margens', 'catalogo'] });
     expect(validarNova({ nome: 'x', dias: 90, permissoes: ['catalogo'] })).toEqual({ nome: 'x', dias: 90, permissoes: ['catalogo'] });
     expect(validarNova({ nome: 'x', dias: 90, permissoes: ['vendas'] })).toEqual({ nome: 'x', dias: 90, permissoes: ['vendas'] });
-    for (const permissoes of [[], ['outra'], 'margens', ['margens', 'margens'], ['vendas', 'vendas'], null]) {
+    expect(validarNova({ nome: 'x', dias: 90, permissoes: ['ads'] })).toEqual({ nome: 'x', dias: 90, permissoes: ['ads'] });
+    for (const permissoes of [[], ['outra'], 'margens', ['margens', 'margens'], ['vendas', 'vendas'], ['ads', 'x'], null]) {
       expect(validarNova({ nome: 'x', dias: 90, permissoes })).toEqual({ erro: 'permissoes_invalidas' });
     }
   });
@@ -75,6 +76,7 @@ describe('validarPermissoes', () => {
     expect(validarPermissoes(['catalogo', 'margens'])).toEqual(['catalogo', 'margens']);
     expect(validarPermissoes(['vendas'])).toEqual(['vendas']);
     expect(validarPermissoes(['margens', 'catalogo', 'vendas'])).toEqual(['margens', 'catalogo', 'vendas']);
+    expect(validarPermissoes(['ads'])).toEqual(['ads']);
     for (const x of [[], ['outra'], 'margens', ['margens', 'margens'], ['margens', 'outra'], null, undefined, [null]]) {
       expect(validarPermissoes(x)).toBeNull();
     }

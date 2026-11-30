@@ -24,10 +24,10 @@ export function extrairChave(req: Request): string | null {
 }
 
 /** Permissões por chave (Emenda 6). `publiai_loja` não exige nenhuma; nenhuma dá escrita. */
-export type Permissao = 'margens' | 'catalogo' | 'vendas';
-/** Aceitas (Emenda 7). */
-export const PERMISSOES: readonly Permissao[] = ['margens', 'catalogo', 'vendas'];
-/** Campo omitido ao criar (Emenda 7): `vendas` nunca vem por omissão, só marcada de propósito. */
+export type Permissao = 'margens' | 'catalogo' | 'vendas' | 'ads';
+/** Aceitas (Emendas 7 e 8). */
+export const PERMISSOES: readonly Permissao[] = ['margens', 'catalogo', 'vendas', 'ads'];
+/** Campo omitido ao criar (Emendas 7 e 8): `vendas` e `ads` nunca vêm por omissão, só marcadas de propósito. */
 export const PERMISSOES_PADRAO: readonly Permissao[] = ['margens', 'catalogo'];
 
 /** Fecha em dado ruim (Emenda 6): não-lista, lista vazia ou qualquer valor desconhecido → nenhuma; repetidos válidos saem uma vez. */
@@ -36,21 +36,25 @@ export function permissoesDaLinha(x: unknown): Permissao[] {
   return [...new Set(x as Permissao[])];
 }
 
-/** `vendas` exige, a cada requisição, que quem criou a chave continue admin ativo da loja (Emenda 7). Sem isso (ou
- *  com a verificação falhando) a chave segue só com as outras permissões; sem `vendas` na lista, nada é consultado. */
+/** Exigem revalidar o criador a cada requisição (Emendas 7 e 8). */
+const FINANCEIRAS: Permissao[] = ['vendas', 'ads'];
+
+/** `vendas` e `ads` exigem, a cada requisição, que quem criou a chave continue admin ativo da loja (Emendas 7 e 8).
+ *  Sem isso (ou com a verificação falhando) a chave segue só com as outras permissões; sem nenhuma das duas na
+ *  lista, nada é consultado. */
 export async function permissoesEfetivas(p: Permissao[], criadorAtivo: () => Promise<boolean>): Promise<Permissao[]> {
-  if (!p.includes('vendas')) return p;
+  if (!p.some((x) => FINANCEIRAS.includes(x))) return p;
   let ok = false;
   try {
     ok = (await criadorAtivo()) === true;
   } catch {
     console.warn('[agentes] criador: verificacao_falhou');
   }
-  return ok ? p : p.filter((x) => x !== 'vendas');
+  return ok ? p : p.filter((x) => !FINANCEIRAS.includes(x));
 }
 
 /** `expira_em` null = vale até revogar (Emenda 1). `permissoes` cru do banco: lido por `permissoesDaLinha`.
- *  `criada_por` (Emenda 7): quem criou a chave; `vendas` exige que continue admin ativo da loja. */
+ *  `criada_por` (Emenda 7): quem criou a chave; `vendas` e `ads` exigem que continue admin ativo da loja. */
 export type LinhaConexao = {
   id: string; org_id: string; expira_em: string | null; revogada_em: string | null; permissoes: unknown;
   criada_por: string | null;

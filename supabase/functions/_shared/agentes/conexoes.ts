@@ -22,7 +22,7 @@ export function validarNova(
   const nome = typeof c.nome === 'string' ? c.nome.trim() : '';
   if (nome.length < 1 || nome.length > 60) return { erro: 'nome_invalido' };
   if (!VALIDADES.includes(c.dias as Validade)) return { erro: 'validade_invalida' };
-  // Ausente = padrão (Emenda 7: nunca `vendas`); presente tem de ser válida.
+  // Ausente = padrão (Emendas 7 e 8: nunca `vendas` nem `ads`); presente tem de ser válida.
   const permissoes = c.permissoes === undefined ? [...PERMISSOES_PADRAO] : validarPermissoes(c.permissoes);
   if (!permissoes) return { erro: 'permissoes_invalidas' };
   return { nome, dias: c.dias as Validade, permissoes };
