@@ -861,7 +861,7 @@ Pacote sanitizado (lojas anonimizadas, sem `.env`); um revisor sem ver o outro.
 
 ## Emenda 8 — v2, passo 3: Ads (leitura), permissão `ads` e ferramenta não pedida (PROPOSTA, 2026-11-30)
 
-**Status:** proposta, aguardando o Diego. Nenhum código escrito.
+**Status:** **Aprovada pelo Diego em 2026-11-30**, com as decisões (a) a (g) como recomendadas no Pedido de OK, depois da revisão do Codex. M2 autorizada e feita no mesmo dia (abaixo). Implementação a seguir; migration, merge e deploy com OK.
 
 **Origem:**
 - ideia 4 de `docs/superpowers/specs/2026-11-25-api-agentes-v2-solicitacoes-ideias.md` ("onde gastei em Ads abaixo do ROAS mínimo?"), o motivo original da API;
@@ -1061,3 +1061,22 @@ Codex gpt-6.2-sol high, pacote sanitizado (lojas anonimizadas, sem `.env`, pasta
 5. **Contrato:** nomes `_grupo` e `_atual`, razão das somas, ACOS em %, classe única por grupo e `gasto_classificado_pct`. A frase do `initialize` que afirmava prejuízo foi trocada.
 
 Os ajustes não passaram por nova rodada.
+
+### Medição M2 (2026-11-30, 09h35 de Brasília, Zaven)
+
+Com OK do Diego. Script local, só GET, 2 chamadas ao Mercado Ads, com o token lido por SQL, guardado só na memória e sem renovação. Comparado com `ml_ads_conta_dia` no mesmo instante. Período: 1 a 28/11; a coleta de 30/11 ainda não tinha rodado.
+
+**Medido:**
+
+| | Ao vivo (ML) | Banco (coleta) |
+|---|---|---|
+| Dias | 28 | 28 |
+| Gasto | R$ 657,78 | R$ 657,78 |
+| Receita total | R$ 4.138,06 | R$ 4.138,06 |
+| Receita direta | R$ 3.692,71 | R$ 3.692,71 |
+
+- Nenhum dia com diferença de gasto ou de receita.
+- As linhas do banco foram coletadas entre 16/11 e 29/11.
+- Tempo: 278 ms (anunciante) e 362 ms (série).
+
+**Inferência:** nesta janela, a coleta e o topo do painel deram o mesmo número. Uma amostra, uma loja e uma janela: não vira garantia de paridade, como decidido acima. A resposta continua dizendo que a fonte é a coleta.
