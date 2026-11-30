@@ -67,9 +67,9 @@ export interface DepsVendas {
 }
 
 // Apaga a trava só se ainda for deste token (a trava pode ter expirado e sido pega por outra chamada).
-const LIBERAR = `if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0`;
+export const LIBERAR = `if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0`;
 // Grava o cache (KEYS[1]) só se a trava (KEYS[2]) ainda for deste token. `return 1` explícito: o SET responde 'OK'.
-const GRAVAR = `if redis.call('GET', KEYS[2]) == ARGV[1] then redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3]) return 1 end return 0`;
+export const GRAVAR = `if redis.call('GET', KEYS[2]) == ARGV[1] then redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3]) return 1 end return 0`;
 
 export function cacheVendas(orgId: string): CacheVendas {
   const chave = (s: string) => `agt:vd:v1:${orgId}:${s}`;

@@ -40,7 +40,7 @@ export type MargemSimulada = MargemAnuncio & { preco_atual_brl: number | null };
 export type MargemPontual = MargemAnuncio & { promocao_fim: string | null };
 type Calculada = { saida: MargemSimulada; lido: PrecoComprador | null };
 export type Referencia = { margem_pct: number | null; roas_minimo: number | null; mlb: string | null; motivo: string | null };
-type Falha = { estado: 'sem_aliquota' | 'limite_tarifas' | 'limite_leituras' | 'indisponivel' };
+export type Falha = { estado: 'sem_aliquota' | 'limite_tarifas' | 'limite_leituras' | 'indisponivel' };
 type Lido = { lido_em: string; tarifa_idade_max_horas: number };
 export type RespostaAlvo<A = MargemPontual> =
   | ({ estado: 'ok'; anuncios: A[]; referencia: Referencia } & Lido)
@@ -84,11 +84,13 @@ const tarifaValida = (t: unknown): t is Tarifa =>
  * Margem de cada MLB, na ordem pedida, uma lista por preço de `precosSimulados` (null = só o preço lido de cada um).
  * O preço simulado substitui o lido em todos. Alíquota, itens, status, preço lido e cadastro são lidos uma vez; a tarifa,
  * por preço (comissão e frete mudam por faixa). `tetoTarifas` (só na comparação) corta com `alvo_grande` depois do
- * multiget, antes de ler preços. Reserva o orçamento de tarifas uma vez, antes de calcular (2 consultas por cor e preço).
+ * multiget, antes de ler preços. `cortar` (só a varredura de Ads) escolhe, também depois do multiget, os MLBs que seguem
+ * para preço, reserva e cálculo; o resultado traz só eles. Reserva o orçamento de tarifas uma vez, antes de calcular (2 consultas por cor e preço).
  * Sem item → `anuncio_indisponivel`; fora da simulação, sem o preço do comprador → `preco_nao_verificado` (nunca o `price` do item: emenda 5 da ADR-0210). A primeira `LimiteTarifa` para a fila: nada novo consulta tarifa depois dela.
  */
 async function calcular(
   mlbs: string[], d: DepsMargens, precosSimulados: number[] | null, tetoTarifas = Infinity,
+  cortar?: (cores: (mlb: string) => number) => string[],
 ): Promise<Calculada[][] | Falha | { estado: 'alvo_grande' }> {
   const aliq = await d.lerAliquotas();
   if (!aliquotasValidas(aliq)) return { estado: 'sem_aliquota' };
@@ -100,6 +102,7 @@ async function calcular(
   const cores = (m: string) => { const it = itens.get(m); return it ? Math.max(1, it.variacoes.length) : 0; };
   const simulados = precosSimulados ?? [null];
   if (simulados.length * mlbs.reduce((s, m) => s + cores(m), 0) * 2 > tetoTarifas) return { estado: 'alvo_grande' };
+  if (cortar) mlbs = cortar(cores);
   // Em sequência: o preço só é lido do MLB que o multiget confirmou ser da conta da conexão (emenda 2).
   const precos = await d.lerPrecos(mlbs.filter((m) => itens.has(m)));
   // 2 consultas por cor é teto real porque a edge desliga as retentativas de comissão (Tarefa 6).
@@ -332,4 +335,67 @@ export async function margensDoCatalogo(
   const todos = r[0].map((c) => semAtual(c.saida));
   const parcial = todos.some((a) => a.motivo != null && FALHA_LEITURA.has(a.motivo));
   return { estado: 'ok', ...lido(d), anuncios: recorte(todos, f), proximo_cursor, parcial, filtro: chave, ...contar(todos) };
+}
+
+/** Margem de um MLB (`publiai_ads_anuncio`): a mesma conta de `margemDoAlvo`, sem ler o fim da promoção. */
+export async function margemDeUmMlb(mlb: string, d: DepsMargens): Promise<MargemAnuncio | Falha> {
+  const r = await calcular([mlb], d, null);
+  // Sem teto, `calcular` nunca devolve `alvo_grande`.
+  return Array.isArray(r) ? semAtual(r[0][0].saida) : r as Falha;
+}
+
+/**
+ * Referência (pior margem de agora) de cada grupo de MLBs, na ordem recebida (varredura de Ads, Emenda 8).
+ * Corte por grupo inteiro: até `lim.mlbs` MLBs distintos e `lim.tarifas` reservas (2 × cores, somadas entre os lotes);
+ * quem passaria fica `nao_avaliado`, e os seguintes também. Lotes de grupos inteiros com até `lim.lote` MLBs novos, um
+ * `calcular` por lote; MLB repetido é calculado uma vez. Prazo vencido antes de um lote → ele e os seguintes
+ * `nao_avaliado`. Falha de cota no 1º lote → a falha; depois dele, os lotes concluídos ficam.
+ */
+export async function margensDeGrupos(
+  grupos: string[][], d: DepsMargens, lim: { mlbs: number; tarifas: number; lote: number }, prazoAte: number,
+): Promise<{ porGrupo: (Referencia | 'nao_avaliado')[]; margemLidaEm: string } | Falha> {
+  const distintos = grupos.map((g) => [...new Set(g)]);
+  const vistos = new Set<string>();
+  const lotes: number[][] = [];
+  let novosNoLote = 0;
+  for (let i = 0; i < distintos.length; i++) {
+    const novos = distintos[i].filter((m) => !vistos.has(m));
+    if (vistos.size + novos.length > lim.mlbs) break;
+    if (!lotes.length || novosNoLote + novos.length > lim.lote) { lotes.push([]); novosNoLote = 0; }
+    lotes[lotes.length - 1].push(i);
+    novosNoLote += novos.length;
+    novos.forEach((m) => vistos.add(m));
+  }
+
+  const margens = new Map<string, MargemAnuncio>();
+  const porGrupo: (Referencia | 'nao_avaliado')[] = grupos.map(() => 'nao_avaliado');
+  let tarifas = 0;
+  let estourou = false;
+  for (const [n, lote] of lotes.entries()) {
+    if (estourou || Date.now() >= prazoAte) break;
+    const avaliados: number[] = [];
+    const cortar = (cores: (mlb: string) => number) => {
+      const fica = new Set<string>();
+      for (const i of lote) {
+        const novos = distintos[i].filter((m) => !margens.has(m) && !fica.has(m));
+        const custo = novos.reduce((s, m) => s + 2 * cores(m), 0);
+        if (tarifas + custo > lim.tarifas) { estourou = true; break; }
+        tarifas += custo;
+        novos.forEach((m) => fica.add(m));
+        avaliados.push(i);
+      }
+      return [...fica];
+    };
+    const novos = [...new Set(lote.flatMap((i) => distintos[i]))].filter((m) => !margens.has(m));
+    // Todo lote começa por um grupo com MLB novo; o desvio só cobre grupo vazio (ads.ts não manda).
+    if (!novos.length) { lote.forEach((i) => (porGrupo[i] = referenciaDe(distintos[i].map((m) => margens.get(m)!)))); continue; }
+    const r = await calcular(novos, d, null, Infinity, cortar);
+    if (!Array.isArray(r)) {
+      if (n === 0) return r as Falha;
+      break;
+    }
+    for (const c of r[0]) margens.set(c.saida.mlb, semAtual(c.saida));
+    for (const i of avaliados) porGrupo[i] = referenciaDe(distintos[i].map((m) => margens.get(m)!));
+  }
+  return { porGrupo, margemLidaEm: d.agora.toISOString() };
 }
