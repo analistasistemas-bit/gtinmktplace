@@ -977,7 +977,8 @@ SQL só leitura em produção, pela Management API, sem token do ML. Período: 1
 - **Argumentos:** `identificador` e `periodo`. O identificador tem de resolver para **um MLB só**:
   - MLB direto;
   - SKU, MLBU ou texto que resolva para um MLB;
-  - mais de um MLB (inclusive família do ML) → `candidatos`, para o usuário escolher, como na margem. Nunca escolhe sozinho.
+  - texto → `candidatos`, como na margem (mesmo com um só);
+  - mais de um MLB (SKU de vários anúncios ou família do ML) → `varios_anuncios`, com a lista de MLBs, para o usuário escolher. Nunca escolhe sozinho. Nome ajustado no plano (2026-11-30): `candidatos` tem outra forma.
 - **Resposta:**
   - `roas_minimo_atual` e a margem **desse MLB** (a mesma conta de `publiai_margem_anuncio`);
   - por grupo que o contém (pode haver mais de um, por isso uma lista): gasto, receita, `roas_total_grupo`, `roas_direto_grupo` e quantos anúncios o grupo soma.
