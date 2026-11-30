@@ -22,6 +22,7 @@ O agente não altera nada: não publica, não muda preço, não pausa, não mexe
 | `margens` | `publiai_margem_anuncio`, `publiai_simular_margem`, `publiai_comparar_precos` |
 | `catalogo` | `publiai_margens_catalogo` (com ou sem filtro): a varredura da loja inteira |
 | `vendas` | `publiai_meu_dia`, `publiai_vendas`: faturamento, lucro e o resumo do dia (Emenda 7) |
+| `ads` | `publiai_ads_periodo`; `publiai_ads_anuncio` (com `margens`) e `publiai_ads_abaixo_do_minimo` (com `catalogo`): gasto, receita atribuída e ROAS do Ads (Emenda 8) |
 
 `publiai_loja` vale para toda chave. Nenhuma permissão dá escrita. O administrador altera as permissões de uma chave ativa pelo botão **Permissões** da lista; a mudança vale na chamada seguinte. Chave criada antes da Emenda 6 tem `margens` e `catalogo`.
 
@@ -30,6 +31,8 @@ Sem a permissão, `tools/list` esconde a ferramenta e a chamada responde `{ "est
 **O que `catalogo` protege:** impede a varredura da loja inteira em poucas chamadas. **O que não protege:** uma chave só com `margens` ainda vê custo e margem de anúncios por MLB, SKU ou palavra (até 60 por alvo) e gasta a mesma cota diária da loja.
 
 **`vendas` (Emenda 7):** a caixa "Vendas e lucro (faturamento, lucro e o resumo do dia)" vem **desmarcada** e nunca é dada por omissão (chave criada sem informar permissões = `margens` e `catalogo`). Ela é **revalidada a cada requisição**: só vale enquanto quem criou a chave continuar administrador ativo da loja (mesma loja, ativo; suporte não conta). Se deixar de ser, a chave perde `vendas` na chamada seguinte (`tools/list` esconde as ferramentas e a chamada responde `sem_permissao`); as outras permissões seguem. A conferência falhar também tira `vendas` (fecha, não abre). Numa edge antiga (rollback), uma chave com `vendas` é lida como inválida e só usa `publiai_loja`.
+
+**`ads` (Emenda 8):** a caixa "Ads (gasto, retorno e ROAS mínimo)" vem **desmarcada** e nunca é dada por omissão. Libera gasto e receita atribuída do Ads, que são dados financeiros. Cada ferramenta exige **todas** as permissões listadas (um anúncio: `ads` + `margens`, porque o ROAS mínimo revela a margem; a varredura: `ads` + `catalogo`). Revalidada a cada requisição como `vendas`: só vale enquanto quem criou a chave continuar administrador ativo da loja. Numa edge antiga (rollback), uma chave com `ads` é lida como inválida e só usa `publiai_loja`.
 
 A chave tem o formato `pai_<8 hex>_<43 caracteres base64url>` e identifica a conexão e, por ela, a organização. Nenhuma ferramenta recebe organização como argumento.
 
@@ -66,6 +69,31 @@ Somente leitura, **sem nenhuma chamada ao Mercado Livre**: os números vêm do b
 - **Cache e teto:** a resposta fica 10 minutos em cache por loja, ferramenta e janela (dia de São Paulo; o mês vira com o dia), e `apurado_em` diz quando foi calculada. **Teto de 200 recálculos por dia por loja** (dia de São Paulo, somando as duas ferramentas; decisão do Diego em 29/11); acerto de cache não gasta. Só um cálculo roda por vez por chave de cache (trava de 60 s; só quem ainda tem a trava grava no cache): quem espera recebe o resultado, ou `volume_alto`, ou `indisponivel` se nada ficar pronto em 15 s. `limite_vendas` e `indisponivel` não ficam em cache. Diferente das ferramentas de margem, que não têm cache de resposta e gastam cota a cada repetição. A permissão é conferida antes de qualquer acerto de cache.
 - **O que nunca sai:** número de pedido, comprador, endereço, linha de devolução. Só valores, contagens, nomes de produto e SKU do estoque. A auditoria grava `ontem:<AAAA-MM-DD>`, `hoje` ou `mes`.
 - **Medido** (2026-11-29, 21h de Brasília, script local contra o banco de produção, só leitura, 3 repetições, com a latência da rede): na loja de maior volume (3.171 vendas em 30 dias), "meu dia" levou 6,8 s a frio e 4,6 a 4,7 s nas repetições; `mes`, 2,3 a 2,5 s; `hoje`, 0,36 a 0,40 s. Na Zaven (180 vendas em 30 dias): 2,0 s a frio e 1,3 s; `mes`, 0,5 s. `volume_alto` não disparou. **Inferência:** o tempo cabe numa chamada de ferramenta; sem cache, repetir "meu dia" ocuparia o banco cerca de 5 s por chamada na loja maior, por isso o cache e o teto. **Não medido:** o tempo dentro da edge, chamadas simultâneas e o horário das 8h.
+
+### `publiai_ads_periodo`, `publiai_ads_anuncio` e `publiai_ads_abaixo_do_minimo` (permissão `ads`, Emenda 8)
+
+Somente leitura. Os números de Ads vêm da **coleta diária** no banco (`coletar-ads-ml`, todo dia às 11h17 de Brasília), não do Mercado Ads ao vivo: a resposta diz `fonte: "coleta"` e traz `coletado_em_min` e `coletado_em_max`. Perguntas naturais: "quanto gastei em Ads no mês e quanto voltou?", "onde estou gastando em Ads abaixo do ROAS mínimo?", "como está o Ads deste anúncio?".
+
+**Argumento comum:** `periodo` = `mes` (do dia 1º até o último dia fechado), `7d` ou `30d`. Datas de Brasília, inclusivas. No dia 1º, `mes` responde `aguardando_mes`.
+
+| Ferramenta | Exige | Argumentos | Custo de cota |
+|---|---|---|---|
+| `publiai_ads_periodo` | `ads` | `periodo` | Nenhum: só banco, sem token do ML |
+| `publiai_ads_anuncio` | `ads` + `margens` | `identificador`, `periodo` | Um MLB: cerca de 3 leituras e 2 tarifas por cor (inferência pela fórmula) |
+| `publiai_ads_abaixo_do_minimo` | `ads` + `catalogo` | `periodo` | Uma varredura de margem: na Zaven, cerca de 255 leituras e 462 tarifas por pergunta (inferência), da mesma cota diária do catálogo |
+
+- **`publiai_ads_periodo`:** `investimento_brl`, `receita_total_brl`, `receita_direta_brl`, `roas_total`, `roas_direto`, `acos_pct` (gasto ÷ receita total × 100), `cliques` e `impressoes`. ROAS e ACOS são sempre a razão das somas do período, nunca média de dias; denominador zero vem `null`. Sem lucro, Resultado após Ads nem TACOS.
+- **`publiai_ads_abaixo_do_minimo`:** `grupos` (por gasto), cada um com `familia_ml`, `nome` (dado da loja), `status`, `anuncios`, `gasto_grupo_brl`, `receita_total_brl`, `receita_direta_brl`, `roas_total_grupo`, `roas_direto_grupo`, `roas_minimo_atual`, `pior_mlb`, `classe` e `motivo`. Mais `contagens` e `gasto_por_classe_brl` por classe, `gasto_classificado_pct`, `gasto_conta_brl`, `gasto_fora_do_publiai_brl`, `gasto_sem_grupo_brl` (com `motivo_sem_grupo` `conta_incompleta` ou `divergente` quando não dá para calcular), `margem_lida_em` e `membros_atuais: true`. Classes (uma só por grupo): `abaixo` (ROAS direto histórico do grupo menor que o mínimo de agora), `dentro`, `sem_espaco_para_ads` (margem ≤ 0), `sem_numero` (com `motivo`; anúncio fora do cadastro vira `fora_do_publiai`) e `nao_avaliado` (passou do teto ou do prazo). Diga `gasto_classificado_pct` quando for menor que 100 e cite `nao_avaliado`.
+- **`publiai_ads_anuncio`:** resolve **um** MLB: `mlb`, `margem_pct`, `roas_minimo_atual`, `motivo` e `grupos` (um por grupo que contém o MLB, com `familia_ml`, `anuncios`, `gasto_grupo_brl`, `receita_total_brl`, `roas_total_grupo`, `roas_direto_grupo`). Texto devolve `candidatos`; SKU de vários anúncios ou família do ML devolve `varios_anuncios` com a lista de MLBs: peça ao usuário um MLB, nunca escolha sozinho. A pior margem do grupo não vem aqui, só na varredura.
+- **Recusas e estados:** `periodo_invalido`, `aguardando_mes`, `sem_gasto_no_periodo` (só com cobertura do período inteiro), `cobertura_incompleta` com `dias_faltantes` (coleta parada: dia sem linha nunca vira zero), `nao_encontrado`, `sem_aliquota`, `limite_tarifas`, `limite_leituras` e `indisponivel`.
+- **O ROAS é do grupo, não do anúncio.** O Mercado Livre junta a família (um MLB por variação) e não há gasto por MLB. O ROAS mínimo é do anúncio (100 ÷ margem de agora); o ROAS real é do grupo.
+- **"Abaixo" compara o ROAS direto histórico do grupo com o mínimo de agora.** Não afirma que o período deu prejuízo: preço, promoção ou membros do grupo podem ter mudado. Os membros são os vinculados hoje; o gasto é do período. Pode diferir do semáforo do painel, que usa a margem realizada nas vendas.
+- **Atribuição:** o Mercado Livre ainda atribui vendas por cerca de 15 dias. Um dia só está fechado quando a linha daquele dia foi relida 15 dias ou mais depois dele; `atribuicao_aberta_desde` é o primeiro dia não fechado. Dali em diante, o número é provisório.
+- **Teto da varredura (por chamada, sem cursor):** 250 MLBs e 500 tarifas, corte por grupo inteiro em ordem de gasto, MLB repetido conta uma vez; em lotes de até 50 MLBs, com prazo de 20 s contado desde a entrada da chamada. O que não coube ou não deu tempo vem `nao_avaliado`; os lotes concluídos são mantidos.
+- **Cache e trava:** a varredura fica 10 minutos em cache (chave: loja, período, fim e `coletado_em` mais novo; coleta nova não reaproveita resposta velha). Uma varredura por vez **por loja**: a segunda chamada espera ou recebe `indisponivel`. A permissão é conferida antes de qualquer acerto de cache.
+- **Auditoria:** `alvo` = `periodo` em `publiai_ads_periodo` e `publiai_ads_abaixo_do_minimo`; em `publiai_ads_anuncio`, o alvo canônico do identificador, como na margem.
+- **Medido × inferência (M2, 30/11, Zaven):** medido, na janela de 1 a 28/11, gasto (R$ 657,78), receita total (R$ 4.138,06) e receita direta (R$ 3.692,71) da coleta iguais às da leitura ao vivo do Mercado Ads, sem diferença em nenhum dos 28 dias. **Inferência:** uma loja, uma janela, n = 1: isso **não** é garantia de paridade com o topo do painel, que é ao vivo. Custos de cota e tempo da varredura acima são pela fórmula; o tempo de ~231 margens numa chamada, na edge, fica para o aceite.
+- **Trava de liberação:** nenhuma chave deve ter `ads` até a medição na edge (M3) passar.
 
 ### `publiai_loja`
 

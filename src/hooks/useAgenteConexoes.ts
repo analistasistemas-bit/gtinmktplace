@@ -4,7 +4,7 @@ import { supabase } from '@/lib/supabase';
 import { lerErroEdge } from '@/hooks/useOperacoes';
 
 /** Mesmos valores de `Permissao` em `_shared/agentes/credencial.ts` (o front não importa de supabase/functions). */
-export type PermissaoAgente = 'margens' | 'catalogo' | 'vendas';
+export type PermissaoAgente = 'margens' | 'catalogo' | 'vendas' | 'ads';
 export interface ConexaoAgente {
   id: string; nome: string; prefixo: string; criada_em: string; expira_em: string | null;
   revogada_em: string | null; ultimo_uso_em: string | null; permissoes: PermissaoAgente[];

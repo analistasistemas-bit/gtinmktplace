@@ -1,5 +1,10 @@
 # PubliAI — Tasks
 
+## API de agentes v2, passo 3 (Ads, Emenda 8 do ADR-0210) — 2026-11-30
+
+- [x] Implementado no branch `worktree-agentes-v2-passo3`: permissão `ads`, `publiai_ads_periodo`, `publiai_ads_anuncio`, `publiai_ads_abaixo_do_minimo`, tela, guias e `INSTRUCOES`.
+- [ ] Aguardando aceite e deploy (migration → `agentes` → `agente-conexoes` → merge, só com OK do Diego). Nenhuma chave deve ter `ads` antes da medição M3 na edge.
+
 ## Kit duplicado bloqueado + botão "Encerrar kit" — 2026-11-29
 
 - [x] Kit Virtual: `criar-kit-virtual` recusa `kit_duplicado` (409) com a mesma composição (produto × quantidade) de um kit `publicado`; checagem após a idempotência.

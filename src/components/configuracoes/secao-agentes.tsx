@@ -36,9 +36,9 @@ const PILL = {
   revogada: <StatusPill tone="neutral">Revogada</StatusPill>,
 };
 
-const ROTULO_PERMISSAO: Record<PermissaoAgente, string> = { margens: 'Margens', catalogo: 'Catálogo', vendas: 'Vendas' };
-const TODAS: PermissaoAgente[] = ['margens', 'catalogo', 'vendas'];
-// Padrão da criação e do espelho do banco: `vendas` nunca vem marcada (Emenda 7).
+const ROTULO_PERMISSAO: Record<PermissaoAgente, string> = { margens: 'Margens', catalogo: 'Catálogo', vendas: 'Vendas', ads: 'Ads' };
+const TODAS: PermissaoAgente[] = ['margens', 'catalogo', 'vendas', 'ads'];
+// Padrão da criação e do espelho do banco: `vendas` e `ads` nunca vêm marcadas (Emendas 7 e 8).
 const PADRAO: PermissaoAgente[] = ['margens', 'catalogo'];
 
 /** Os checkboxes de permissão (criação e edição), com o que `catalogo` não protege (Emenda 6). */
@@ -62,6 +62,11 @@ function CampoPermissoes({ valor, onChange, desabilitado }: { valor: PermissaoAg
         <label htmlFor={`${id}-vendas`}>Vendas e lucro (faturamento, lucro e o resumo do dia)</label>
       </div>
       <p className="text-xs text-muted-foreground">Mostra faturamento e lucro ao agente. Só vale enquanto quem criou a chave for administrador da loja.</p>
+      <div className="flex items-center gap-2 text-sm">
+        <Checkbox id={`${id}-ads`} checked={valor.includes('ads')} onCheckedChange={(v) => alternar('ads', v === true)} />
+        <label htmlFor={`${id}-ads`}>Ads (gasto, retorno e ROAS mínimo)</label>
+      </div>
+      <p className="text-xs text-muted-foreground">Mostra gasto e receita atribuída do Ads, que são dados financeiros.</p>
       <p className="text-xs text-muted-foreground">Sem 'Catálogo inteiro', o agente ainda consulta anúncios um a um e gasta a mesma cota diária.</p>
     </fieldset>
   );
@@ -332,6 +337,9 @@ const FERRAMENTAS: Record<string, string> = {
   publiai_comparar_precos: 'Comparação de preços',
   publiai_meu_dia: 'Meu dia',
   publiai_vendas: 'Vendas',
+  publiai_ads_periodo: 'Ads do período',
+  publiai_ads_anuncio: 'Ads do anúncio',
+  publiai_ads_abaixo_do_minimo: 'Ads abaixo do ROAS mínimo',
   desconhecida: 'Ferramenta desconhecida',
 };
 const RESULTADOS: Record<string, string> = {

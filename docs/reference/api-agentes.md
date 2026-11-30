@@ -106,7 +106,7 @@ JSON-RPC 2.0 sobre HTTP. Cada `POST` carrega uma mensagem; o campo `jsonrpc` tem
 | `initialize` | Responde `protocolVersion`, `capabilities`, `serverInfo` | `202` |
 | `notifications/initialized` | — | `202`, sem corpo |
 | `ping` | `result: {}` | `202` |
-| `tools/list` | Lista as ferramentas que a chave pode usar (até 5; ver [permissões](#permissões-por-chave)) | `202` |
+| `tools/list` | Lista as ferramentas que a chave pode usar (até 10; ver [permissões](#permissões-por-chave)) | `202` |
 | `tools/call` | Executa a ferramenta | `202` (nada é executado) |
 | qualquer outro | erro `-32601` | `202` |
 
@@ -447,7 +447,7 @@ Uma consulta por família devolve cada anúncio com o seu número. `referencia` 
 
 ### Permissões por chave
 
-Cada ferramenta exige uma permissão da chave (ADR-0210, Emenda 6): `margens` (`publiai_margem_anuncio`, `publiai_simular_margem`, `publiai_comparar_precos`), `catalogo` (`publiai_margens_catalogo`) ou `vendas` (`publiai_meu_dia`, `publiai_vendas`; Emenda 7). `publiai_loja` vale para toda chave. A chave guarda uma lista com ao menos uma das três; lista vazia, valor desconhecido ou que não seja lista não libera nada. `tools/list` mostra só o permitido. Em `tools/call` a ordem é: ferramenta existe (senão `-32602`) → chave tem a permissão → argumentos e cursor → negócio; assim uma chave sem `catalogo` não usa o cursor para testar nada. Sem permissão: `{ "estado": "sem_permissao" }` com `isError: true` (não é `401`: a chave é válida), auditado com `resultado: sem_permissao`. A mudança vale na chamada seguinte. `catalogo` impede a varredura da loja em poucas chamadas, mas uma chave só com `margens` ainda lê custo e margem de anúncios por MLB, SKU ou palavra (até 60 por alvo) e gasta a mesma cota diária. A edge `agente-conexoes` aceita `{ acao: 'criar', nome, dias, permissoes? }` (omitir `permissoes` = `margens` e `catalogo`, **nunca** `vendas`; `null` → 400) e `{ acao: 'permissoes', id, permissoes }` (`{ ok: true }`, 400 `Escolha ao menos uma permissão válida.`, 404 para inexistente, de outra organização ou revogada); `listar` devolve `permissoes` por conexão.
+Cada ferramenta exige uma permissão da chave (ADR-0210, Emenda 6): `margens` (`publiai_margem_anuncio`, `publiai_simular_margem`, `publiai_comparar_precos`), `catalogo` (`publiai_margens_catalogo`) ou `vendas` (`publiai_meu_dia`, `publiai_vendas`; Emenda 7) ou `ads` (Emenda 8; ver 5.8: as ferramentas de Ads exigem `ads` **e** a permissão da tabela). `publiai_loja` vale para toda chave. A chave guarda uma lista com ao menos uma das quatro; lista vazia, valor desconhecido ou que não seja lista não libera nada. `tools/list` mostra só o permitido. Em `tools/call` a ordem é: ferramenta existe (senão `-32602`) → chave tem a permissão → argumentos e cursor → negócio; assim uma chave sem `catalogo` não usa o cursor para testar nada. Sem permissão: `{ "estado": "sem_permissao" }` com `isError: true` (não é `401`: a chave é válida), auditado com `resultado: sem_permissao`. A mudança vale na chamada seguinte. `catalogo` impede a varredura da loja em poucas chamadas, mas uma chave só com `margens` ainda lê custo e margem de anúncios por MLB, SKU ou palavra (até 60 por alvo) e gasta a mesma cota diária. A edge `agente-conexoes` aceita `{ acao: 'criar', nome, dias, permissoes? }` (omitir `permissoes` = `margens` e `catalogo`, **nunca** `vendas` nem `ads`; `null` → 400) e `{ acao: 'permissoes', id, permissoes }` (`{ ok: true }`, 400 `Escolha ao menos uma permissão válida.`, 404 para inexistente, de outra organização ou revogada); `listar` devolve `permissoes` por conexão.
 
 **`vendas` revalidada a cada requisição:** além de constar na lista da chave, quem criou a chave (`criada_por`) precisa continuar administrador ativo da mesma loja (suporte não conta). A conferência roda antes de `tools/list` e de `tools/call` e, falhando ou negando, a chave segue sem `vendas` (`sem_permissao`); as outras permissões não mudam. Em `tools/call`, a permissão é conferida antes de qualquer acerto de cache.
 
@@ -652,6 +652,22 @@ Resultado (valores ilustrativos; `anuncios` resumido):
 - **Uma execução por vez** por chave de cache (trava de 60 s, com token). Só quem ainda tem a trava grava no cache: se o cálculo passar de 60 s e outra chamada pegar a trava, o resultado antigo não sobrescreve o novo. Quem perde a trava espera até **15 s** (30 × 500 ms) pelo resultado; se a trava soltar sem cache, tenta calcular. Sem resultado em 15 s → `indisponivel`.
 - **`volume_alto` também vai ao cache** (600 s, mesma chave, só o estado): quem espera recebe `volume_alto` em vez de `indisponivel`, e repetir nos 10 minutos não gasta recálculo. `limite_vendas` e `indisponivel` não vão ao cache.
 - **Teto de 200 recálculos por dia por loja** (dia de São Paulo, somando as duas ferramentas; decisão do Diego em 29/11), separado das 60 chamadas por minuto da conexão. Acerto de cache não gasta. Estourou → `limite_vendas`. Redis falhando no cache, na trava ou na cota → `indisponivel` (fecha, não abre); só a falha ao **gravar** o cache ainda devolve a resposta já calculada.
+
+### 5.8 Ferramentas de Ads (permissão `ads`, Emenda 8)
+
+Somente leitura, sem escrita no Mercado Livre nem no Mercado Ads, organização só da autenticação. Dados da coleta diária (`fonte: "coleta"`). `periodo`: `mes`, `7d` ou `30d` (outro texto → `periodo_invalido`; `mes` no dia 1º → `aguardando_mes`). Campos, classes e regras em [acesso-de-agentes.md](acesso-de-agentes.md).
+
+| Ferramenta | Permissões exigidas (todas) | Argumentos | Resposta `ok` |
+|---|---|---|---|
+| `publiai_ads_periodo` | `ads` | `periodo` | `investimento_brl`, `receita_total_brl`, `receita_direta_brl`, `roas_total`, `roas_direto`, `acos_pct`, `cliques`, `impressoes` |
+| `publiai_ads_anuncio` | `ads`, `margens` | `identificador`, `periodo` | `mlb`, `margem_pct`, `roas_minimo_atual`, `motivo`, `grupos[]` (ROAS do grupo) |
+| `publiai_ads_abaixo_do_minimo` | `ads`, `catalogo` | `periodo` | `grupos[]` com `classe`, `contagens`, `gasto_classificado_pct`, `gasto_conta_brl`, `gasto_fora_do_publiai_brl`, `gasto_sem_grupo_brl`, `margem_lida_em`, `membros_atuais` |
+
+Comum às três respostas `ok`: `periodo` (`desde`, `ate`), `fonte`, `coletado_em_min`, `coletado_em_max`, `atribuicao_aberta_desde`. Outros estados: `sem_gasto_no_periodo`, `cobertura_incompleta` (`dias_faltantes`), `nao_encontrado`, `candidatos` e `varios_anuncios` (só em `publiai_ads_anuncio`), `sem_aliquota`, `limite_tarifas`, `limite_leituras`, `indisponivel`. Razões são Σ/Σ do período (denominador 0 → `null`), ACOS em %, dinheiro em reais com 2 casas. O ROAS é do grupo (família do ML), não do anúncio; "abaixo" compara o ROAS direto histórico com o mínimo de agora.
+
+**Varredura (`publiai_ads_abaixo_do_minimo`):** até 250 MLBs e 500 tarifas por chamada (corte por grupo inteiro, em ordem de gasto), lotes de 50 MLBs, prazo de 20 s desde a entrada; o excedente vem `nao_avaliado`. Cache de 10 min por loja, período, fim e `coletado_em` mais novo; uma varredura por vez por loja. Não há cursor. Auditoria: `alvo` = `periodo` (as duas ferramentas de período) e o alvo canônico do identificador em `publiai_ads_anuncio`.
+
+**Permissão `ads`:** desmarcada na criação e nunca dada por omissão (`permissoes` omitido = `margens` e `catalogo`). Revalidada a cada requisição como `vendas`: só vale enquanto quem criou a chave continuar administrador ativo da loja; a conferência roda antes de `tools/list`, dos argumentos e do cache. Sem todas as permissões exigidas, a ferramenta some de `tools/list` e a chamada responde `sem_permissao` antes de ler argumentos.
 
 ## 6. Modelo de dados da resposta
 

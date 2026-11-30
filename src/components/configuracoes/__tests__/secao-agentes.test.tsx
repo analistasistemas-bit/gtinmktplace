@@ -105,6 +105,7 @@ describe('SecaoAgentes', () => {
   const MARGENS = 'Margem de anúncios (consulta, simulação e comparação)';
   const CATALOGO = 'Catálogo inteiro (consome a cota diária da loja)';
   const VENDAS = 'Vendas e lucro (faturamento, lucro e o resumo do dia)';
+  const ADS = 'Ads (gasto, retorno e ROAS mínimo)';
 
   it('criação: margens e catálogo marcados, vendas desmarcada com a nota; desmarcar as duas desabilita Criar; envia só o marcado', async () => {
     criar.mockResolvedValue({ id: 'c2', chave: CHAVE, prefixo: 'ab12cd34', expira_em: null });
@@ -149,6 +150,32 @@ describe('SecaoAgentes', () => {
     fireEvent.change(screen.getByLabelText('Nome'), { target: { value: 'Segundo' } });
     fireEvent.click(screen.getByRole('button', { name: 'Criar' }));
     await waitFor(() => expect(criar).toHaveBeenLastCalledWith('Segundo', null, ['margens', 'catalogo']));
+  });
+
+  it('Nova conexão abre com ads desmarcada; marcar envia margens, catalogo e ads', async () => {
+    criar.mockResolvedValue({ id: 'c3', chave: CHAVE, prefixo: 'ab12cd34', expira_em: null });
+    render(<SecaoAgentes />);
+    fireEvent.click(screen.getByRole('button', { name: 'Nova conexão' }));
+    expect(screen.getByRole('checkbox', { name: ADS })).not.toBeChecked();
+    expect(screen.getByText('Mostra gasto e receita atribuída do Ads, que são dados financeiros.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Nome'), { target: { value: 'Com ads' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: ADS }));
+    fireEvent.click(screen.getByRole('button', { name: 'Criar' }));
+    await waitFor(() => expect(criar).toHaveBeenCalledWith('Com ads', null, ['margens', 'catalogo', 'ads']));
+  });
+
+  it('reabrir Nova conexão depois de criar com ads volta sem ads', async () => {
+    criar.mockResolvedValue({ id: 'c3', chave: CHAVE, prefixo: 'ab12cd34', expira_em: null });
+    render(<SecaoAgentes />);
+    fireEvent.click(screen.getByRole('button', { name: 'Nova conexão' }));
+    fireEvent.change(screen.getByLabelText('Nome'), { target: { value: 'Com ads' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: ADS }));
+    fireEvent.click(screen.getByRole('button', { name: 'Criar' }));
+    await waitFor(() => expect(screen.getByDisplayValue(CHAVE)).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Concluir' }));
+    await waitFor(() => expect(screen.queryByDisplayValue(CHAVE)).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Nova conexão' }));
+    expect(screen.getByRole('checkbox', { name: ADS })).not.toBeChecked();
   });
 
   it('lista mostra as três permissões pelo rótulo', () => {
