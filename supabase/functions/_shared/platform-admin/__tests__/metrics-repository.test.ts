@@ -148,7 +148,7 @@ describe('readOrgMetrics', () => {
       'id, org_id, order_id, pack_id, status, date_closed, date_created, uf, total_amount, '
       + 'sale_fee_total, frete_vendedor, liquido, cupom_vendedor, estorno, atualizado_em, shipping_id, '
       + 'itens:ml_vendas_itens(ml_item_id, variation_id, codigo, ean, quantity, unit_price, cupom_vendedor, org_id), '
-      + 'custos:venda_item_custo(ml_item_id, variation_id, custo_unitario)',
+      + 'custos:venda_item_custo(ml_item_id, variation_id, custo_unitario, org_id, venda_id)',
     );
   });
 
