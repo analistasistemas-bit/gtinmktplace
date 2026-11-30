@@ -336,3 +336,5 @@ Detalhes, cobrança e teto em [ADR-0206](0206-kit-virtual-capa-ia-texto-recebe.m
   assinatura + unique parcial). Kit encerrado nunca conta — o Refazer (D-8) segue funcionando.
 - Publicados ganha "Encerrar kit" (só encerra, via `encerrar-kit-virtual`), separado de "Refazer kit".
 - Design: `docs/superpowers/specs/2026-11-29-kit-duplicado-e-encerrar-design.md`.
+- 30/11: o diálogo de criação faz a mesma checagem no "Avançar" (etapa 1), lendo com a RLS da org; falha de
+  leitura deixa seguir e a edge recusa ao publicar. Mesmo critério no "Próximo" do kit com variação (ADR-0200).

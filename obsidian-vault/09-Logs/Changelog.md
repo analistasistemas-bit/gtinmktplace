@@ -11,6 +11,10 @@ Linha do tempo real, não redigida. Fonte: `docs/project-history.md` (curado at�
 
 ## 2026-11-30
 
+- **Kit duplicado barrado já no "Avançar"/"Próximo"** (`main` `5dfd945d`, só front). A trava de 29/11 só rodava no
+  publicar e deixava preencher a etapa 2; agora os diálogos de Kit Virtual e kit com variação consultam antes de
+  avançar. Revisão Grok 4.7 medium: 2 achados (resposta de outra abertura, peças editáveis) corrigidos.
+
 - **API de agentes v2, passo 2: "meu dia", vendas e permissão `vendas`** (`main` `0d37ef32` a `7416f06b`; `agentes` v12,
   `agente-conexoes` v5; migration `20261129232437`; ADR-0210 Emenda 7).
   - **Ferramentas:**
