@@ -839,4 +839,22 @@ Pacote sanitizado (lojas anonimizadas, sem `.env`); um revisor sem ver o outro.
 | Auditoria | as 4 chamadas, com alvo `ontem:2026-11-29`, `hoje` ou nulo |
 
 - **Resumo diário das 8h de 30/11:** já com o código novo, 6 execuções, todas 200 (mediana 6,3 s, máximo 10,4 s, log do gateway).
-- **Não testado:** a tela de permissões aberta por um administrador (coberta por teste automático), a pergunta feita num cliente de chat e a loja de maior volume pela edge (a paridade dela foi conferida pelo código, só leitura).
+**Aceite no cliente real (2026-11-30, 08h46 a 08h48, Claude Desktop do Diego, a pedido dele):**
+
+- **Montagem:**
+  - `vendas` gravada por SQL na chave "Claude Desktop" para o teste e retirada no fim; a chave voltou a `{margens,catalogo}`;
+  - perguntas feitas numa conversa nova, pelo controle do computador.
+
+**Resultados:**
+
+- **"O que merece minha atenção hoje na Zaven?"** → `publiai_meu_dia` (`ontem:2026-11-29`, `ok`). O agente apresentou:
+  - 9 pedidos, R$ 423,33, ticket R$ 47,04 e lucro R$ 85,14 ontem;
+  - 148 pedidos e R$ 8.036,88 no mês, e outubro zerado;
+  - os cartões "estoque acabando" (5) e "abaixo do mínimo" (6), com os valores por item de R$ 6,56, R$ 9,00 e R$ 9,57;
+  - as seções vazias citadas como sem pendência.
+
+  Todos os números são iguais ao caminho do Telegram no mesmo minuto.
+- **"E como estão as vendas hoje?"** → `publiai_vendas` (`hoje`, `ok`): 0 pedidos e R$ 0,00 até 08:48, comparados com 1 pedido e R$ 44,75 de ontem até a mesma hora. Iguais ao Telegram.
+- **Observado:** antes do "meu dia", o agente chamou `publiai_margens_catalogo` duas vezes por conta própria (`abaixo_de:0` e `sem_numero`), consumindo cota sem o usuário pedir. A instrução "não chame ferramentas além do necessário" não segurou. Fica para avaliar no próximo passo.
+
+**Não testado:** a tela de permissões aberta por um administrador (coberta por teste automático) e a loja de maior volume pela edge (a paridade dela foi conferida pelo código, só leitura).
