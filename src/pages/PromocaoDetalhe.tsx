@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { useSimularPrecos } from '@/hooks/useOperacoes';
 import { parsePreco } from '@/lib/operacoes';
 import {
-  AVISO_DESCONTO, MAX_SIMULAR, aplicarSimulacao, descontoInvalido, filtrarPorBusca, filtrarPorPai, foraDaFaixa, opcoesPai, precoAlvo, sobreporSimulacao, type ModoAlvo,
+  AVISO_DESCONTO, MAX_SIMULAR, aplicarSimulacao, descontoInvalido, filtrarPorBusca, filtrarPorPai, foraDaFaixa, opcoesPai, paiDoItem, precoAlvo, sobreporSimulacao, type ModoAlvo,
 } from '@/lib/promocao-simulacao';
 import { PageHeader } from '@/components/ui/page-header';
 import { Breadcrumbs } from '@/components/ui/breadcrumbs';
@@ -225,6 +225,9 @@ export default function PromocaoDetalhe() {
     return c;
   }, [daAba]);
 
+  // Código interno (PAI) ao lado do MLB; anúncio sem vínculo local fica só com o MLB.
+  const codigoInterno = (r: ItemPromocao) => { const c = paiDoItem(r, mapaPais)?.codigo_pai; return c ? ` · Cód. ${c}` : ''; };
+
   const simInfo = (r: ItemPromocao) => {
     const p = simulacao?.precos.get(r.ml_item_id);
     return p == null ? undefined : { aviso: foraDaFaixa(r, p) };
@@ -262,7 +265,7 @@ export default function PromocaoDetalhe() {
           {r.thumbnail && <img src={r.thumbnail} alt="" className="size-10 shrink-0 rounded object-cover" loading="lazy" />}
           <div className="min-w-0 max-w-[14rem] 2xl:max-w-[24rem]">
             <p className="truncate" title={formatarNomeProduto(r.titulo) || r.ml_item_id}>{formatarNomeProduto(r.titulo) || r.ml_item_id}</p>
-            <p className="text-xs text-muted-foreground">{rotuloMlb(r)}{r.estoque_min != null ? ` · Estoque mín. ${r.estoque_min}` : ''}</p>
+            <p className="whitespace-normal text-xs text-muted-foreground">{rotuloMlb(r)}{codigoInterno(r)}{r.estoque_min != null ? ` · Estoque mín. ${r.estoque_min}` : ''}</p>
             {r.convite_aberto && <p className="text-xs text-info">{participando ? 'Convite aberto para outro horário' : 'Já participa em outro horário'}</p>}
             {promo && aguardandoMl(r, promo) && <p className="text-xs text-warning">Aguardando o ML ativar</p>}
           </div>
@@ -441,7 +444,7 @@ export default function PromocaoDetalhe() {
             </div>
           )}
           <ListaMobile
-            linhas={linhasMobile} onAbrir={setAberto} simInfo={simInfo}
+            linhas={linhasMobile} onAbrir={setAberto} simInfo={simInfo} codigoInterno={codigoInterno}
             podeSelecionar={podeSelecionar} selecionados={selecionados} onToggle={alternarItem}
             participando={participando} campanha={promo}
           />
@@ -476,7 +479,8 @@ export default function PromocaoDetalhe() {
 }
 
 /** Cartões abaixo de `md` — a DataTable estoura a largura e some preço/líquido/markup no scroll horizontal. */
-function ListaMobile({ linhas, onAbrir, podeSelecionar, selecionados, onToggle, simInfo, participando, campanha }: {
+function ListaMobile({ linhas, onAbrir, podeSelecionar, selecionados, onToggle, simInfo, codigoInterno, participando, campanha }: {
+  codigoInterno: (r: ItemPromocao) => string;
   participando: boolean; campanha: Pick<Promocao, 'status' | 'tipo'> | null;
   linhas: ItemPromocao[]; onAbrir: (r: ItemPromocao) => void;
   simInfo: (r: ItemPromocao) => { aviso: string | null } | undefined;
@@ -511,7 +515,7 @@ function ListaMobile({ linhas, onAbrir, podeSelecionar, selecionados, onToggle, 
                 </span>
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium">{formatarNomeProduto(r.titulo) || r.ml_item_id}</p>
-                  <p className="text-xs text-muted-foreground">{rotuloMlb(r)}{r.estoque_min != null ? ` · Estoque mín. ${r.estoque_min}` : ''}</p>
+                  <p className="text-xs text-muted-foreground">{rotuloMlb(r)}{codigoInterno(r)}{r.estoque_min != null ? ` · Estoque mín. ${r.estoque_min}` : ''}</p>
             {r.convite_aberto && <p className="text-xs text-info">{participando ? 'Convite aberto para outro horário' : 'Já participa em outro horário'}</p>}
             {campanha && aguardandoMl(r, campanha) && <p className="text-xs text-warning">Aguardando o ML ativar</p>}
                 </div>

@@ -1399,7 +1399,7 @@ produto.
   trava LOUD do `process-familia`. Resposta `{ ok: true, titulo, desconto_pct, descricao,
   descricao_gerada_por_ia, aviso_kit_vinculado, margem_estimativa, margem }` — `margem` rotulada
   como **estimativa** (D-15: três incógnitas de tarifa só a primeira venda real resolve).
-- **criar-kit-virtual** — publica o kit no ML. Idempotente por `chave_cadastro`. Body
+- **criar-kit-virtual** — publica o kit no ML. Idempotente por `chave_cadastro`. Recusa `kit_duplicado` (409) quando já há kit `publicado` com a mesma composição (produto × quantidade), checado após a idempotência (emenda 29/11 ao ADR-0154). Body
   `{ chave_cadastro, titulo, descricao?, foto_storage_path?, foto_ml_picture_id?,
   listing_type_id? (default 'gold_pro'), componentes: [{user_product_id, quantidade,
   desconto_pct, item_externo_id?, codigo?, codigo_pai?}] }`. Sobe a foto (fallback quando
@@ -1469,7 +1469,7 @@ um smoke test contra Postgres real antes do primeiro deploy.
 > [project-status.md](../project-status.md) ("Antes de ligar o módulo"). Núcleo em `_shared/kit-variacao/`
 > (`saga.ts`, `politica.ts`, `reposicao.ts`, `ml-oferta.ts`, `conciliacao.ts`, `combinacoes.ts`, `familia-kit.ts`, `venda.ts`).
 
-- **criar-kit-variacao** — cria o kit (cores combinadas × tamanho numa família User Products). Admin (ADR-0060), módulo
+- **criar-kit-variacao** — cria o kit (cores combinadas × tamanho numa família User Products). Recusa `kit_duplicado` (409) com kit não encerrado da mesma base e mesmo nº de peças (emenda 29/11 ao ADR-0200). Admin (ADR-0060), módulo
   `kit_variacao`, `requireUserOrg`. Valida a base, lê a oferta no ML (baseline por SKU), grava tudo pela RPC
   `kit_variacao_criar` numa transação e enfileira a saga `montar`; **nada é publicado aqui**. `MODEL` herdado da base perde as cores da base e a família recebe `MAIN_COLOR=Multicolorido` quando a categoria tem o valor (emenda 12/11 do ADR-0200). Associa a prévia de texto
   (`kit_variacao_consumir_previa`) e confere que as fotos são da própria org e fora de item moderado. Recusas por `motivo`

@@ -495,3 +495,10 @@ capas") foi encerrada por complexidade; esta emenda fica só na troca do pedido.
 
 **Fora do escopo**: kits já publicados (nenhuma escrita no ML), migration, fila, cotas, cobrança (segue igual) e
 classificação de fotos.
+
+## Emenda 2026-11-29 — kit duplicado recusado
+
+`criar-kit-variacao` recusa `kit_duplicado` (409) quando já existe `kits_variacao` não encerrado com o mesmo
+`codigo_pai_base` e `pecas_por_kit`; para mais combinações no mesmo kit, o caminho é "Montar mais". Reenvio da
+mesma chave volta antes da checagem. Corrida entre duas criações simultâneas é limite aceito. Ver emenda de
+mesma data no ADR-0154.

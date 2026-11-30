@@ -5,7 +5,8 @@ import { PromocaoBaseKit } from '../promocao-base-kit';
 import type { PrecoPeca } from '@/lib/kit-preco-avulso';
 
 const fetchMock = vi.fn();
-vi.mock('@/lib/kit-variacao-edge', () => ({ fetchPrecoAvulsoKit: (id: string) => fetchMock(id) }));
+vi.mock('@/lib/kit-variacao-edge', () => ({
+  buscarKitVariacaoIgual: vi.fn(async () => null), fetchPrecoAvulsoKit: (id: string) => fetchMock(id) }));
 
 function renderPromo(ativo = true) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });

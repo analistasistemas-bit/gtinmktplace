@@ -11,7 +11,9 @@
 - [x] Kit com variação: `criar-kit-variacao` recusa mesma base + mesmo nº de peças não encerrado. Kit vinculado já recusava (`kit_duplicado`).
 - [x] Publicados: "Encerrar kit" (só encerra) separado de "Refazer kit". Sem migration.
 - [x] Revisão Codex `gpt-6.2-sol` (3 rodadas): achados corrigidos; limites aceitos no spec `docs/superpowers/specs/2026-11-29-kit-duplicado-e-encerrar-design.md`.
-- [ ] Merge + deploy `criar-kit-virtual` e `criar-kit-variacao`.
+- [x] No ar 29/11 19:12 BRT (main `506db2e2`): `criar-kit-virtual` v42, `criar-kit-variacao` v23; front no Render. Revisão extra Grok 4.7 xhigh: APROVAR COM RESSALVAS (teste reforçado).
+- [x] 30/11: checagem também no "Avançar" (Kit Virtual) e no "Próximo" (kit com variação) — a trava só no publicar deixava preencher a etapa 2 à toa. Revisão Grok 4.7 medium (2 achados corrigidos). No ar (main `5dfd945d`), só front.
+- [ ] Aceite real: montar de novo o kit das 3 máscaras Tanox → "Avançar" barra com MLB5629477793.
 
 ## Galeria IA para produto sem cor (emenda ao ADR-0203) — 2026-11-28
 

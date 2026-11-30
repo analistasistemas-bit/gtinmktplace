@@ -11,6 +11,10 @@ Linha do tempo real, não redigida. Fonte: `docs/project-history.md` (curado at�
 
 ## 2026-11-30
 
+- **Kit duplicado barrado já no "Avançar"/"Próximo"** (`main` `5dfd945d`, só front). A trava de 29/11 só rodava no
+  publicar e deixava preencher a etapa 2; agora os diálogos de Kit Virtual e kit com variação consultam antes de
+  avançar. Revisão Grok 4.7 medium: 2 achados (resposta de outra abertura, peças editáveis) corrigidos.
+
 - **API de agentes v2, passo 2: "meu dia", vendas e permissão `vendas`** (`main` `0d37ef32` a `7416f06b`; `agentes` v12,
   `agente-conexoes` v5; migration `20261129232437`; ADR-0210 Emenda 7).
   - **Ferramentas:**
@@ -24,6 +28,13 @@ Linha do tempo real, não redigida. Fonte: `docs/project-history.md` (curado at�
   - **Filtro de loja:** itens e custos de venda passaram a ser filtrados por loja no `metrics-repository` (o filtro
     existente nunca disparava) e na RPC de custo.
   - **Aceite:** pela edge real e no Claude Desktop, com números iguais aos do Telegram.
+
+## 2026-11-29
+
+- **Kit duplicado bloqueado + "Encerrar kit"** (`main` `506db2e2`; `criar-kit-virtual` v42, `criar-kit-variacao` v23;
+  emendas aos ADR-0154 e ADR-0200). Kit Virtual recusa a mesma composição de kit publicado; kit com variação recusa
+  mesma base + nº de peças; kit vinculado já recusava. Publicados ganhou "Encerrar kit" separado do "Refazer kit".
+  Revisões: Codex `gpt-6.2-sol` (3 rodadas) e Grok 4.7 xhigh.
 
 ## 2026-11-27
 

@@ -25,7 +25,7 @@ import { round2 } from '@/lib/formato';
 import { QK } from '@/lib/queries';
 import {
   buscarComponentesKitVirtual, previewKitVirtual, criarKitVirtualEdge, subirFotoKitVirtualEdge,
-  pctParaFracaoDesconto,
+  pctParaFracaoDesconto, buscarKitIgualPublicado,
   type PreviewKitVirtualResultado,
   type ComponenteSelecionadoKitVirtual, type ComponenteCandidatoKitVirtual,
   type KitVirtualParaRefazer,
@@ -106,6 +106,7 @@ export function DialogCriarKitVirtual({ open, onOpenChange, refazerDe }: {
   const margemSeq = useRef(0);
   /** Cada abertura incrementa: resposta de uma sessão anterior do diálogo nunca é aplicada. */
   const sessaoRef = useRef(0);
+  const [checandoDuplicado, setChecandoDuplicado] = useState(false);
   /** Cada troca de foto incrementa: upload ao Storage que termina depois de outra troca é ignorado. */
   const fotoSeq = useRef(0);
 
@@ -116,6 +117,7 @@ export function DialogCriarKitVirtual({ open, onOpenChange, refazerDe }: {
   useEffect(() => {
     if (!open) return;
     sessaoRef.current++;
+    setChecandoDuplicado(false);
     setEtapa('selecionar');
     setChaveCadastro(crypto.randomUUID());
     setSearchText('');
@@ -283,6 +285,28 @@ export function DialogCriarKitVirtual({ open, onOpenChange, refazerDe }: {
   const fotoValida = !!fotoStoragePath && !uploadingFoto;
   // A foto NÃO trava o avanço (ela é escolhida na etapa 2); Decisão 5 exige foto só pra PUBLICAR.
   const podeAvancar = composicaoValida && precosValidos && !!categoriaMlIdPrincipal;
+
+  // Kit duplicado barrado já aqui (a edge recusa de novo ao publicar): sem preencher a etapa 2 à toa.
+  // Resposta de uma abertura anterior do diálogo (fechou/reabriu durante a consulta) é descartada.
+  async function avancar() {
+    const sessao = sessaoRef.current;
+    setChecandoDuplicado(true);
+    try {
+      const igual = await buscarKitIgualPublicado(
+        selecionados.map((s) => ({ userProductId: s.candidato.userProductId, quantidade: s.quantidade })),
+      );
+      if (sessao !== sessaoRef.current) return;
+      if (igual) {
+        toast.error('Já existe um kit igual a este', {
+          description: `${igual} tem os mesmos produtos e quantidades. Encerre o atual em Publicados antes de criar outro.`,
+        });
+        return;
+      }
+      setEtapa('preview');
+    } finally {
+      if (sessao === sessaoRef.current) setChecandoDuplicado(false);
+    }
+  }
 
   // ── Preview (texto IA + margem) ───────────────────────────────────────────────────────
   const previewMutation = useMutation({
@@ -556,7 +580,9 @@ export function DialogCriarKitVirtual({ open, onOpenChange, refazerDe }: {
           {etapa === 'selecionar' ? (
             <>
               <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
-              <Button disabled={!podeAvancar} onClick={() => setEtapa('preview')}>Avançar</Button>
+              <Button disabled={!podeAvancar || checandoDuplicado} onClick={avancar}>
+                {checandoDuplicado ? 'Verificando…' : 'Avançar'}
+              </Button>
             </>
           ) : (
             <>

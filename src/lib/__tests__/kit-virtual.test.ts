@@ -4,7 +4,7 @@
 // esconder um campo faltante atrás de um número mudo.
 import { describe, expect, it } from 'vitest';
 import {
-  pctParaFracaoDesconto, fracaoParaPctDesconto, descreverFaltandoMargemKit,
+  pctParaFracaoDesconto, fracaoParaPctDesconto, descreverFaltandoMargemKit, kitIgualPublicado,
   type ComponenteSelecionadoKitVirtual, type ComponenteCandidatoKitVirtual,
 } from '../kit-virtual';
 
@@ -67,5 +67,21 @@ describe('descreverFaltandoMargemKit', () => {
     expect(msg).toBe(
       'margem indisponível: falta custo em Motosserra, origem fiscal em Canivete, comissão do Mercado Livre em organização',
     );
+  });
+});
+
+describe('kitIgualPublicado (kit duplicado barrado no Avançar)', () => {
+  const kit = (mlItemId: string, comps: [string, number][]) => ({
+    mlItemId, componentes: comps.map(([userProductId, quantidade]) => ({ userProductId, quantidade })),
+  });
+  const sel = [{ userProductId: 'UP1', quantidade: 1 }, { userProductId: 'UP2', quantidade: 1 }];
+
+  it('mesma composição em outra ordem devolve o MLB do kit publicado', () => {
+    expect(kitIgualPublicado(sel, [kit('MLB9', [['UP2', 1], ['UP1', 1]])])).toBe('MLB9');
+  });
+
+  it('quantidade diferente ou produto a mais não é igual', () => {
+    expect(kitIgualPublicado(sel, [kit('MLB9', [['UP1', 2], ['UP2', 1]])])).toBeNull();
+    expect(kitIgualPublicado(sel, [kit('MLB9', [['UP1', 1], ['UP2', 1], ['UP3', 1]])])).toBeNull();
   });
 });

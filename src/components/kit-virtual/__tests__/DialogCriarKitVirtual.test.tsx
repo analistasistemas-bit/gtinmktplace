@@ -31,6 +31,7 @@ if (typeof URL.revokeObjectURL !== 'function') {
 
 const buscarComponentesMock = vi.fn<(searchText?: string) => Promise<ResultadoBuscarComponentesKitVirtual>>();
 const previewMock = vi.fn();
+const kitIgualMock = vi.fn<(sel: unknown) => Promise<string | null>>(async () => null);
 const criarMock = vi.fn<(input: unknown) => Promise<ResultadoCriarKitVirtual>>();
 const subirFotoMlMock = vi.fn<(path: string) => Promise<ResultadoSubirFotoKitVirtual>>()
   .mockResolvedValue({ ok: true, pictureId: 'PIC-123' });
@@ -42,6 +43,7 @@ vi.mock('@/lib/kit-virtual', async (importOriginal) => {
     previewKitVirtual: (input: unknown) => previewMock(input),
     criarKitVirtualEdge: (input: unknown) => criarMock(input),
     subirFotoKitVirtualEdge: (path: string) => subirFotoMlMock(path),
+    buscarKitIgualPublicado: (sel: unknown) => kitIgualMock(sel),
   };
 });
 
@@ -497,6 +499,42 @@ describe('DialogCriarKitVirtual — 2 etapas (ADR-0206)', () => {
     await avancar();
     expect(screen.getByText('2. Anúncio')).toHaveAttribute('aria-current', 'step');
     expect(await screen.findByLabelText('Foto do kit')).toBeInTheDocument();
+  });
+
+  it('fechar e reabrir durante a checagem: a resposta antiga não pula de etapa nem trava o botão', async () => {
+    mockBusca();
+    mockPreview();
+    let liberar: (v: string | null) => void = () => {};
+    kitIgualMock.mockImplementationOnce(() => new Promise((r) => { liberar = r; }));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const ui = (open: boolean) => (
+      <QueryClientProvider client={qc}><DialogCriarKitVirtual open={open} onOpenChange={vi.fn()} /></QueryClientProvider>
+    );
+    const { rerender } = render(ui(true));
+    await selecionarDoisComponentes();
+    await userEvent.click(screen.getByRole('button', { name: 'Avançar' }));
+    rerender(ui(false));
+    rerender(ui(true));
+    await act(async () => { liberar(null); });
+    expect(screen.getByText('1. Composição')).toHaveAttribute('aria-current', 'step');
+    expect(screen.getByRole('button', { name: 'Avançar' })).toBeInTheDocument();
+    expect(previewMock).not.toHaveBeenCalled();
+  });
+
+  it('kit igual já publicado: "Avançar" barra com o MLB e fica na etapa 1', async () => {
+    mockBusca();
+    mockPreview();
+    kitIgualMock.mockResolvedValueOnce('MLB777');
+    renderDialog();
+
+    await selecionarDoisComponentes();
+    await userEvent.click(screen.getByRole('button', { name: 'Avançar' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
+      'Já existe um kit igual a este', expect.objectContaining({ description: expect.stringContaining('MLB777') }),
+    ));
+    expect(kitIgualMock).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ quantidade: 1 })]));
+    expect(screen.getByText('1. Composição')).toHaveAttribute('aria-current', 'step');
+    expect(previewMock).not.toHaveBeenCalled();
   });
 });
 

@@ -29,7 +29,7 @@ import { cn } from '@/lib/utils';
 import {
   AVISO_SELETOR_ML, gerarCombinacoes, maximoPorCelula, rotuloCombinacao, saldoDePecas,
 } from '@/lib/kit-variacao';
-import { criarKitVariacaoEdge, enviarFotoKit, gerarTextoKitEdge } from '@/lib/kit-variacao-edge';
+import { buscarKitVariacaoIgual, criarKitVariacaoEdge, enviarFotoKit, gerarTextoKitEdge } from '@/lib/kit-variacao-edge';
 import { SimuladorKit } from '@/components/kit-variacao/simulador-kit';
 import { ExplicacaoReposicao } from '@/components/kit-variacao/explicacao-reposicao';
 import { FotoCombinacao, type ControleFoto, type EstadoFoto, type FotoKit } from '@/components/kit-variacao/foto-combinacao';
@@ -91,6 +91,7 @@ export function DialogCriarKitVariacao({ familiaBaseId, open, onOpenChange, isAd
   // Pedido cuja geração falhou: não repete sozinho (o operador usa o botão ou escreve).
   const falhouEm = useRef('');
   const chave = useRef('');
+  const [checandoDuplicado, setChecandoDuplicado] = useState(false);
   // Foto já enviada nesta abertura: a repetição usa o mesmo caminho (o pedido da chave não muda).
   const enviadas = useRef(new Map<string, { file: File; path: string }>());
   // Preço avulso das peças: uma leitura nova do ML por abertura (a chave da query muda a cada vez).
@@ -104,6 +105,7 @@ export function DialogCriarKitVariacao({ familiaBaseId, open, onOpenChange, isAd
     if (!open) return;
     chave.current = crypto.randomUUID();
     enviadas.current.clear();
+    setChecandoDuplicado(false);
     setEtapa('montagem'); setCores([]); setPecas(2); setQtd({}); setPreco(''); setTipo('gold_special');
     setTitulo(''); setDescricao(''); setPrevia(undefined); setFotos({}); setEscolhaGaleria({}); setSoEmKit(false); setMeta('3');
     setTextoDe(null); setEditado(false); setErroTexto(null); setConfirmarTexto(false); falhouEm.current = ''; geracoes.current.clear();
@@ -235,6 +237,29 @@ export function DialogCriarKitVariacao({ familiaBaseId, open, onOpenChange, isAd
   }
   const tituloOk = titulo.trim().length > 0 && titulo.length <= TITULO_MAX;
   const podeMontagem = marcadas.length >= pecas && totalKits > 0 && !excesso;
+
+  // Kit duplicado barrado já aqui (a edge recusa de novo ao criar). Peças travadas durante a consulta; resposta de
+  // outra abertura do diálogo (`chave` muda a cada abertura) é descartada.
+  async function proximo() {
+    const base = familiaQ.data?.codigoPai;
+    if (base) {
+      const abertaEm = chave.current;
+      setChecandoDuplicado(true);
+      try {
+        const igual = await buscarKitVariacaoIgual(base, pecas);
+        if (abertaEm !== chave.current) return;
+        if (igual) {
+          toast.error('Já existe um kit igual a este', {
+            description: `O kit ${igual} já tem ${pecas} peças deste produto. Use "Montar mais" nele ou encerre o atual antes de criar outro.`,
+          });
+          return;
+        }
+      } finally {
+        if (abertaEm === chave.current) setChecandoDuplicado(false);
+      }
+    }
+    irParaAnuncio();
+  }
 
   function irParaAnuncio() {
     if (!preco) {
@@ -449,7 +474,7 @@ export function DialogCriarKitVariacao({ familiaBaseId, open, onOpenChange, isAd
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-sm font-medium">Peças por kit</span>
-                  <Select value={String(pecas)} onValueChange={(v) => mudarMontagem(() => setPecas(Number(v)))}>
+                  <Select value={String(pecas)} disabled={checandoDuplicado} onValueChange={(v) => mudarMontagem(() => setPecas(Number(v)))}>
                     <SelectTrigger className="h-8 w-20" aria-label="Peças por kit"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {PECAS.map((n) => <SelectItem key={n} value={String(n)}>{n}</SelectItem>)}
@@ -750,7 +775,9 @@ export function DialogCriarKitVariacao({ familiaBaseId, open, onOpenChange, isAd
             {etapa === 'montagem' ? (
               <>
                 <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
-                <Button disabled={!podeMontagem} onClick={irParaAnuncio}>Próximo</Button>
+                <Button disabled={!podeMontagem || checandoDuplicado} onClick={proximo}>
+                  {checandoDuplicado ? 'Verificando…' : 'Próximo'}
+                </Button>
               </>
             ) : etapa === 'anuncio' ? (
               <>

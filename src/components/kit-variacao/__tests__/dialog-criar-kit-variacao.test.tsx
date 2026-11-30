@@ -34,14 +34,18 @@ vi.mock('@/components/kit-variacao/simulador-kit', () => ({
     return <div>simulador</div>;
   },
 }));
+vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), warning: vi.fn(), error: vi.fn(), info: vi.fn() }) }));
+import { toast } from 'sonner';
+
 vi.mock('@/lib/kit-variacao-edge', () => ({
   fetchPrecoAvulsoKit: vi.fn(async () => new Map()),
+  buscarKitVariacaoIgual: vi.fn(async () => null as string | null),
   criarKitVariacaoEdge: vi.fn(async () => ({ ok: true, kit_id: 'K1' })),
   enviarFotoKit: vi.fn(async (pasta: string, rotulo: string) => `ORG/${pasta}/${rotulo}.jpg`),
   gerarTextoKitEdge: vi.fn(async () => ({ ok: true, titulo: 'Kit 2 Blusas Canelada', descricao: 'Kit com 2 peças.', previa_id: 'PV1' })),
   gerarFotoKitEdge: vi.fn(async (p: { requestId: string }) => ({ ok: true, path: `ORG/kit-variacao-ia/${p.requestId}.png`, url: `https://x/${p.requestId}.png` })),
 }));
-import { criarKitVariacaoEdge, enviarFotoKit, gerarFotoKitEdge, gerarTextoKitEdge } from '@/lib/kit-variacao-edge';
+import { buscarKitVariacaoIgual, criarKitVariacaoEdge, enviarFotoKit, gerarFotoKitEdge, gerarTextoKitEdge } from '@/lib/kit-variacao-edge';
 
 function abrir(isAdmin = true) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -84,6 +88,33 @@ describe('DialogCriarKitVariacao', () => {
     expect(screen.getByRole('button', { name: 'Próximo' })).toBeDisabled();
     await montar(user, [], { 'Preto e Branco M': '1' });
     expect(screen.getByRole('button', { name: 'Próximo' })).toBeEnabled();
+  });
+
+  it('kit igual (mesma base e nº de peças) vivo: Próximo barra e fica na montagem', async () => {
+    const user = userEvent.setup();
+    vi.mocked(buscarKitVariacaoIgual).mockResolvedValueOnce('0009');
+    abrir();
+    await montar(user, ['Preto', 'Branco'], { 'Preto e Branco M': '1' });
+    await user.click(screen.getByRole('button', { name: 'Próximo' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
+      'Já existe um kit igual a este', expect.objectContaining({ description: expect.stringContaining('0009') }),
+    ));
+    expect(buscarKitVariacaoIgual).toHaveBeenCalledWith('0001', 2);
+    expect(screen.getByRole('button', { name: 'Próximo' })).toBeInTheDocument();
+    expect(gerarTextoKitEdge).not.toHaveBeenCalled();
+  });
+
+  it('durante a checagem de duplicado, "Peças por kit" fica travado', async () => {
+    const user = userEvent.setup();
+    let liberar: (v: string | null) => void = () => {};
+    vi.mocked(buscarKitVariacaoIgual).mockImplementationOnce(() => new Promise((r) => { liberar = r; }));
+    abrir();
+    await montar(user, ['Preto', 'Branco'], { 'Preto e Branco M': '1' });
+    await user.click(screen.getByRole('button', { name: 'Próximo' }));
+    expect(screen.getByRole('combobox', { name: 'Peças por kit' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Verificando…' })).toBeDisabled();
+    liberar('0009');
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Peças por kit' })).toBeEnabled());
   });
 
   it('peça além do saldo fica vermelha e bloqueia', async () => {
