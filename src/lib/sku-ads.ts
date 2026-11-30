@@ -7,6 +7,10 @@ import { diasDoIntervalo } from './sku-trafego';
 import type { AlvoDossie } from './sku-dossie';
 import type { AdsDia, FonteAds, ResumoAds } from './sku-dossie-dados';
 import type { FonteCusto } from './vendas-sku';
+import { atribuicaoFinal, diaCoberto, diasEntre, fimDiasAds, ultimoDiaColetado } from '../../supabase/functions/_shared/ads/periodo-ads';
+
+// Regra de período compartilhada com a edge (fonte única em _shared/ads/periodo-ads.ts).
+export { atribuicaoFinal, diaCoberto, diasEntre, fimDiasAds, ultimoDiaColetado };
 
 export type AlcanceAds = 'sku' | 'anuncio' | 'familia' | 'indisponivel';
 export type EstadoAds = 'carregando' | 'erro' | 'sem_coleta' | 'sem_permissao' | 'sem_advertiser' | 'sem_acesso'
@@ -69,34 +73,11 @@ export interface AdsDossie {
 const DIA_MS = 86_400_000;
 const DESATUALIZADO_MS = 48 * 3_600_000;
 const somarDias = (dia: string, n: number) => new Date(Date.parse(`${dia}T00:00:00Z`) + n * DIA_MS).toISOString().slice(0, 10);
-const difDias = (a: string, b: string) => Math.round((Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / DIA_MS);
-export function diasEntre(desde: string, ate: string): string[] {
-  const out: string[] = [];
-  for (let d = desde; d <= ate; d = somarDias(d, 1)) out.push(d);
-  return out;
-}
-
-/** A atribuição do dia fecha quando ele foi relido 15+ dias depois (D-1 + 14 dias de janela). Medido pelo
- *  coletado_em: com o worker parado, o dia continua em aberto por mais velho que seja. */
-export const atribuicaoFinal = (dia: string, coletadoEm: string) => difDias(diaBRT(Date.parse(coletadoEm)), dia) >= 15;
-
 /** Primeiro dia da janela com atribuição ainda em aberto, pela leitura ao vivo (`lidoEm`); leitura inválida = toda a
  *  janela em aberto. Mesma regra do dossiê, usada no gráfico da conta e no detalhe da campanha. */
 export function inicioAtribuicaoAberta(janela: { desde: string; ate: string }, lidoEm: string): string | undefined {
   const lido = Number.isNaN(Date.parse(lidoEm)) ? null : lidoEm;
   return diasEntre(janela.desde, janela.ate).find(d => lido === null || !atribuicaoFinal(d, lido));
-}
-
-/** Último dia BRT que a coleta ok leu (ela lê até D-1). */
-export const ultimoDiaColetado = (ultimoOkEm: string | null): string | null =>
-  ultimoOkEm ? somarDias(diaBRT(Date.parse(ultimoOkEm)), -1) : null;
-
-/** Fim do período de Ads (painel e dossiê): ontem, ou anteontem enquanto a coleta do dia não rodou (ela roda
- *  ~11:17 BRT). Recuo de no máximo 1 dia: sync nulo ou worker parado → ontem, e a cobertura/aviso cobrem. */
-export function fimDiasAds(agora: Date, ultimoOkEm: string | null): string {
-  const ontem = somarDias(diaBRT(agora.getTime()), -1);
-  const u = ultimoDiaColetado(ultimoOkEm);
-  return u === somarDias(ontem, -1) ? u : ontem;
 }
 
 /** Histórico de vendas cobre o período inteiro: ISO ≤ início do 1º dia BRT (03:00Z). Antes dele o lucro é
@@ -109,14 +90,6 @@ export const primeiroDiaCoberto = (historicoDesde: string): string => {
   const dia = diaBRT(Date.parse(historicoDesde));
   return historicoCobre(historicoDesde, dia) ? dia : somarDias(dia, 1);
 };
-
-/** Último dia que uma coleta ok cobriu (ela lê até D-1). Coberto = dentro de [cobertura_desde, ultimoDia].
- *  Dentro da cobertura, dia sem linha = gasto zero real (conferido no worker: ele grava a série densa de
- *  todo grupo com gasto na janela; grupo sem gasto não tem linha). Fora dela = sem dado. */
-export function diaCoberto(d: string, sync: { cobertura_desde: string | null; ultimo_ok_em: string | null }): boolean {
-  const ultimoDia = ultimoDiaColetado(sync.ultimo_ok_em);
-  return sync.cobertura_desde != null && ultimoDia != null && d >= sync.cobertura_desde && d <= ultimoDia;
-}
 
 /** Σ por campo e razões Σ/Σ — nunca a média dos percentuais diários (o parser do worker nem os lê). */
 export function totaisAds(linhas: AdsDia[]): TotaisAds {
