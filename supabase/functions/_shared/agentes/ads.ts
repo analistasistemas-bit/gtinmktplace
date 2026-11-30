@@ -141,9 +141,11 @@ export async function adsAbaixoDoMinimo(periodo: string, d: DepsAds): Promise<Re
   const falta = faltamGrupos(w.p, w.sync);
   if (falta.length) return { estado: 'cobertura_incompleta', dias_faltantes: falta };
   const b = base(w.p, [...grupos.flatMap((g) => g.dias), ...conta]);
-  // Chave pela coleta mais nova dos GRUPOS (o que a classificação usa): a da conta pode ser mais nova e esconder a dos grupos.
+  // Chave pela coleta mais nova dos GRUPOS e, à parte, da CONTA: avanço de qualquer uma muda a chave (o max combinado
+  // esconderia a dos grupos; sem a da conta, `gasto_conta_brl` sairia velho do cache). Conta vazia → `-`.
   const coletaGrupos = base(w.p, grupos.flatMap((g) => g.dias)).coletado_em_max;
-  const chave = `agt:ads:v1:${d.margens.orgId}:abaixo:${periodo}:${w.p.ate}:${coletaGrupos}`;
+  const coletaConta = base(w.p, conta).coletado_em_max ?? '-';
+  const chave = `agt:ads:v1:${d.margens.orgId}:abaixo:${periodo}:${w.p.ate}:${coletaGrupos}:${coletaConta}`;
   return comTrava(d, chave, () => classificar(b, grupos, conta, d));
 }
 

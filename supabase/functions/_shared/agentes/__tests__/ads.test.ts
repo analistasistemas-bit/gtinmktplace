@@ -330,7 +330,7 @@ describe('cache da varredura', () => {
     const cache = cacheFalso();
     const d1 = depsAds({ cache });
     const r1 = await adsAbaixoDoMinimo('7d', d1);
-    expect([...cache.dados.keys()]).toEqual([`agt:ads:v1:${ORG}:abaixo:7d:2026-11-29:${COLETA}`]);
+    expect([...cache.dados.keys()]).toEqual([`agt:ads:v1:${ORG}:abaixo:7d:2026-11-29:${COLETA}:${COLETA}`]);
     const d2 = depsAds({ cache });
     expect(await adsAbaixoDoMinimo('7d', d2)).toEqual(r1);
     expect(d2.margens.reservarLeituras).not.toHaveBeenCalled();
@@ -433,6 +433,21 @@ describe('cache da varredura', () => {
     const d2 = depsAds({ cache, conta, grupos: [GA(), grupo(2, FB, ['MLB201'], [linhaG('2026-11-25', 100, 1426, 1600, nova)])] });
     await adsAbaixoDoMinimo('7d', d2);
     expect(d2.margens.reservarTarifas).toHaveBeenCalledTimes(1);
+  });
+
+  it('só a conta ganha coleta nova → recalcula (gasto_conta_brl nunca sai velho do cache)', async () => {
+    const cache = cacheFalso();
+    await adsAbaixoDoMinimo('7d', depsAds({ cache }));
+    const conta = CONTA().map((l) => ({ ...l, coletado_em: '2026-11-30T19:00:00Z' }));
+    const d2 = depsAds({ cache, conta });
+    await adsAbaixoDoMinimo('7d', d2);
+    expect(d2.margens.reservarTarifas).toHaveBeenCalledTimes(1);
+  });
+
+  it('conta vazia → marcador fixo na chave', async () => {
+    const cache = cacheFalso();
+    await adsAbaixoDoMinimo('7d', depsAds({ cache, conta: [] }));
+    expect([...cache.dados.keys()]).toEqual([`agt:ads:v1:${ORG}:abaixo:7d:2026-11-29:${COLETA}:-`]);
   });
 });
 
