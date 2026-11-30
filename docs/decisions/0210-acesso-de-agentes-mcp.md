@@ -1138,3 +1138,10 @@ Tempo medido no cliente (Mac → edge), período `mes` = 1 a 29/11. O log do gat
 - 1ª varredura: 24,5 s, completa (11 abaixo, 7 dentro, 4 `sem_numero`, 0 `nao_avaliado`; `gasto_classificado_pct` 99,87). Gravada no cache.
 - 2ª varredura: 3,6 s, vinda do cache (sem reserva de cota).
 - `publiai_ads_periodo`: 2,2 s. `publiai_ads_anuncio`: 3,7 s.
+
+### Aceite no Claude Desktop (2026-11-30, 15h50 de Brasília) — interrompido
+
+- **Montagem:** chave "Claude Desktop" com `ads` e `vendas` gravadas por SQL só para o teste; voltou a `{margens,catalogo}` no fim (conferido).
+- **"O que merece minha atenção hoje na Zaven?"** (conversa nova, n = 1): o agente chamou `publiai_loja`, depois `publiai_margens_catalogo` duas vezes (`abaixo_de:0` e `sem_numero`), e só então `publiai_meu_dia` (`ok`). **O critério "zero chamadas não pedidas" falhou**, com o mesmo padrão de 30/11.
+  - Não verificado: se o aplicativo já usava as instruções novas (`agentes` v13 e v14) ou se guardou as da conexão anterior.
+- **Perguntas 2 e 3 não feitas.** O teste foi interrompido: o Diego estava usando o Mac, e a janela do Claude não estava na tela.
