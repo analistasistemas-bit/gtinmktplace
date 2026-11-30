@@ -1104,3 +1104,32 @@ Com OK do Diego. Script local, só GET, 2 chamadas ao Mercado Ads, com o token l
   - check com `ads`, default `{margens,catalogo}` e nenhuma chave com `ads`.
 - **Edges:** `agentes` v13 (`verify_jwt` falso) e `agente-conexoes` v6 (`verify_jwt` verdadeiro). Eram as únicas que importam os arquivos alterados (conferido por grep). 78 de 78 arquivos baixados iguais ao commit.
 - **Liberação:** nenhuma chave real tem `ads` até a M3 passar.
+
+### Medição M3 (2026-11-30, cerca de 15h20 de Brasília, Zaven)
+
+Com OK do Diego. Pela edge real (`agentes` v13), com uma chave temporária `{ads,margens,catalogo}`:
+- criada por SQL no nome do administrador da chave "Claude Desktop";
+- segredo só na memória do script;
+- revogada no fim.
+
+Tempo medido no cliente (Mac → edge), período `mes` = 1 a 29/11. O log do gateway não pôde ser lido: o endpoint de logs da Management API respondeu 410.
+
+**Medido:**
+
+| Chamada | Tempo | Resultado |
+|---|---|---|
+| `tools/list` (edge fria) | 3,7 s | as 8 ferramentas da chave |
+| `publiai_ads_abaixo_do_minimo`, 1ª (tarifas frias) | 22,4 s | 22 grupos com gasto: 6 abaixo, 6 dentro, 4 `sem_numero` (`fora_do_publiai`, R$ 0,91), 6 `nao_avaliado` pelo prazo (R$ 29,01); `gasto_classificado_pct` 95,66; **não gravada no cache** (interrompida) |
+| `publiai_ads_abaixo_do_minimo`, 2ª | 22,6 s | completa: 11 abaixo, 7 dentro, 4 `sem_numero`, 0 `nao_avaliado`; `gasto_classificado_pct` 99,87; **não gravada no cache** (terminou depois dos 20 s) |
+| `publiai_ads_periodo` | 1,5 s | R$ 689,47 de investimento, R$ 4.290,44 de receita total e R$ 3.845,09 de direta; ROAS 6,22 (direto 5,58); ACOS 16,07% |
+| `publiai_ads_anuncio` `MLB5419187671` | 3,4 s | margem 17,996% (igual à M1) e ROAS mínimo 5,56; grupo de 35 anúncios, R$ 9,79 de gasto e ROAS direto 0 |
+
+- **Paridade:** no mesmo instante, a série da conta lida ao vivo no ML (2 GETs) deu os mesmos R$ 689,47, R$ 4.290,44 e R$ 3.845,09, sem diferença em nenhum dos 29 dias.
+- **Maior gasto abaixo do mínimo:** a família `7426410283933201`, com R$ 278,95, ROAS direto 6,83 e mínimo 7,92.
+- **`atribuicao_aberta_desde`:** 11/11 na varredura (grupos) e 16/11 na série da conta. As fontes são diferentes, como especificado.
+
+**Inferência:**
+- Na Zaven (231 MLBs), a varredura leva cerca de 22 s, mais que o prazo de 20 s, mesmo com as tarifas em cache. Com a regra atual, ela nunca vai ao cache, e a primeira chamada fria sai parcial.
+- O custo está nos 5 ou mais lotes em sequência, cada um com o próprio cadastro, preços e tarifas. É o mesmo efeito que a revisão do plano tinha apontado.
+
+**Pendente (decisão do Diego):** prazo maior, otimizar os lotes ou baixar o teto.
