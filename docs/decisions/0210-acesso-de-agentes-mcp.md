@@ -1132,4 +1132,9 @@ Tempo medido no cliente (Mac → edge), período `mes` = 1 a 29/11. O log do gat
 - Na Zaven (231 MLBs), a varredura leva cerca de 22 s, mais que o prazo de 20 s, mesmo com as tarifas em cache. Com a regra atual, ela nunca vai ao cache, e a primeira chamada fria sai parcial.
 - O custo está nos 5 ou mais lotes em sequência, cada um com o próprio cadastro, preços e tarifas. É o mesmo efeito que a revisão do plano tinha apontado.
 
-**Pendente (decisão do Diego):** prazo maior, otimizar os lotes ou baixar o teto.
+**Decisão do Diego (2026-11-30): prazo maior.** `PRAZO_ADS_MS` passou de 20 s para 45 s. A trava por loja (60 s) continua acima do prazo. Otimizar os lotes (cadastro uma vez só, lotes em paralelo) fica para quando uma loja maior ligar o módulo. `agentes` v14, 78 de 78 arquivos iguais ao commit.
+
+**Remedição (mesmo dia, nova chave temporária, revogada no fim):**
+- 1ª varredura: 24,5 s, completa (11 abaixo, 7 dentro, 4 `sem_numero`, 0 `nao_avaliado`; `gasto_classificado_pct` 99,87). Gravada no cache.
+- 2ª varredura: 3,6 s, vinda do cache (sem reserva de cota).
+- `publiai_ads_periodo`: 2,2 s. `publiai_ads_anuncio`: 3,7 s.
