@@ -1,5 +1,13 @@
 # PubliAI — Tasks
 
+## Kit duplicado bloqueado + botão "Encerrar kit" — 2026-11-29
+
+- [x] Kit Virtual: `criar-kit-virtual` recusa `kit_duplicado` (409) com a mesma composição (produto × quantidade) de um kit `publicado`; checagem após a idempotência.
+- [x] Kit com variação: `criar-kit-variacao` recusa mesma base + mesmo nº de peças não encerrado. Kit vinculado já recusava (`kit_duplicado`).
+- [x] Publicados: "Encerrar kit" (só encerra) separado de "Refazer kit". Sem migration.
+- [x] Revisão Codex `gpt-6.2-sol` (3 rodadas): achados corrigidos; limites aceitos no spec `docs/superpowers/specs/2026-11-29-kit-duplicado-e-encerrar-design.md`.
+- [ ] Merge + deploy `criar-kit-virtual` e `criar-kit-variacao`.
+
 ## Galeria IA para produto sem cor (emenda ao ADR-0203) — 2026-11-28
 
 - [x] Diagnóstico: MLB8070532208 (Hairfly) com `cor = null` → `cores = []` → "Gerar todas" desabilitado.

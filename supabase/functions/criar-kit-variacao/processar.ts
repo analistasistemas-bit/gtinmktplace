@@ -82,6 +82,8 @@ export interface DepsCriarKitVariacao {
   /** Usuários da org: o layout legado do bucket é `{user_id}/...` (policy "imagens: select org"). */
   usuariosDaOrg(): Promise<string[]>;
   lerBase(familiaId: string): Promise<BaseKit | null>;
+  /** `codigo_pai_kit` de um kit não encerrado da base com o mesmo nº de peças; lança em falha de leitura. */
+  kitIgualVivo(codigoPaiBase: string, pecas: number): Promise<string | null>;
   /** Família do kit já gravada por uma tentativa anterior com a mesma chave (`familias.chave_cadastro`). */
   parcial(chave: string): Promise<CadastroParcial | null>;
   existente(chave: string): Promise<{ kitId: string; transferenciaId: string | null; pedidoHash: string | null } | null>;
@@ -508,6 +510,12 @@ export async function criarKitVariacao(
   if (!kitLigado(familia)) return recusa('modulo_desligado');
   if (!base.canonica) return recusa('base_desatualizada', 'Use a versão mais recente do produto.');
   if (familia.kit_multiplicador != null) return recusa('base_e_kit');
+  // Kit duplicado (2026-11-29): mesma base e mesmo nº de peças já vivo. Reenvio da mesma chave saiu antes (`existente`).
+  // ponytail: sem lock — duas criações simultâneas passam juntas; upgrade = unique parcial em kits_variacao.
+  const igual = await deps.kitIgualVivo(familia.codigo_pai as string, input.pecasPorKit);
+  if (igual) {
+    return recusa('kit_duplicado', `Já existe um kit igual a este (código ${igual}). Encerre o atual antes de criar outro.`);
+  }
   if (!familia.categoria_ml_id) return recusa('base_sem_categoria');
   if (familia.origem !== 'nacional' && familia.origem !== 'importado') {
     return recusa('origem_ausente', 'A origem (NACIONAL ou IMPORTADO) da base precisa estar confirmada.');

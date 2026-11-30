@@ -62,11 +62,14 @@ function cenario() {
     leituras: [] as string[],
     previa: { baseId: 'FAM-BASE', pecas: 2, kitId: null as string | null } as { baseId: string; pecas: number; kitId: string | null } | null,
     consumos: [] as Array<Record<string, unknown>>,
+    kitIgual: null as string | null,
+    consultasKitIgual: [] as Array<[string, number]>,
   };
   const deps: DepsCriarKitVariacao = {
     orgId: 'ORG',
     usuariosDaOrg: async () => ['U1'],
     lerBase: async () => s.base,
+    kitIgualVivo: async (base, pecas) => { s.consultasKitIgual.push([base, pecas]); return s.kitIgual; },
     existente: async () => (s.existente ? { ...s.existente, pedidoHash: s.ultimoHash } : null),
     // Espelho de `familias.chave_cadastro` + variações gravadas nela.
     async parcial(chave) {
@@ -154,6 +157,17 @@ const semGravacao = (c: ReturnType<typeof cenario>) =>
   c.s.familias.length + c.s.variacoesGravadas.length + c.s.kits.length + c.s.sagas.length;
 
 describe('criarKitVariacao', () => {
+  it('kit vivo da mesma base com o mesmo nº de peças → kit_duplicado, nada gravado', async () => {
+    const c = cenario();
+    c.s.kitIgual = '00003000';
+    const r = await criarKitVariacao(c.deps, pedido());
+    expect(r).toMatchObject({ ok: false, motivo: 'kit_duplicado' });
+    expect(r.ok === false && r.mensagem).toContain('00003000');
+    expect(c.s.consultasKitIgual).toEqual([['00001000', pedido().pecasPorKit]]);
+    expect(c.s.familias).toEqual([]);
+    expect(c.s.kits).toEqual([]);
+  });
+
   it('cria família, SKUs só com quantidade > 0, kit numa transação e enfileira a saga', async () => {
     const c = cenario();
     const r = await criarKitVariacao(c.deps, pedido());
