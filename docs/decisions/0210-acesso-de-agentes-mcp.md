@@ -686,6 +686,7 @@ O bot responde `/hoje`, `/mes` e `/ontem` com `consultarHoje`, `consultarMes` e 
   - `platform_org_cost_catalog` filtra `variacoes.org_id`, mas junta `familias` só pelo id.
   - Medido em 2026-11-29 (SQL só leitura): 0 de 15.622 variações apontam para família de outra loja.
   - O trigger `validar_variacao_no_tenant` barra criar ou alterar uma variação cruzada. O caso só aparece movendo a família de lote, por isso o filtro na RPC continua útil. A migration acrescenta `f.org_id = p_org` ao join, sem mudar nenhum resultado atual.
+  - Itens ligados por `venda_id` (onda final, 2026-11-29; medido: 0 de 11.399 itens e 0 de 11.382 custos cruzados): o embed `ml_vendas_itens` de `metrics-repository.ts` passa a trazer `org_id`, e `normalizeSales` descarta o item de outra loja (filtro que antes nunca disparava); o CTE `sold` da RPC ganha `i.org_id = p_org`.
 
 ### Custo e carga
 
