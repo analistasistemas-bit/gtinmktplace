@@ -786,3 +786,39 @@ Pacote sanitizado (lojas anonimizadas, sem `.env`); um revisor sem ver o outro.
 2. **OK para medir o tempo do cálculo na loja de maior volume.** É só leitura de banco, por script local com a conexão de serviço e sem token do Mercado Livre. Rodo cada consulta 3 vezes e guardo só tempo e quantidade de linhas, nunca o conteúdo.
 
 **Classificação: crítica** (dado financeiro, permissão nova e migration). Depois da aprovação: plano curto, TDD, revisão independente do código (Codex Sol high) antes do merge.
+
+### Implementação e deploy (2026-11-29)
+
+**Processo:**
+- Plano: `docs/superpowers/plans/2026-11-29-agentes-v2-passo-2.md`, revisado pelo Codex gpt-6.2-astra high.
+- Execução: 4 tarefas, cada uma com subagente e revisão própria (Opus nas críticas, Sonnet na tela).
+- Revisão final do branch: Codex gpt-6.2-sol high, com pacote sanitizado. Veredito REVISAR, com 2 bloqueadores e 3 importantes, todos corrigidos e conferidos por um revisor Opus:
+  - a tela reabria "Nova conexão" com `vendas` marcada;
+  - itens e custos de outra loja podiam ser ligados a uma venda pelo `venda_id`. O filtro existente em `normalizeSales` nunca disparava, porque faltava `org_id` no embed. Correção recomendada pelo GPT Sol, consultado na dúvida;
+  - a trava passou para 60 s, a gravação só acontece se a chamada ainda tiver a trava, e `volume_alto` vai ao cache;
+  - em `hoje`, `periodo.ate` passou a ser o instante da chamada;
+  - valores por item e `venda_frete_nao_lido_brl`.
+- **Medido para o filtro de loja (SQL só leitura):** 0 de 11.399 itens e 0 de 11.382 custos ligados a venda de outra loja; o trigger `ml_vendas_itens_org_default` existe.
+
+**Deploy (2026-11-29, cerca de 21h50 de Brasília):**
+- **Migration `20261129232437`:**
+  - testada antes em transação desfeita (`TESTE_OK`: mesmo md5 do catálogo de custo da maior loja; `vendas` aceita; valor inválido recusado; vínculo cruzado sintético excluído);
+  - aplicada por `db push`, com `db:check` alinhado;
+  - check com `vendas`; default `{margens,catalogo}`; nenhuma chave com `vendas`; RPC executável só por `service_role`.
+- **Edges (9 no ar), 302 de 302 arquivos baixados iguais ao commit, `verify_jwt` conforme o `config.toml`:**
+  - `agentes` v12 e `agente-conexoes` v5;
+  - `telegram-bot` e `resumo-diario`;
+  - as que importam `metrics-repository.ts`: `materializar-metricas`, `platform-admin`, `fechar-mes-plataforma`, `notificar-carrinho` e `sync-venda`.
+- **Merge:** a `main` recebeu 5 commits de kits de outra sessão, por merge sem conflito, e foi para `0d37ef32` por fast-forward, com CI verde. O front saiu em produção nesse commit.
+
+**Paridade em produção (2026-11-29, 21h57)** — código do branch contra o banco real, só leitura, com cache em memória e sem debitar o teto; compara com o caminho do Telegram no mesmo instante:
+
+| Loja | Meu dia: pedidos de ontem | Meu dia: mês | Vendas hoje (comparação) | Vendas mês (anterior) |
+|---|---|---|---|---|
+| Zaven | 8 = 8 | 140 = 140 | 7 = 7 (8 = 8) | 147 = 147 (0 = 0) |
+| Loja de maior volume | 68 = 68 | 2.471 = 2.471 | 73 = 73 (64 = 64) | 2.544 = 2.544 (1.630 = 1.630) |
+
+- Faturamento e lucro foram iguais em todas as comparações.
+- Nenhum campo de pedido, pacote ou loja apareceu na resposta.
+
+**Falta:** o teste no cliente real (Claude Desktop), com a chave marcada para `vendas` pela tela, e a auditoria dessas chamadas.
