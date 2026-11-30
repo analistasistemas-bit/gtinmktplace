@@ -231,7 +231,9 @@ async function comTrava(d: DepsAds, chave: string, calcular: () => Promise<Respo
   try {
     let r: RespostaAdsAbaixo;
     try {
-      r = (await ler()) ?? await calcular();
+      const hit = await ler();
+      if (hit) return hit;
+      r = await calcular();
     } catch {
       console.error('[agentes] ads: calculo_falhou');
       return INDISPONIVEL;

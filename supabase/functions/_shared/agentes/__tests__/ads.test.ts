@@ -259,6 +259,7 @@ describe('adsAbaixoDoMinimo', () => {
     expect(r.grupos).toEqual([]);
     const lidos = d.margens.buscarItensML.mock.calls.flatMap(([ids]) => ids);
     expect(lidos).toEqual(['MLB201']);
+    expect(d.margens.reservarTarifas).toHaveBeenCalledWith(2);
   });
 
   it('conta com dia faltando: classifica igual, sem gasto da conta nem sem grupo (conta_incompleta)', async () => {
@@ -416,6 +417,14 @@ describe('adsPeriodo', () => {
     expect(await adsPeriodo('7d', d)).toEqual({ estado: 'cobertura_incompleta', dias_faltantes: ['2026-11-25'] });
   });
 
+  it('coleta parada há 3 dias: fim = ontem, conta sem 27 a 29 → cobertura_incompleta (nunca zero)', async () => {
+    const d = depsAds({
+      conta: CONTA().filter((l) => l.dia < '2026-11-27'),
+      sync: { cobertura_desde: '2026-10-01', conta_cobertura_desde: '2026-10-01', ultimo_ok_em: '2026-11-27T14:17:00Z' },
+    });
+    expect(await adsPeriodo('7d', d)).toEqual({ estado: 'cobertura_incompleta', dias_faltantes: ['2026-11-27', '2026-11-28', '2026-11-29'] });
+  });
+
   it('atribuição: 10/11 coletado em 26/11 fecha; 20/11 coletado em 29/11 fica aberto', async () => {
     const mes = Array.from({ length: 29 }, (_, i) => `2026-11-${String(i + 1).padStart(2, '0')}`);
     const conta = mes.map((dia) => dc(dia, 1, {
@@ -458,6 +467,15 @@ describe('adsAnuncio', () => {
       sync: { cobertura_desde: '2026-11-25', conta_cobertura_desde: '2026-10-01', ultimo_ok_em: OK_EM },
     });
     expect(await adsAnuncio('MLB500', '7d', d)).toEqual({ estado: 'cobertura_incompleta', dias_faltantes: ['2026-11-23', '2026-11-24'] });
+  });
+
+  it('coleta parada há 3 dias → cobertura_incompleta, nunca sem_gasto_no_periodo; sem margem', async () => {
+    const d = depsAds({
+      anuncios: [...ANUNCIOS, { mlb: 'MLB500', custo: 54 }],
+      sync: { cobertura_desde: '2026-10-01', conta_cobertura_desde: '2026-10-01', ultimo_ok_em: '2026-11-27T14:17:00Z' },
+    });
+    expect(await adsAnuncio('MLB500', '7d', d)).toEqual({ estado: 'cobertura_incompleta', dias_faltantes: ['2026-11-27', '2026-11-28', '2026-11-29'] });
+    expect(d.margens.reservarLeituras).not.toHaveBeenCalled();
   });
 
   it('família de 15 MLBs → varios_anuncios, sem chamar a margem', async () => {
