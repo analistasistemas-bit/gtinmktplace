@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  buscarConexaoPorHash, buscarPorTitulo, criadorAdminAtivo, gravarChamada, lerLoja, listarMlbs, marcarUso, orgAtivaComModulo, vinculos,
+  buscarConexaoPorHash, buscarPorTitulo, criadorAdminAtivo, gravarChamada, lerContaAds, lerGruposAds, lerLoja, lerSyncAds, listarMlbs,
+  marcarUso, mlbsDoCadastro, nomesDasFamilias, orgAtivaComModulo, vinculos,
 } from '../deps-banco.ts';
 
 const ORG = 'org-A';
@@ -16,7 +17,7 @@ function fake(filas: Record<string, (Res | ((c: Chamada) => Res))[]>) {
       const c: Chamada = { tabela, ops: [] };
       chamadas.push(c);
       const b: Record<string, unknown> = {};
-      for (const m of ['select', 'eq', 'not', 'in', 'gt', 'order', 'limit', 'range', 'or', 'ilike', 'maybeSingle', 'update', 'insert']) {
+      for (const m of ['select', 'eq', 'not', 'in', 'gt', 'order', 'limit', 'range', 'or', 'ilike', 'gte', 'lte', 'maybeSingle', 'update', 'insert']) {
         b[m] = (...a: unknown[]) => { c.ops.push([m, ...a]); return b; };
       }
       b.then = (ok: (r: Res) => unknown, falha: (e: unknown) => unknown) => {
@@ -37,12 +38,14 @@ const valor = (r: unknown, k: string): unknown => k.split('.').reduce<unknown>((
 const filtrar = (linhas: unknown[]) => (c: Chamada): Res => ({
   error: null,
   data: linhas.filter((r) => c.ops.every(([m, k, a]) => {
-    if (!['eq', 'not', 'in', 'gt'].includes(m)) return true;
+    if (!['eq', 'not', 'in', 'gt', 'gte', 'lte'].includes(m)) return true;
     const v = valor(r, k as string);
     if (m === 'eq') return v === a;
     if (m === 'not') return v != null;
     if (m === 'in') return (a as unknown[]).includes(v);
     if (m === 'gt') return typeof v === 'string' && v > (a as string);
+    if (m === 'gte') return typeof v === 'string' && v >= (a as string);
+    if (m === 'lte') return typeof v === 'string' && v <= (a as string);
     return true;
   })),
 });
@@ -460,5 +463,161 @@ describe('lerLoja', () => {
   it('erro de leitura lança', async () => {
     const { admin } = fake({ organizations: [ERRO], marketplace_connections: [ok(null)] });
     await expect(lerLoja(admin, ORG)).rejects.toThrow();
+  });
+});
+
+describe('leituras de Ads (Emenda 8): fechadas na loja', () => {
+  const B = 'org-B';
+  const dia = (org: string, ad_group_id: number, d: string, cost: number | string, coletado_em = `${d}T23:00:00Z`) => ({
+    org_id: org, ad_group_id, dia: d, cost, clicks: 1, prints: 10, direct_amount: '10.50', indirect_amount: 0, total_amount: '20.00',
+    direct_units: 1, units: 2, coletado_em,
+  });
+  const todasComOrg = (chamadas: Chamada[]) => {
+    expect(chamadas.length).toBeGreaterThan(0);
+    for (const c of chamadas) expect(tem(c, 'eq', 'org_id', ORG)).toBe(true);
+  };
+  const unico = (linhas: unknown[]) => (c: Chamada): Res => ({ error: null, data: (filtrar(linhas)(c).data as unknown[])[0] ?? null });
+
+  it('lerSyncAds: só a loja pedida; sem linha → null; erro lança', async () => {
+    const linhas = [
+      { org_id: B, cobertura_desde: '2026-01-01', conta_cobertura_desde: '2026-01-01', ultimo_ok_em: 'x' },
+      { org_id: ORG, cobertura_desde: '2026-11-01', conta_cobertura_desde: '2026-10-01', ultimo_ok_em: '2026-11-30T10:00:00Z', estado: 'ok' },
+    ];
+    const { admin, chamadas } = fake({ ml_ads_sync: [unico(linhas), unico(linhas.slice(0, 1))] });
+    expect(await lerSyncAds(admin, ORG)).toEqual({ cobertura_desde: '2026-11-01', conta_cobertura_desde: '2026-10-01', ultimo_ok_em: '2026-11-30T10:00:00Z' });
+    expect(await lerSyncAds(admin, ORG)).toBeNull();
+    todasComOrg(chamadas);
+    await expect(lerSyncAds(fake({ ml_ads_sync: [ERRO] }).admin, ORG)).rejects.toThrow('agentes.ads.sync');
+  });
+
+  it('lerContaAds: dias do período da loja, numeric convertido, paginado por range', async () => {
+    const linhas = [dia(ORG, 0, '2026-11-01', '12.34'), dia(ORG, 0, '2026-10-31', 5), dia(B, 0, '2026-11-01', 99)];
+    const { admin, chamadas } = fake({ ml_ads_conta_dia: [filtrar(linhas)] });
+    expect(await lerContaAds(admin, ORG, '2026-11-01', '2026-11-30')).toEqual([
+      { dia: '2026-11-01', cost: 12.34, direct_amount: 10.5, total_amount: 20, clicks: 1, prints: 10, coletado_em: '2026-11-01T23:00:00Z' },
+    ]);
+    todasComOrg(chamadas);
+    expect(tem(chamadas[0], 'gte', 'dia', '2026-11-01')).toBe(true);
+    expect(tem(chamadas[0], 'lte', 'dia', '2026-11-30')).toBe(true);
+    expect(tem(chamadas[0], 'range', 0, 999)).toBe(true);
+  });
+
+  it('lerContaAds: mais de 1000 linhas lê a página seguinte', async () => {
+    const cheia = ok(Array.from({ length: 1000 }, () => dia(ORG, 0, '2026-11-01', 1)));
+    const { admin, chamadas } = fake({ ml_ads_conta_dia: [cheia, ok([dia(ORG, 0, '2026-11-02', 1)])] });
+    expect(await lerContaAds(admin, ORG, '2026-11-01', '2026-11-30')).toHaveLength(1001);
+    expect(chamadas.map((c) => c.ops.find(([m]) => m === 'range'))).toEqual([['range', 0, 999], ['range', 1000, 1999]]);
+    await expect(lerContaAds(fake({ ml_ads_conta_dia: [ERRO] }).admin, ORG, 'a', 'b')).rejects.toThrow('agentes.ads.conta_dia');
+  });
+
+  it('lerGruposAds: duas lojas com o mesmo ad_group_id e a mesma família → só a pedida, com dias e membros dela', async () => {
+    const dias = [
+      dia(ORG, 7, '2026-11-01', '3.00'), dia(ORG, 7, '2026-11-02', 0, '2026-11-20T00:00:00Z'),
+      dia(ORG, 8, '2026-11-01', 0), // sem gasto no período: não vem
+      dia(ORG, 9, '2026-10-31', 50), // fora do período
+      dia(B, 7, '2026-11-01', 100), dia(B, 7, '2026-11-03', 100), dia(B, 8, '2026-11-01', 100),
+    ];
+    const grupos = [
+      { org_id: ORG, ad_group_id: 7, tipo: 'FAMILY', external_id: 'F1', campaign_id: 1, status: 'active' },
+      { org_id: B, ad_group_id: 7, tipo: 'FAMILY', external_id: 'F1', campaign_id: 2, status: 'paused' },
+    ];
+    const itens = [
+      { org_id: ORG, ad_group_id: 7, ml_item_id: 'MLB1' }, { org_id: ORG, ad_group_id: 7, ml_item_id: 'MLB2' },
+      { org_id: B, ad_group_id: 7, ml_item_id: 'MLB1' }, { org_id: B, ad_group_id: 7, ml_item_id: 'MLBB' },
+    ];
+    const { admin, chamadas } = fake({ ml_ads_grupo_dia: [filtrar(dias)], ml_ads_grupo: [filtrar(grupos)], ml_ads_grupo_item: [filtrar(itens)] });
+    expect(await lerGruposAds(admin, ORG, '2026-11-01', '2026-11-30')).toEqual([{
+      ad_group_id: 7, tipo: 'FAMILY', status: 'active', familia_ml: 'F1',
+      dias: [
+        { dia: '2026-11-01', cost: 3, direct_amount: 10.5, total_amount: 20, coletado_em: '2026-11-01T23:00:00Z' },
+        { dia: '2026-11-02', cost: 0, direct_amount: 10.5, total_amount: 20, coletado_em: '2026-11-20T00:00:00Z' },
+      ],
+      membros: ['MLB1', 'MLB2'],
+    }]);
+    todasComOrg(chamadas);
+    expect(tem(chamadas[0], 'gte', 'dia', '2026-11-01')).toBe(true);
+    expect(tem(chamadas[0], 'lte', 'dia', '2026-11-30')).toBe(true);
+    for (const c of chamadas.slice(1)) expect(tem(c, 'in', 'ad_group_id', [7])).toBe(true);
+  });
+
+  it('lerGruposAds: sem gasto no período não consulta grupos; ITEM sem família', async () => {
+    const { admin, chamadas } = fake({ ml_ads_grupo_dia: [ok([dia(ORG, 8, '2026-11-01', '0.00')])] });
+    expect(await lerGruposAds(admin, ORG, '2026-11-01', '2026-11-30')).toEqual([]);
+    expect(chamadas).toHaveLength(1);
+    const { admin: a2 } = fake({
+      ml_ads_grupo_dia: [ok([dia(ORG, 5, '2026-11-01', 1)])],
+      ml_ads_grupo: [ok([{ ad_group_id: 5, tipo: 'ITEM', external_id: 'MLB5', status: 'active' }])],
+      ml_ads_grupo_item: [ok([{ ad_group_id: 5, ml_item_id: 'MLB5' }])],
+    });
+    expect((await lerGruposAds(a2, ORG, '2026-11-01', '2026-11-30'))[0]).toMatchObject({ tipo: 'ITEM', familia_ml: null, membros: ['MLB5'] });
+  });
+
+  it('lerGruposAds: erro de leitura lança', async () => {
+    await expect(lerGruposAds(fake({ ml_ads_grupo_dia: [ERRO] }).admin, ORG, '2026-11-01', '2026-11-30')).rejects.toThrow('agentes.ads.grupo_dia');
+  });
+
+  const pai = (org: string, extra: Record<string, unknown> = {}) => ({ org_id: org, canal: 'mercado_livre', status: 'publicado', codigo_pai: 'P1', ...extra });
+
+  it('mlbsDoCadastro: mesmo MLB em duas lojas → só o publicado da pedida (pai legado e filho não retirado)', async () => {
+    const pais = [pai(ORG, { item_externo_id: 'MLB7' }), pai(B, { item_externo_id: 'MLB8' }), pai(ORG, { item_externo_id: 'MLB9', status: 'erro' })];
+    const filhos = [
+      { org_id: ORG, retirado: false, item_externo_id: 'MLB1', anuncios_externos: pai(ORG) },
+      { org_id: ORG, retirado: true, item_externo_id: 'MLB2', anuncios_externos: pai(ORG) },
+      { org_id: B, retirado: false, item_externo_id: 'MLB3', anuncios_externos: pai(B) },
+      { org_id: B, retirado: false, item_externo_id: 'MLB8', anuncios_externos: pai(B) },
+    ];
+    const { admin, chamadas } = fake({ anuncios_externos: [filtrar(pais)], anuncios_externos_itens: [filtrar(filhos)] });
+    const r = await mlbsDoCadastro(admin, ORG, ['MLB1', 'MLB2', 'MLB3', 'MLB7', 'MLB8', 'MLB9']);
+    expect([...r].sort()).toEqual(['MLB1', 'MLB7']);
+    todasComOrg(chamadas);
+    const p = chamadas.find((c) => c.tabela === 'anuncios_externos')!;
+    const f = chamadas.find((c) => c.tabela === 'anuncios_externos_itens')!;
+    expect(tem(p, 'eq', 'status', 'publicado')).toBe(true);
+    expect(tem(f, 'eq', 'retirado', false)).toBe(true);
+    expect(tem(f, 'eq', 'anuncios_externos.status', 'publicado')).toBe(true);
+  });
+
+  it('mlbsDoCadastro: blocos de 100; lista vazia não consulta', async () => {
+    const mlbs = Array.from({ length: 250 }, (_, i) => `MLB${i}`);
+    const { admin, chamadas } = fake({
+      anuncios_externos: Array.from({ length: 3 }, () => ok([])), anuncios_externos_itens: Array.from({ length: 3 }, () => ok([])),
+    });
+    expect((await mlbsDoCadastro(admin, ORG, mlbs)).size).toBe(0);
+    expect(chamadas).toHaveLength(6);
+    const ins = chamadas.map((c) => c.ops.find(([m]) => m === 'in') as Op);
+    for (const inn of ins) {
+      expect(inn[1]).toBe('item_externo_id');
+      expect((inn[2] as unknown[]).length).toBeLessThanOrEqual(100);
+    }
+    expect(ins.flatMap((inn) => inn[2] as string[])).toHaveLength(500);
+    const vazio = fake({});
+    expect((await mlbsDoCadastro(vazio.admin, ORG, [])).size).toBe(0);
+    expect(vazio.chamadas).toHaveLength(0);
+  });
+
+  it('nomesDasFamilias: mesma família do ML em duas lojas → título da pedida (nome mais recente)', async () => {
+    const filhos = [
+      { org_id: ORG, retirado: false, item_externo_id: 'MLB1', family_id: 'F1', anuncios_externos: pai(ORG, { codigo_pai: 'PA' }) },
+      { org_id: B, retirado: false, item_externo_id: 'MLB9', family_id: 'F1', anuncios_externos: pai(B, { codigo_pai: 'PB' }) },
+      { org_id: B, retirado: false, item_externo_id: 'MLB8', family_id: 'F2', anuncios_externos: pai(B, { codigo_pai: 'PB' }) },
+    ];
+    // O banco ordena por criado_em desc; o fake devolve nessa ordem.
+    const fams = [
+      { org_id: B, codigo_pai: 'PA', nome_pai: 'Alheio', criado_em: '2026-11-03' },
+      { org_id: B, codigo_pai: 'PB', nome_pai: 'Alheio B', criado_em: '2026-11-03' },
+      { org_id: ORG, codigo_pai: 'PA', nome_pai: 'Conjunto novo', criado_em: '2026-11-02' },
+      { org_id: ORG, codigo_pai: 'PA', nome_pai: 'Conjunto velho', criado_em: '2026-01-01' },
+    ];
+    const { admin, chamadas } = fake({ anuncios_externos_itens: [filtrar(filhos)], familias: [filtrar(fams)] });
+    expect([...await nomesDasFamilias(admin, ORG, ['F1', 'F2'])]).toEqual([['F1', 'Conjunto novo']]);
+    todasComOrg(chamadas);
+    const [f, fm] = chamadas;
+    expect(tem(f, 'eq', 'retirado', false)).toBe(true);
+    expect(tem(f, 'eq', 'anuncios_externos.status', 'publicado')).toBe(true);
+    expect(tem(f, 'in', 'family_id', ['F1', 'F2'])).toBe(true);
+    expect(tem(fm, 'order', 'criado_em', { ascending: false })).toBe(true);
+    const vazio = fake({});
+    expect((await nomesDasFamilias(vazio.admin, ORG, [])).size).toBe(0);
+    expect(vazio.chamadas).toHaveLength(0);
   });
 });

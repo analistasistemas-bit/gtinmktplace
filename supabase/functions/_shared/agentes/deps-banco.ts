@@ -1,6 +1,7 @@
 // Acesso de agentes (ADR-0210, fatia 1): leituras e escritas no banco da edge `agentes`. A edge roda com service
 // role (RLS não protege): toda consulta de domínio leva o `orgId` da conexão autenticada. Erro de leitura LANÇA.
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
+import { lerTodasPaginas } from '../ads/campanhas.ts';
 import type { DepsAlvo, Vinculo } from './alvo.ts';
 import { type Busca, filtrosVariacoes, montarCandidatos, palavras, type VariacaoBusca, variacoesQueCasam } from './busca.ts';
 import type { LinhaConexao } from './credencial.ts';
@@ -225,6 +226,121 @@ export async function listarMlbs(admin: SupabaseClient, orgId: string, depois: s
     }, depois, limite),
   ]);
   return [...new Set([...pais, ...filhos])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).slice(0, limite);
+}
+
+// ── Ads (Emenda 8): leitura das tabelas do sync, sempre pela org da conexão (as RPCs usam `current_org_id()`). ──
+
+export type SyncAds = { cobertura_desde: string | null; conta_cobertura_desde: string | null; ultimo_ok_em: string | null };
+export type DiaConta = {
+  dia: string; cost: number; direct_amount: number; total_amount: number; clicks: number; prints: number; coletado_em: string;
+};
+export type DiaGrupo = { dia: string; cost: number; direct_amount: number; total_amount: number; coletado_em: string };
+export type GrupoAds = {
+  ad_group_id: number; tipo: 'ITEM' | 'FAMILY' | 'CATALOG' | null; status: string | null; familia_ml: string | null;
+  dias: DiaGrupo[]; membros: string[];
+};
+type Num = number | string | null;
+
+/** Todas as páginas de uma leitura (range de 1000), erro lança. */
+const todas = <T>(onde: string, pagina: (de: number, ate: number) => PromiseLike<unknown>) =>
+  lerTodasPaginas(async (de, ate) => dado(onde, await pagina(de, ate) as Res<T[]>) ?? []);
+
+export async function lerSyncAds(admin: SupabaseClient, orgId: string): Promise<SyncAds | null> {
+  const s = dado('ads.sync', await admin.from('ml_ads_sync').select('cobertura_desde, conta_cobertura_desde, ultimo_ok_em')
+    .eq('org_id', orgId).maybeSingle() as Res<SyncAds>);
+  return s && { cobertura_desde: s.cobertura_desde, conta_cobertura_desde: s.conta_cobertura_desde, ultimo_ok_em: s.ultimo_ok_em };
+}
+
+/** Dias da conta entre `desde` e `ate` (inclusivos). `numeric` pode chegar como string. */
+export async function lerContaAds(admin: SupabaseClient, orgId: string, desde: string, ate: string): Promise<DiaConta[]> {
+  type L = { dia: string; cost: Num; direct_amount: Num; total_amount: Num; clicks: Num; prints: Num; coletado_em: string };
+  const linhas = await todas<L>('ads.conta_dia', (de, a) =>
+    admin.from('ml_ads_conta_dia').select('dia, cost, direct_amount, total_amount, clicks, prints, coletado_em')
+      .eq('org_id', orgId).gte('dia', desde).lte('dia', ate).order('dia').range(de, a));
+  return linhas.map((l) => ({
+    dia: l.dia, cost: Number(l.cost), direct_amount: Number(l.direct_amount), total_amount: Number(l.total_amount),
+    clicks: Number(l.clicks), prints: Number(l.prints), coletado_em: l.coletado_em,
+  }));
+}
+
+/** Grupos com gasto no período (soma > 0), com todas as linhas do período (inclusive cost 0, com `coletado_em` de
+ *  cada uma) e os MLBs membros. Grupo sem linha em `ml_ads_grupo` vem com tipo/status null. */
+export async function lerGruposAds(admin: SupabaseClient, orgId: string, desde: string, ate: string): Promise<GrupoAds[]> {
+  type L = { ad_group_id: Num; dia: string; cost: Num; direct_amount: Num; total_amount: Num; coletado_em: string };
+  const linhas = await todas<L>('ads.grupo_dia', (de, a) =>
+    admin.from('ml_ads_grupo_dia').select('ad_group_id, dia, cost, direct_amount, total_amount, coletado_em')
+      .eq('org_id', orgId).gte('dia', desde).lte('dia', ate).order('ad_group_id').order('dia').range(de, a));
+  const dias = new Map<number, DiaGrupo[]>();
+  for (const l of linhas) {
+    const id = Number(l.ad_group_id);
+    dias.set(id, [...(dias.get(id) ?? []), {
+      dia: l.dia, cost: Number(l.cost), direct_amount: Number(l.direct_amount), total_amount: Number(l.total_amount), coletado_em: l.coletado_em,
+    }]);
+  }
+  const ids = [...dias].filter(([, ds]) => ds.reduce((s, d) => s + d.cost, 0) > 0).map(([id]) => id);
+
+  type G = { ad_group_id: Num; tipo: GrupoAds['tipo']; external_id: string | null; status: string | null };
+  const grupos = new Map<number, G>();
+  const membros = new Map<number, Set<string>>();
+  for (const bloco of blocos(ids)) {
+    for (const g of await todas<G>('ads.grupo', (de, a) =>
+      admin.from('ml_ads_grupo').select('ad_group_id, tipo, external_id, status')
+        .eq('org_id', orgId).in('ad_group_id', bloco).order('ad_group_id').range(de, a))) grupos.set(Number(g.ad_group_id), g);
+    for (const m of await todas<{ ad_group_id: Num; ml_item_id: string }>('ads.grupo_item', (de, a) =>
+      admin.from('ml_ads_grupo_item').select('ad_group_id, ml_item_id')
+        .eq('org_id', orgId).in('ad_group_id', bloco).order('ad_group_id').order('ml_item_id').range(de, a))) {
+      const id = Number(m.ad_group_id);
+      membros.set(id, (membros.get(id) ?? new Set()).add(m.ml_item_id));
+    }
+  }
+  return ids.map((id) => {
+    const g = grupos.get(id);
+    return {
+      ad_group_id: id, tipo: g?.tipo ?? null, status: g?.status ?? null,
+      familia_ml: g?.tipo === 'FAMILY' ? g.external_id : null,
+      dias: dias.get(id)!, membros: [...membros.get(id) ?? []],
+    };
+  });
+}
+
+/** Quais destes MLBs estão publicados na org (mesma origem de `listarMlbs`: pai legado e filho não retirado). */
+export async function mlbsDoCadastro(admin: SupabaseClient, orgId: string, mlbs: string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (const bloco of blocos([...new Set(mlbs)])) {
+    const [pais, filhos] = await Promise.all([
+      todas<{ item_externo_id: string }>('ads.cadastro.pais', (de, a) =>
+        paisPublicados(admin, orgId, 'item_externo_id').in('item_externo_id', bloco).order('item_externo_id').range(de, a)),
+      todas<{ item_externo_id: string }>('ads.cadastro.filhos', (de, a) =>
+        filhosPublicados(admin, orgId, 'item_externo_id').in('item_externo_id', bloco).order('item_externo_id').range(de, a)),
+    ]);
+    for (const l of [...pais, ...filhos]) out.add(l.item_externo_id);
+  }
+  return out;
+}
+
+/** Família do ML → título do anúncio no PubliAI (nome mais recente do código pai, como em `buscarPorTitulo`), só de
+ *  filhos publicados da org. */
+export async function nomesDasFamilias(admin: SupabaseClient, orgId: string, familias: string[]): Promise<Map<string, string>> {
+  const codigoDe = new Map<string, string>();
+  for (const bloco of blocos([...new Set(familias)])) {
+    for (const f of await todas<{ family_id: string; anuncios_externos: { codigo_pai: string } | { codigo_pai: string }[] | null }>(
+      'ads.familias.filhos', (de, a) =>
+        filhosPublicados(admin, orgId, 'family_id').in('family_id', bloco).order('family_id').order('id').range(de, a))) {
+      const pai = um(f.anuncios_externos);
+      if (pai && !codigoDe.has(f.family_id)) codigoDe.set(f.family_id, pai.codigo_pai);
+    }
+  }
+  const nomeDe = new Map<string, string>();
+  for (const bloco of blocos([...new Set(codigoDe.values())])) {
+    for (const f of await todas<{ codigo_pai: string; nome_pai: string }>('ads.familias.nomes', (de, a) =>
+      admin.from('familias').select('codigo_pai, nome_pai').eq('org_id', orgId).in('codigo_pai', bloco)
+        .order('criado_em', { ascending: false }).order('id').range(de, a))) {
+      if (!nomeDe.has(f.codigo_pai)) nomeDe.set(f.codigo_pai, f.nome_pai);
+    }
+  }
+  const out = new Map<string, string>();
+  for (const [familia, codigo] of codigoDe) { const nome = nomeDe.get(codigo); if (nome) out.set(familia, nome); }
+  return out;
 }
 
 /** Única consulta sem org: a org ainda é desconhecida e sai daqui. */
