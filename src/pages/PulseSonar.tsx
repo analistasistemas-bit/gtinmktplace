@@ -711,7 +711,7 @@ export default function PulseSonar() {
             ref={inputRef}
             value={termo}
             onChange={(e) => setTermo(e.target.value)}
-            placeholder="Ex.: tecido oxford 10 metros, ou um EAN/GTIN de 8 a 14 dígitos"
+            placeholder="Ex.: garrafa térmica 1 litro, ou um EAN/GTIN de 8 a 14 dígitos"
             aria-label="Termo de busca ou EAN/GTIN no Sonar"
             className="h-9 pl-8"
             // Foco automático: é o que faz o leitor de código de barras físico (USB/Bluetooth,
