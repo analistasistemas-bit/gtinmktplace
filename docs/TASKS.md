@@ -6,7 +6,8 @@
 - [x] Kit com variação: `criar-kit-variacao` recusa mesma base + mesmo nº de peças não encerrado. Kit vinculado já recusava (`kit_duplicado`).
 - [x] Publicados: "Encerrar kit" (só encerra) separado de "Refazer kit". Sem migration.
 - [x] Revisão Codex `gpt-6.2-sol` (3 rodadas): achados corrigidos; limites aceitos no spec `docs/superpowers/specs/2026-11-29-kit-duplicado-e-encerrar-design.md`.
-- [ ] Merge + deploy `criar-kit-virtual` e `criar-kit-variacao`.
+- [x] No ar 29/11 19:12 BRT (main `506db2e2`): `criar-kit-virtual` v42, `criar-kit-variacao` v23; front no Render. Revisão extra Grok 4.7 xhigh: APROVAR COM RESSALVAS (teste reforçado).
+- [ ] Aceite real: recriar o kit Tanox de 2 produtos → esperar a recusa 409.
 
 ## Galeria IA para produto sem cor (emenda ao ADR-0203) — 2026-11-28
 

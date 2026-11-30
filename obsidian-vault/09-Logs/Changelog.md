@@ -25,6 +25,13 @@ Linha do tempo real, não redigida. Fonte: `docs/project-history.md` (curado at�
     existente nunca disparava) e na RPC de custo.
   - **Aceite:** pela edge real e no Claude Desktop, com números iguais aos do Telegram.
 
+## 2026-11-29
+
+- **Kit duplicado bloqueado + "Encerrar kit"** (`main` `506db2e2`; `criar-kit-virtual` v42, `criar-kit-variacao` v23;
+  emendas aos ADR-0154 e ADR-0200). Kit Virtual recusa a mesma composição de kit publicado; kit com variação recusa
+  mesma base + nº de peças; kit vinculado já recusava. Publicados ganhou "Encerrar kit" separado do "Refazer kit".
+  Revisões: Codex `gpt-6.2-sol` (3 rodadas) e Grok 4.7 xhigh.
+
 ## 2026-11-27
 
 - **API de agentes v2, passo 1** (`main` `00d01014`, `agentes` v11, `agente-conexoes` v4, migration `20261126125330`;

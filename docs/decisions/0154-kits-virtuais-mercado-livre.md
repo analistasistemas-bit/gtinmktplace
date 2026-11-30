@@ -324,3 +324,15 @@ acoplamento novo é só este, e vive em `sincronizar-estoque/processar.ts`
   1 de cada componente, só depois da aprovação humana ("Usar esta foto"). O upload manual continua.
 
 Detalhes, cobrança e teto em [ADR-0206](0206-kit-virtual-capa-ia-texto-recebe.md).
+
+## Emenda 2026-11-29 — kit duplicado recusado e "Encerrar kit"
+
+- `criar-kit-virtual` recusa `kit_duplicado` (409) quando a org já tem kit `publicado` (com `ml_item_id`) com a
+  mesma composição (`user_product_id` × quantidade, ordem irrelevante) e outra `chave_cadastro`. O ML aceitou um
+  kit idêntico em 29/11, então a trava é nossa. Checagem depois de `reivindicarKit` e do retorno idempotente; a
+  recusa deixa a linha nova em `erro`. Falha de leitura recusa (`falha_leitura`).
+- Só `publicado` conta: kit preso em `publicando`/`erro` com `ml_item_id` não aparece em Publicados e não poderia
+  ser encerrado. Corrida entre duas criações simultâneas com chaves diferentes é limite aceito (upgrade: coluna de
+  assinatura + unique parcial). Kit encerrado nunca conta — o Refazer (D-8) segue funcionando.
+- Publicados ganha "Encerrar kit" (só encerra, via `encerrar-kit-virtual`), separado de "Refazer kit".
+- Design: `docs/superpowers/specs/2026-11-29-kit-duplicado-e-encerrar-design.md`.
