@@ -4,7 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { FotoCombinacao } from '../foto-combinacao';
 
-vi.mock('@/lib/kit-variacao-edge', () => ({ gerarFotoKitEdge: vi.fn() }));
+vi.mock('@/lib/kit-variacao-edge', () => ({
+  buscarKitVariacaoIgual: vi.fn(async () => null), gerarFotoKitEdge: vi.fn() }));
 import { gerarFotoKitEdge } from '@/lib/kit-variacao-edge';
 vi.mock('@/lib/galeria/final', () => ({ montarArquivoFinal: vi.fn(async () => new Blob(['jpg'], { type: 'image/jpeg' })) }));
 import { montarArquivoFinal } from '@/lib/galeria/final';

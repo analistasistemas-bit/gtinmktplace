@@ -333,6 +333,36 @@ export type ResultadoEncerrarKitVirtual =
   | { ok: true; kitId: string; jaEncerrado: boolean }
   | { ok: false; motivo?: string; mensagem?: string };
 
+type ComposicaoKit = { userProductId: string; quantidade: number }[];
+const assinaturaKit = (c: ComposicaoKit) => c.map((x) => `${x.userProductId}x${x.quantidade}`).sort().join(',');
+
+/** MLB do kit publicado com a mesma composição (produto × quantidade, ordem irrelevante), ou `null`. */
+export function kitIgualPublicado(
+  selecionados: ComposicaoKit, kits: { mlItemId: string; componentes: ComposicaoKit }[],
+): string | null {
+  const alvo = assinaturaKit(selecionados);
+  return kits.find((k) => assinaturaKit(k.componentes) === alvo)?.mlItemId ?? null;
+}
+
+/**
+ * Checagem antecipada do "Avançar" (mesmo critério da edge `criar-kit-virtual`, que segue sendo a trava real).
+ * Leitura com RLS da org, só kits `publicado` que contêm o 1º componente. Falha de leitura devolve `null`:
+ * aqui é conveniência, a edge recusa de qualquer jeito.
+ */
+export async function buscarKitIgualPublicado(selecionados: ComposicaoKit): Promise<string | null> {
+  if (selecionados.length === 0) return null;
+  const { data, error } = await supabase.from('kits_virtuais')
+    .select('ml_item_id, kits_virtuais_componentes(user_product_id, quantidade), filtro:kits_virtuais_componentes!inner(user_product_id)')
+    .eq('status', 'publicado').not('ml_item_id', 'is', null)
+    .eq('filtro.user_product_id', selecionados[0].userProductId);
+  if (error) { console.warn('kit_virtual_checar_duplicado_falhou', error.message); return null; }
+  type Linha = { ml_item_id: string; kits_virtuais_componentes: { user_product_id: string; quantidade: number }[] };
+  return kitIgualPublicado(selecionados, ((data ?? []) as unknown as Linha[]).map((k) => ({
+    mlItemId: k.ml_item_id,
+    componentes: k.kits_virtuais_componentes.map((c) => ({ userProductId: c.user_product_id, quantidade: c.quantidade })),
+  })));
+}
+
 export async function encerrarKitVirtualEdge(kitId: string): Promise<ResultadoEncerrarKitVirtual> {
   const { data, error } = await supabase.functions.invoke('encerrar-kit-virtual', {
     body: { kit_id: kitId },

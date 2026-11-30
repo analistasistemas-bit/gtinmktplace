@@ -29,7 +29,7 @@ import { cn } from '@/lib/utils';
 import {
   AVISO_SELETOR_ML, gerarCombinacoes, maximoPorCelula, rotuloCombinacao, saldoDePecas,
 } from '@/lib/kit-variacao';
-import { criarKitVariacaoEdge, enviarFotoKit, gerarTextoKitEdge } from '@/lib/kit-variacao-edge';
+import { buscarKitVariacaoIgual, criarKitVariacaoEdge, enviarFotoKit, gerarTextoKitEdge } from '@/lib/kit-variacao-edge';
 import { SimuladorKit } from '@/components/kit-variacao/simulador-kit';
 import { ExplicacaoReposicao } from '@/components/kit-variacao/explicacao-reposicao';
 import { FotoCombinacao, type ControleFoto, type EstadoFoto, type FotoKit } from '@/components/kit-variacao/foto-combinacao';
@@ -235,6 +235,27 @@ export function DialogCriarKitVariacao({ familiaBaseId, open, onOpenChange, isAd
   }
   const tituloOk = titulo.trim().length > 0 && titulo.length <= TITULO_MAX;
   const podeMontagem = marcadas.length >= pecas && totalKits > 0 && !excesso;
+
+  // Kit duplicado barrado já aqui (a edge recusa de novo ao criar).
+  const [checandoDuplicado, setChecandoDuplicado] = useState(false);
+  async function proximo() {
+    const base = familiaQ.data?.codigoPai;
+    if (base) {
+      setChecandoDuplicado(true);
+      try {
+        const igual = await buscarKitVariacaoIgual(base, pecas);
+        if (igual) {
+          toast.error('Já existe um kit igual a este', {
+            description: `O kit ${igual} já tem ${pecas} peças deste produto. Use "Montar mais" nele ou encerre o atual antes de criar outro.`,
+          });
+          return;
+        }
+      } finally {
+        setChecandoDuplicado(false);
+      }
+    }
+    irParaAnuncio();
+  }
 
   function irParaAnuncio() {
     if (!preco) {
@@ -750,7 +771,9 @@ export function DialogCriarKitVariacao({ familiaBaseId, open, onOpenChange, isAd
             {etapa === 'montagem' ? (
               <>
                 <Button variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>
-                <Button disabled={!podeMontagem} onClick={irParaAnuncio}>Próximo</Button>
+                <Button disabled={!podeMontagem || checandoDuplicado} onClick={proximo}>
+                  {checandoDuplicado ? 'Verificando…' : 'Próximo'}
+                </Button>
               </>
             ) : etapa === 'anuncio' ? (
               <>

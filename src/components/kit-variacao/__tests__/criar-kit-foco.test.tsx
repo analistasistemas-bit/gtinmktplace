@@ -30,6 +30,7 @@ vi.mock('@/components/kit-variacao/simulador-kit', () => ({
   },
 }));
 vi.mock('@/lib/kit-variacao-edge', () => ({
+  buscarKitVariacaoIgual: vi.fn(async () => null),
   fetchPrecoAvulsoKit: vi.fn(async () => new Map()),
   criarKitVariacaoEdge: vi.fn(async () => ({ ok: true, kit_id: 'K1' })),
   enviarFotoKit: vi.fn(async (pasta: string, rotulo: string) => `ORG/${pasta}/${rotulo}.jpg`),

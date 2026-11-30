@@ -36,6 +36,7 @@ vi.mock('@/hooks/useKitsVariacao', () => ({
   useGaleriaPecasKit: () => galeria,
 }));
 vi.mock('@/lib/kit-variacao-edge', () => ({
+  buscarKitVariacaoIgual: vi.fn(async () => null),
   gerenciarKitEdge: vi.fn(async () => ({ ok: true })),
   adicionarAoKitEdge: vi.fn(async () => ({ ok: true })),
   enviarFotoKit: vi.fn(async (pasta: string, rotulo: string) => `ORG/${pasta}/${rotulo}.jpg`),

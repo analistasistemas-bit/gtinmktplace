@@ -12,6 +12,17 @@ import type { GaleriaProposta } from '@/lib/kit-galeria';
 
 /** Preço avulso das peças da base, lido do ML na hora (edge `preco-avulso-kit`, só leitura). Lança em falha:
  *  a tela mostra "preço avulso indisponível" sem bloquear. */
+/**
+ * Checagem antecipada do "Próximo": `codigo_pai_kit` de um kit não encerrado da mesma base com o mesmo nº de peças
+ * (RLS da org). A edge `criar-kit-variacao` recusa de novo; falha de leitura aqui devolve `null`.
+ */
+export async function buscarKitVariacaoIgual(codigoPaiBase: string, pecas: number): Promise<string | null> {
+  const { data, error } = await supabase.from('kits_variacao').select('codigo_pai_kit')
+    .eq('codigo_pai_base', codigoPaiBase).eq('pecas_por_kit', pecas).neq('status', 'encerrado').limit(1);
+  if (error) { console.warn('kit_variacao_checar_duplicado_falhou', error.message); return null; }
+  return (data?.[0]?.codigo_pai_kit as string | undefined) ?? null;
+}
+
 export async function fetchPrecoAvulsoKit(familiaBaseId: string): Promise<Map<string, PrecoPeca>> {
   const { data, error } = await supabase.functions.invoke('preco-avulso-kit', { body: { familia_base_id: familiaBaseId } });
   if (error) throw error;
