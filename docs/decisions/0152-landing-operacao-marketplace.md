@@ -48,6 +48,8 @@ recapturar em conta demo (travaria a entrega).
 Implantação R$ 3.000 · Sustentação de Infraestrutura R$ 600/mês (Modalidade 1) ou incorporada
 (Modalidade 2) · Gestão 5% e 7% do faturamento bruto · Pulse só na Modalidade 2. Rodapé obrigatório:
 24 meses, R$ 1,20 por consulta do Sonar, até 20 publicações e 10 análises inviáveis por mês.
+_Emenda 2026-11-30:_ Sustentação R$ 800/mês (Mod. 1) e R$ 400/mês (Mod. 2, deixa de ser incorporada);
+faixa 100–300K da Mod. 1 passa a 4,5%; geração de imagem por IA a R$ 0,80 (Mod. 1) e R$ 0,50 (Mod. 2) por imagem.
 Vocabulário travado: **"Sustentação de Infraestrutura"**, nunca "manutenção da plataforma";
 **"Infraestrutura Mensal"**, nunca "mensalidade".
 _Descartado:_ "a partir de R$ 3.000"; preço atrás de clique; sem preço (contraria H-Briefing §0.3).
