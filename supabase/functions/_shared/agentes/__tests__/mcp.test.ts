@@ -47,6 +47,19 @@ describe('tratarMcp — protocolo', () => {
     }
   });
 
+  it('initialize traz as regras da Emenda 7 (meu dia, vendas, lucro nulo, valor_brl)', async () => {
+    const r = await tratarMcp(rpc('initialize', {}), fs(), vi.fn(), TODAS);
+    const txt = (r.corpo as { result: { instructions: string } }).result.instructions;
+    for (const t of [
+      '"O que merece minha atenção hoje" ou "como foi ontem": use publiai_meu_dia. Mostre só os cartões com itens, na ordem recebida, sem criar seção; cartão indisponivel: diga que aquela parte não pôde ser lida.',
+      '"Como estão as vendas hoje / no mês": use publiai_vendas e diga com o que está comparando (rotulo da comparacao).',
+      'Lucro null: falta confirmar a alíquota da loja. Cobertura com valores: diga quanto ficou de fora e por quê; nunca estime.',
+      'Em publiai_meu_dia, valor_brl dos cartões vem sempre null: use quantidade e itens.',
+    ]) {
+      expect(txt).toContain(t);
+    }
+  });
+
   it('initialize traz as regras da Emenda 6 (recorte, sem número, comparação, status, sem_permissao)', async () => {
     const r = await tratarMcp(rpc('initialize', {}), fs(), vi.fn(), TODAS);
     const txt = (r.corpo as { result: { instructions: string } }).result.instructions;

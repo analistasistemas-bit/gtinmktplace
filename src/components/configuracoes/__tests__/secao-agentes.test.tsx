@@ -104,8 +104,9 @@ describe('SecaoAgentes', () => {
 
   const MARGENS = 'Margem de anúncios (consulta, simulação e comparação)';
   const CATALOGO = 'Catálogo inteiro (consome a cota diária da loja)';
+  const VENDAS = 'Vendas e lucro (faturamento, lucro e o resumo do dia)';
 
-  it('criação: dois checkboxes marcados; desmarcar os dois desabilita Criar; envia só o marcado', async () => {
+  it('criação: margens e catálogo marcados, vendas desmarcada com a nota; desmarcar as duas desabilita Criar; envia só o marcado', async () => {
     criar.mockResolvedValue({ id: 'c2', chave: CHAVE, prefixo: 'ab12cd34', expira_em: null });
     render(<SecaoAgentes />);
     fireEvent.click(screen.getByRole('button', { name: 'Nova conexão' }));
@@ -113,6 +114,8 @@ describe('SecaoAgentes', () => {
     const m = screen.getByRole('checkbox', { name: MARGENS });
     const c = screen.getByRole('checkbox', { name: CATALOGO });
     expect(m).toBeChecked(); expect(c).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: VENDAS })).not.toBeChecked();
+    expect(screen.getByText('Mostra faturamento e lucro ao agente. Só vale enquanto quem criou a chave for administrador da loja.')).toBeInTheDocument();
     expect(screen.getByText("Sem 'Catálogo inteiro', o agente ainda consulta anúncios um a um e gasta a mesma cota diária.")).toBeInTheDocument();
     fireEvent.click(m); fireEvent.click(c);
     expect(screen.getByRole('button', { name: 'Criar' })).toBeDisabled();
@@ -121,7 +124,23 @@ describe('SecaoAgentes', () => {
     await waitFor(() => expect(criar).toHaveBeenCalledWith('Meu agente', null, ['margens']));
   });
 
-  it('lista mostra as permissões; Permissões abre o par de checkboxes e salva', async () => {
+  it('criação com vendas marcada envia o array explícito com vendas', async () => {
+    criar.mockResolvedValue({ id: 'c2', chave: CHAVE, prefixo: 'ab12cd34', expira_em: null });
+    render(<SecaoAgentes />);
+    fireEvent.click(screen.getByRole('button', { name: 'Nova conexão' }));
+    fireEvent.change(screen.getByLabelText('Nome'), { target: { value: 'Meu agente' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: VENDAS }));
+    fireEvent.click(screen.getByRole('button', { name: 'Criar' }));
+    await waitFor(() => expect(criar).toHaveBeenCalledWith('Meu agente', null, ['margens', 'catalogo', 'vendas']));
+  });
+
+  it('lista mostra as três permissões pelo rótulo', () => {
+    lista = [{ ...CONEXAO, permissoes: ['margens', 'catalogo', 'vendas'] }];
+    render(<SecaoAgentes />);
+    expect(screen.getByText(/Permissões: Margens, Catálogo e Vendas/)).toBeInTheDocument();
+  });
+
+  it('lista mostra as permissões; Permissões abre os checkboxes e salva', async () => {
     lista = [{ ...CONEXAO, permissoes: ['margens'] }];
     alterar.mockResolvedValue({ ok: true });
     render(<SecaoAgentes />);
@@ -130,6 +149,7 @@ describe('SecaoAgentes', () => {
     const dlg = await screen.findByRole('dialog');
     expect(within(dlg).getByRole('checkbox', { name: MARGENS })).toBeChecked();
     expect(within(dlg).getByRole('checkbox', { name: CATALOGO })).not.toBeChecked();
+    expect(within(dlg).getByRole('checkbox', { name: VENDAS })).not.toBeChecked();
     fireEvent.click(within(dlg).getByRole('checkbox', { name: CATALOGO }));
     fireEvent.click(within(dlg).getByRole('button', { name: 'Salvar' }));
     await waitFor(() => expect(alterar).toHaveBeenCalledWith('c1', ['margens', 'catalogo']));

@@ -7,6 +7,7 @@ const CHAVE = 'pai_ab12cd34_' + 'y'.repeat(43);
 const m = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock('@/lib/supabase', () => ({ supabase: { functions: { invoke: m.invoke } } }));
 
+import type { PermissaoAgente } from '../useAgenteConexoes';
 const { criarConexaoAgente, alterarPermissoesAgente, useAgenteConexoes, useInvalidarConexoes, useRevogarConexao } = await import('../useAgenteConexoes');
 
 describe('useAgenteConexoes: a chave não entra no cache', () => {
@@ -43,5 +44,14 @@ describe('alterarPermissoesAgente', () => {
     m.invoke.mockResolvedValue({ data: { ok: true }, error: null });
     await alterarPermissoesAgente('c1', ['catalogo']);
     expect(m.invoke).toHaveBeenLastCalledWith('agente-conexoes', { body: { acao: 'permissoes', id: 'c1', permissoes: ['catalogo'] } });
+  });
+});
+
+describe('PermissaoAgente', () => {
+  it('aceita vendas na criação e na alteração', async () => {
+    m.invoke.mockResolvedValue({ data: { ok: true }, error: null });
+    const lista: PermissaoAgente[] = ['margens', 'vendas'];
+    await alterarPermissoesAgente('c1', lista);
+    expect(m.invoke).toHaveBeenLastCalledWith('agente-conexoes', { body: { acao: 'permissoes', id: 'c1', permissoes: lista } });
   });
 });

@@ -447,7 +447,9 @@ Uma consulta por família devolve cada anúncio com o seu número. `referencia` 
 
 ### Permissões por chave
 
-Cada ferramenta exige uma permissão da chave (ADR-0210, Emenda 6): `margens` (`publiai_margem_anuncio`, `publiai_simular_margem`, `publiai_comparar_precos`) ou `catalogo` (`publiai_margens_catalogo`). `publiai_loja` vale para toda chave. A chave guarda uma lista com ao menos uma das duas; lista vazia, valor desconhecido ou que não seja lista não libera nada. `tools/list` mostra só o permitido. Em `tools/call` a ordem é: ferramenta existe (senão `-32602`) → chave tem a permissão → argumentos e cursor → negócio; assim uma chave sem `catalogo` não usa o cursor para testar nada. Sem permissão: `{ "estado": "sem_permissao" }` com `isError: true` (não é `401`: a chave é válida), auditado com `resultado: sem_permissao`. A mudança vale na chamada seguinte. `catalogo` impede a varredura da loja em poucas chamadas, mas uma chave só com `margens` ainda lê custo e margem de anúncios por MLB, SKU ou palavra (até 60 por alvo) e gasta a mesma cota diária. A edge `agente-conexoes` aceita `{ acao: 'criar', nome, dias, permissoes? }` (omitir `permissoes` = as duas; `null` → 400) e `{ acao: 'permissoes', id, permissoes }` (`{ ok: true }`, 400 `Escolha ao menos uma permissão válida.`, 404 para inexistente, de outra organização ou revogada); `listar` devolve `permissoes` por conexão.
+Cada ferramenta exige uma permissão da chave (ADR-0210, Emenda 6): `margens` (`publiai_margem_anuncio`, `publiai_simular_margem`, `publiai_comparar_precos`) `catalogo` (`publiai_margens_catalogo`) ou `vendas` (`publiai_meu_dia`, `publiai_vendas`; Emenda 7). `publiai_loja` vale para toda chave. A chave guarda uma lista com ao menos uma das três; lista vazia, valor desconhecido ou que não seja lista não libera nada. `tools/list` mostra só o permitido. Em `tools/call` a ordem é: ferramenta existe (senão `-32602`) → chave tem a permissão → argumentos e cursor → negócio; assim uma chave sem `catalogo` não usa o cursor para testar nada. Sem permissão: `{ "estado": "sem_permissao" }` com `isError: true` (não é `401`: a chave é válida), auditado com `resultado: sem_permissao`. A mudança vale na chamada seguinte. `catalogo` impede a varredura da loja em poucas chamadas, mas uma chave só com `margens` ainda lê custo e margem de anúncios por MLB, SKU ou palavra (até 60 por alvo) e gasta a mesma cota diária. A edge `agente-conexoes` aceita `{ acao: 'criar', nome, dias, permissoes? }` (omitir `permissoes` = `margens` e `catalogo`, **nunca** `vendas`; `null` → 400) e `{ acao: 'permissoes', id, permissoes }` (`{ ok: true }`, 400 `Escolha ao menos uma permissão válida.`, 404 para inexistente, de outra organização ou revogada); `listar` devolve `permissoes` por conexão.
+
+**`vendas` revalidada a cada requisição:** além de constar na lista da chave, quem criou a chave (`criada_por`) precisa continuar administrador ativo da mesma loja (suporte não conta). A conferência roda antes de `tools/list` e de `tools/call` e, falhando ou negando, a chave segue sem `vendas` (`sem_permissao`); as outras permissões não mudam. Em `tools/call`, a permissão é conferida antes de qualquer acerto de cache.
 
 ### 5.3 `publiai_margens_catalogo`
 
@@ -618,6 +620,38 @@ Resultado (valores ilustrativos; `anuncios` resumido):
 }
 ```
 
+### 5.6 `publiai_meu_dia`
+
+**Descrição:** "Resumo do dia anterior (vendas, lucro e o que merece atenção), por seções. Requer permissão de vendas." Permissão: `vendas`. Sem argumentos. Somente leitura, sem chamada ao Mercado Livre e sem token; a organização vem só da autenticação.
+
+**Resposta `ok`:** `estado`, `periodo` (`desde`, `ate` em ISO), `fuso` (`America/Sao_Paulo`), `apurado_em`, `dia` (`AAAA-MM-DD` de ontem), `ontem`, `mes` (mês corrente até ontem) e `anterior` (mês anterior até o dia equivalente), cada um `{ faturamento_brl, pedidos, ticket_brl }`; `rotulo_mes`, `rotulo_anterior`; `lucro_ontem` (ver "Objeto `lucro`") e `atencao`: **9 cartões** `{ secao, estado, quantidade, valor_brl, itens }` na ordem fixa `devolucao_vencida`, `devolucao_48h`, `estoque_acabando`, `venda_prejuizo`, `promocao_prejuizo`, `promocao_prazo`, `abaixo_minimo`, `frete_subiu`, `sem_custo`.
+
+- `estado` do cartão: `ok` (`quantidade` maior que 0), `vazio` (`quantidade` 0) ou `indisponivel` (leitura da seção falhou: `quantidade` e `valor_brl` `null`, `itens` vazio). Módulo de promoções desligado = `vazio` nos dois cartões de promoção.
+- `valor_brl` é sempre `null` hoje; use `quantidade` e `itens`.
+- `itens`: até 3 `{ nome, sku? }`, nome com até 80 caracteres; `sku` só em `estoque_acabando`. `quantidade` é o total, não só os 3 nomes.
+- Allowlist: nunca `orderId`, pacote, linha de devolução, comprador, endereço nem número de pedido, na resposta e no cache.
+- Auditoria: `alvo` = `ontem:<AAAA-MM-DD>`.
+
+### 5.7 `publiai_vendas`
+
+**Descrição:** "Faturamento, pedidos, ticket e lucro de hoje até agora ou do mês corrente, com a comparação. Requer permissão de vendas." Permissão: `vendas`.
+
+| Campo | Tipo | Obrigatório | Regras |
+|---|---|---|---|
+| `periodo` | string | sim | `hoje` ou `mes`. Outro texto → `periodo_invalido` (sem tocar no cache nem no teto); ausente ou não texto → `argumento_invalido` |
+
+**Resposta `ok`:** `estado`, `periodo`, `fuso`, `apurado_em`, `tipo` (`hoje`/`mes`), `atual` `{ faturamento_brl, pedidos, ticket_brl }`, `comparacao` `{ rotulo, kpis }` e `lucro`. `hoje` compara com ontem até a mesma hora; `mes`, com o mês anterior até o dia equivalente (sem lucro do mês anterior). Auditoria: `alvo` = `hoje` ou `mes`.
+
+### Objeto `lucro` (de `publiai_meu_dia` e `publiai_vendas`)
+
+`{ lucro_brl, motivo, cobertura }`. `lucro_brl` é `null` com `motivo: "aliquota_nao_confirmada"` (ADR-0055); fora isso, `motivo` é `null`. `cobertura`: `venda_sem_custo_brl`, `venda_sem_imposto_brl`, `venda_custo_estimado_brl` (valores em reais), `pedidos_frete_nao_lido` (contagem) e `pct_venda_com_lucro`. Não traz "quantos itens por motivo". Os números são os de `montarDadosResumo`, `consultarHoje` e `consultarMes` (o Telegram), ao centavo; a única diferença registrada é a alíquota não confirmada (aqui `null`, na tela imposto 0).
+
+### Cache, trava e teto das ferramentas de vendas
+
+- **Cache** no Redis por **10 minutos (600 s)**, chave `loja + ferramenta + janela` (dia de São Paulo; "ontem" vira à meia-noite; `mes` leva o dia). `apurado_em` mostra quando a resposta foi calculada: para comparar com o Telegram a frio, use a primeira chamada ou o mesmo `apurado_em`.
+- **Uma execução por vez** por chave de cache (trava de 20 s). Quem perde a trava espera até **15 s** (30 × 500 ms) pelo resultado; se a trava soltar sem cache, tenta calcular. Sem resultado em 15 s → `indisponivel`.
+- **Teto de 200 recálculos por dia por loja** (dia de São Paulo, somando as duas ferramentas; decisão do Diego em 29/11), separado das 60 chamadas por minuto da conexão. Acerto de cache não gasta. Estourou → `limite_vendas`. Redis falhando no cache, na trava ou na cota → `indisponivel` (fecha, não abre); só a falha ao **gravar** o cache ainda devolve a resposta já calculada.
+
 ## 6. Modelo de dados da resposta
 
 ### Campos comuns de `ok`
@@ -691,7 +725,10 @@ Regras de leitura dos números:
 | `sem_conexao_ml` | margem, catálogo, simular | A organização não tem conta do Mercado Livre conectada | Não repetir; o operador precisa conectar a conta |
 | `limite_tarifas` | margem, catálogo, simular | Teto diário de consultas de tarifa atingido, ou a fila parou nele no meio da chamada | Esperar o dia seguinte (fuso de São Paulo); reduzir o alvo |
 | `limite_leituras` | margem, catálogo, simular | Teto diário de leituras de item e preço atingido | Idem |
-| `indisponivel` | margem, catálogo, simular | Falha de infraestrutura (por exemplo, Redis das cotas sem resposta); `isError: true` | Tentar de novo com espera crescente |
+| `volume_alto` | meu dia, vendas | A janela tem mais de 5.000 vendas (mesmo teto do bot do Telegram) | Não repetir; não tratar como "nada a fazer"; o operador consulta o app |
+| `limite_vendas` | meu dia, vendas | Teto diário de 200 recálculos da loja atingido (`isError: false`) | Esperar o dia seguinte (fuso de São Paulo); dentro de 10 min o cache ainda responde |
+| `periodo_invalido` | vendas | `periodo` é texto fora de `hoje` e `mes` | Corrigir o valor |
+| `indisponivel` | todas | Falha de infraestrutura (por exemplo, Redis das cotas sem resposta); em meu dia e vendas, também cálculo que falhou ou trava que não liberou em 15 s; `isError: true` | Tentar de novo com espera crescente |
 
 Erros de chamada (resultado com `erro` e sem `estado`, `isError: true`):
 
@@ -741,6 +778,9 @@ Todos os contadores ficam no Redis, com incremento e conferência de teto numa �
 | Candidatos por palavras | 10 (cada um com até 60 MLBs e 20 variações) | por chamada | Chamada | `lista_cortada: true` |
 | Página do catálogo | 50 anúncios | por chamada | Chamada | `proximo_cursor` |
 | Conexões ativas | 10 por organização | — | Organização | `409` na criação (edge `agente-conexoes`) |
+| Cache de vendas | 600 s | Por chave de cache (loja, ferramenta, janela) | Loja | Devolve a resposta guardada (`apurado_em`) |
+| Recálculos de vendas | 200 | Dia civil de `America/Sao_Paulo` | Loja (soma de `publiai_meu_dia` e `publiai_vendas`) | Estado `limite_vendas` (`isError: false`) |
+| Espera pela trava de cálculo | 15 s | por chamada | Chave de cache | `indisponivel` |
 
 Detalhes:
 

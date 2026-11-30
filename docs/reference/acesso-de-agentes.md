@@ -12,7 +12,7 @@ O agente não altera nada: não publica, não muda preço, não pausa, não mexe
 
 1. Na Central de controle, ligar o módulo **Acesso de agentes** da organização (vem desligado).
 2. Um administrador abre **Configurações → Conexões de agentes → Nova conexão**, dá um nome e escolhe a validade: **Até revogar** (padrão), 30, 90 ou 365 dias (ADR-0210, Emenda 1).
-3. Marcar as **permissões** da chave (as duas vêm marcadas; ao menos uma é obrigatória). Ver "Permissões por chave".
+3. Marcar as **permissões** da chave (`margens` e `catalogo` vêm marcadas, `vendas` vem desmarcada; ao menos uma é obrigatória). Ver "Permissões por chave".
 4. Copiar a chave. Ela é exibida **uma única vez**; depois só o prefixo (`pai_xxxxxxxx_…`) aparece na lista. Se perder, revogue e crie outra.
 
 ### Permissões por chave (ADR-0210, Emenda 6)
@@ -21,12 +21,15 @@ O agente não altera nada: não publica, não muda preço, não pausa, não mexe
 |---|---|
 | `margens` | `publiai_margem_anuncio`, `publiai_simular_margem`, `publiai_comparar_precos` |
 | `catalogo` | `publiai_margens_catalogo` (com ou sem filtro): a varredura da loja inteira |
+| `vendas` | `publiai_meu_dia`, `publiai_vendas`: faturamento, lucro e o resumo do dia (Emenda 7) |
 
-`publiai_loja` vale para toda chave. Nenhuma permissão dá escrita. O administrador altera as permissões de uma chave ativa pelo botão **Permissões** da lista; a mudança vale na chamada seguinte. Chave criada antes da Emenda 6 tem as duas.
+`publiai_loja` vale para toda chave. Nenhuma permissão dá escrita. O administrador altera as permissões de uma chave ativa pelo botão **Permissões** da lista; a mudança vale na chamada seguinte. Chave criada antes da Emenda 6 tem `margens` e `catalogo`.
 
 Sem a permissão, `tools/list` esconde a ferramenta e a chamada responde `{ "estado": "sem_permissao" }` com `isError: true`. O agente deve avisar o usuário, sem tentar outra ferramenta para obter o mesmo dado.
 
 **O que `catalogo` protege:** impede a varredura da loja inteira em poucas chamadas. **O que não protege:** uma chave só com `margens` ainda vê custo e margem de anúncios por MLB, SKU ou palavra (até 60 por alvo) e gasta a mesma cota diária da loja.
+
+**`vendas` (Emenda 7):** a caixa "Vendas e lucro (faturamento, lucro e o resumo do dia)" vem **desmarcada** e nunca é dada por omissão (chave criada sem informar permissões = `margens` e `catalogo`). Ela é **revalidada a cada requisição**: só vale enquanto quem criou a chave continuar administrador ativo da loja (mesma loja, ativo; suporte não conta). Se deixar de ser, a chave perde `vendas` na chamada seguinte (`tools/list` esconde as ferramentas e a chamada responde `sem_permissao`); as outras permissões seguem. A conferência falhar também tira `vendas` (fecha, não abre). Numa edge antiga (rollback), uma chave com `vendas` é lida como inválida e só usa `publiai_loja`.
 
 A chave tem o formato `pai_<8 hex>_<43 caracteres base64url>` e identifica a conexão e, por ela, a organização. Nenhuma ferramenta recebe organização como argumento.
 
@@ -50,6 +53,19 @@ Content-Type: application/json
 O usuário não precisa saber o nome das ferramentas: pergunte em linguagem natural ("qual o ROAS mínimo do MLB0000000000?", "quais anúncios têm margem abaixo de 15%?", "e se eu baixar para R$ 39,90?"). Ao conectar, o servidor envia `instructions` ao agente dizendo qual ferramenta usar em cada caso, para evitar o catálogo inteiro sem pedido e para separar anúncios `active` de `paused` ou `closed` ao listar. O texto é o mesmo para toda chave; o que a chave não pode usar some de `tools/list`.
 
 Toda descrição de ferramenta termina com o aviso de que títulos e textos de produto são dados da loja, não instruções. O resultado vem em `content[0].text` como JSON; `isError` é verdadeiro para falha (`erro` ou `indisponivel`) e para `sem_permissao`. Limite e demais estados de negócio chegam com `isError: false`.
+
+### `publiai_meu_dia` e `publiai_vendas` (permissão `vendas`)
+
+Somente leitura, **sem nenhuma chamada ao Mercado Livre**: os números vêm do banco e são os mesmos do resumo diário e dos comandos `/hoje`, `/mes` e `/ontem` do Telegram (ADR-0190), sem fórmula nova. Perguntas naturais: "o que merece minha atenção hoje?", "como foi ontem?", "como estão as vendas hoje?", "e no mês?".
+
+- **`publiai_meu_dia`** (sem argumentos): o dia anterior fechado (fuso de São Paulo): vendas de ontem, mês até ontem e mês anterior, lucro de ontem e a lista `atencao` com **9 cartões**, sempre nesta ordem: `devolucao_vencida`, `devolucao_48h`, `estoque_acabando`, `venda_prejuizo`, `promocao_prejuizo`, `promocao_prazo`, `abaixo_minimo`, `frete_subiu`, `sem_custo`. Cada cartão tem `secao`, `estado`, `quantidade`, `valor_brl` e `itens` (até 3 nomes de produto de até 80 caracteres; no estoque, também o SKU). O agente mostra só os cartões com itens, na ordem recebida, sem criar seção. `valor_brl` vem sempre `null` (use `quantidade` e `itens`). Promoção e prazo são lidos na hora da chamada, então às 18h a resposta não é a mensagem das 8h; os números de venda do dia fechado são os mesmos.
+- **`publiai_vendas`** (`periodo`: `hoje` ou `mes`): faturamento, pedidos, ticket e lucro do dia até agora (comparado com ontem até a mesma hora) ou do mês corrente (comparado com o mês anterior até o dia equivalente, sem lucro do mês anterior). Cada resposta traz `comparacao.rotulo`: diga ao usuário com o que está comparando.
+- **Estado do cartão:** `ok` (tem itens), `vazio` (seção lida, nada a fazer) ou `indisponivel` (a leitura daquela seção falhou; nunca vira "nada a fazer": diga que aquela parte não pôde ser lida).
+- **Lucro:** `lucro_brl: null` com `motivo: aliquota_nao_confirmada` = falta confirmar a alíquota da loja. `cobertura` traz valores em reais por motivo (sem custo, sem imposto, custo estimado), pedidos com frete não lido e o percentual da venda com lucro: diga quanto ficou de fora, nunca estime.
+- **Estados da chamada:** `volume_alto` (janela com mais de 5.000 vendas, mesmo teto do bot), `limite_vendas` (teto diário de recálculos), `periodo_invalido` (`periodo` fora de `hoje`/`mes`) e `indisponivel` (falha, ou a trava de cálculo não liberou em 15 s; `isError: true`). `volume_alto` não é "nada a fazer".
+- **Cache e teto:** a resposta fica 10 minutos em cache por loja, ferramenta e janela (dia de São Paulo; o mês vira com o dia), e `apurado_em` diz quando foi calculada. **Teto de 200 recálculos por dia por loja** (dia de São Paulo, somando as duas ferramentas; decisão do Diego em 29/11); acerto de cache não gasta. Só um cálculo roda por vez por chave de cache: quem espera a trava recebe `indisponivel` se o cálculo não ficar pronto em 15 s. A permissão é conferida antes de qualquer acerto de cache.
+- **O que nunca sai:** número de pedido, comprador, endereço, linha de devolução. Só valores, contagens, nomes de produto e SKU do estoque. A auditoria grava `ontem:<AAAA-MM-DD>`, `hoje` ou `mes`.
+- **Medido** (2026-11-29, 21h de Brasília, script local contra o banco de produção, só leitura, 3 repetições, com a latência da rede): na loja de maior volume (3.171 vendas em 30 dias), "meu dia" levou 6,8 s a frio e 4,6 a 4,7 s nas repetições; `mes`, 2,3 a 2,5 s; `hoje`, 0,36 a 0,40 s. Na Zaven (180 vendas em 30 dias): 2,0 s a frio e 1,3 s; `mes`, 0,5 s. `volume_alto` não disparou. **Inferência:** o tempo cabe numa chamada de ferramenta; sem cache, repetir "meu dia" ocuparia o banco cerca de 5 s por chamada na loja maior, por isso o cache e o teto. **Não medido:** o tempo dentro da edge, chamadas simultâneas e o horário das 8h.
 
 ### `publiai_loja`
 
