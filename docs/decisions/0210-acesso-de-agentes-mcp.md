@@ -1081,3 +1081,26 @@ Com OK do Diego. Script local, só GET, 2 chamadas ao Mercado Ads, com o token l
 - Tempo: 278 ms (anunciante) e 362 ms (série).
 
 **Inferência:** nesta janela, a coleta e o topo do painel deram o mesmo número. Uma amostra, uma loja e uma janela: não vira garantia de paridade, como decidido acima. A resposta continua dizendo que a fonte é a coleta.
+
+### Implementação e deploy (2026-11-30)
+
+**Processo:**
+- Plano: `docs/superpowers/plans/2026-11-30-agentes-v2-passo-3.md`, revisado pelo Codex gpt-6.2-sol high (REVISAR; 1 bloqueador e 4 importantes, aplicados).
+- Execução: 6 tarefas, cada uma com subagente e revisão própria (Opus nas de permissão, banco, serviço e MCP; Sonnet em período e tela).
+- Revisão final do branch: Codex gpt-6.2-sol high, pacote sanitizado. Veredito REVISAR, sem vazamento entre lojas nem contorno de permissão. Corrigidos:
+  - resposta gravada no cache depois do prazo;
+  - exceção num lote descartava os lotes concluídos;
+  - chave do cache sem a coleta dos grupos e da conta, cada uma à parte;
+  - recusa de período no guia (`argumento_invalido`).
+
+  Adiado: a sobra de reserva de leituras no lote em que o teto de tarifas corta (o maior grupo real tem 35 MLBs). A re-revisão confirmou as correções.
+- `varios_anuncios` (identificador com mais de um MLB) substitui `candidatos` nesse caso; texto continua dando `candidatos`.
+
+**Deploy (2026-11-30, cerca de 14h58 de Brasília):**
+- **Migration `20261130151755`:**
+  - testada antes em transação desfeita no banco real (`TESTE_OK`: `ads` aceito, valor inválido recusado, default intocado);
+  - rollback conferido;
+  - aplicada por `db push`, com `db:check` alinhado;
+  - check com `ads`, default `{margens,catalogo}` e nenhuma chave com `ads`.
+- **Edges:** `agentes` v13 (`verify_jwt` falso) e `agente-conexoes` v6 (`verify_jwt` verdadeiro). Eram as únicas que importam os arquivos alterados (conferido por grep). 78 de 78 arquivos baixados iguais ao commit.
+- **Liberação:** nenhuma chave real tem `ads` até a M3 passar.
