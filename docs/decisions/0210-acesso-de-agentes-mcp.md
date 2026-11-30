@@ -636,7 +636,7 @@ O bot responde `/hoje`, `/mes` e `/ontem` com `consultarHoje`, `consultarMes` e 
     6. venda abaixo do preço mínimo;
     7. frete que subiu;
     8. vendas sem custo cadastrado.
-  - O agente apresenta só os cartões com itens, na ordem recebida, e não cria seção. Lista sem item = nada detectado **nas seções apuradas**.
+  - O agente apresenta os cartões com estado `ok` e quantidade maior que zero, na ordem recebida, e não cria seção. Lista sem item = nada detectado **nas seções apuradas**.
 - **Diferença deliberada para o Telegram:** promoção e prazo são lidos na hora da chamada. Às 18h, a resposta não é a mensagem das 8h. Os números de venda do dia fechado são os mesmos.
 
 **2. `publiai_vendas`** (`periodo`: `hoje` ou `mes`), com os mesmos números do `/hoje` e do `/mes`:
@@ -732,7 +732,7 @@ Feita por script local (Mac → banco de produção), só leitura, com a conexã
 
 ### Instruções do `initialize` (a acrescentar)
 
-- **"O que merece minha atenção hoje" ou "como foi ontem":** `publiai_meu_dia`. Mostre só os cartões com itens, na ordem recebida, sem criar seção. Cartão `indisponivel`: diga que aquela parte não pôde ser lida.
+- **"O que merece minha atenção hoje" ou "como foi ontem":** `publiai_meu_dia`. Mostre os cartões com estado ok e quantidade maior que zero, na ordem recebida, sem criar seção. Cartão `indisponivel`: diga que aquela parte não pôde ser lida.
 - **"Como estão as vendas hoje / no mês":** `publiai_vendas`. Diga com o que está comparando (ontem até a mesma hora; mês anterior até o dia equivalente).
 - **Lucro:**
   - `null`: diga que falta confirmar a alíquota.
