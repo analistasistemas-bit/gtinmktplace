@@ -141,8 +141,9 @@ export async function adsAbaixoDoMinimo(periodo: string, d: DepsAds): Promise<Re
   const falta = faltamGrupos(w.p, w.sync);
   if (falta.length) return { estado: 'cobertura_incompleta', dias_faltantes: falta };
   const b = base(w.p, [...grupos.flatMap((g) => g.dias), ...conta]);
-  // Coleta nova muda `coletado_em_max` e, com ele, a chave: resposta velha nunca é reaproveitada.
-  const chave = `agt:ads:v1:${d.margens.orgId}:abaixo:${periodo}:${w.p.ate}:${b.coletado_em_max}`;
+  // Chave pela coleta mais nova dos GRUPOS (o que a classificação usa): a da conta pode ser mais nova e esconder a dos grupos.
+  const coletaGrupos = base(w.p, grupos.flatMap((g) => g.dias)).coletado_em_max;
+  const chave = `agt:ads:v1:${d.margens.orgId}:abaixo:${periodo}:${w.p.ate}:${coletaGrupos}`;
   return comTrava(d, chave, () => classificar(b, grupos, conta, d));
 }
 
@@ -245,7 +246,8 @@ async function comTrava(
       console.error('[agentes] ads: calculo_falhou');
       return INDISPONIVEL;
     }
-    if (r.estado === 'ok' && cachear) {
+    // Cálculo que terminou depois do prazo é transitório: o prazo só é checado antes de cada lote.
+    if (r.estado === 'ok' && cachear && Date.now() < d.prazoAte) {
       await d.cache.gravar(chave, JSON.stringify(r), token).catch(() => console.warn('[agentes] ads: cache_gravacao_falhou'));
     }
     return r;

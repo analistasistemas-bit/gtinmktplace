@@ -146,6 +146,21 @@ describe('margensDeGrupos', () => {
     expect(await margensDeGrupos(gs, d2, LIM, longe())).toEqual({ estado: 'limite_tarifas' });
   });
 
+  it('exceção no 2º lote → 1º mantido, restantes nao_avaliado, interrompido; no 1º lote → propaga', async () => {
+    const gs = [serie('1', 30), serie('2', 30), serie('3', 30)];
+    const base = depsM(ok(gs.flat()));
+    const lanca = vi.fn().mockImplementationOnce(base.buscarItensML).mockRejectedValue(new Error('ml fora'));
+    const r = await margensDeGrupos(gs, { ...base, buscarItensML: lanca }, LIM, longe());
+    if ('estado' in r) throw new Error(r.estado);
+    expect(r.porGrupo[0]).toMatchObject({ margem_pct: 20 });
+    expect(r.porGrupo.slice(1)).toEqual(['nao_avaliado', 'nao_avaliado']);
+    expect(r.interrompido).toBe(true);
+    expect(lanca).toHaveBeenCalledTimes(2);
+
+    const d2 = depsM(ok(gs.flat()), { buscarItensML: vi.fn(async () => { throw new Error('ml fora'); }) });
+    await expect(margensDeGrupos(gs, d2, LIM, longe())).rejects.toThrow('ml fora');
+  });
+
   it('referência do grupo = pior margem, só com todos com número', async () => {
     const d = depsM([{ mlb: 'MLB1', custo: 64 }, { mlb: 'MLB2', custo: 54 }, { mlb: 'MLB3', custo: null }]);
     const r = await margensDeGrupos([['MLB1', 'MLB2'], ['MLB2', 'MLB3']], d, LIM, longe());
@@ -375,6 +390,49 @@ describe('cache da varredura', () => {
     const cache = cacheFalso();
     await adsAbaixoDoMinimo('7d', depsAds({ cache, margens: { reservarLeituras: vi.fn(async () => 'limite' as const) } }));
     expect(cache.dados.size).toBe(0);
+  });
+
+  it('último lote começa antes do prazo e termina depois → responde ok com os grupos, mas não grava', async () => {
+    let agora = 7_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => agora);
+    const cache = cacheFalso();
+    const d = { ...depsAds({ cache }), prazoAte: agora + 20_000 };
+    const ler = d.margens.buscarItensML;
+    d.margens.buscarItensML = vi.fn(async (ids: string[]) => { agora += 25_000; return ler(ids); });
+    const r = await adsAbaixoDoMinimo('7d', d);
+    expect(r).toMatchObject({ estado: 'ok', contagens: { abaixo: 1, dentro: 1, nao_avaliado: 0 } });
+    expect(cache.gravar).not.toHaveBeenCalled();
+    expect(cache.dados.size).toBe(0);
+  });
+
+  it('exceção no 2º lote → 1º mantido, restantes nao_avaliado, sem gravar', async () => {
+    const [g1, g2, g3] = [serie('1', 30), serie('2', 30), serie('3', 30)];
+    const cache = cacheFalso();
+    const d = depsAds({
+      cache,
+      grupos: [
+        grupo(1, FA, g1, [linhaG('2026-11-24', 300, 100)]), grupo(2, FB, g2, [linhaG('2026-11-25', 200, 2000)]),
+        grupo(3, '333333333333', g3, [linhaG('2026-11-26', 100, 2000)]),
+      ],
+      conta: DIAS_7D.map((dia) => dc(dia, 100)),
+      anuncios: ok([...g1, ...g2, ...g3], 64),
+    });
+    const ler = d.margens.buscarItensML;
+    d.margens.buscarItensML = vi.fn().mockImplementationOnce(ler).mockRejectedValue(new Error('ml fora'));
+    const r = await adsAbaixoDoMinimo('7d', d);
+    expect(r).toMatchObject({ estado: 'ok', contagens: { abaixo: 1, nao_avaliado: 2 } });
+    expect(cache.gravar).not.toHaveBeenCalled();
+    expect(cache.dados.size).toBe(0);
+  });
+
+  it('conta com coleta mais nova que os grupos; grupos ganham coleta nova (ainda menor que a da conta) → recalcula', async () => {
+    const cache = cacheFalso();
+    const conta = CONTA().map((l) => ({ ...l, coletado_em: '2026-11-30T19:00:00Z' }));
+    await adsAbaixoDoMinimo('7d', depsAds({ cache, conta }));
+    const nova = '2026-11-30T16:00:00Z';
+    const d2 = depsAds({ cache, conta, grupos: [GA(), grupo(2, FB, ['MLB201'], [linhaG('2026-11-25', 100, 1426, 1600, nova)])] });
+    await adsAbaixoDoMinimo('7d', d2);
+    expect(d2.margens.reservarTarifas).toHaveBeenCalledTimes(1);
   });
 });
 

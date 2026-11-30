@@ -349,8 +349,8 @@ export async function margemDeUmMlb(mlb: string, d: DepsMargens): Promise<Margem
  * Corte por grupo inteiro: até `lim.mlbs` MLBs distintos e `lim.tarifas` reservas (2 × cores, somadas entre os lotes);
  * quem passaria fica `nao_avaliado`, e os seguintes também. Lotes de grupos inteiros com até `lim.lote` MLBs novos, um
  * `calcular` por lote; MLB repetido é calculado uma vez. Prazo vencido antes de um lote → ele e os seguintes
- * `nao_avaliado`. Falha de cota no 1º lote → a falha; depois dele, os lotes concluídos ficam. `interrompido`: algum
- * `nao_avaliado` veio do prazo ou de Falha (transitório), não só do teto. Exceção lançada num lote derruba a chamada inteira.
+ * `nao_avaliado`. Falha de cota ou exceção no 1º lote → a falha (a exceção propaga); depois dele, as duas param a fila e
+ * os lotes concluídos ficam. `interrompido`: algum `nao_avaliado` veio do prazo, de Falha ou de exceção (transitório), não só do teto.
  */
 export async function margensDeGrupos(
   grupos: string[][], d: DepsMargens, lim: { mlbs: number; tarifas: number; lote: number }, prazoAte: number,
@@ -392,7 +392,14 @@ export async function margensDeGrupos(
     const novos = [...new Set(lote.flatMap((i) => distintos[i]))].filter((m) => !margens.has(m));
     // Todo lote começa por um grupo com MLB novo; o desvio só cobre grupo vazio (ads.ts não manda).
     if (!novos.length) { lote.forEach((i) => (porGrupo[i] = referenciaDe(distintos[i].map((m) => margens.get(m)!)))); continue; }
-    const r = await calcular(novos, d, null, Infinity, cortar);
+    let r: Awaited<ReturnType<typeof calcular>>;
+    try {
+      r = await calcular(novos, d, null, Infinity, cortar);
+    } catch (e) {
+      if (n === 0) throw e;
+      interrompido = true;
+      break;
+    }
     if (!Array.isArray(r)) {
       if (n === 0) return r as Falha;
       interrompido = true;
