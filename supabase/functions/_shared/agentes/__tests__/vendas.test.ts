@@ -1,14 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Redis em memória: GET/SET EX/SET NX, o script do teto (INCRBY) e o comparar-e-apagar da trava.
+// Redis em memória: GET/SET EX/SET NX, o script do teto (INCRBY), a gravação condicionada à trava e o
+// comparar-e-apagar da trava. Relógio simulado (`relogio`, ms): chave com TTL vence quando ele passa.
 const r = vi.hoisted(() => ({
   kv: new Map<string, string>(),
   ttl: new Map<string, number>(),
+  expira: new Map<string, number>(),
+  relogio: 0,
   falha: { get: false, set: false, setnx: false, teto: false },
 }));
+const vencer = (k: string) => {
+  const e = r.expira.get(k);
+  if (e != null && e <= r.relogio) { r.kv.delete(k); r.expira.delete(k); }
+};
 vi.mock('../../redis/client.ts', () => ({
   redisGet: vi.fn(async (k: string) => {
     if (r.falha.get) throw new Error('redis fora');
+    vencer(k);
     return r.kv.get(k) ?? null;
   }),
   redisSet: vi.fn(async (k: string, v: string, ttl?: number) => {
@@ -18,9 +26,11 @@ vi.mock('../../redis/client.ts', () => ({
   }),
   redisSetNX: vi.fn(async (k: string, v: string, ttl: number) => {
     if (r.falha.setnx) throw new Error('redis fora');
+    vencer(k);
     if (r.kv.has(k)) return false;
     r.kv.set(k, v);
     r.ttl.set(k, ttl);
+    r.expira.set(k, r.relogio + ttl * 1000);
     return true;
   }),
   redisEvalInteiro: vi.fn(async (script: string, chaves: string[], args: (string | number)[]) => {
@@ -33,6 +43,15 @@ vi.mock('../../redis/client.ts', () => ({
       r.kv.set(k, String(atual + n));
       return atual + n;
     }
+    if (script.includes("'SET'")) { // grava o cache só se a trava (KEYS[2]) ainda for deste token
+      if (r.falha.set) throw new Error('redis fora');
+      vencer(chaves[1]);
+      if (r.kv.get(chaves[1]) !== String(args[0])) return 0;
+      r.kv.set(k, String(args[1]));
+      r.ttl.set(k, Number(args[2]));
+      return 1;
+    }
+    vencer(k);
     if (r.kv.get(k) === String(args[0])) { r.kv.delete(k); return 1; }
     return 0;
   }),
@@ -43,6 +62,7 @@ import { reservarRecalculoVendas } from '../limite.ts';
 import { permissoesEfetivas, type Permissao } from '../credencial.ts';
 import { type Ferramentas, tratarMcp } from '../mcp.ts';
 import { cacheVendas, type DepsVendas, diaDeOntem, meuDia, vendas } from '../vendas.ts';
+import { janelaOntemAteAgora } from '../../notificacoes/gerencial/janelas.ts';
 import type { SecoesResumo } from '../../notificacoes/gerencial/resumo-io.ts';
 import type { LucroPeriodo } from '../../notificacoes/gerencial/resultado.ts';
 import * as redis from '../../redis/client.ts';
@@ -108,7 +128,7 @@ const calculos = (d: ReturnType<typeof deps>) =>
 const teto = (org = ORG) => Number(r.kv.get(`agt:vrc:v1:${org}:20261024`) ?? 0);
 
 beforeEach(() => {
-  r.kv.clear(); r.ttl.clear();
+  r.kv.clear(); r.ttl.clear(); r.expira.clear(); r.relogio = 0;
   Object.assign(r.falha, { get: false, set: false, setnx: false, teto: false });
   vi.mocked(redis.redisGet).mockClear();
   vi.restoreAllMocks();
@@ -116,17 +136,17 @@ beforeEach(() => {
 
 const LUCRO_ESPERADO = {
   lucro_brl: 164, motivo: null,
-  cobertura: { venda_sem_custo_brl: 20, venda_sem_imposto_brl: 3, venda_custo_estimado_brl: 4, pedidos_frete_nao_lido: 2, pct_venda_com_lucro: 0.75 },
+  cobertura: { venda_sem_custo_brl: 20, venda_sem_imposto_brl: 3, venda_custo_estimado_brl: 4, pedidos_frete_nao_lido: 2, pct_venda_com_lucro: 0.75, venda_frete_nao_lido_brl: 5 },
 };
 const kp = (faturamento_brl: number, pedidos: number, ticket_brl: number) => ({ faturamento_brl, pedidos, ticket_brl });
 const ATENCAO_ESPERADA = [
   { secao: 'devolucao_vencida', estado: 'ok', quantidade: 1, valor_brl: null, itens: [] },
   { secao: 'devolucao_48h', estado: 'ok', quantidade: 2, valor_brl: null, itens: [] },
   { secao: 'estoque_acabando', estado: 'ok', quantidade: 1, valor_brl: null, itens: [{ nome: 'Camisa · Azul', sku: 'A' }] },
-  { secao: 'venda_prejuizo', estado: 'ok', quantidade: 5, valor_brl: null, itens: [{ nome: 'Tênis Prejuízo' }, { nome: 'B'.repeat(80) }, { nome: 'C' }] },
+  { secao: 'venda_prejuizo', estado: 'ok', quantidade: 5, valor_brl: null, itens: [{ nome: 'Tênis Prejuízo', valor_brl: -40 }, { nome: 'B'.repeat(80), valor_brl: -10 }, { nome: 'C', valor_brl: -5 }] },
   { secao: 'promocao_prejuizo', estado: 'ok', quantidade: 2, valor_brl: null, itens: [] },
   { secao: 'promocao_prazo', estado: 'ok', quantidade: 1, valor_brl: null, itens: [] },
-  { secao: 'abaixo_minimo', estado: 'ok', quantidade: 4, valor_brl: null, itens: [{ nome: 'Camisa · Azul' }] },
+  { secao: 'abaixo_minimo', estado: 'ok', quantidade: 4, valor_brl: null, itens: [{ nome: 'Camisa · Azul', valor_brl: 14 }] },
   { secao: 'frete_subiu', estado: 'ok', quantidade: 7, valor_brl: null, itens: [{ nome: 'Produto 1' }, { nome: 'Produto 2' }, { nome: 'Produto 4' }] },
   { secao: 'sem_custo', estado: 'ok', quantidade: 2, valor_brl: null, itens: [] },
 ];
@@ -175,7 +195,7 @@ describe('meuDia — contrato e paridade', () => {
     const nome = '😀'.repeat(100);
     const d = deps({ lerSecoes: vi.fn(async () => secoes({ atencao: { ...secoes().atencao, prejuizos: [{ nome, valor: -1, vendas: 1 }] } })) });
     const resp = await meuDia(d) as any;
-    expect(resp.atencao[3].itens).toEqual([{ nome: '😀'.repeat(80) }]);
+    expect(resp.atencao[3].itens).toEqual([{ nome: '😀'.repeat(80), valor_brl: -1 }]);
   });
 
   const indisponivel = (secao: string) => ({ secao, estado: 'indisponivel', quantidade: null, valor_brl: null, itens: [] });
@@ -204,10 +224,26 @@ describe('meuDia — contrato e paridade', () => {
     expect(resp.atencao[5]).toStrictEqual({ secao: 'promocao_prazo', estado: 'vazio', quantidade: 0, valor_brl: null, itens: [] });
   });
 
-  it('VolumeAcimaDoLimite na leitura principal → volume_alto, sem gravar cache', async () => {
+  it('VolumeAcimaDoLimite na leitura principal → volume_alto, que vai ao cache por 600 s (só o estado)', async () => {
     const d = deps({ lerSecoes: vi.fn(async () => { throw new VolumeAcimaDoLimite('6000'); }) });
     expect(await meuDia(d)).toEqual({ estado: 'volume_alto' });
-    expect([...r.kv.keys()].some((x) => x.startsWith('agt:vd:'))).toBe(false);
+    const chave = `agt:vd:v1:${ORG}:meu_dia:2026-10-23`;
+    expect([...r.kv.keys()].filter((x) => x.startsWith('agt:vd:'))).toEqual([chave]);
+    expect(JSON.parse(r.kv.get(chave)!)).toStrictEqual({ estado: 'volume_alto' });
+    expect(r.ttl.get(chave)).toBe(600);
+    const d2 = deps();
+    expect(await meuDia(d2)).toEqual({ estado: 'volume_alto' });
+    expect(calculos(d2)).toBe(0);
+    expect(teto()).toBe(1);
+  });
+
+  it('limite_vendas e indisponivel não vão ao cache', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    r.kv.set(`agt:vrc:v1:${ORG}:20261024`, '200');
+    expect(await meuDia(deps())).toEqual({ estado: 'limite_vendas' });
+    r.kv.set(`agt:vrc:v1:${ORG}:20261024`, '0');
+    expect(await meuDia(deps({ lerSecoes: vi.fn(async () => { throw new Error('x'); }) }))).toEqual({ estado: 'indisponivel' });
+    expect([...r.kv.keys()].filter((x) => x.startsWith('agt:vd:'))).toEqual([]);
   });
 
   it('outra falha do cálculo → indisponivel, sem a mensagem, e a trava é liberada', async () => {
@@ -219,16 +255,26 @@ describe('meuDia — contrato e paridade', () => {
 });
 
 describe('vendas — contrato e paridade', () => {
-  it('hoje: atual, comparação com ontem até a mesma hora e lucro (objeto completo)', async () => {
+  it('hoje: atual, comparação com ontem até a mesma hora e lucro (objeto completo); periodo.ate = apurado_em', async () => {
     const d = deps();
     const resp = await vendas('hoje', d);
     const esperado = {
-      estado: 'ok', periodo: consultaHoje().periodo, fuso: 'America/Sao_Paulo', apurado_em: AGORA.toISOString(), tipo: 'hoje',
+      estado: 'ok', periodo: { desde: '2026-10-24T00:00:00-03:00', ate: AGORA.toISOString() }, fuso: 'America/Sao_Paulo', apurado_em: AGORA.toISOString(), tipo: 'hoje',
       atual: kp(264, 48, 24.25), comparacao: { rotulo: 'ontem até 12:00', kpis: kp(143, 26, 5.5) }, lucro: LUCRO_ESPERADO,
     };
     expect(resp).toStrictEqual(esperado);
     expect(JSON.parse(r.kv.get(`agt:vd:v1:${ORG}:hoje:2026-10-24`)!)).toStrictEqual(esperado);
     expect(d.consultarMes).not.toHaveBeenCalled();
+  });
+
+  it('hoje: as duas janelas — atual de 00h até agora; comparação de ontem 00h até a mesma hora', async () => {
+    const resp = await vendas('hoje', deps()) as any;
+    expect(resp.periodo).toStrictEqual({ desde: '2026-10-24T00:00:00-03:00', ate: '2026-10-24T15:00:00.000Z' });
+    expect(resp.periodo.ate).toBe(resp.apurado_em);
+    // A comparação vem de consultarHoje (sem mudança, paridade com o /hoje do Telegram).
+    expect(janelaOntemAteAgora(AGORA)).toStrictEqual({
+      janela: { desde: '2026-10-23T00:00:00-03:00', ate: '2026-10-23T15:00:00.000Z' }, rotulo: 'ontem até 12:00',
+    });
   });
 
   it('mes: mês corrente contra o anterior até o dia equivalente; lucro null mapeado', async () => {
@@ -273,18 +319,52 @@ describe('cache, trava e teto', () => {
     expect([...r.kv.keys()].some((x) => x.endsWith(':trava'))).toBe(false);
   });
 
-  it('trava de 20 s com token; liberação só pelo dono', async () => {
+  it('trava de 60 s com token; liberação e gravação só pelo dono', async () => {
     const d = deps();
     let durante: string | undefined;
     d.lerSecoes = vi.fn(async () => {
       durante = r.kv.get(`agt:vd:v1:${ORG}:meu_dia:2026-10-23:trava`);
-      expect(r.ttl.get(`agt:vd:v1:${ORG}:meu_dia:2026-10-23:trava`)).toBe(20);
+      expect(r.ttl.get(`agt:vd:v1:${ORG}:meu_dia:2026-10-23:trava`)).toBe(60);
       r.kv.set(`agt:vd:v1:${ORG}:meu_dia:2026-10-23:trava`, 'outro-dono'); // trava expirou e outro pegou
       return secoes();
     });
-    await meuDia(d);
+    expect(await meuDia(d)).toStrictEqual(MEU_DIA_ESPERADO); // quem perdeu a posse ainda responde ao seu chamador
     expect(durante).toMatch(/^[0-9a-f-]{36}$/);
     expect(r.kv.get(`agt:vd:v1:${ORG}:meu_dia:2026-10-23:trava`)).toBe('outro-dono');
+    expect(r.kv.has(`agt:vd:v1:${ORG}:meu_dia:2026-10-23`)).toBe(false); // ...mas não publica no cache
+  });
+
+  it('cálculo do vencedor passa de 60 s: o perdedor pega a trava e calcula; o vencedor antigo não sobrescreve', async () => {
+    const chave = `agt:vd:v1:${ORG}:meu_dia:2026-10-23`;
+    let entrou!: () => void, soltar!: () => void;
+    const dentro = new Promise<void>((res) => { entrou = res; });
+    const portao = new Promise<void>((res) => { soltar = res; });
+    const a = deps({ lerSecoes: vi.fn(async () => { entrou(); await portao; return secoes({ ontem: k(1, 1, 1) }); }) });
+    const pa = meuDia(a);
+    await dentro;
+    r.relogio = 55_000; // o cálculo de A já dura 55 s
+    const b = deps({ esperar: vi.fn(async (ms: number) => { r.relogio += ms; }) });
+    expect(await meuDia(b)).toStrictEqual(MEU_DIA_ESPERADO);
+    expect(b.esperar).toHaveBeenCalledTimes(10); // a trava de A só venceu aos 60 s
+    expect(calculos(b)).toBe(1);
+    soltar();
+    expect(((await pa) as any).ontem).toStrictEqual(kp(1, 1, 1));
+    expect(JSON.parse(r.kv.get(chave)!)).toStrictEqual(MEU_DIA_ESPERADO);
+    expect(teto()).toBe(2);
+  });
+
+  it('volume_alto do vencedor é compartilhado com quem espera (sem calcular nem debitar)', async () => {
+    let entrou!: () => void, soltar!: () => void;
+    const dentro = new Promise<void>((res) => { entrou = res; });
+    const portao = new Promise<void>((res) => { soltar = res; });
+    const a = deps({ lerSecoes: vi.fn(async () => { entrou(); await portao; throw new VolumeAcimaDoLimite('6000'); }) });
+    const pa = meuDia(a);
+    await dentro;
+    const b = deps({ esperar: vi.fn(async () => { soltar(); await pa; }) });
+    expect(await meuDia(b)).toEqual({ estado: 'volume_alto' });
+    expect(await pa).toEqual({ estado: 'volume_alto' });
+    expect(calculos(b)).toBe(0);
+    expect(teto()).toBe(1);
   });
 
   it('perdeu a trava e o cache não chega em 15 s → indisponivel, sem calcular nem debitar', async () => {

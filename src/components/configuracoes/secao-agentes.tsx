@@ -198,7 +198,7 @@ export function DialogNovaConexao({ aberto, onFechar }: { aberto: boolean; onFec
 
   function fechar() {
     sessao.current += 1;
-    setNome(''); setDias(null); setPermissoes(TODAS); setErro(null); setCriada(null); setCopiado(false); setEnviando(false);
+    setNome(''); setDias(null); setPermissoes(PADRAO); setErro(null); setCriada(null); setCopiado(false); setEnviando(false);
     onFechar();
   }
 

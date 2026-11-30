@@ -134,6 +134,23 @@ describe('SecaoAgentes', () => {
     await waitFor(() => expect(criar).toHaveBeenCalledWith('Meu agente', null, ['margens', 'catalogo', 'vendas']));
   });
 
+  it('reabrir "Nova conexão" volta ao padrão: a segunda chave sem tocar nas caixas sai sem vendas', async () => {
+    criar.mockResolvedValue({ id: 'c2', chave: CHAVE, prefixo: 'ab12cd34', expira_em: null });
+    render(<SecaoAgentes />);
+    fireEvent.click(screen.getByRole('button', { name: 'Nova conexão' }));
+    fireEvent.change(screen.getByLabelText('Nome'), { target: { value: 'Primeiro' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Criar' }));
+    await waitFor(() => expect(screen.getByDisplayValue(CHAVE)).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Concluir' }));
+    await waitFor(() => expect(screen.queryByDisplayValue(CHAVE)).not.toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Nova conexão' }));
+    expect(screen.getByRole('checkbox', { name: VENDAS })).not.toBeChecked();
+    fireEvent.change(screen.getByLabelText('Nome'), { target: { value: 'Segundo' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Criar' }));
+    await waitFor(() => expect(criar).toHaveBeenLastCalledWith('Segundo', null, ['margens', 'catalogo']));
+  });
+
   it('lista mostra as três permissões pelo rótulo', () => {
     lista = [{ ...CONEXAO, permissoes: ['margens', 'catalogo', 'vendas'] }];
     render(<SecaoAgentes />);

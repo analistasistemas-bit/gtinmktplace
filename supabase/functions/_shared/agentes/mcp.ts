@@ -43,10 +43,10 @@ const INSTRUCOES = [
   'Ao listar, separe anúncios active dos paused ou closed.',
   'sem_permissao: a chave não pode usar essa ferramenta; avise o usuário, sem tentar outra ferramenta para obter o mesmo dado.',
   'ROAS mínimo = 100 ÷ margem: abaixo dele o Ads dá prejuízo. Nada aqui altera preço, anúncio ou campanha.',
-  '"O que merece minha atenção hoje" ou "como foi ontem": use publiai_meu_dia. Mostre só os cartões com itens, na ordem recebida, sem criar seção; cartão indisponivel: diga que aquela parte não pôde ser lida.',
+  '"O que merece minha atenção hoje" ou "como foi ontem": use publiai_meu_dia. Mostre os cartões com estado ok e quantidade maior que zero, na ordem recebida, sem criar seção; cartão indisponivel: diga que aquela parte não pôde ser lida.',
   '"Como estão as vendas hoje / no mês": use publiai_vendas e diga com o que está comparando (rotulo da comparacao).',
   'Lucro null: falta confirmar a alíquota da loja. Cobertura com valores: diga quanto ficou de fora e por quê; nunca estime.',
-  'Em publiai_meu_dia, valor_brl dos cartões vem sempre null: use quantidade e itens.',
+  'Em publiai_meu_dia, valor_brl do cartão vem null; os valores por item (prejuízo, abaixo do mínimo) vêm em itens[].valor_brl.',
   AVISO,
 ].join('\n');
 

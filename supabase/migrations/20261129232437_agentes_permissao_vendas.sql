@@ -9,8 +9,10 @@ alter table public.agente_conexoes
     check (permissoes <@ '{margens,catalogo,vendas}'::text[] and cardinality(permissoes) >= 1);
 
 -- 2. `platform_org_cost_catalog`: cópia exata de 20260908022934_platform_org_cost_catalog_distinct.sql
---    com uma única mudança: o join de `familias` também exige `f.org_id = p_org` (antes só pelo id).
---    Medido em 2026-11-29: 0 variações apontam para família de outra loja, então nenhum resultado muda.
+--    com duas mudanças: o join de `familias` também exige `f.org_id = p_org` (antes só pelo id) e o CTE
+--    `sold` exige `i.org_id = p_org` (item de outra loja ligado por `venda_id` não puxa custo).
+--    Medido em 2026-11-29: 0 variações apontam para família de outra loja e 0 de 11.399 itens estão em
+--    venda de outra loja, então nenhum resultado muda.
 --    `create or replace` preserva owner e grants (a versão vigente também não os reaplica).
 
 create or replace function public.platform_org_cost_catalog(p_org uuid, p_since timestamptz)
@@ -25,6 +27,7 @@ as $$
     from public.ml_vendas_itens i
     join public.ml_vendas s on s.id = i.venda_id
     where s.org_id = p_org
+      and i.org_id = p_org
       and s.date_closed >= p_since
   ),
   candidatos as (
