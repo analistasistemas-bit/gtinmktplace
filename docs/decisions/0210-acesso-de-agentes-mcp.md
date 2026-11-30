@@ -858,3 +858,206 @@ Pacote sanitizado (lojas anonimizadas, sem `.env`); um revisor sem ver o outro.
 - **Observado:** antes do "meu dia", o agente chamou `publiai_margens_catalogo` duas vezes por conta própria (`abaixo_de:0` e `sem_numero`), consumindo cota sem o usuário pedir. A instrução "não chame ferramentas além do necessário" não segurou. Fica para avaliar no próximo passo.
 
 **Não testado:** a tela de permissões aberta por um administrador (coberta por teste automático) e a loja de maior volume pela edge (a paridade dela foi conferida pelo código, só leitura).
+
+## Emenda 8 — v2, passo 3: Ads (leitura), permissão `ads` e ferramenta não pedida (PROPOSTA, 2026-11-30)
+
+**Status:** proposta, aguardando o Diego. Nenhum código escrito.
+
+**Origem:**
+- ideia 4 de `docs/superpowers/specs/2026-11-25-api-agentes-v2-solicitacoes-ideias.md` ("onde gastei em Ads abaixo do ROAS mínimo?"), o motivo original da API;
+- ajuste do passo 2: no aceite de 30/11, o agente chamou o catálogo duas vezes sem o usuário pedir.
+
+**Decisões do Diego já tomadas, valem daqui em diante:**
+1. Faturamento e lucro só em chave marcada.
+2. Pedido futuro sem piso de margem (recusa só margem ≤ 0), aprovado só por administrador da loja.
+3. Teto de recálculos caros de `vendas`: 200 por dia por loja.
+
+### O que já existe (lido no código em 2026-11-30)
+
+- **Coleta no banco:** `coletar-ads-ml`, todo dia às 11h17 de Brasília, para **toda** loja com conta do ML (não depende do módulo `ads`). Relê os últimos 15 dias, porque o ML ainda atribui vendas a eles.
+  - `ml_ads_conta_dia`: série diária do anunciante (gasto, cliques, impressões, receita direta e total);
+  - `ml_ads_grupo_dia`: o mesmo por grupo de anúncios, com unidades;
+  - `ml_ads_grupo`: tipo, status e `external_id` (no tipo FAMILY é a família do ML, o número do painel de Ads);
+  - `ml_ads_grupo_item`: os MLBs de cada grupo.
+- **O `/ads` tem duas fontes:**
+  - o topo (Investimento, Vendas por Ads, ROAS, ACOS) vem da série da conta **lida ao vivo no ML** (`ads-metricas`, cache de 5 min), conciliada com a coleta pela tolerância de max(R$ 1,00; 0,1%) (ADR-0179, ajuste de 2026-10-31);
+  - as famílias vêm da RPC `ads_painel` (banco) mais o lucro das vendas, **calculado no front** (`useAdsPainel` → `useVendasSku`). O "ACOS de equilíbrio" da família é a margem **realizada nas vendas do período**, não a margem do preço de agora.
+- **ROAS no banco é por grupo, não por anúncio.** No modelo de produto do usuário (UP), um grupo FAMILY junta um MLB por variação. Não há gasto por MLB na coleta.
+- **ROAS mínimo de agora** = 100 ÷ margem de `equilibrioDoMlb`, a conta das ferramentas de margem e da aba Campanhas. Gasta cota de leituras e tarifas do ML.
+
+### Medição (2026-11-30, 09h de Brasília)
+
+SQL só leitura em produção, pela Management API, sem token do ML. Período: 1 a 28/11 (último dia fechado; a coleta de 30/11 ainda não tinha rodado).
+
+**Medido:**
+
+| Loja | Grupos com gasto | MLBs nesses grupos | Maior grupo | Gasto da conta = Σ grupos |
+|---|---|---|---|---|
+| Zaven | 22 | 231 (o catálogo tem 247) | 35 MLBs | R$ 657,78 = R$ 657,78 |
+| Loja de maior gasto em Ads | 26 | 114 | 26 MLBs | igual ao centavo |
+| Terceira loja com gasto | 22 | 26 | 2 MLBs | igual ao centavo |
+
+- Zaven: 4 grupos em `HOLD`, somando R$ 0,91, têm 24 MLBs que não estão no cadastro do PubliAI.
+- Todos os 22 grupos da Zaven são do tipo FAMILY.
+- **Tempo da consulta do período no banco** (`EXPLAIN ANALYZE`, 3 vezes, grupos + membros + conta): Zaven 15,4, 2,4 e 2,4 ms; loja de maior gasto 5,3, 2,7 e 2,7 ms.
+
+**Inferência:**
+
+- Gasto e retorno custam milissegundos de banco e nenhuma chamada ao ML.
+- O custo está todo no ROAS mínimo: a margem de agora de **todos os MLBs dos grupos com gasto**. Na Zaven, 231 MLBs, quase uma varredura do catálogo:
+  - pela fórmula de `calcular`, cerca de 255 leituras (2 × ⌈231/20⌉ + 231) e 462 tarifas por pergunta. A conta supõe 231 MLBs distintos, todos no cadastro e com uma cor cada; variações aumentam as tarifas;
+  - com as cotas de 3.000 e 5.000 por dia, umas 10 perguntas por dia, se nada mais gastar cota;
+  - tempo: a M1 leu 247 MLBs em 5 páginas, somando 5,9 s; numa chamada só, 5 a 8 s com a tarifa em cache.
+- A loja de maior gasto tem metade dos MLBs da Zaven: o modelo UP é o que pesa.
+
+**Não medido:**
+- o tempo de 231 margens numa chamada só, dentro da edge (limite de CPU por requisição);
+- tarifa fria;
+- a paridade do total do banco com o topo do painel, que é leitura ao vivo e exige token do ML (item 2 do Pedido de OK).
+
+### Período (comum às três ferramentas)
+
+- `periodo`: `mes` (padrão do painel: do dia 1 até o último dia fechado), `7d` ou `30d`. Datas de Brasília, inclusivas. Sem intervalo livre neste passo.
+- **Fim:** a regra do painel (`fimDiasAds`, `src/lib/sku-ads.ts`). É anteontem só quando o último dia coletado é anteontem (a coleta do dia ainda não rodou). Nos outros casos é ontem, inclusive com a coleta parada; aí vale a cobertura abaixo.
+- **`mes` no dia 1** (fim antes do dia 1) → `aguardando_mes`, como na tela.
+- A resposta traz `periodo` (`desde`, `ate`), a fonte (`coleta`) e o `coletado_em` mais antigo e o mais novo das linhas lidas.
+- **Cobertura por fonte:**
+  - série da conta: dia sem linha → `cobertura_incompleta`, com os dias faltantes, nunca zero;
+  - grupos: dia fora de `cobertura_desde` ou depois da última coleta → o mesmo. Grupo sem linha dentro da cobertura é gasto zero.
+- **Atribuição por linha:** um dia só está fechado quando a linha **daquele dia** foi relida 15 dias ou mais depois dele (`atribuicaoFinal`, pelo `coletado_em` da linha, antes de somar). `atribuicao_aberta_desde` = o primeiro dia não fechado; dali em diante, o número é provisório (ADR-0179, emenda de 2026-10-30, item 4).
+
+### Ferramentas (somente leitura)
+
+**1. `publiai_ads_periodo`:** "quanto gastei em Ads no mês e quanto voltou".
+
+- Lê só a série da conta no banco (`ml_ads_conta_dia`). Devolve:
+  - investimento;
+  - receita atribuída total e direta;
+  - ROAS total e direto, sempre razão das somas do período (nunca média de dias); denominador zero → `null`;
+  - ACOS em % (gasto ÷ receita total × 100);
+  - cliques e impressões.
+- **Paridade:** nenhuma igualdade prometida com o topo do painel, que é ao vivo. A fonte vai dita na resposta (coleta, com `coletado_em`). A M2 mede a diferença entre coleta e leitura ao vivo numa janela da Zaven. Se ela ficar dentro da tolerância da conciliação (max(R$ 1,00; 0,1%)), isso é registrado como medido naquela janela, não como garantia.
+- **Fora:** Resultado após Ads, lucro e TACOS. Eles precisam do lucro e do faturamento total, e esse cálculo hoje vive no front.
+- **Custo:** milissegundos de banco, sem token do ML. Sem cache nem teto próprio além das 60 chamadas por minuto.
+
+**2. `publiai_ads_abaixo_do_minimo`:** "onde estou gastando em Ads abaixo do ROAS mínimo?".
+
+- **Por grupo com gasto no período, em ordem de gasto:**
+  - família do ML, nome (dado da loja) e status do grupo;
+  - quantos anúncios o grupo soma;
+  - `gasto_grupo_brl`, receita total e direta, `roas_total_grupo` e `roas_direto_grupo` (razão das somas; `null` com denominador zero);
+  - `roas_minimo_atual` = 100 ÷ a pior margem **de agora** entre os anúncios do grupo, com `pior_mlb` e `margem_lida_em`. Vale a regra da consulta por família: só com todos os anúncios com número; faltando um, fica vazio com o motivo;
+  - `classe`, sempre uma só:
+    - `abaixo`: ROAS direto histórico do grupo menor que o mínimo de agora (base do semáforo do painel, ACOS direto);
+    - `dentro`;
+    - `sem_espaco_para_ads`: margem ≤ 0;
+    - `sem_numero`: com o motivo;
+    - `nao_avaliado`: passou do teto.
+- **Os membros do grupo são os vinculados hoje** (`ml_ads_grupo_item`); o gasto é do período. A resposta diz isso.
+- **Resposta:**
+  - a lista dos grupos `abaixo` e `sem_espaco_para_ads`;
+  - contagens por classe;
+  - o gasto por classe e `gasto_classificado_pct` (abaixo + dentro + sem espaço, sobre o gasto dos grupos);
+  - o gasto da conta, à parte. A diferença entre a conta e a soma dos grupos vai separada em grupo sem anúncio do PubliAI (`fora_do_publiai`) e gasto sem grupo, sem chamar de "não identificado". Conta com dia faltando, ou grupos somando mais que a conta → essa diferença não é calculada, com o motivo (mesma trava do dossiê SKU).
+- **Grupo com anúncio fora do PubliAI:** `sem_numero` (`fora_do_publiai`), sem gastar reserva.
+- **Teto, por grupo inteiro e em ordem de gasto:**
+  - MLBs repetidos entre grupos entram uma vez só;
+  - um grupo entra se, com ele, a chamada fica em até 250 MLBs **e** 500 reservas de tarifa; senão ele e os seguintes ficam `nao_avaliado`. As cores só se conhecem depois do multiget, então o corte de tarifas usa o mesmo esquema de dois cortes da comparação (Emenda 6);
+  - prazo da chamada: os grupos que não terminarem a tempo viram `nao_avaliado`, nunca resposta pela metade sem aviso;
+  - **os 250 só são liberados depois de medidos** na edge (CPU e latência, com tarifa fria) no aceite. Até lá, o teto inicial é o que a medição sustentar, e o número vai registrado aqui;
+  - **sem cursor:** uma chamada responde. No aceite do passo 1, o agente errou a soma entre páginas.
+- **Cota:**
+  - as mesmas reservas de leituras e tarifas do catálogo (contadores `agt:` por loja);
+  - cache do resultado por 10 min. A chave leva loja, período, fim e o `coletado_em` mais novo dos grupos lidos (coleta nova não reaproveita resposta velha). O cache é lido depois da permissão e antes da reserva, e a resposta traz `margem_lida_em`;
+  - **uma execução por vez por loja** (não por chave de cache): dois períodos ao mesmo tempo não disputam a cota.
+- **Ressalva no contrato e no `initialize`:** compara o ROAS direto **histórico** do grupo com o mínimo **de agora**. Não afirma que o período deu prejuízo: o preço, a promoção ou os membros podem ter mudado. Por isso pode diferir do semáforo do painel, que usa a margem realizada nas vendas.
+
+**3. `publiai_ads_anuncio`:** "ROAS real deste anúncio ao lado do ROAS mínimo de agora".
+
+- **Argumentos:** `identificador` e `periodo`. O identificador tem de resolver para **um MLB só**:
+  - MLB direto;
+  - SKU, MLBU ou texto que resolva para um MLB;
+  - mais de um MLB (inclusive família do ML) → `candidatos`, para o usuário escolher, como na margem. Nunca escolhe sozinho.
+- **Resposta:**
+  - `roas_minimo_atual` e a margem **desse MLB** (a mesma conta de `publiai_margem_anuncio`);
+  - por grupo que o contém (pode haver mais de um, por isso uma lista): gasto, receita, `roas_total_grupo`, `roas_direto_grupo` e quantos anúncios o grupo soma.
+  - A pior margem do grupo **não** vem aqui; ela é da varredura (`ads` + `catalogo`).
+- **Sem gasto:** só declara `sem_gasto_no_periodo` com cobertura dos grupos no período inteiro; sem cobertura → `cobertura_incompleta`.
+- **Custo:** um MLB, cerca de 3 leituras e 2 tarifas por cor (inferência pela fórmula).
+- **Limite dito na resposta:** não há ROAS por MLB, porque o ML junta a família. O ROAS é do grupo, e o mínimo é do anúncio.
+
+**Contrato comum:**
+- saída por lista explícita de campos;
+- nunca dado de comprador, configuração de campanha nem token;
+- organização só da conexão;
+- auditoria: `alvo` = `periodo` nas ferramentas 1 e 2; na 3, o alvo canônico do identificador, como na margem.
+
+### Permissão `ads`
+
+- **Nova e separada de `vendas`.** Desmarcada na criação e nunca dada por omissão: `PERMISSOES_PADRAO` não muda.
+- **O que cada ferramenta exige (todas as permissões listadas):**
+  - `publiai_ads_periodo`: `ads`;
+  - `publiai_ads_anuncio`: `ads` e `margens`, porque o ROAS mínimo revela a margem (margem = 100 ÷ ROAS mínimo). É um MLB por chamada, então não abre o cálculo em massa;
+  - `publiai_ads_abaixo_do_minimo`: `ads` e `catalogo`, porque é uma varredura de margem (na Zaven, 231 de 247 anúncios).
+- **No código:** o campo `permissao` de cada ferramenta vira lista, e todas são exigidas. `tools/list` e `sem_permissao` continuam como estão.
+- **Na chave "Claude Desktop"**, hoje com `{margens,catalogo}`: marcar `ads` libera as três.
+- **Administrador revalidado a cada chamada**, como em `vendas` (`permissoesEfetivas`): `ads` sai das permissões efetivas antes de `tools/list`, dos argumentos e do cache. Marcar `ads` autoriza ver gasto e receita atribuída, que são dado financeiro; a tela e o guia dizem isso.
+- **Isolamento:** as RPCs do painel (`ads_painel`, `ads_resumo_periodo`) usam `current_org_id()` da sessão e **não servem** na edge, que roda com service role. Toda consulta nova (conta, grupos, membros, vínculo com o cadastro), o resolvedor e o cache filtram pela organização da conexão. Teste de isolamento em cada entrada, como na Emenda 6.
+- **Migration:**
+  - um `alter table` com `drop` e `add` do check `permissoes <@ '{margens,catalogo,vendas,ads}' and cardinality(permissoes) >= 1`;
+  - default intocado e nenhum `update`.
+- **Tela:** quarta caixa, "Ads (gasto, retorno e ROAS mínimo)", desmarcada.
+- **Ordem de deploy:** a mesma das Emendas 6 e 7 (migration → `agentes` → `agente-conexoes` → merge). No rollback, a edge antiga lê `ads` como inválido e tranca a chave: fecha, não abre.
+
+### Ajuste do passo 2: ferramenta não pedida
+
+**Observado (30/11, n = 1):** antes de `publiai_meu_dia`, o agente chamou `publiai_margens_catalogo` duas vezes por conta própria. A frase "não chame ferramentas além do necessário" estava no meio das instruções, depois das regras de catálogo.
+
+**Proposta:**
+- **Primeira linha do `initialize`:** "Escolha uma ferramenta pela pergunta e responda com ela. Não chame outra para contexto, conferência ou por garantia; só se o usuário pedir." Logo depois, a lista pergunta → ferramenta, nesta ordem: meu dia, vendas, Ads, margem, catálogo.
+- **Descrição de `publiai_margens_catalogo` e de `publiai_ads_abaixo_do_minimo` começa com:** "Só quando o usuário pedir a loja inteira ou uma lista; gasta cota diária. Não use para o resumo do dia, vendas ou um produto." O modelo vê a descrição a cada passo; as instruções, só no começo.
+- **Descrição de `publiai_meu_dia`:** "Já traz o que merece atenção: não chame outras ferramentas antes."
+- **A regra não corta o que a pergunta exige:** resolver candidatos (texto → lista → MLB escolhido) continua permitido.
+- **Frase trocada:** "ROAS mínimo = 100 ÷ margem: abaixo dele o Ads dá prejuízo" vira "ROAS mínimo = 100 ÷ margem de agora: abaixo dele, no preço de agora, o Ads não se paga". Nas ferramentas de Ads, o agente compara histórico com o mínimo de agora e não afirma que o período deu prejuízo.
+- **No servidor:** o cache de 10 min da ferramenta 2 segura a repetição dela. No catálogo, nada: não há estado entre chamadas, e cortar uma chamada legítima seria pior.
+- **Aceite:** três conversas novas no Claude Desktop (ocupa o Mac; aviso antes): "o que merece atenção hoje", "quanto gastei em Ads no mês" e "onde estou abaixo do mínimo". Critério: zero chamadas não pedidas na auditoria. A amostra é pequena, e a instrução não dá garantia.
+
+### Fora deste passo
+
+- Qualquer escrita em Ads (orçamento, ROAS alvo, pausar). O ML recusa com 401, e esta ADR proíbe.
+- ROAS objetivo e configuração da campanha: leitura ao vivo no ML, já na aba Campanhas.
+- ROAS por MLB, Resultado após Ads, lucro, TACOS, comparação com o período anterior e intervalo livre.
+
+### Pedido de OK
+
+1. **Aprovar esta emenda ou ajustar.** Decisões, com a minha recomendação:
+   - (a) três ferramentas, todas só leitura;
+   - (b) `ads` desmarcada por padrão e nunca dada por omissão;
+   - (c) `ads` + `margens` para um anúncio (só o mínimo dele) e `ads` + `catalogo` para a varredura;
+   - (d) **ROAS mínimo pela margem de agora (recomendado).** A alternativa é a margem realizada do painel: não gasta cota, mas o lucro por família teria de sair do front (esforço G), e família sem venda fica sem número;
+   - (e) **"abaixo" pelo ROAS direto (recomendado, base do semáforo do painel).** A alternativa é o ROAS total, o número que o Mercado Ads mostra; os dois vêm na resposta;
+   - (f) administrador revalidado a cada chamada;
+   - (g) varredura sem cursor, com corte por grupo inteiro em até 250 MLBs e 500 tarifas, liberado só depois da medição na edge.
+2. **OK para a medição M2 na Zaven, com o token do ML (só GET).** Lê a série da conta ao vivo, como a `ads-metricas`, para comparar com o banco. São 2 chamadas ao Mercado Ads: o anunciante e `campaigns/search` com `aggregation_type=DAILY`. O tempo de 231 margens numa chamada só fica para o aceite, porque precisa do código.
+
+**Classificação: crítica** (permissão nova, migration, dado financeiro). Depois da aprovação: plano curto, TDD e revisão independente do código (Codex Sol high) antes do merge.
+
+### Revisão da proposta (2026-11-30)
+
+Codex gpt-6.2-sol high, pacote sanitizado (lojas anonimizadas, sem `.env`, pasta isolada fora do repositório). **Veredito: REVISAR**, com 2 bloqueadores e 3 importantes. Todos foram conferidos no código e aplicados acima:
+
+1. **Consulta pontual contornando `catalogo` (bloqueador):** com `ads` + `margens`, um MLB abria a pior margem dos grupos dele.
+   - Procede em parte: `margens` já abre uma família do ML inteira (até 60 MLBs, Emenda 6).
+   - A correção é mais barata e foi aplicada: a ferramenta resolve um MLB e devolve só o mínimo dele. Também aplicados a revalidação antes do cache e o isolamento sem as RPCs do painel.
+2. **Teto por MLB não limita o trabalho (bloqueador):** as cores multiplicam as tarifas. Aplicados:
+   - corte por grupo inteiro;
+   - MLB repetido conta uma vez;
+   - teto de tarifas e prazo da chamada;
+   - cache ligado à coleta;
+   - trava por loja;
+   - 250 só depois de medido.
+3. **Janela, cobertura e atribuição:** a regra do fim estava errada no texto. `fimDiasAds` só recua quando o último dia coletado é anteontem (`sku-ads.ts:99`). Aplicados a atribuição por linha, a cobertura por fonte e o `aguardando_mes`.
+4. **Paridade:** a promessa de igualdade com o painel caiu; a fonte vai dita na resposta. O residual entre conta e grupos foi separado por motivo, com a trava do dossiê SKU.
+5. **Contrato:** nomes `_grupo` e `_atual`, razão das somas, ACOS em %, classe única por grupo e `gasto_classificado_pct`. A frase do `initialize` que afirmava prejuízo foi trocada.
+
+Os ajustes não passaram por nova rodada.
