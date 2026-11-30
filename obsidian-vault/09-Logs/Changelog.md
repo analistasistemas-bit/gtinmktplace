@@ -1,6 +1,6 @@
 ---
 tags: [logs, changelog]
-atualizado: 2026-11-26
+atualizado: 2026-11-30
 ---
 
 # Changelog
@@ -8,6 +8,31 @@ atualizado: 2026-11-26
 Linha do tempo real, não redigida. Fonte: `docs/project-history.md` (curado até 2026-06-15) +
 `docs/project-status.md` (snapshot mais recente) + histórico de commits na `main`. Ver
 [[Sprint Atual]], [[Problemas Resolvidos]].
+
+## 2026-11-30
+
+- **API de agentes v2, passo 2: "meu dia", vendas e permissão `vendas`** (`main` `0d37ef32` a `7416f06b`; `agentes` v12,
+  `agente-conexoes` v5; migration `20261129232437`; ADR-0210 Emenda 7).
+  - **Ferramentas:**
+    - `publiai_meu_dia`: o resumo de ontem em 9 cartões, sempre na mesma ordem: devoluções, estoque dos campeões,
+      prejuízo, promoções, abaixo do mínimo, frete, sem custo;
+    - `publiai_vendas`: hoje ou mês, com a comparação.
+  - **Reaproveitamento:** usa o cálculo do resumo do Telegram, só banco, sem chamar o Mercado Livre; o Telegram não mudou.
+  - **Permissão `vendas`:** desmarcada por padrão, nunca por omissão, e revalidada a cada requisição (quem criou a chave
+    continua admin ativo).
+  - **Proteções:** cache de 10 min, trava de 60 s e teto de 200 recálculos por dia por loja.
+  - **Filtro de loja:** itens e custos de venda passaram a ser filtrados por loja no `metrics-repository` (o filtro
+    existente nunca disparava) e na RPC de custo.
+  - **Aceite:** pela edge real e no Claude Desktop, com números iguais aos do Telegram.
+
+## 2026-11-27
+
+- **API de agentes v2, passo 1** (`main` `00d01014`, `agentes` v11, `agente-conexoes` v4, migration `20261126125330`;
+  ADR-0210 Emenda 6).
+  - **Permissões por chave:** `margens` e `catalogo`; valor desconhecido nega tudo.
+  - **Catálogo:** filtros `abaixo_de_pct` e `sem_numero`, com o filtro preso ao cursor.
+  - **`publiai_comparar_precos`:** de 2 a 5 preços, com teto de 100 tarifas.
+  - **Aceite:** em 29/11.
 
 ## 2026-11-25
 
