@@ -17,7 +17,9 @@ import { autenticarAgente } from '../_shared/agentes/auth-agente.ts';
 import { comDiagnostico } from '../_shared/agentes/diagnostico-tarifa.ts';
 import { reservarLeituras, reservarRecalculoVendas, reservarTarifas } from '../_shared/agentes/limite.ts';
 import { permissoesEfetivas } from '../_shared/agentes/credencial.ts';
-import { cacheVendas, type DepsVendas, diaDeOntem, meuDia, vendas } from '../_shared/agentes/vendas.ts';
+import { cacheVendas, type DepsVendas, diaDeOntem, GRAVAR, LIBERAR, meuDia, vendas } from '../_shared/agentes/vendas.ts';
+import { adsAbaixoDoMinimo, adsAnuncio, adsPeriodo, type DepsAds, PRAZO_ADS_MS } from '../_shared/agentes/ads.ts';
+import { redisEvalInteiro, redisGet, redisSetNX } from '../_shared/redis/client.ts';
 import { lerSecoesResumo } from '../_shared/notificacoes/gerencial/resumo-io.ts';
 import { consultarHoje, consultarMes } from '../_shared/notificacoes/gerencial/consultas.ts';
 import { avisarDono, registrarRecusa } from '../_shared/agentes/recusas.ts';
@@ -26,8 +28,8 @@ import { compararPrecos, type DepsMargens, margemDoAlvo, margensDoCatalogo, simu
 import { type Ferramentas, ipDoCliente, tratarMcp } from '../_shared/agentes/mcp.ts';
 import { tratarRequisicao } from '../_shared/agentes/http.ts';
 import {
-  buscarConexaoPorHash, buscarPorTitulo, criadorAdminAtivo, gravarChamada, lerLoja, listarMlbs, marcarUso, orgAtivaComModulo,
-  vinculos,
+  buscarConexaoPorHash, buscarPorTitulo, criadorAdminAtivo, gravarChamada, lerContaAds, lerGruposAds, lerLoja, lerSyncAds,
+  listarMlbs, marcarUso, mlbsDoCadastro, nomesDasFamilias, orgAtivaComModulo, vinculos,
 } from '../_shared/agentes/deps-banco.ts';
 
 // Global do runtime do Supabase: mantém a tarefa viva depois de a resposta sair.
@@ -111,6 +113,38 @@ function depsVendas(admin: SupabaseClient, orgId: string, agora: Date): DepsVend
   };
 }
 
+/** Deps de Ads (Emenda 8): banco e Redis fechados na org; o token do ML só abre se `margens.calcular` rodar. */
+function depsAds(admin: SupabaseClient, orgId: string, agora: Date): DepsAds {
+  const margens = depsMargens(admin, orgId);
+  const trava = `agt:ads:v1:${orgId}:trava`;
+  return {
+    agora,
+    prazoAte: agora.getTime() + PRAZO_ADS_MS,
+    lerSync: () => lerSyncAds(admin, orgId),
+    lerConta: (desde, ate) => lerContaAds(admin, orgId, desde, ate),
+    lerGrupos: (desde, ate) => lerGruposAds(admin, orgId, desde, ate),
+    mlbsDoCadastro: (mlbs) => mlbsDoCadastro(admin, orgId, mlbs),
+    nomes: (familias) => nomesDasFamilias(admin, orgId, familias),
+    resolver: margens.resolver,
+    margens,
+    cache: {
+      ler: (chave) => redisGet(chave),
+      gravar: async (chave, valor, token) => { await redisEvalInteiro(GRAVAR, [chave, trava], [token, valor, 600]); },
+      travar: (token) => redisSetNX(trava, token, 60),
+      liberar: async (token) => { await redisEvalInteiro(LIBERAR, [trava], [token]); },
+    },
+  };
+}
+
+async function comAds<T>(admin: SupabaseClient, orgId: string, agora: Date, fn: (d: DepsAds) => Promise<T>) {
+  try {
+    return await fn(depsAds(admin, orgId, agora));
+  } catch (e) {
+    if (e instanceof SemConexaoML) return { estado: 'sem_conexao_ml' } as const;
+    throw e;
+  }
+}
+
 Deno.serve((req) => {
   let cliente: SupabaseClient | null = null;
   const admin = () => cliente ??= adminClient();
@@ -143,6 +177,9 @@ Deno.serve((req) => {
         meuDia: () => meuDia(depsVendas(db, orgId, agora)),
         vendas: (periodo) => vendas(periodo, depsVendas(db, orgId, agora)),
         diaOntem: () => diaDeOntem(agora),
+        adsPeriodo: (periodo) => comAds(db, orgId, agora, (d) => adsPeriodo(periodo, d)),
+        adsAbaixo: (periodo) => comAds(db, orgId, agora, (d) => adsAbaixoDoMinimo(periodo, d)),
+        adsAnuncio: (id, periodo) => comAds(db, orgId, agora, (d) => adsAnuncio(id, periodo, d)),
       };
       return await tratarMcp(corpo, ferramentas, (ferramenta, alvo, resultado) =>
         gravarChamada(db, { orgId, conexaoId, ferramenta, alvo, resultado }), efetivas);

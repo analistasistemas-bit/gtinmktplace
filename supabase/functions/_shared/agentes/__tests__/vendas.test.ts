@@ -471,7 +471,7 @@ describe('MCP: ferramentas de vendas e autorização', () => {
     const r1 = await tratarMcp(rpc('tools/list'), f, vi.fn(), ['vendas']);
     const tools = (r1.corpo as { result: { tools: { name: string; description: string; inputSchema: any }[] } }).result.tools;
     expect(tools.map((t) => t.name)).toEqual(['publiai_loja', 'publiai_meu_dia', 'publiai_vendas']);
-    expect(tools[1].description.startsWith('Resumo do dia anterior (vendas, lucro e o que merece atenção), por seções. Requer permissão de vendas.')).toBe(true);
+    expect(tools[1].description.startsWith('Já traz o que merece atenção: não chame outras ferramentas antes. Resumo do dia anterior (vendas, lucro e o que merece atenção), por seções. Requer permissão de vendas.')).toBe(true);
     expect(tools[2].description.startsWith('Faturamento, pedidos, ticket e lucro de hoje até agora ou do mês corrente, com a comparação. Requer permissão de vendas.')).toBe(true);
     expect(tools[2].inputSchema).toEqual({ type: 'object', properties: { periodo: { type: 'string', enum: ['hoje', 'mes'] } }, required: ['periodo'] });
   });
