@@ -8,7 +8,7 @@ import type { DiaConta, DiaGrupo, GrupoAds, SyncAds } from './deps-banco.ts';
 import { type DepsMargens, type Falha, margemDeUmMlb, margensDeGrupos, type Referencia } from './margens.ts';
 
 /** Prazo único da chamada, contado da entrada (espera da trava e banco inclusos). */
-export const PRAZO_ADS_MS = 20_000;
+export const PRAZO_ADS_MS = 45_000;
 export const TETO_MLBS_ADS = 250;
 export const TETO_TARIFAS_ADS = 500;
 /** Tamanho da página medida na M1: um `calcular` por lote. */
@@ -236,7 +236,7 @@ async function comTrava(
     console.warn('[agentes] ads: cache_indisponivel');
     return INDISPONIVEL;
   }
-  // A trava (60 s) dura mais que o prazo do cálculo (20 s): não expira com trabalho rodando.
+  // A trava (60 s) dura mais que o prazo do cálculo (45 s): não expira com trabalho rodando.
   try {
     let r: RespostaAdsAbaixo;
     let cachear: boolean;

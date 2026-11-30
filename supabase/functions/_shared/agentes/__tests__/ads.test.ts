@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { margemDeUmMlb, margensDeGrupos, type DepsMargens } from '../margens.ts';
-import { adsAbaixoDoMinimo, adsAnuncio, adsPeriodo, type DepsAds } from '../ads.ts';
+import { adsAbaixoDoMinimo, adsAnuncio, adsPeriodo, PRAZO_ADS_MS, type DepsAds } from '../ads.ts';
 import type { Vinculo } from '../alvo.ts';
 import type { Busca } from '../busca.ts';
 import type { DiaConta, GrupoAds, SyncAds } from '../deps-banco.ts';
@@ -236,6 +236,8 @@ function depsAds(o: {
     esperar: vi.fn(async () => {}),
   } satisfies DepsAds;
 }
+
+it('prazo de Ads é 45 s', () => { expect(PRAZO_ADS_MS).toBe(45_000); });
 
 describe('adsAbaixoDoMinimo', () => {
   it('loja piloto: A abaixo (6,98 < 10), B dentro; 100% classificado; conta = grupos', async () => {
