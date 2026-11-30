@@ -333,6 +333,44 @@ describe('cache da varredura', () => {
     expect(r).toMatchObject({ coletado_em_max: nova });
   });
 
+  it('ganha a trava com o prazo já vencido → responde nao_avaliado, mas não grava', async () => {
+    const cache = cacheFalso();
+    const d = { ...depsAds({ cache }), prazoAte: Date.now() - 1 };
+    const r = await adsAbaixoDoMinimo('7d', d);
+    expect(r).toMatchObject({ estado: 'ok', contagens: { nao_avaliado: 2 } });
+    expect(cache.gravar).not.toHaveBeenCalled();
+    expect(cache.dados.size).toBe(0);
+    expect(cache.liberar).toHaveBeenCalledTimes(1);
+  });
+
+  it('limite_tarifas no 2º lote → mantém o 1º, mas não grava', async () => {
+    const g1 = serie('1', 30);
+    const g2 = serie('2', 30);
+    const cache = cacheFalso();
+    const d = depsAds({
+      cache,
+      grupos: [grupo(1, FA, g1, [linhaG('2026-11-24', 200, 100)]), grupo(2, FB, g2, [linhaG('2026-11-25', 100, 2000)])],
+      conta: DIAS_7D.map((dia) => dc(dia, 100)),
+      anuncios: ok([...g1, ...g2], 64),
+      margens: { reservarTarifas: vi.fn().mockResolvedValueOnce('ok').mockResolvedValue('limite') },
+    });
+    const r = await adsAbaixoDoMinimo('7d', d);
+    expect(r).toMatchObject({ estado: 'ok', contagens: { abaixo: 1, nao_avaliado: 1 } });
+    expect(cache.gravar).not.toHaveBeenCalled();
+  });
+
+  it('só corte por teto (tarifas) → grava', async () => {
+    const cache = cacheFalso();
+    const d = depsAds({
+      cache,
+      grupos: [GA(), grupo(2, FB, ['MLB201'], [linhaG('2026-11-25', 100, 1426)])],
+      anuncios: [ANUNCIOS[0], ANUNCIOS[1], { mlb: 'MLB201', custo: 56.01, cores: 300 }],
+    });
+    const r = await adsAbaixoDoMinimo('7d', d);
+    expect(r).toMatchObject({ estado: 'ok', contagens: { abaixo: 1, nao_avaliado: 1 } });
+    expect(cache.dados.size).toBe(1);
+  });
+
   it('falha de cota não vai ao cache', async () => {
     const cache = cacheFalso();
     await adsAbaixoDoMinimo('7d', depsAds({ cache, margens: { reservarLeituras: vi.fn(async () => 'limite' as const) } }));

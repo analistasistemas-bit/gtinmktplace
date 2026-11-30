@@ -94,7 +94,7 @@ async function calcular(
 ): Promise<Calculada[][] | Falha | { estado: 'alvo_grande' }> {
   const aliq = await d.lerAliquotas();
   if (!aliquotasValidas(aliq)) return { estado: 'sem_aliquota' };
-  // Orçamento de leituras antes de tocar o ML: multigets de 20 (item e status) + um preço por MLB.
+  // Orçamento de leituras antes de tocar o ML (com `cortar`, cobre a lista inteira, antes do corte): multigets de 20 (item e status) + um preço por MLB.
   const leituras = await d.reservarLeituras(2 * Math.ceil(mlbs.length / MULTIGET) + mlbs.length);
   if (leituras === 'limite') return { estado: 'limite_leituras' };
   if (leituras !== 'ok') return { estado: 'indisponivel' };
@@ -349,11 +349,12 @@ export async function margemDeUmMlb(mlb: string, d: DepsMargens): Promise<Margem
  * Corte por grupo inteiro: até `lim.mlbs` MLBs distintos e `lim.tarifas` reservas (2 × cores, somadas entre os lotes);
  * quem passaria fica `nao_avaliado`, e os seguintes também. Lotes de grupos inteiros com até `lim.lote` MLBs novos, um
  * `calcular` por lote; MLB repetido é calculado uma vez. Prazo vencido antes de um lote → ele e os seguintes
- * `nao_avaliado`. Falha de cota no 1º lote → a falha; depois dele, os lotes concluídos ficam.
+ * `nao_avaliado`. Falha de cota no 1º lote → a falha; depois dele, os lotes concluídos ficam. `interrompido`: algum
+ * `nao_avaliado` veio do prazo ou de Falha (transitório), não só do teto. Exceção lançada num lote derruba a chamada inteira.
  */
 export async function margensDeGrupos(
   grupos: string[][], d: DepsMargens, lim: { mlbs: number; tarifas: number; lote: number }, prazoAte: number,
-): Promise<{ porGrupo: (Referencia | 'nao_avaliado')[]; margemLidaEm: string } | Falha> {
+): Promise<{ porGrupo: (Referencia | 'nao_avaliado')[]; margemLidaEm: string; interrompido: boolean } | Falha> {
   const distintos = grupos.map((g) => [...new Set(g)]);
   const vistos = new Set<string>();
   const lotes: number[][] = [];
@@ -371,8 +372,10 @@ export async function margensDeGrupos(
   const porGrupo: (Referencia | 'nao_avaliado')[] = grupos.map(() => 'nao_avaliado');
   let tarifas = 0;
   let estourou = false;
+  let interrompido = false;
   for (const [n, lote] of lotes.entries()) {
-    if (estourou || Date.now() >= prazoAte) break;
+    if (estourou) break;
+    if (Date.now() >= prazoAte) { interrompido = true; break; }
     const avaliados: number[] = [];
     const cortar = (cores: (mlb: string) => number) => {
       const fica = new Set<string>();
@@ -392,10 +395,11 @@ export async function margensDeGrupos(
     const r = await calcular(novos, d, null, Infinity, cortar);
     if (!Array.isArray(r)) {
       if (n === 0) return r as Falha;
+      interrompido = true;
       break;
     }
     for (const c of r[0]) margens.set(c.saida.mlb, semAtual(c.saida));
     for (const i of avaliados) porGrupo[i] = referenciaDe(distintos[i].map((m) => margens.get(m)!));
   }
-  return { porGrupo, margemLidaEm: d.agora.toISOString() };
+  return { porGrupo, margemLidaEm: d.agora.toISOString(), interrompido };
 }

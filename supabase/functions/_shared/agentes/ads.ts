@@ -146,7 +146,10 @@ export async function adsAbaixoDoMinimo(periodo: string, d: DepsAds): Promise<Re
   return comTrava(d, chave, () => classificar(b, grupos, conta, d));
 }
 
-async function classificar(b: Base, grupos: GrupoAds[], conta: DiaConta[], d: DepsAds): Promise<RespostaAdsAbaixo> {
+/** `cachear` só quando todo `nao_avaliado` veio do teto: corte por prazo ou cota é transitório e não vai ao cache. */
+async function classificar(
+  b: Base, grupos: GrupoAds[], conta: DiaConta[], d: DepsAds,
+): Promise<{ r: RespostaAdsAbaixo; cachear: boolean }> {
   const ordem = emOrdemDeGasto(grupos);
   const cadastro = await d.mlbsDoCadastro([...new Set(ordem.flatMap((x) => x.g.membros))]);
   // Grupo sem membro, ou com algum fora do cadastro da org, não gasta reserva: `sem_numero` / `fora_do_publiai`.
@@ -155,7 +158,7 @@ async function classificar(b: Base, grupos: GrupoAds[], conta: DiaConta[], d: De
   const m = await margensDeGrupos(
     avaliar.map((x) => x.g.membros), d.margens, { mlbs: TETO_MLBS_ADS, tarifas: TETO_TARIFAS_ADS, lote: LOTE_MLBS_ADS }, d.prazoAte,
   );
-  if ('estado' in m) return m;
+  if ('estado' in m) return { r: m, cachear: false };
   const refDe = new Map<Somado, Referencia | 'nao_avaliado'>(avaliar.map((x, i) => [x, m.porGrupo[i]]));
 
   const classificados = ordem.map((x) => {
@@ -183,7 +186,7 @@ async function classificar(b: Base, grupos: GrupoAds[], conta: DiaConta[], d: De
   const contaIncompleta = faltamConta(b.periodo, conta).length > 0;
   const motivo_sem_grupo = contaIncompleta ? 'conta_incompleta' : grupoC > contaC ? 'divergente' : null;
 
-  return {
+  const r: RespostaAdsAbaixo = {
     ...b,
     grupos: listados.map((x): GrupoAbaixo => {
       const gasto = x.t.centavos / 100;
@@ -205,11 +208,14 @@ async function classificar(b: Base, grupos: GrupoAds[], conta: DiaConta[], d: De
     margem_lida_em: m.margemLidaEm,
     membros_atuais: true,
   };
+  return { r, cachear: !m.interrompido };
 }
 
 /** Cache + trava por loja. Quem perde a trava espera em passos de 500 ms até `prazoAte`, relendo o cache e tentando
- *  a trava de novo: a outra chamada pode ser de outro período, cuja chave nunca serve a esta. Só `ok` vai ao cache. */
-async function comTrava(d: DepsAds, chave: string, calcular: () => Promise<RespostaAdsAbaixo>): Promise<RespostaAdsAbaixo> {
+ *  a trava de novo: a outra chamada pode ser de outro período, cuja chave nunca serve a esta. Só `ok` completo vai ao cache. */
+async function comTrava(
+  d: DepsAds, chave: string, calcular: () => Promise<{ r: RespostaAdsAbaixo; cachear: boolean }>,
+): Promise<RespostaAdsAbaixo> {
   const ler = async () => { const v = await d.cache.ler(chave); return v == null ? null : JSON.parse(v) as RespostaAdsAbaixo; };
   const token = crypto.randomUUID();
   try {
@@ -230,15 +236,16 @@ async function comTrava(d: DepsAds, chave: string, calcular: () => Promise<Respo
   // A trava (60 s) dura mais que o prazo do cálculo (20 s): não expira com trabalho rodando.
   try {
     let r: RespostaAdsAbaixo;
+    let cachear: boolean;
     try {
       const hit = await ler();
       if (hit) return hit;
-      r = await calcular();
+      ({ r, cachear } = await calcular());
     } catch {
       console.error('[agentes] ads: calculo_falhou');
       return INDISPONIVEL;
     }
-    if (r.estado === 'ok') {
+    if (r.estado === 'ok' && cachear) {
       await d.cache.gravar(chave, JSON.stringify(r), token).catch(() => console.warn('[agentes] ads: cache_gravacao_falhou'));
     }
     return r;
