@@ -5,7 +5,7 @@ import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { qstashClient } from '../../queue.ts';
 import { enfileirarEmBlocos } from '../../enfileirar-em-blocos.ts';
 import { notificarCategoria } from '../config.ts';
-import { exigirModulo } from '../../produto/modulo.ts';
+import { moduloHabilitadoStrict } from '../../produto/modulo.ts';
 import { selecionarAlertas, type PromoAlerta } from '../../promocoes/alertas.ts';
 import { carregarContexto, lerPaginas, lerVendasJanela, VolumeAcimaDoLimite, type MetricsDb } from '../../platform-admin/metrics-repository.ts';
 import { abertasComPrazoAte, estornadoNoPeriodo, lerDevolucoesDoResumo, prazosDevolucao } from './devolucoes.ts';
@@ -135,14 +135,19 @@ export async function lerSecoesResumo(admin: SupabaseClient, orgId: string, dia:
   const db = admin as unknown as MetricsDb;
   const ontem = janelaDia(dia);
   const jm = janelasMesFechado(dia);
-  const secoes1 = Promise.allSettled([lerDevolucoesDoResumo(admin, orgId, ontem), lerFreteSubiu(admin, orgId, dia)]);
-  const [kOntem, kMes, kAnterior, ctx, vendas, comPromocoes] = await Promise.all([
+  const secoes1 = Promise.allSettled([
+    lerDevolucoesDoResumo(admin, orgId, ontem), lerFreteSubiu(admin, orgId, dia),
+    moduloHabilitadoStrict(admin, orgId, 'promocoes'),
+  ]);
+  const [kOntem, kMes, kAnterior, ctx, vendas] = await Promise.all([
     lerKpis(admin, orgId, ontem), lerKpis(admin, orgId, jm.mes), lerKpis(admin, orgId, jm.anterior),
     carregarContexto(db, orgId, ontem.desde), lerVendasJanela(db, orgId, ontem),
-    exigirModulo(admin, orgId, 'promocoes'),
   ]);
   const falhas: unknown[] = [];
-  const [rDevs, rFrete] = await secoes1;
+  const [rDevs, rFrete, rModulo] = await secoes1;
+  // Módulo ilegível: seção indisponível no meu dia, mas NÃO vai a `falhas` — o Telegram omite a seção, como
+  // fazia com `exigirModulo` (erro = false).
+  const comPromocoes = rModulo.status === 'fulfilled' && rModulo.value;
   const devs = valor(rDevs, falhas);
   const frete = valor(rFrete, falhas);
   const dados30 = ler30Dias(db, orgId, dia);
@@ -203,7 +208,8 @@ export async function lerSecoesResumo(admin: SupabaseClient, orgId: string, dia:
     frete: frete ?? { pedidos: 0, titulos: [] },
     secoes: {
       devolucoes: estado(devs), frete: estado(frete), pisos: estado(pisos),
-      promocoes: !comPromocoes ? 'modulo_desligado' : rPromocoes.status === 'fulfilled' ? 'ok' : 'indisponivel',
+      promocoes: rModulo.status === 'rejected' ? 'indisponivel' : !comPromocoes ? 'modulo_desligado'
+        : rPromocoes.status === 'fulfilled' ? 'ok' : 'indisponivel',
       estoque: estado(estoque),
     },
     falhas,

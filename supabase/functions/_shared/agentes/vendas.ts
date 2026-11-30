@@ -93,13 +93,16 @@ async function comCache<T>(d: DepsVendas, sufixo: string, calcular: () => Promis
     if (hit) return hit;
     token = crypto.randomUUID();
     if (!(await d.cache.travar(sufixo, token))) {
-      // Perdeu a trava: espera o resultado de quem está calculando.
-      for (let i = 0; i < ESPERAS; i++) {
+      // Perdeu a trava: espera o resultado de quem está calculando. Trava solta sem cache (o vencedor caiu em
+      // limite/volume/falha) → tenta virar o vencedor, em vez de esperar os 15 s à toa.
+      let venceu = false;
+      for (let i = 0; i < ESPERAS && !venceu; i++) {
         await (d.esperar ?? dormir)(ESPERA_MS);
         const v = await ler();
         if (v) return v;
+        venceu = await d.cache.travar(sufixo, token);
       }
-      return INDISPONIVEL;
+      if (!venceu) return INDISPONIVEL;
     }
   } catch {
     console.warn('[agentes] vendas: cache_indisponivel');

@@ -297,6 +297,25 @@ describe('cache, trava e teto', () => {
     expect(teto()).toBe(0);
   });
 
+  it('trava liberada sem cache (vencedor caiu em limite/volume): o perdedor pega a trava e calcula', async () => {
+    const trava = `agt:vd:v1:${ORG}:meu_dia:2026-10-23:trava`;
+    r.kv.set(trava, 'outro');
+    let n = 0;
+    const d = deps({ esperar: vi.fn(async () => { if (++n === 3) r.kv.delete(trava); }) });
+    expect(await meuDia(d)).toStrictEqual(MEU_DIA_ESPERADO);
+    expect(d.esperar).toHaveBeenCalledTimes(3);
+    expect(calculos(d)).toBe(1);
+    expect(teto()).toBe(1);
+    expect(r.kv.has(trava)).toBe(false);
+  });
+
+  it('cartões de promoção indisponíveis quando a leitura do módulo falhou', async () => {
+    const s = secoes({ promocoes: null });
+    s.secoes = { ...s.secoes, promocoes: 'indisponivel' };
+    const resp = await meuDia(deps({ lerSecoes: vi.fn(async () => s) })) as any;
+    expect(resp.atencao.filter((c: any) => c.estado === 'indisponivel').map((c: any) => c.secao)).toEqual(['promocao_prejuizo', 'promocao_prazo']);
+  });
+
   it('duas lojas não compartilham cache', async () => {
     await meuDia(deps());
     const b = deps({ org: 'org-b' });

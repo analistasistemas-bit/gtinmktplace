@@ -21,6 +21,7 @@ import { VolumeAcimaDoLimite } from '../../../platform-admin/metrics-repository.
 import { lerSecoesResumo, montarDadosResumo } from '../resumo-io.ts';
 import { abertasComPrazoAte, prazosDevolucao, type DevolucaoComEstorno } from '../devolucoes.ts';
 import { janelaDia } from '../janelas.ts';
+import { montarResumoDiario } from '../mensagens.ts';
 import { fakeAdmin } from './fake-postgrest.ts';
 
 const ORG = 'org-a';
@@ -119,6 +120,18 @@ describe('lerSecoesResumo', () => {
     expect(s.secoes.promocoes).toBe('modulo_desligado');
     expect(s.promocoes).toBeNull();
     expect(admin.consultas.some((c: any) => c.tabela.startsWith('ml_promoc'))).toBe(false);
+  });
+
+  it('leitura do módulo (organizations) falha: promoções indisponível, sem falha; o Telegram sai sem a seção', async () => {
+    const admin = quebrar(fakeAdmin(tabelas()), 'organizations');
+    const s = await lerSecoesResumo(admin, ORG, DIA, AGORA);
+    expect(s.secoes).toEqual({ devolucoes: 'ok', frete: 'ok', pisos: 'ok', promocoes: 'indisponivel', estoque: 'ok' });
+    expect(s.promocoes).toBeNull();
+    expect(s.falhas).toEqual([]);
+    expect(admin.consultas.some((c: any) => c.tabela.startsWith('ml_promoc'))).toBe(false);
+    const d = await montarDadosResumo(quebrar(fakeAdmin(tabelas()), 'organizations'), ORG, DIA, AGORA);
+    expect(d.promocoes).toBeNull();
+    expect(montarResumoDiario(d)).not.toContain('Promoções');
   });
 
   it.each([
