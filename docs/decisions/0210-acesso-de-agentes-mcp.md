@@ -821,4 +821,22 @@ Pacote sanitizado (lojas anonimizadas, sem `.env`); um revisor sem ver o outro.
 - Faturamento e lucro foram iguais em todas as comparações.
 - Nenhum campo de pedido, pacote ou loja apareceu na resposta.
 
-**Falta:** o teste no cliente real (Claude Desktop), com a chave marcada para `vendas` pela tela, e a auditoria dessas chamadas.
+**Aceite pela edge real (2026-11-30, 08h18 de Brasília), autorizado pelo Diego.**
+
+- **Chave temporária:**
+  - da Zaven, só com `vendas`, criada no nome do mesmo administrador da chave "Claude Desktop";
+  - segredo só na memória do script;
+  - revogada no fim. A chamada seguinte com ela respondeu 401.
+- **Na chave "Claude Desktop":** `vendas` foi gravada para o teste e retirada em seguida; ela voltou a `{margens,catalogo}`.
+
+| Teste | Resultado |
+|---|---|
+| `tools/list` com só `vendas` | `publiai_loja`, `publiai_meu_dia`, `publiai_vendas` |
+| `publiai_margens_catalogo` sem permissão | `sem_permissao`, `isError: true` |
+| `publiai_meu_dia` (dia 29/11) | `ok`; 9 pedidos ontem e 148 no mês, iguais ao caminho do Telegram no mesmo momento; cartões "estoque acabando" 5 e "abaixo do mínimo" 6, iguais; nenhum campo de pedido, pacote ou loja |
+| `publiai_vendas` `hoje` | `ok`; 0 pedidos, comparados com 1 de "ontem até 08:18", iguais ao Telegram; `periodo.ate` igual a `apurado_em` |
+| `publiai_vendas` `ano` | `periodo_invalido` |
+| Auditoria | as 4 chamadas, com alvo `ontem:2026-11-29`, `hoje` ou nulo |
+
+- **Resumo diário das 8h de 30/11:** já com o código novo, 6 execuções, todas 200 (mediana 6,3 s, máximo 10,4 s, log do gateway).
+- **Não testado:** a tela de permissões aberta por um administrador (coberta por teste automático), a pergunta feita num cliente de chat e a loja de maior volume pela edge (a paridade dela foi conferida pelo código, só leitura).
