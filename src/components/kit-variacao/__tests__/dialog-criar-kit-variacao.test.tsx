@@ -104,6 +104,19 @@ describe('DialogCriarKitVariacao', () => {
     expect(gerarTextoKitEdge).not.toHaveBeenCalled();
   });
 
+  it('durante a checagem de duplicado, "Peças por kit" fica travado', async () => {
+    const user = userEvent.setup();
+    let liberar: (v: string | null) => void = () => {};
+    vi.mocked(buscarKitVariacaoIgual).mockImplementationOnce(() => new Promise((r) => { liberar = r; }));
+    abrir();
+    await montar(user, ['Preto', 'Branco'], { 'Preto e Branco M': '1' });
+    await user.click(screen.getByRole('button', { name: 'Próximo' }));
+    expect(screen.getByRole('combobox', { name: 'Peças por kit' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Verificando…' })).toBeDisabled();
+    liberar('0009');
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Peças por kit' })).toBeEnabled());
+  });
+
   it('peça além do saldo fica vermelha e bloqueia', async () => {
     const user = userEvent.setup();
     abrir();

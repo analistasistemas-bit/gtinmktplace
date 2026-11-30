@@ -106,6 +106,7 @@ export function DialogCriarKitVirtual({ open, onOpenChange, refazerDe }: {
   const margemSeq = useRef(0);
   /** Cada abertura incrementa: resposta de uma sessão anterior do diálogo nunca é aplicada. */
   const sessaoRef = useRef(0);
+  const [checandoDuplicado, setChecandoDuplicado] = useState(false);
   /** Cada troca de foto incrementa: upload ao Storage que termina depois de outra troca é ignorado. */
   const fotoSeq = useRef(0);
 
@@ -116,6 +117,7 @@ export function DialogCriarKitVirtual({ open, onOpenChange, refazerDe }: {
   useEffect(() => {
     if (!open) return;
     sessaoRef.current++;
+    setChecandoDuplicado(false);
     setEtapa('selecionar');
     setChaveCadastro(crypto.randomUUID());
     setSearchText('');
@@ -285,13 +287,15 @@ export function DialogCriarKitVirtual({ open, onOpenChange, refazerDe }: {
   const podeAvancar = composicaoValida && precosValidos && !!categoriaMlIdPrincipal;
 
   // Kit duplicado barrado já aqui (a edge recusa de novo ao publicar): sem preencher a etapa 2 à toa.
-  const [checandoDuplicado, setChecandoDuplicado] = useState(false);
+  // Resposta de uma abertura anterior do diálogo (fechou/reabriu durante a consulta) é descartada.
   async function avancar() {
+    const sessao = sessaoRef.current;
     setChecandoDuplicado(true);
     try {
       const igual = await buscarKitIgualPublicado(
         selecionados.map((s) => ({ userProductId: s.candidato.userProductId, quantidade: s.quantidade })),
       );
+      if (sessao !== sessaoRef.current) return;
       if (igual) {
         toast.error('Já existe um kit igual a este', {
           description: `${igual} tem os mesmos produtos e quantidades. Encerre o atual em Publicados antes de criar outro.`,
@@ -300,7 +304,7 @@ export function DialogCriarKitVirtual({ open, onOpenChange, refazerDe }: {
       }
       setEtapa('preview');
     } finally {
-      setChecandoDuplicado(false);
+      if (sessao === sessaoRef.current) setChecandoDuplicado(false);
     }
   }
 

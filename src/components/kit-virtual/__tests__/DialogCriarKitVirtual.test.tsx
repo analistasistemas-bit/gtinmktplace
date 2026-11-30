@@ -501,6 +501,26 @@ describe('DialogCriarKitVirtual — 2 etapas (ADR-0206)', () => {
     expect(await screen.findByLabelText('Foto do kit')).toBeInTheDocument();
   });
 
+  it('fechar e reabrir durante a checagem: a resposta antiga não pula de etapa nem trava o botão', async () => {
+    mockBusca();
+    mockPreview();
+    let liberar: (v: string | null) => void = () => {};
+    kitIgualMock.mockImplementationOnce(() => new Promise((r) => { liberar = r; }));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const ui = (open: boolean) => (
+      <QueryClientProvider client={qc}><DialogCriarKitVirtual open={open} onOpenChange={vi.fn()} /></QueryClientProvider>
+    );
+    const { rerender } = render(ui(true));
+    await selecionarDoisComponentes();
+    await userEvent.click(screen.getByRole('button', { name: 'Avançar' }));
+    rerender(ui(false));
+    rerender(ui(true));
+    await act(async () => { liberar(null); });
+    expect(screen.getByText('1. Composição')).toHaveAttribute('aria-current', 'step');
+    expect(screen.getByRole('button', { name: 'Avançar' })).toBeInTheDocument();
+    expect(previewMock).not.toHaveBeenCalled();
+  });
+
   it('kit igual já publicado: "Avançar" barra com o MLB e fica na etapa 1', async () => {
     mockBusca();
     mockPreview();
