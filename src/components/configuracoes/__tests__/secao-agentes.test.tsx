@@ -203,6 +203,7 @@ describe('SecaoAgentes', () => {
   it('conexão revogada não oferece Permissões', () => {
     lista = [{ ...CONEXAO, revogada_em: '2026-11-20T12:00:00Z' }];
     render(<SecaoAgentes />);
+    fireEvent.click(screen.getByRole('button', { name: 'Mostrar revogadas (1)' }));
     expect(screen.queryByRole('button', { name: 'Permissões' })).not.toBeInTheDocument();
   });
 
@@ -227,8 +228,24 @@ describe('SecaoAgentes', () => {
   it('conexão revogada não oferece Revogar', () => {
     lista = [{ ...CONEXAO, revogada_em: '2026-11-20T12:00:00Z' }];
     render(<SecaoAgentes />);
+    fireEvent.click(screen.getByRole('button', { name: 'Mostrar revogadas (1)' }));
     expect(screen.queryByRole('button', { name: 'Revogar' })).not.toBeInTheDocument();
     expect(screen.getByText('Revogada')).toBeInTheDocument();
+  });
+
+  it('revogadas ficam ocultas por padrão; botão mostra a contagem e alterna', () => {
+    lista = [CONEXAO, { ...CONEXAO, id: 'c2', nome: 'Chave de teste', revogada_em: '2026-11-20T12:00:00Z' }];
+    render(<SecaoAgentes />);
+    expect(screen.queryByText('Chave de teste')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Mostrar revogadas (1)' }));
+    expect(screen.getByText('Chave de teste')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Ocultar revogadas' }));
+    expect(screen.queryByText('Chave de teste')).not.toBeInTheDocument();
+  });
+
+  it('sem revogadas não há botão de revogadas', () => {
+    render(<SecaoAgentes />);
+    expect(screen.queryByRole('button', { name: /revogadas/ })).not.toBeInTheDocument();
   });
 
   it('Ver chamadas lista a auditoria; vazio e erro tratados', async () => {

@@ -570,5 +570,6 @@ describe('tratarMcp — Ads (Emenda 8)', () => {
     expect(txt).toContain('ROAS mínimo = 100 ÷ margem de agora: abaixo dele, no preço de agora, o Ads não se paga.');
     expect(txt).not.toContain('abaixo dele o Ads dá prejuízo');
     expect(txt).toContain('Ads: os números vêm da coleta diária (diga o período e que dias desde atribuicao_aberta_desde ainda mudam). O ROAS é do grupo (família do ML), não do anúncio. Em publiai_ads_abaixo_do_minimo, compare o ROAS direto histórico com o mínimo de agora: não diga que o período deu prejuízo; preço, promoção ou membros podem ter mudado. Diga gasto_classificado_pct quando for menor que 100 e cite nao_avaliado. varios_anuncios: peça ao usuário um MLB.');
+    expect(txt).toContain('A lista grupos traz os abaixo e sem_espaco_para_ads e, separados, os sem_numero (com motivo: margem não calculada, cadastro a corrigir ou fora do PubliAI) e os nao_avaliado (não couberam no teto, no prazo ou na cota do dia; a resposta não diz qual); cite cada um pela classe, sem misturar.');
   });
 });

@@ -352,6 +352,14 @@ export async function margemDeUmMlb(mlb: string, d: DepsMargens): Promise<Margem
  * `nao_avaliado`. Falha de cota ou exceção no 1º lote → a falha (a exceção propaga); depois dele, as duas param a fila e
  * os lotes concluídos ficam. `interrompido`: algum `nao_avaliado` veio do prazo, de Falha ou de exceção (transitório), não só do teto.
  */
+/** Referência do grupo na varredura de Ads: sem número, aponta o 1º MLB sem margem (ordem do grupo) e o motivo dele,
+ *  em vez do genérico de `referenciaDe` (que segue intacto para margem_anuncio/comparar_precos). */
+function referenciaDoGrupo(anuncios: MargemAnuncio[]): Referencia {
+  const ref = referenciaDe(anuncios);
+  const sem = anuncios.find((a) => a.margem_pct == null);
+  return ref.margem_pct == null && sem ? { ...ref, mlb: sem.mlb, motivo: sem.motivo ?? ref.motivo } : ref;
+}
+
 export async function margensDeGrupos(
   grupos: string[][], d: DepsMargens, lim: { mlbs: number; tarifas: number; lote: number }, prazoAte: number,
 ): Promise<{ porGrupo: (Referencia | 'nao_avaliado')[]; margemLidaEm: string; interrompido: boolean } | Falha> {
@@ -391,7 +399,7 @@ export async function margensDeGrupos(
     };
     const novos = [...new Set(lote.flatMap((i) => distintos[i]))].filter((m) => !margens.has(m));
     // Todo lote começa por um grupo com MLB novo; o desvio só cobre grupo vazio (ads.ts não manda).
-    if (!novos.length) { lote.forEach((i) => (porGrupo[i] = referenciaDe(distintos[i].map((m) => margens.get(m)!)))); continue; }
+    if (!novos.length) { lote.forEach((i) => (porGrupo[i] = referenciaDoGrupo(distintos[i].map((m) => margens.get(m)!)))); continue; }
     let r: Awaited<ReturnType<typeof calcular>>;
     try {
       r = await calcular(novos, d, null, Infinity, cortar);
@@ -406,7 +414,7 @@ export async function margensDeGrupos(
       break;
     }
     for (const c of r[0]) margens.set(c.saida.mlb, semAtual(c.saida));
-    for (const i of avaliados) porGrupo[i] = referenciaDe(distintos[i].map((m) => margens.get(m)!));
+    for (const i of avaliados) porGrupo[i] = referenciaDoGrupo(distintos[i].map((m) => margens.get(m)!));
   }
   return { porGrupo, margemLidaEm: d.agora.toISOString(), interrompido };
 }

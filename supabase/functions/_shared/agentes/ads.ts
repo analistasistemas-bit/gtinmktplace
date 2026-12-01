@@ -168,6 +168,7 @@ async function classificar(
     const ref = refDe.get(x);
     const c = (classe: Classe, motivo: string | null) => ({ ...x, ref: typeof ref === 'object' ? ref : null, classe, motivo });
     if (ref === undefined) return c('sem_numero', 'fora_do_publiai');
+    // ponytail: teto e prazo não se distinguem por grupo (`porGrupo` só diz 'nao_avaliado') → motivo null.
     if (ref === 'nao_avaliado') return c('nao_avaliado', null);
     if (ref.margem_pct == null) return c('sem_numero', ref.motivo);
     if (ref.margem_pct <= 0) return c('sem_espaco_para_ads', ref.motivo);
@@ -175,7 +176,8 @@ async function classificar(
     return c(x.t.direta / (x.t.centavos / 100) < ref.roas_minimo! ? 'abaixo' : 'dentro', ref.motivo);
   });
 
-  const listados = classificados.filter((x) => x.classe === 'abaixo' || x.classe === 'sem_espaco_para_ads');
+  // Todos menos `dentro`, na ordem de gasto: o agente cita cada grupo pela classe (sem_numero com motivo, nao_avaliado).
+  const listados = classificados.filter((x) => x.classe !== 'dentro');
   const familias = [...new Set(listados.map((x) => x.g.familia_ml).filter((f): f is string => f != null))];
   const nomes = familias.length ? await d.nomes(familias) : new Map<string, string>();
 
