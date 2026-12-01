@@ -174,6 +174,15 @@ describe('efeitoConfirmado', () => {
     expect(efeitoConfirmado('revisar_ok', antes, det({ revisoes: [{ order_id: 500, seller_status: 'failed' }] }), tent({}, 200))).toBe('nao');
     expect(efeitoConfirmado('revisar_ok', det({ revisoes: [{ order_id: 500, seller_status: 'success' }] }), depois, tent({}, 200))).toBe('nao');
   });
+  it('revisão com `reviews: []` antes (ML aguardando o vendedor): os pedidos de depois são o alvo', () => {
+    const antes = det({ revisoes: [] });
+    const depois = det({ revisoes: [{ order_id: 500, seller_status: 'success' }] });
+    expect(efeitoConfirmado('revisar_ok', antes, depois, tent({}, 201))).toBe('confirmado');
+    expect(efeitoConfirmado('revisar_ok', antes, depois, tent({}, null))).toBe('inconclusivo');
+    expect(efeitoConfirmado('revisar_ok', antes, det({ revisoes: [] }), tent({}, 201))).toBe('nao');
+    const p = { revisoes: [{ order_id: 500, motivo_id: 'SRF5', texto: 'x', anexos: [] }] };
+    expect(efeitoConfirmado('revisar_falha', antes, det({ revisoes: [{ order_id: 500, seller_status: 'claimed' }] }), tent(p, 201))).toBe('confirmado');
+  });
   it('revisar_falha: pending → claimed/failed → confirmado (mesmo sem 2xx); success sem 2xx → inconclusivo', () => {
     const antes = det({ revisoes: [{ order_id: 500, seller_status: 'pending' }, { order_id: 501, seller_status: 'pending' }] });
     const p = { revisoes: [{ order_id: 500, motivo_id: 'SRF5', texto: 'x', anexos: [] }] };
