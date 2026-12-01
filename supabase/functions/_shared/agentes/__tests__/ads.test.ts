@@ -286,7 +286,7 @@ describe('adsAbaixoDoMinimo', () => {
     const FC = '333333333333';
     const d = depsAds({
       foraDoCadastro: ['MLB102'],
-      grupos: [GA(), GB(), grupo(3, FC, ['MLB301'], [linhaG('2026-11-27', 10, 1000)])],
+      grupos: [grupo(3, FC, ['MLB301'], [linhaG('2026-11-27', 10, 1000)]), GB(), GA()],
       anuncios: [...ANUNCIOS.slice(0, 2), { mlb: 'MLB201', custo: null, familia: FB }, { mlb: 'MLB301', custo: 54, familia: FC }],
     });
     const r = await adsAbaixoDoMinimo('7d', d);
