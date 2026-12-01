@@ -67,6 +67,18 @@ function faixasDe(corpo: unknown): FaixaPreco[] | null {
   return faixas.sort((a, b) => a.min_unidades - b.min_unidades);
 }
 
+/** `item_relations` ausente = sem par. Formato inesperado lança: tratar como "sem par" liberaria um PUT que pode propagar
+ *  ao catálogo sem conferir o outro lado (ADR-0196, emenda 2026-11-30). */
+function relacoesDe(bruto: unknown): VivoItem['relacoes'] {
+  if (bruto == null) return [];
+  if (!Array.isArray(bruto)) throw new Error('ML devolveu item_relations ilegível');
+  return bruto.map((rel) => {
+    const x = rel as { id?: unknown; variation_id?: unknown } | null;
+    if (!x || typeof x !== 'object' || typeof x.id !== 'string' || !x.id) throw new Error('ML devolveu item_relations ilegível');
+    return { id: x.id, variation_id: x.variation_id == null ? null : String(x.variation_id) };
+  });
+}
+
 export function criarClienteReajusteML(token: string, f: typeof fetch = fetch): ClienteReajusteML {
   const auth = { Authorization: `Bearer ${token}` };
   const get = (path: string) => f(`${API}${path}`, { headers: auth });
@@ -131,7 +143,7 @@ export function criarClienteReajusteML(token: string, f: typeof fetch = fetch): 
         status: String(b.status ?? ''),
         sub_status: Array.isArray(b.sub_status) ? b.sub_status.map(String) : [],
         catalog_listing: b.catalog_listing === true,
-        tem_relacoes: Array.isArray(b.item_relations) && b.item_relations.length > 0,
+        relacoes: relacoesDe(b.item_relations),
       };
     },
 

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { type FatosElegibilidade, motivoInelegivel, motivoTravaOferta } from '../elegibilidade.ts';
+import { type FatosElegibilidade, MSG_PAR_NAO_SUPORTADO, motivoInelegivel, motivoTravaOferta } from '../elegibilidade.ts';
 import { oferta } from '../ofertas.ts';
 
 const o = (id: string, preco: number | null) => oferta({ promocao_id: id, tipo: 'DEAL', status: 'started', preco, offer_id: null, inicio: null, fim: null });
 
 const ok = (): FatosElegibilidade => ({
-  vivo: { preco: 10, variacoes: null, status: 'active', sub_status: [], catalog_listing: false, tem_relacoes: false },
+  vivo: { preco: 10, variacoes: null, status: 'active', sub_status: [], catalog_listing: false, relacoes: [] },
   ehKit: false, ofertas: [], familiaPublicando: false, migracaoPxv: false,
 });
 const MODERADO = 'Anúncio moderado, encerrado ou inativo';
@@ -31,12 +31,17 @@ describe('motivoInelegivel', () => {
     expect(motivoInelegivel(f)).toBeNull();
   });
   it('kit', () => expect(motivoInelegivel({ ...ok(), ehKit: true })).toBe('Kit Virtual não entra no reajuste'));
-  it('catálogo ou relações', () => {
-    const msg = 'Anúncio de catálogo (ou com par de catálogo) fica fora do reajuste';
+  it('catálogo sem par e par único sem variação são elegíveis (ADR-0196, emenda 2026-11-30)', () => {
     const a = ok(); a.vivo.catalog_listing = true;
-    const b = ok(); b.vivo.tem_relacoes = true;
-    expect(motivoInelegivel(a)).toBe(msg);
-    expect(motivoInelegivel(b)).toBe(msg);
+    const b = ok(); b.vivo.relacoes = [{ id: 'MLB2', variation_id: null }];
+    expect(motivoInelegivel(a)).toBeNull();
+    expect(motivoInelegivel(b)).toBeNull();
+  });
+  it('relação por variação ou mais de um relacionado → par não suportado', () => {
+    const a = ok(); a.vivo.relacoes = [{ id: 'MLB2', variation_id: '123' }];
+    const b = ok(); b.vivo.relacoes = [{ id: 'MLB2', variation_id: null }, { id: 'MLB3', variation_id: null }];
+    expect(motivoInelegivel(a)).toBe(MSG_PAR_NAO_SUPORTADO);
+    expect(motivoInelegivel(b)).toBe(MSG_PAR_NAO_SUPORTADO);
   });
   it('oferta vigente deixa de excluir', () => {
     expect(motivoInelegivel({ ...ok(), ofertas: [o('P', 39.9)] })).toBeNull();
@@ -52,15 +57,15 @@ describe('motivoInelegivel', () => {
   it('migração PxV', () => expect(motivoInelegivel({ ...ok(), migracaoPxv: true })).toBe('Migração para preço por variação em curso'));
   it('ordem: moderado > kit > catálogo > inconclusiva > família > migração', () => {
     const t: FatosElegibilidade = {
-      vivo: { preco: 10, variacoes: null, status: 'closed', sub_status: [], catalog_listing: true, tem_relacoes: true },
+      vivo: { preco: 10, variacoes: null, status: 'closed', sub_status: [], catalog_listing: true, relacoes: [{ id: 'MLB2', variation_id: '1' }] },
       ehKit: true, ofertas: null, familiaPublicando: true, migracaoPxv: true,
     };
     expect(motivoInelegivel(t)).toBe(MODERADO);
     t.vivo.status = 'active';
     expect(motivoInelegivel(t)).toBe('Kit Virtual não entra no reajuste');
     t.ehKit = false;
-    expect(motivoInelegivel(t)).toBe('Anúncio de catálogo (ou com par de catálogo) fica fora do reajuste');
-    t.vivo.catalog_listing = false; t.vivo.tem_relacoes = false;
+    expect(motivoInelegivel(t)).toBe(MSG_PAR_NAO_SUPORTADO);
+    t.vivo.relacoes = [];
     expect(motivoInelegivel(t)).toBe('Não foi possível conferir promoções — tente de novo');
     t.ofertas = [];
     expect(motivoInelegivel(t)).toBe('Família em publicação/atualização');

@@ -112,6 +112,12 @@ describe('linhasDoRascunho', () => {
     expect(l).not.toHaveProperty('precos_avaliados');
   });
 
+  it('par_de vai para a linha (null quando não é linha-par)', () => {
+    const [n, c] = linhasDoRascunho([base, { ...base, ml_item_id: 'MLB9', par_de: 'MLB1', restaurar: [] }]);
+    expect(n).toMatchObject({ par_de: null });
+    expect(c).toMatchObject({ par_de: 'MLB1', estado_anterior: [] });
+  });
+
   it('status por situação; estado_anterior = restaurar; codigo_pai sempre gravado', () => {
     const [el, fora, igual] = linhasDoRascunho([
       base,

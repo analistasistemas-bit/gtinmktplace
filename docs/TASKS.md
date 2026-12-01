@@ -5,6 +5,13 @@
 - [x] Clique em "Compõe kit virtual" lista os kits do produto; clique na pill "Kit Virtual" lista os produtos do kit (quantidade, SKU, status ao vivo do MLB exato, componente sem anúncio no PubliAI). Cada linha: "ML" (nova aba) e "Ver na lista" (página → troca de página → filtro trocado pela busca do MLB; foco e destaque de 2,5 s). Só frontend; plano em `docs/superpowers/plans/2026-11-30-popover-kit-virtual.md` (Codex 2 rodadas, consultor Grok).
 - [x] Validado no app (VALIDATION + kits injetados): os três caminhos do "Ver na lista", Esc devolve o foco, tema claro/escuro, 390 px sem scroll horizontal, 0 erro no console.
 
+## Reajuste em anúncio com par de catálogo (ADR-0196, emenda 2026-11-30, Fatia 4 parcial) — 2026-11-30
+
+- [x] Design `docs/superpowers/specs/2026-11-30-reajuste-par-catalogo-design.md` e plano `docs/superpowers/plans/2026-11-30-reajuste-par-catalogo.md`; plano revisado pelo Codex `gpt-6.2-sol` (3 rodadas) e decisões de produto pelo consultor Grok 4.7 xhigh.
+- [x] Catálogo e par único deixam de barrar o reajuste; o preview acrescenta a linha-par (`par_de`) com o mesmo alvo; claim só depois do normal; trava de oferta dos dois lados; aviso de propagação. Migration `reajuste_par_catalogo` (coluna `par_de`, `reajuste_reivindicar`, `reajuste_confirmar`, `reajuste_atacado_concluir`, `reajuste_incluido`).
+- [ ] Revisão final, merge, `db push`, deploy `operacoes-massa`.
+- [ ] Teste real: MLB5322348511 → R$ 43,90 (normal + catálogo MLB7736509406); registrar se o ML sincroniza o par.
+
 ## Kit Virtual: busca de componentes mais rápida + filtro ao digitar — 2026-12-01
 
 - [x] Edge `buscar-componentes-kit-virtual`: cadeia local em paralelo à paginação do ML; multiget em 4 lotes simultâneos; bloco com falha repetido em série; retry no 429 do search.

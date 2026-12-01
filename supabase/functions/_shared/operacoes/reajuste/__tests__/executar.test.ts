@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  executarReajuste, MSG_COMPENSADO, MSG_FAIXAS_MUDARAM, MSG_FAIXAS_NAO_RESTAURADAS, MSG_FAIXAS_PENDENTES, MSG_FINANCEIRO, MSG_NAO_APLICADO, MSG_SEM_CONFIRMACAO,
+  executarReajuste, MSG_COMPENSADO, MSG_JA_REPASSADO, MSG_PAR_MUDOU, MSG_PAR_NORMAL_MUDOU, MSG_PAR_CATALOGO_MUDOU, MSG_PAR_SINCRONIZADO, MSG_PROPAGOU, MSG_PROPAGOU_NORMAL, MSG_FAIXAS_MUDARAM, MSG_FAIXAS_NAO_RESTAURADAS, MSG_FAIXAS_PENDENTES, MSG_FINANCEIRO, MSG_NAO_APLICADO, MSG_SEM_CONFIRMACAO,
   type DepsReajuste, type ItemReajuste, type OperacaoReajusteRow, type ResultadoPersistir,
 } from '../executar.ts';
 import { resumir } from '../avaliacao.ts';
@@ -41,7 +41,7 @@ const item = (id: string, over: Partial<Linha> = {}): Linha => {
     passos: [base(anterior, preco, over.etapa ? ESTADO_DA_ETAPA[over.etapa] : 'pendente')], avaliacoes: [precoBase(preco)], ...over,
   };
 };
-const plano = (preco: number): VivoItem => ({ preco, variacoes: null, status: 'active', sub_status: [], catalog_listing: false, tem_relacoes: false });
+const plano = (preco: number): VivoItem => ({ preco, variacoes: null, status: 'active', sub_status: [], catalog_listing: false, relacoes: [] });
 const legacy = (...precos: number[]): VivoItem => ({ ...plano(precos[0]), variacoes: precos.map((p, i) => ({ id: String(i + 1), preco: p })) });
 
 function montar(itens: Linha[], vivo: Record<string, VivoItem>, atacado: Record<string, FaixaPreco[]> = {}) {
@@ -1431,5 +1431,147 @@ describe('executarReajuste — atacado por família', () => {
       await rodadas(itens, deps, 3);
       expect(resumo(itens[0])).toEqual({ status: 'mudou', etapa: null, mensagem: MSG_COMPENSADO });
     });
+  });
+});
+
+describe('executarReajuste — par de catálogo (ADR-0196, emenda 2026-11-30)', () => {
+  const vivoN = (preco: number, rel = ['C']): VivoItem => ({ ...plano(preco), relacoes: rel.map((id) => ({ id, variation_id: null })) });
+  const vivoC = (preco: number, o: Partial<VivoItem> = {}): VivoItem => ({ ...plano(preco), catalog_listing: true, relacoes: [{ id: 'N', variation_id: null }], ...o });
+  const linhaPar = (over: Partial<Linha> = {}) => item('C', {
+    preco: 43.9, preco_anterior: 24.45, restaurar: [], variacao_ids: [], par_de: 'N', par_irmao: 'N', par_normal_preco: 43.9, ...over,
+  });
+  const normal = (over: Partial<Linha> = {}) => item('N', { preco: 43.9, preco_anterior: 28.5, par_irmao: 'C', par_irmao_precos: [24.45, 43.9], ...over });
+
+  it('linha-par no anterior: PUT no catálogo, sem reajuste_persistir, aplicado', async () => {
+    const itens = [linhaPar()];
+    const deps = montar(itens, { N: vivoN(43.9), C: vivoC(24.45) });
+    await executarReajuste(OP, deps, OPTS);
+    expect(deps.ml.putPreco).toHaveBeenCalledWith('C', 43.9, null);
+    expect(deps.persistir).not.toHaveBeenCalled();
+    expect(resumo(itens[0])).toEqual({ status: 'aplicado', etapa: null, mensagem: null });
+  });
+
+  it('ML já repassou: sem PUT, ml_confirmado antes de concluir, aplicado com aviso', async () => {
+    const itens = [linhaPar()];
+    const deps = montar(itens, { N: vivoN(43.9), C: vivoC(43.9) });
+    await executarReajuste(OP, deps, OPTS);
+    expect(deps.ml.putPreco).not.toHaveBeenCalled();
+    expect(deps.gravarItem).toHaveBeenCalledWith('op', 'C', T, { etapa: 'ml_confirmado' });
+    expect(resumo(itens[0])).toEqual({ status: 'aplicado', etapa: null, mensagem: MSG_JA_REPASSADO });
+  });
+
+  it('retomada com ml_confirmado: aplicado sem PUT', async () => {
+    const itens = [linhaPar({ status: 'conferindo', proxima_conferencia: PASSADO, etapa: 'ml_confirmado' })];
+    const deps = montar(itens, { N: vivoN(43.9), C: vivoC(43.9) });
+    await executarReajuste(OP, deps, OPTS);
+    expect(deps.ml.putPreco).not.toHaveBeenCalled();
+    expect(itens[0].status).toBe('aplicado');
+  });
+
+  it('normal mudou desde a operação: linha-par não escreve', async () => {
+    const itens = [linhaPar()];
+    const deps = montar(itens, { N: vivoN(50), C: vivoC(24.45) });
+    await executarReajuste(OP, deps, OPTS);
+    expect(deps.ml.putPreco).not.toHaveBeenCalled();
+    expect(resumo(itens[0])).toEqual({ status: 'mudou', etapa: null, mensagem: MSG_PAR_NORMAL_MUDOU });
+  });
+
+  it('vínculo mudou: linha-par apontando para outro MLB ou normal com par novo → não escreve', async () => {
+    const a = [linhaPar()];
+    const da = montar(a, { N: vivoN(43.9), C: vivoC(24.45, { relacoes: [{ id: 'X', variation_id: null }] }) });
+    await executarReajuste(OP, da, OPTS);
+    expect(resumo(a[0])).toEqual({ status: 'mudou', etapa: null, mensagem: MSG_PAR_MUDOU });
+    const b = [item('N', { preco: 43.9, preco_anterior: 28.5 })];
+    const db = montar(b, { N: vivoN(28.5) });
+    await executarReajuste(OP, db, OPTS);
+    expect(db.ml.putPreco).not.toHaveBeenCalled();
+    expect(resumo(b[0])).toEqual({ status: 'mudou', etapa: null, mensagem: MSG_PAR_MUDOU });
+  });
+
+  it('oferta de 45,00 só no catálogo trava o PUT do normal', async () => {
+    const itens = [normal()];
+    const deps = montar(itens, { N: vivoN(28.5), C: vivoC(24.45) });
+    deps.ml.lerOfertas.mockImplementation(async (id: string) => (id === 'C' ? [of(45)] : []));
+    await executarReajuste(OP, deps, OPTS);
+    expect(deps.ml.putPreco).not.toHaveBeenCalled();
+    expect(itens[0].status).toBe('mudou');
+    expect(itens[0].mensagem).toMatch(/R\$ 45,00/);
+  });
+
+  it('normal: o ML levou o preço ao catálogo → aplicado com aviso de propagação', async () => {
+    const itens = [normal()];
+    const vivo = { N: vivoN(28.5), C: vivoC(24.45) };
+    const deps = montar(itens, vivo);
+    deps.ml.putPreco.mockImplementation(async (id: string, alvo: number) => { vivo.N.preco = alvo; if (id === 'N') vivo.C.preco = alvo; return { kind: 'ok' }; });
+    await executarReajuste(OP, deps, OPTS);
+    expect(itens[0].status).toBe('aplicado');
+    expect(deps.persistir).toHaveBeenCalledWith('op', 'N', T, 43.9, RESTAURAR, MSG_PROPAGOU('C', 43.9));
+  });
+
+  it('linha-par: o PUT do catálogo arrastou o normal → erro visível', async () => {
+    const itens = [linhaPar({ preco: 24.45, preco_anterior: 43.9, par_normal_preco: 28.5, passos: [base(43.9, 24.45)], avaliacoes: [precoBase(24.45)] })];
+    const vivo = { N: vivoN(28.5), C: vivoC(43.9) };
+    const deps = montar(itens, vivo);
+    deps.ml.putPreco.mockImplementation(async (_id: string, alvo: number) => { vivo.C.preco = alvo; vivo.N.preco = alvo; return { kind: 'ok' }; });
+    await executarReajuste({ ...OP, origem_id: 'o1' }, deps, OPTS);
+    expect(resumo(itens[0])).toEqual({ status: 'erro', etapa: null, mensagem: MSG_PROPAGOU_NORMAL(24.45) });
+  });
+
+  it('Reverter: catálogo arrastado para o preço do normal → mudou com aviso de sincronização, sem PUT', async () => {
+    const itens = [linhaPar({ preco: 24.45, preco_anterior: 43.9, par_normal_preco: 28.5, passos: [base(43.9, 24.45)], avaliacoes: [precoBase(24.45)] })];
+    const deps = montar(itens, { N: vivoN(28.5), C: vivoC(28.5) });
+    await executarReajuste({ ...OP, origem_id: 'o1' }, deps, OPTS);
+    expect(deps.ml.putPreco).not.toHaveBeenCalled();
+    expect(resumo(itens[0])).toEqual({ status: 'mudou', etapa: null, mensagem: MSG_PAR_SINCRONIZADO(28.5) });
+  });
+
+  it('retomada da linha-par com o normal arrastado → erro visível, nunca aplicado calado', async () => {
+    const itens = [linhaPar({ preco: 24.45, preco_anterior: 43.9, par_normal_preco: 28.5, etapa: 'escrita_pedida', status: 'conferindo', proxima_conferencia: PASSADO,
+      passos: [base(43.9, 24.45, 'escrita_pedida')], avaliacoes: [precoBase(24.45)] })];
+    const deps = montar(itens, { N: vivoN(24.45), C: vivoC(24.45) });
+    await executarReajuste({ ...OP, origem_id: 'o1' }, deps, OPTS);
+    expect(deps.ml.putPreco).not.toHaveBeenCalled();
+    expect(resumo(itens[0])).toEqual({ status: 'erro', etapa: null, mensagem: MSG_PROPAGOU_NORMAL(24.45) });
+  });
+
+  it('normal: catálogo fora dos preços esperados (editado por fora) → não escreve', async () => {
+    const itens = [normal()];
+    const deps = montar(itens, { N: vivoN(28.5), C: vivoC(60) });
+    await executarReajuste(OP, deps, OPTS);
+    expect(deps.ml.putPreco).not.toHaveBeenCalled();
+    expect(resumo(itens[0])).toEqual({ status: 'mudou', etapa: null, mensagem: MSG_PAR_CATALOGO_MUDOU });
+  });
+
+  it('linha-par: normal editado durante a avaliação financeira → não escreve', async () => {
+    const itens = [linhaPar()];
+    const vivo = { N: vivoN(43.9), C: vivoC(24.45) };
+    const deps = montar(itens, vivo);
+    deps.avaliarFresco.mockImplementation(async () => { vivo.N.preco = 50; return AVAL; });
+    await executarReajuste(OP, deps, OPTS);
+    expect(deps.ml.putPreco).not.toHaveBeenCalled();
+    expect(resumo(itens[0])).toEqual({ status: 'mudou', etapa: null, mensagem: MSG_PAR_NORMAL_MUDOU });
+  });
+
+  it('conclusão da linha-par sem conseguir ler o normal → segue em conferência, não aplicado', async () => {
+    const itens = [linhaPar()];
+    const vivo = { N: vivoN(43.9), C: vivoC(43.9) };
+    const deps = montar(itens, vivo);
+    const ler = deps.ml.lerVivo.getMockImplementation()!;
+    let leiturasN = 0;
+    deps.ml.lerVivo.mockImplementation(async (id: string) => {
+      if (id === 'N' && ++leiturasN > 0) throw new Error('503');
+      return ler(id);
+    });
+    await executarReajuste(OP, deps, OPTS);
+    expect(itens[0].status).toBe('conferindo');
+    expect(itens[0].etapa).toBe('ml_confirmado');
+  });
+
+  it('normal com irmão sem preço confiável → não escreve (fecha)', async () => {
+    const itens = [normal({ par_irmao_precos: [] })];
+    const deps = montar(itens, { N: vivoN(28.5), C: vivoC(24.45) });
+    await executarReajuste(OP, deps, OPTS);
+    expect(deps.ml.putPreco).not.toHaveBeenCalled();
+    expect(resumo(itens[0])).toEqual({ status: 'mudou', etapa: null, mensagem: MSG_PAR_CATALOGO_MUDOU });
   });
 });

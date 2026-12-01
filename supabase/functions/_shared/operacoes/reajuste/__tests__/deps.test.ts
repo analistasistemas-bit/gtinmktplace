@@ -111,12 +111,23 @@ describe('depsLacoReajuste', () => {
     expect(f.rpcs).toEqual([['reajuste_item_gravar', { p_org: 'org', p_operacao: 'op', p_ml_item: 'A', p_token: 'tk', p_campos: campos }]]);
   });
 
+  it('itensPendentes e itensAConferir: normais antes das linhas-par (par_de nulo primeiro), depois ml_item_id', async () => {
+    const f = fakeAdmin();
+    const d = depsLacoReajuste(f.admin, OP, 'k');
+    await d.itensPendentes('op', 20);
+    await d.itensAConferir('op');
+    for (const c of f.chamadas) {
+      expect(op(c, 'order')).toEqual([['par_de', { ascending: true, nullsFirst: true }], ['ml_item_id']]);
+    }
+  });
+
   it('encerrarSemEtapa: sem etapa → erro; com etapa → conferindo agendado (inclui conferindo vencido)', async () => {
     const f = fakeAdmin();
     await depsLacoReajuste(f.admin, OP, 'k').encerrarSemEtapa('op', 'reconecte');
     const [semEtapa, comEtapa] = f.chamadas;
     expect(op(semEtapa, 'update')[0][0]).toMatchObject({ status: 'erro', mensagem: 'reconecte' });
-    expect(op(semEtapa, 'in')).toEqual([['status', ['pendente', 'enviando']]]);
+    // `conferindo` sem etapa = linha-par esperando o normal (ADR-0196, emenda 2026-11-30): sem acesso, encerra também.
+    expect(op(semEtapa, 'in')).toEqual([['status', ['pendente', 'enviando', 'conferindo']]]);
     expect(op(semEtapa, 'is')).toEqual([['etapa', null]]);
     const p = op(comEtapa, 'update')[0][0] as Record<string, unknown>;
     expect(p).toMatchObject({ status: 'conferindo', mensagem: 'reconecte' });
@@ -169,6 +180,39 @@ describe('depsReajuste', () => {
     expect(String(op(f.chamadas[0], 'select')[0][0])).toMatch(/\bpassos\b.*\bavaliacoes\b|\bavaliacoes\b.*\bpassos\b/);
   });
 
+  it('lerItem da linha-par: par_de, irmão = normal e preço do normal na mesma operação', async () => {
+    const f = fakeAdmin((c) => (op(c, 'eq').some(([k, v]) => k === 'ml_item_id' && v === 'N')
+      ? { preco: '43.9' } : { preco: 43.9, preco_anterior: 24.45, par_de: 'N' }));
+    const i = await depsReajuste(f.admin, cxT, opRow, 'k').lerItem('op', 'C');
+    expect(i).toMatchObject({ par_de: 'N', par_irmao: 'N', par_normal_preco: 43.9 });
+    expect(op(f.chamadas[1], 'eq')).toEqual(expect.arrayContaining([['org_id', 'org'], ['operacao_id', 'op'], ['ml_item_id', 'N']]));
+  });
+
+  it('lerItem do normal: irmão = linha com par_de igual a ele (na operação e na origem do Reverter)', async () => {
+    // Reverter: a linha-par desta operação ficou fora (preço editado por fora, 50): vale a da origem aplicada.
+    const f = fakeAdmin((c) => (op(c, 'eq').some(([k]) => k === 'par_de') ? [
+      { ml_item_id: 'C', operacao_id: 'op', preco: '24.45', preco_anterior: '50', passos: null, status: 'bloqueado' },
+      { ml_item_id: 'C', operacao_id: 'o1', preco: '43.9', preco_anterior: '24.45', passos: [], status: 'aplicado' },
+    ] : { preco: 43.9, preco_anterior: 28.5, par_de: null }));
+    const i = await depsReajuste(f.admin, cxT, { ...opRow, origem_id: 'o1' }, 'k').lerItem('op', 'N');
+    expect(i).toMatchObject({ par_de: null, par_irmao: 'C', par_normal_preco: null, par_irmao_precos: [43.9, 24.45] });
+    expect(op(f.chamadas[1], 'in')).toEqual([['operacao_id', ['op', 'o1']]]);
+    expect(op(f.chamadas[1], 'eq')).toEqual(expect.arrayContaining([['org_id', 'org'], ['par_de', 'N']]));
+  });
+
+  it('Reverter: catálogo que já estava no preço na ida (ja_estava na origem) é confiável', async () => {
+    const f = fakeAdmin((c) => (op(c, 'eq').some(([k]) => k === 'par_de')
+      ? [{ ml_item_id: 'C', operacao_id: 'o1', preco: '43.9', preco_anterior: '43.9', passos: null, status: 'ja_estava' }]
+      : { preco: 28.5, preco_anterior: 43.9, par_de: null }));
+    const i = await depsReajuste(f.admin, cxT, { ...opRow, origem_id: 'o1' }, 'k').lerItem('op', 'N');
+    expect(i).toMatchObject({ par_irmao: 'C', par_irmao_precos: [43.9, 43.9] });
+  });
+
+  it('lerItem do normal sem par → irmão null', async () => {
+    const f = fakeAdmin((c) => (op(c, 'eq').some(([k]) => k === 'par_de') ? [] : { preco: 43.9, preco_anterior: 28.5 }));
+    expect(await depsReajuste(f.admin, cxT, opRow, 'k').lerItem('op', 'N')).toMatchObject({ par_de: null, par_irmao: null });
+  });
+
   it('lerItem sem passos → listas vazias', async () => {
     const f = fakeAdmin(() => ({ preco: 110, preco_anterior: 100 }));
     expect(await depsReajuste(f.admin, cxT, opRow, 'k').lerItem('op', 'A')).toMatchObject({ passos: [], avaliacoes: [] });
@@ -185,8 +229,9 @@ describe('depsPreview', () => {
     const f = fakeAdmin((c) => (c.tabela === 'operacoes_massa' ? { id: 'o' }
       : [{ ml_item_id: 'A', preco: 110, preco_anterior: 100, passos }, { ml_item_id: 'B', preco: 110, preco_anterior: 100, passos: null }]));
     const o = await depsPreview(f.admin, cxT, { reverter: true }).origem('o');
-    expect(o?.get('A')?.passos).toEqual(passos);
-    expect(o?.get('B')?.passos).toEqual([]);
+    const m = o as Map<string, { passos: unknown }>;
+    expect(m.get('A')?.passos).toEqual(passos);
+    expect(m.get('B')?.passos).toEqual([]);
   });
 
   it('pedido do usuário com MLB sem produto → ForaDaOrg (400)', async () => {
@@ -200,7 +245,7 @@ describe('depsPreview', () => {
       ['MLB1', { codigo_pai: 'P1', preco_anterior: 100, preco: 110, restaurar: restaurar('v1'), passos: [] }],
       ['MLB2', { codigo_pai: 'P2', preco_anterior: 100, preco: 110, restaurar: restaurar('v2'), passos: [] }],
     ]);
-    const vivo = { preco: 110, variacoes: null, status: 'active', sub_status: [], catalog_listing: false, tem_relacoes: false };
+    const vivo = { preco: 110, variacoes: null, status: 'active', sub_status: [], catalog_listing: false, relacoes: [] };
     const r = await montarPreview({ familias: [], ml_item_ids: [], ajuste: null, origem_id: 'o' }, {
       expandir: depsPreview(semProduto().admin, cxT, { reverter: true }).expandir,
       origem: async () => origem,
@@ -246,7 +291,7 @@ describe('depsPreview', () => {
   it('caminho normal: canônica NULL e lote antigo com config recalcula as faixas, sem tocar em familias', async () => {
     const cinco = [{ min_unidades: 2, desconto_pct: 5 }];
     const f = fakeAdmin((c) => (c.tabela === 'variacoes' ? [{ atacado: null, familias: { codigo_pai: 'P' } }] : [{ codigo_pai: 'P', atacado: null }, { codigo_pai: 'P', atacado: cinco }]));
-    const vivo = { preco: 100, variacoes: null, status: 'active', sub_status: [], catalog_listing: false, tem_relacoes: false };
+    const vivo = { preco: 100, variacoes: null, status: 'active', sub_status: [], catalog_listing: false, relacoes: [] };
     const r = await montarPreview({ familias: [], ml_item_ids: ['MLB1'], ajuste: { tipo: 'pct', sentido: '+', valor: 10 } }, {
       expandir: async () => [{ ml_item_id: 'MLB1', codigo_pai: 'P', variacao_ids: [], variacoes_ml_esperadas: null, sku: null, titulo: null, ehKit: false, familiaPublicando: false, migracaoPxv: false }],
       origem: async () => null, origemAtacado: async () => [], familiasAtacado: async () => new Map(), atacadoDoProduto: async () => new Map(),
@@ -314,12 +359,25 @@ describe('depsPreview', () => {
     expect(f.rpcs[0]).toEqual(['reajuste_variacoes_do_mlb', { p_org: 'org', p_codigo_pai: 'P', p_ml_item: 'MLB1', p_ml_variation_ids: ['2'] }]);
   });
 
+  it('origem em execução → em_andamento; linha-par traz par_de', async () => {
+    const exec = fakeAdmin((c) => (c.tabela === 'operacoes_massa' ? { id: 'o', status: 'executando' } : op(c, 'not').length ? [{ ml_item_id: 'C' }] : []));
+    expect(await depsPreview(exec.admin, cxT, { reverter: true }).origem('o')).toBe('em_andamento');
+    // Sem par na origem: o Reverter de quem já foi aplicado segue liberado com a operação em execução.
+    const semPar = fakeAdmin((c) => (c.tabela === 'operacoes_massa' ? { id: 'o', status: 'executando' } : []));
+    expect(await depsPreview(semPar.admin, cxT, { reverter: true }).origem('o')).toBeInstanceOf(Map);
+    const f = fakeAdmin((c) => (c.tabela === 'operacoes_massa' ? { id: 'o', status: 'concluida' }
+      : [{ ml_item_id: 'C', codigo_pai: 'P1', preco: 43.9, preco_anterior: 24.45, estado_anterior: [], par_de: 'N' }]));
+    const o = await depsPreview(f.admin, cxT, { reverter: true }).origem('o');
+    expect((o as Map<string, { par_de: string | null }>).get('C')?.par_de).toBe('N');
+  });
+
   it('origem devolve codigo_pai e restaurar dos itens aplicados', async () => {
     const restaurar = [{ variacao_id: 'v1', esperado: { preco_publicacao: 100, preco_editado_pelo_operador: false }, novo: { preco_publicacao: 110, preco_editado_pelo_operador: true } }];
     const f = fakeAdmin((c) => (c.tabela === 'operacoes_massa' ? { id: 'o' }
       : [{ ml_item_id: 'MLB1', codigo_pai: 'P1', preco: '110', preco_anterior: '100', estado_anterior: restaurar }]));
     const o = await depsPreview(f.admin, { orgId: 'org', mlUserId: 'u', token: 't' }, { reverter: false }).origem('o');
-    expect(o?.get('MLB1')).toEqual({ codigo_pai: 'P1', preco_anterior: 100, preco: 110, passos: [], restaurar });
+    expect(o).not.toBe('em_andamento');
+    expect((o as Map<string, unknown>).get('MLB1')).toEqual({ codigo_pai: 'P1', preco_anterior: 100, preco: 110, passos: [], restaurar, par_de: null });
     expect(op(f.chamadas[1], 'eq')).toEqual(expect.arrayContaining([['org_id', 'org'], ['status', 'aplicado']]));
   });
 });

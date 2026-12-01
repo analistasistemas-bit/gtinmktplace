@@ -23,7 +23,7 @@ import type { Avaliacao, CorAvaliada, EstadoVariacao, OfertaVigente } from './ti
 const ITENS = 'operacoes_massa_itens';
 const COLS_LACO = 'ml_item_id, preco, status, conferencias, semaforo, confirmado_risco, proxima_conferencia, saida_pedida_em';
 // Literal único: o parser de tipos do select do supabase-js não lê concatenação.
-const COLS_ITEM = 'ml_item_id, status, preco, preco_anterior, etapa, conferencias, avaliacoes, passos, estado_anterior, variacoes_ml, confirmado_risco, confirmado_sem_dado, codigo_pai, variacao_ids';
+const COLS_ITEM = 'ml_item_id, status, preco, preco_anterior, etapa, conferencias, avaliacoes, passos, estado_anterior, variacoes_ml, confirmado_risco, confirmado_sem_dado, codigo_pai, variacao_ids, par_de';
 const ENVIANDO_PARADO_MS = 2 * 60_000; // mesmo limite da RPC reajuste_reivindicar
 const BACKOFF_MIN = [5, 10, 20, 40, 60];
 /** Conta sem acesso: itens com etapa voltam a ser conferidos neste intervalo (retomam sozinhos após reconectar). */
@@ -85,7 +85,7 @@ export function depsLacoReajuste(admin: SupabaseClient, op: { id: string; org_id
       const { data, error } = await itens().select(COLS_LACO).eq('org_id', op.org_id).eq('operacao_id', op.id)
         .or(`status.eq.pendente,and(status.eq.conferindo,proxima_conferencia.lte.${new Date(agora).toISOString()}),` +
           `and(status.eq.enviando,atualizado_em.lt.${parado})`)
-        .order('ml_item_id').limit(limite);
+        .order('par_de', { ascending: true, nullsFirst: true }).order('ml_item_id').limit(limite);
       falhou('itensPendentes', error);
       return linhas(data);
     },
@@ -93,7 +93,7 @@ export function depsLacoReajuste(admin: SupabaseClient, op: { id: string; org_id
     // `conferindo` (não `saida_solicitada`): sem isto `finalizar` concluiria com preço possivelmente aplicado no ML.
     async itensAConferir() {
       const { data, error } = await itens().select(COLS_LACO).eq('org_id', op.org_id).eq('operacao_id', op.id)
-        .eq('status', 'conferindo').not('proxima_conferencia', 'is', null).order('ml_item_id');
+        .eq('status', 'conferindo').not('proxima_conferencia', 'is', null).order('par_de', { ascending: true, nullsFirst: true }).order('ml_item_id');
       falhou('itensAConferir', error);
       return linhas(data);
     },
@@ -107,7 +107,7 @@ export function depsLacoReajuste(admin: SupabaseClient, op: { id: string; org_id
 
     async encerrarSemEtapa(_operacaoId, mensagem) {
       const semEtapa = await itens().update({ status: 'erro', mensagem, proxima_conferencia: null, atualizado_em: agoraIso() })
-        .eq('org_id', op.org_id).eq('operacao_id', op.id).in('status', ['pendente', 'enviando']).is('etapa', null);
+        .eq('org_id', op.org_id).eq('operacao_id', op.id).in('status', ['pendente', 'enviando', 'conferindo']).is('etapa', null);
       falhou('encerrarSemEtapa', semEtapa.error);
       // Com etapa (escrita possível): conferindo com a reserva. Conferindo já vencido também é adiado — senão o
       // agendamento cairia em 1 s e giraria sem parar enquanto a conta estiver sem acesso.
@@ -423,19 +423,49 @@ export function depsPreview(admin: SupabaseClient, cx: Cx, opts: { reverter: boo
     avaliar: criarAvaliador(admin, cx),
 
     async origem(origemId) {
-      const { data: op, error } = await admin.from('operacoes_massa').select('id')
+      const { data: op, error } = await admin.from('operacoes_massa').select('id, status')
         .eq('org_id', orgId).eq('id', origemId).eq('acao', 'reajustar').maybeSingle();
       falhou('origem', error);
       if (!op) return null;
-      const r = await admin.from(ITENS).select('ml_item_id, codigo_pai, preco, preco_anterior, estado_anterior, passos')
+      // Par de catálogo: reverter com a origem em voo deixaria um lado do par para trás (ADR-0196, emenda 2026-11-30).
+      if (op.status === 'executando') {
+        const { data: pares, error: eP } = await admin.from(ITENS).select('ml_item_id')
+          .eq('org_id', orgId).eq('operacao_id', origemId).not('par_de', 'is', null).limit(1);
+        falhou('origem.pares', eP);
+        if (pares?.length) return 'em_andamento';
+      }
+      const r = await admin.from(ITENS).select('ml_item_id, codigo_pai, preco, preco_anterior, estado_anterior, passos, par_de')
         .eq('org_id', orgId).eq('operacao_id', origemId).eq('status', 'aplicado');
       falhou('itens da origem', r.error);
       return new Map((r.data ?? []).map((i): [string, Origem] => [String(i.ml_item_id), {
         codigo_pai: (i.codigo_pai as string | null) ?? '', preco_anterior: Number(i.preco_anterior), preco: Number(i.preco),
         restaurar: (i.estado_anterior ?? []) as Origem['restaurar'], passos: (i.passos ?? []) as Origem['passos'],
+        par_de: (i.par_de as string | null) ?? null,
       }]));
     },
   };
+}
+
+/** Par de catálogo (ADR-0196, emenda 2026-11-30). Linha-par: irmão = normal e o preço que esta operação deu a ele.
+ *  Normal: irmão = a linha-par desta operação ou, no Reverter, da origem (a trava de oferta olha os dois lados). */
+async function parDoItem(admin: SupabaseClient, orgId: string, op: OperacaoReajusteRow, ml: string, parDe: string | null) {
+  if (parDe) {
+    const { data, error } = await admin.from(ITENS).select('preco')
+      .eq('org_id', orgId).eq('operacao_id', op.id).eq('ml_item_id', parDe).maybeSingle();
+    falhou('lerItem.par_de', error);
+    return { par_de: parDe, par_irmao: parDe, par_normal_preco: data ? Number(data.preco) : null, par_irmao_precos: [] };
+  }
+  const { data, error } = await admin.from(ITENS).select('ml_item_id, operacao_id, preco, preco_anterior, passos, status')
+    .eq('org_id', orgId).in('operacao_id', op.origem_id ? [op.id, op.origem_id] : [op.id]).eq('par_de', ml);
+  falhou('lerItem.par_irmao', error);
+  type L = { ml_item_id: string; operacao_id: string; preco: unknown; preco_anterior: unknown; passos: unknown; status: string };
+  const linhas = (Array.isArray(data) ? data : []) as L[];
+  // Preços aceitos para o catálogo antes do PUT do normal só vêm de linha confiável: a desta operação com plano (ou já no
+  // preço), senão a da origem aplicada ou já no preço. Linha fora do lote guarda o preço lido, que pode ser uma edição feita por fora.
+  const confiavel = linhas.find((l) => l.operacao_id === op.id && (l.passos != null || l.status === 'ja_estava'))
+    ?? linhas.find((l) => l.operacao_id === op.origem_id && (l.status === 'aplicado' || l.status === 'ja_estava'));
+  const precos = confiavel ? [confiavel.preco, confiavel.preco_anterior].filter((x) => x != null).map(Number) : [];
+  return { par_de: null, par_irmao: confiavel?.ml_item_id ?? linhas[0]?.ml_item_id ?? null, par_normal_preco: null, par_irmao_precos: precos };
 }
 
 export function depsReajuste(admin: SupabaseClient, cx: Cx, op: OperacaoReajusteRow, chave: string): DepsReajuste {
@@ -458,7 +488,7 @@ export function depsReajuste(admin: SupabaseClient, cx: Cx, op: OperacaoReajuste
         passos: (r.passos ?? []) as ItemReajuste['passos'], avaliacoes: (r.avaliacoes ?? []) as ItemReajuste['avaliacoes'],
         variacoes_ml: (r.variacoes_ml as string[] | null) ?? null, variacao_ids: (r.variacao_ids as string[] | null) ?? [],
         codigo_pai: (r.codigo_pai as string | null) ?? '', confirmado_risco: r.confirmado_risco === true,
-        confirmado_sem_dado: r.confirmado_sem_dado === true,
+        confirmado_sem_dado: r.confirmado_sem_dado === true, ...await parDoItem(admin, orgId, op, mlItemId, (r.par_de as string | null) ?? null),
       };
     },
 

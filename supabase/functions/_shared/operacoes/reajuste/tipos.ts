@@ -36,5 +36,7 @@ export type Passo = (
 ) & { tentativas?: number; recusas_volta?: number };
 export interface VivoItem {
   preco: number | null; variacoes: { id: string; preco: number }[] | null; status: string;
-  sub_status: string[]; catalog_listing: boolean; tem_relacoes: boolean;
+  sub_status: string[]; catalog_listing: boolean;
+  /** `item_relations` do ML (par de catálogo). `variation_id` null = relação do item inteiro. */
+  relacoes: { id: string; variation_id: string | null }[];
 }
