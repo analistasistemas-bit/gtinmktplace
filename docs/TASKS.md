@@ -1,5 +1,11 @@
 # PubliAI — Tasks
 
+## Promoções: GET do ML retenta erro transitório — 2026-12-01
+
+- [x] Relâmpago LGH-MLB1000: 409 "internal capacity constraints" na visão por item deixava 57 convites sem preço máximo ("O ML não informou a faixa", "Sem líquido" no modal de adesão). `criarGetJson` (`_shared/promocoes/ml.ts`) agora tenta até 3x em 409/429/5xx (1 s, 2 s); 400/401/403 seguem sem retentar.
+- [x] Teste do 409 (RED → GREEN), `pnpm preflight` e CI verdes; revisão Grok 4.7 medium sem bug.
+- [x] No ar 01/12 12:43 BRT (main `0feec17a`): `sincronizar-promocoes` v55, `operacoes-massa` v64, `ads-campanhas` v36, `agentes` v18, `process-familia` v241, `publicar-familias` v75, `reconciliar-convergencia-up` v111. Aceite real: re-sync trouxe a faixa de volta.
+
 ## Popover dos kits vinculado e com variação em Publicados — 2026-12-01
 
 - [x] Mesmo popover do Kit Virtual nas badges "Tem kit vinculado" e "Tem kit com variação" (kits da base por tamanho/peças, com estado: aguardando, processando, falhou) e, no kit, "Kit ×N" e "Kit com variação" levam ao produto-base. Ações "ML" e "Ver na lista". Só frontend.
