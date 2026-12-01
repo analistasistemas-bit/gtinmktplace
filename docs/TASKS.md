@@ -1,5 +1,12 @@
 # PubliAI — Tasks
 
+## Kit Virtual: busca de componentes mais rápida + filtro ao digitar — 2026-12-01
+
+- [x] Edge `buscar-componentes-kit-virtual`: cadeia local em paralelo à paginação do ML; multiget em 4 lotes simultâneos; bloco com falha repetido em série; retry no 429 do search.
+- [x] Front: catálogo carregado uma vez (cache 2 min) e filtro local por título/código ao digitar; sai o botão Buscar.
+- [x] Revisão Grok 4.7 medium (1 achado de 429 corrigido). No ar 01/12 00:04 BRT (main `09774e71`): edge v24, front Vercel ok.
+- [ ] Aceite real na Hairfly: tempo de abertura do "Criar Kit Virtual" e filtro ao digitar.
+
 ## API de agentes v2, passo 3 (Ads, Emenda 8 do ADR-0210) — 2026-11-30
 
 - [x] Implementado no branch `worktree-agentes-v2-passo3`: permissão `ads`, `publiai_ads_periodo`, `publiai_ads_anuncio`, `publiai_ads_abaixo_do_minimo`, tela, guias e `INSTRUCOES`.
