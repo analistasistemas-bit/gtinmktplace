@@ -224,7 +224,7 @@ referência para auditar e recriar. Mantê-la atualizada ao mexer em qualquer cr
 | `varrer-anuncios-orfaos` (2026-11-16) | `0 11 * * *` | *(sem body)* | 3 — scheduleId: `scd_5qDkzzyJFMmwxhAunNEdf4Em8MUx` |
 | `reconciliar-estoque` | `30 12 * * *` | `{}` | 3 |
 | `fechar-mes-plataforma` (ADR-0193 D-10/D-11) | `0 9 1 * *` | `{}` | 3 — `scd_6DQnEroeusFMAa8hdA5215nfZgZk` (criado 2026-11-03; dry_run de 2026-10 validado em prod) |
-| `materializar-metricas` | `0 6 * * *` | *(sem body)* | 3 |[^materializar-metricas-sem-schedule]
+| `materializar-metricas` | `15 7 * * *` | *(sem body)* | 3 — `scd_6SBjB6m9pTTS9LepwFWhof76U4Wg` (recriado 2026-12-01; depois do `backfill-faturamento` das 06:30) |[^materializar-metricas-sem-schedule]
 | `pulse-coletar` (tier completo) | `0 9 * * *` | `{"tier":"completo"}` | 2 |
 | `pulse-coletar` (tier quente) | `0 */6 * * *` | `{"tier":"quente"}` | 2 |
 | `sincronizar-promocoes` | `10 9 * * *` | `{}` | 1 |
@@ -272,6 +272,9 @@ apagado) no QStash, mesmo estando documentado. Não é bloqueador (o read-throug
 já cobre a materialização sob demanda, ver a descrição da função acima), mas o pré-aquecimento
 diário não está rodando. Confirmar com `GET /v2/schedules` e recriar se de fato ausente — fora do
 escopo do ADR-0173, registrado aqui só para não se perder.
+**Resolvido em 2026-12-01:** o schedule não existia mesmo; sem ele a Central recalculava 12 meses
+ao abrir uma organização (lentidão de 8–10 s). Recriado às 07:15 UTC (04:15 BRT), após o
+`backfill-faturamento` (06:30 UTC), que mexe em `atualizado_em` e invalidaria o cache recém-gravado.
 
 ## Fan-out por org (ADR-0173): protocolo, ativação e rollback
 

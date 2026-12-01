@@ -652,8 +652,10 @@ Em produção desde 2026-11-07 (main `47fe66f5`; `operacoes-massa` v42, `publish
 - [x] Fatia 4: aba Resultados premium (mesmo contrato do PDF; KPIs estilo ML, diário vs mês anterior, 12 meses, cascata, top 5 famílias, Ads).
 - [x] Fatia 5: redesenho visual de Pulse, Extensão, Cobrança, Auditoria, Configurações, cabeçalho e carteira (variação do hero no universo total; estado do fechamento por org; seletor de mês por extenso compartilhado).
 - [x] Tudo na main (última `ae4072cf`), em produção.
-- [ ] Diego: preencher "Dados de recebimento" e assinar "Aviso no Telegram".
-- [ ] Diego: decidir fechar setembro e outubro — nenhuma org tem mês fechado; o automático reporta "mês anterior aberto" até lá.
+- [x] Ajustes da 1ª validação real (2026-12-01, Hairfly 2026-10 fechada em R$ 191,34): schedule `materializar-metricas` recriado (`scd_6SBjB6m9pTTS9LepwFWhof76U4Wg`, `15 7 * * *` — não existia desde set/2026, a org recalculava 12 meses ao abrir: 8–10 s); detalhe da org sem métricas e relatório só na aba Resultados; canceladas do mês visíveis na prévia; "Gerar relatório mensal" por demonstrativo fechado; confirmação sem hash e com mês por extenso; PDF com faixa de marca (logos PubliAI e Daludi) e paleta do design system.
+- [x] Diego: "Dados de recebimento" preenchidos (2026-12-01).
+- [ ] Diego: assinar "Aviso no Telegram".
+- [ ] Diego: decidir fechar setembro e outubro das demais orgs — o automático reporta "mês anterior aberto" até lá.
 - [ ] Itens "precisa aprovação" de `docs/superpowers/specs/2026-11-03-central-abas-diagnostico-codex.md` não implementados.
 
 ## Central de Promoções: anúncio reenviado em vários lotes caía em "Sem custo" (emenda ADR-0170) — 2026-11-03
