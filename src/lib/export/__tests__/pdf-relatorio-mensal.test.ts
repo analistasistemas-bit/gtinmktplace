@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { writeFileSync } from 'node:fs';
-import { gerarRelatorioMensalPdf, mesPorExtenso } from '../pdf-relatorio-mensal';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { fatiar, fraseResumo, gerarRelatorioMensalPdf, mesPorExtenso, passoRedondo } from '../pdf-relatorio-mensal';
 import { pixPayload, pixQrDataUrl } from '@/lib/pix';
 import { kpisFixture, perfilFixture, relatorioFixture, snapshotFixture } from './relatorio-mensal-fixture';
 
@@ -15,7 +15,10 @@ function montar(
     : null;
   return { report, statementSnapshot: snap, paymentProfile: perfil, qrDataUrl: null as string | null, pixPayload: payload };
 }
-const pdfDe = (args: ReturnType<typeof montar>) => gerarRelatorioMensalPdf(args).output();
+// Sem o escape de parênteses do PDF, para buscar o texto como aparece.
+const pdfDe = (args: ReturnType<typeof montar>) => gerarRelatorioMensalPdf(args).output().replace(/\\([()])/g, '$1');
+const png = (arq: string) => `data:image/png;base64,${readFileSync(`src/assets/relatorio/${arq}`).toString('base64')}`;
+const imagens = (pdf: string) => pdf.split('/Subtype /Image').length - 1;
 
 describe('mesPorExtenso', () => {
   it('escreve a competência', () => expect(mesPorExtenso('2026-10')).toBe('Outubro de 2026'));
@@ -27,7 +30,7 @@ describe('gerarRelatorioMensalPdf', () => {
     expect(doc.getNumberOfPages()).toBe(3);
     expect(doc.internal.pageSize.getWidth()).toBeLessThan(doc.internal.pageSize.getHeight());
     const pdf = doc.output();
-    for (const t of ['Outubro de 2026', 'EVOLUÇÃO DOS ÚLTIMOS MESES', 'PRINCIPAIS PRODUTOS DO MÊS', 'Top 5 = 65% do faturamento', 'Camiseta', 'Jaqueta', 'TOTAL A DEPOSITAR', 'LUCRO APÓS ADS']) expect(pdf).toContain(t);
+    for (const t of ['Outubro de 2026', 'EVOLUÇÃO DOS ÚLTIMOS MESES', 'PRINCIPAIS PRODUTOS DO MÊS', 'Top 5 = 65% das vendas', 'Camiseta', 'Jaqueta', 'TOTAL A DEPOSITAR', 'O que sobrou', 'Vendas do mês', 'Valor médio do pedido']) expect(pdf).toContain(t);
     expect(pdf).toContain('Página 3/3');
   });
 
@@ -54,7 +57,7 @@ describe('gerarRelatorioMensalPdf', () => {
   it('itens fora do lucro usam o valor do contrato (excluded_gross_cents), não uma subtração no front', () => {
     const report = relatorioFixture();
     report.summary.current = kpisFixture({ profit_partial: true, excluded_items: 2, excluded_gross_cents: 123_45 });
-    expect(pdfDe(montar({}, undefined, undefined, report))).toContain('R$ 123,45 de faturamento fora do lucro');
+    expect(pdfDe(montar({}, undefined, undefined, report))).toContain('R$ 123,45 de vendas fora da sobra');
   });
 
   it('mostra o selo de atribuição em aberto e some quando final', () => {
@@ -62,10 +65,10 @@ describe('gerarRelatorioMensalPdf', () => {
     expect(pdfDe(montar({ atribuicaoAberta: false }))).not.toContain('Atribuição do ML em fechamento');
   });
 
-  it('Ads indisponível: lucro antes de Ads rotulado e motivo', () => {
+  it('Ads indisponível: sobra antes dos anúncios rotulada e motivo', () => {
     const pdf = pdfDe(montar({ adsIndisponivel: true }));
-    expect(pdf).toContain('LUCRO ANTES DE ADS');
-    expect(pdf).toContain('Após Ads indisponível: dados de Ads indisponíveis');
+    expect(pdf).toContain('Sobra antes dos anúncios');
+    expect(pdf).toContain('Sem a conta dos anúncios: dados de Ads indisponíveis');
     expect(pdf).toContain('Dados de Ads indisponíveis neste momento');
   });
 
@@ -82,11 +85,35 @@ describe('gerarRelatorioMensalPdf', () => {
     expect(pdf).not.toContain('PIX COPIA E COLA');
   });
 
-  it('exibe a diferença de reconciliação só quando existe', () => {
-    expect(pdfDe(montar())).toContain('Diferença para o faturamento da loja das páginas anteriores: R$ 610,00');
-    const report = relatorioFixture();
-    report.summary.current = kpisFixture({ gross_cents: 18_513_390 });
-    expect(pdfDe(montar({}, undefined, undefined, report))).not.toContain('Diferença para o faturamento');
+  it('ponte da P3: parte das vendas da P1, linhas de cupom/ajuste e total impresso = snapshot', () => {
+    const pdf = pdfDe(montar());
+    for (const t of ['Vendas do mês (página 1)', 'R$ 184.523,90', '+ Cupons de desconto da loja', '+ R$ 610,00', '= Faturamento bruto considerado', 'R$ 185.133,90',
+      'Devoluções', '= Base de cálculo', 'R$ 181.010,90', '× Percentual do contrato', '= Remuneração sobre as vendas', 'R$ 9.050,54', '= Total a depositar', 'R$ 9.018,54']) expect(pdf).toContain(t);
+    expect(pdf).not.toContain('Ajustes posteriores');
+    expect(pdf).not.toContain('Diferença para o faturamento');
+    // Ajuste = o que sobra além do cupom (snapshot 185.133,90 − vendas 184.523,90 − cupom 500,00).
+    const ajuste = pdfDe(montar({}, snapshotFixture({ seller_coupon_cents: 50_000 })));
+    expect(ajuste).toContain('± Ajustes posteriores ao fechamento');
+    expect(ajuste).toContain('+ R$ 110,00');
+    // Snapshot antigo sem cupom: linha única com a diferença.
+    const antigo = pdfDe(montar({}, snapshotFixture({ seller_coupon_cents: undefined })));
+    expect(antigo).toContain('Diferença para as vendas do mês (cupons e ajustes)');
+    expect(antigo).not.toContain('Cupons de desconto');
+    // O total vem do snapshot, mesmo que não feche com as linhas.
+    expect(pdfDe(montar({}, snapshotFixture({ total_cents: 123_456 })))).toContain('R$ 1.234,56');
+  });
+
+  it('P3: total no topo com percentual e rótulos leigos das linhas', () => {
+    const pdf = pdfDe(montar());
+    for (const t of ['Referente a 5% das vendas de outubro de 2026', 'Análises de mercado (Sonar): 14 × R$ 12,00', 'Créditos de meses anteriores', 'Chave Pix (CNPJ)']) expect(pdf).toContain(t);
+    expect(pdf).not.toContain('Faixa 1');
+    expect(pdf).not.toContain('competências anteriores');
+  });
+
+  it('Ads em 3 cartões leigos + linha de detalhe', () => {
+    const pdf = pdfDe(montar());
+    for (const t of ['Investido em anúncios', 'Vendas que vieram dos anúncios', 'Retorno: cada R$ 1 investido trouxe', 'R$ 7,20', 'Detalhe para análise: ACOS 13,9%']) expect(pdf).toContain(t);
+    for (const t of ['RECEITA ATRIBUÍDA', 'IMPRESSÕES', 'CLASSE']) expect(pdf).not.toContain(t);
   });
 
   it('vencimento usa due_day do snapshot, padrão 5', () => {
@@ -102,15 +129,26 @@ describe('gerarRelatorioMensalPdf', () => {
   it('opcional (RELATORIO_PDF_DIR): grava PDFs para revisão visual', async () => {
     const dir = process.env.RELATORIO_PDF_DIR;
     if (!dir) return;
+    const logos = { daludi: png('logo-daludi.png'), publiai: png('logo-publiai-icone.png') };
+    const comLogo = montar();
     const cenarios: Array<[string, ReturnType<typeof montar>]> = [
       ['a-completo-12m', montar()],
       ['b-1mes-ads-indisponivel', montar({ meses: 1, semAnterior: true, adsIndisponivel: true })],
       ['c-total-zero', montar({}, snapshotFixture({ total_cents: -20_000 }))],
       ['d-parcial', (() => { const r = relatorioFixture({ meses: 3 }); r.summary.current = kpisFixture({ profit_partial: true, excluded_items: 41, covered_gross_cents: 15_100_000, profit_coverage: 0.82, profit_after_ads_cents: null, margin_after_ads: null, markup_after_ads: null, unavailable_reason: 'lucro_parcial' }); r.ads!.coverage = 'partial'; r.ads!.days_covered = 20; return montar({}, undefined, undefined, r); })()],
+      ['e-com-logo-cliente', comLogo],
+      // Pior caso da frase-resumo: vendas na casa do milhão, fevereiro, prejuízo antes dos anúncios e parcial.
+      ['f-frase-longa', (() => {
+        const r = relatorioFixture({ meses: 12 });
+        r.month = '2026-02'; r.previous_month = '2026-01';
+        r.summary.current = kpisFixture({ gross_cents: 187_654_321, profit_cents: -12_345_678, profit_partial: true, profit_after_ads_cents: null, margin_after_ads: null, markup_after_ads: null, unavailable_reason: 'lucro_parcial' });
+        return montar({}, snapshotFixture({ month: '2026-02', total_cents: 12_345_678 }), undefined, r);
+      })()],
     ];
     for (const [nome, args] of cenarios) {
       if (args.pixPayload) args.qrDataUrl = await pixQrDataUrl(args.pixPayload);
-      writeFileSync(`${dir}/${nome}.pdf`, Buffer.from(gerarRelatorioMensalPdf(args).output('arraybuffer')));
+      const l = { ...logos, cliente: args === comLogo ? png('logo-daludi.png') : null };
+      writeFileSync(`${dir}/${nome}.pdf`, Buffer.from(gerarRelatorioMensalPdf({ ...args, logos: l }).output('arraybuffer')));
     }
   });
 });
@@ -128,5 +166,59 @@ describe('logos no cabeçalho', () => {
     const pdf = gerarRelatorioMensalPdf({ ...montar(), logos: { daludi: html, publiai: html } }).output();
     expect(pdf).toContain('DALUDI');
     expect(pdf).toContain('Innovit Consult');
+  });
+});
+
+describe('logo da loja', () => {
+  it('presente: entra no PDF; ausente ou inválido: mesmo layout, sem quebrar', () => {
+    const sem = pdfDe(montar());
+    const com = gerarRelatorioMensalPdf({ ...montar(), logos: { daludi: null, publiai: null, cliente: png('logo-publiai-icone.png') } }).output();
+    expect(imagens(com)).toBeGreaterThan(imagens(sem));
+    const invalido = gerarRelatorioMensalPdf({ ...montar(), logos: { daludi: null, publiai: null, cliente: `data:image/png;base64,${btoa('<html>404</html>')}` } }).output();
+    expect(imagens(invalido)).toBe(imagens(sem));
+    expect(invalido).toContain('Loja Exemplo Comércio');
+  });
+});
+
+describe('fraseResumo', () => {
+  const snap = snapshotFixture();
+  it('completa: vendas, variação, sobra após anúncios e valor a depositar', () => {
+    expect(fraseResumo(relatorioFixture(), snap)).toBe(
+      'Em outubro de 2026 a loja vendeu R$ 184.523,90 (alta de 14,6% sobre setembro) e sobraram R$ 51.040,00 depois de taxas, imposto, custo dos produtos e anúncios. Valor a depositar à Daludi: R$ 9.018,54 até 05/11/2026.');
+  });
+  it('sem mês anterior: omite a comparação', () => {
+    const f = fraseResumo(relatorioFixture({ semAnterior: true }), snap);
+    expect(f).not.toContain('sobre setembro');
+    expect(f).toContain('a loja vendeu R$ 184.523,90 e sobraram');
+  });
+  it('sem sobra após anúncios: usa a sobra antes dos anúncios (parcial); sem lucro: omite a sobra', () => {
+    const r = relatorioFixture();
+    r.summary.current = kpisFixture({ profit_after_ads_cents: null, profit_partial: true });
+    expect(fraseResumo(r, snap)).toContain('e sobraram R$ 61.240,00 antes dos anúncios (parcial).');
+    r.summary.current = kpisFixture({ profit_after_ads_cents: null, profit_cents: null });
+    const f = fraseResumo(r, snap);
+    expect(f).not.toContain('sobraram');
+    expect(f).toContain('sobre setembro). Valor a depositar');
+  });
+  it('total <= 0: sem valor a depositar', () => {
+    expect(fraseResumo(relatorioFixture(), snapshotFixture({ total_cents: 0 }))).toContain('Neste mês não há valor a depositar à Daludi.');
+  });
+});
+
+describe('fatiar (Pix copia e cola)', () => {
+  it('não perde caracteres, nem os espaços do nome/cidade', () => {
+    const payload = pixPayload({ chave: '11222333000181', valorCents: 901_854, nome: 'DALUDI EXEMPLO LTDA', cidade: 'SAO PAULO', txid: 'T1' });
+    const f = fatiar(payload, 48);
+    expect(f.join('')).toBe(payload);
+    expect(f.every((l) => l.length <= 48)).toBe(true);
+  });
+});
+
+describe('passoRedondo', () => {
+  it('escolhe 1/2/2,5/5 × 10^n', () => {
+    expect(passoRedondo(9_226_195)).toBe(10_000_000);
+    expect(passoRedondo(1_800_000)).toBe(2_000_000);
+    expect(passoRedondo(2_400)).toBe(2_500);
+    expect(passoRedondo(0)).toBe(1);
   });
 });

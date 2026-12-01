@@ -88,7 +88,7 @@ export async function montarRelatorioMensal(
   };
 
   const [org, termos, stmt, vendas, vendasPrev, ctx, devs, ads, sync, visitas] = await Promise.all([
-    lerUm<{ id: string; nome: string; slug: string }>(() => admin.from('organizations').select('id, nome, slug').eq('id', orgId).maybeSingle(), 'organização'),
+    lerUm<{ id: string; nome: string; slug: string; logo_claro_url: string | null }>(() => admin.from('organizations').select('id, nome, slug, logo_claro_url').eq('id', orgId).maybeSingle(), 'organização'),
     paginas(() => admin.from('platform_commercial_terms').select('id, modality, starts_on, version').eq('org_id', orgId)
       .order('starts_on', { ascending: false }).order('version', { ascending: false }), 'condições comerciais'),
     lerUm<{ id: string; snapshot: BillingStatement; closed_at: string; closed_by: string }>(() => admin.from('platform_billing_statements')
@@ -138,7 +138,7 @@ export async function montarRelatorioMensal(
   const modality = (stmt?.snapshot?.terms?.modality ?? termo?.modality ?? null) as 1 | 2 | null;
   const current = kpisDoPeriodo(atual.componentes, devs ? estornosNoPeriodo(devs, jM) : null, adsM);
   return {
-    org: { id: org.id, nome: org.nome, slug: org.slug, modality },
+    org: { id: org.id, nome: org.nome, slug: org.slug, modality, logo_claro_url: org.logo_claro_url ?? null },
     month, previous_month: prev, generated_at: agora.toISOString(),
     statement: stmt
       ? { status: 'closed', id: stmt.id, closed_at: stmt.closed_at, snapshot: { ...stmt.snapshot, id: stmt.id, closed_at: stmt.closed_at, closed_by: stmt.closed_by } }

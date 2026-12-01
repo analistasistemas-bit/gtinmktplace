@@ -40,7 +40,7 @@ function tabelas(): Record<string, Row[]> {
     platform_billing_statements: [{ id: `${org}-s`, org_id: org, month: '2026-10-01', closed_at: '2026-11-01T09:00:00Z', closed_by: ACTOR,
       snapshot: { gross_cents: 10_000 * k, terms: { modality: k === 1 ? 1 : 2 } } }],
     platform_commercial_terms: [{ id: `${org}-t`, org_id: org, modality: k === 1 ? 1 : 2, starts_on: '2026-01-01', version: 1 }],
-    organizations: [{ id: org, org_id: org, nome: `Org ${k}`, slug: `org-${k}` }],
+    organizations: [{ id: org, org_id: org, nome: `Org ${k}`, slug: `org-${k}`, logo_claro_url: k === 1 ? 'https://x.supabase.co/storage/v1/object/public/org-logos/a/claro-1.png' : null }],
   });
   const a = porOrg(A, 1), b = porOrg(B, 99);
   return Object.fromEntries(Object.keys(a).map((t) => [t, [...(a as Record<string, Row[]>)[t], ...(b as Record<string, Row[]>)[t]]]));
@@ -65,7 +65,7 @@ describe('montarRelatorioMensal (IO)', () => {
     const admin = adminCom(tabelas());
     const r = await montarRelatorioMensal(admin, A, '2026-10', AGORA);
 
-    expect(r.org).toEqual({ id: A, nome: 'Org 1', slug: 'org-1', modality: 1 });
+    expect(r.org).toEqual({ id: A, nome: 'Org 1', slug: 'org-1', modality: 1, logo_claro_url: 'https://x.supabase.co/storage/v1/object/public/org-logos/a/claro-1.png' });
     expect(r.statement).toMatchObject({ status: 'closed', id: `${A}-s` });
     expect(r.summary.current).toMatchObject({ gross_cents: 10_000, orders: 1, refunds_cents: 0, ads_cost_cents: 3_100,
       excluded_items: 0, unavailable_reason: null });

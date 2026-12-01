@@ -377,7 +377,8 @@ export type TrafficKpis = {
 };
 
 export type MonthlyReport = {
-  org: { id: string; nome: string; slug: string; modality: 1 | 2 | null };
+  /** `logo_claro_url`: logo da loja para fundo claro (Configurações → Identidade); null = sem logo. */
+  org: { id: string; nome: string; slug: string; modality: 1 | 2 | null; logo_claro_url?: string | null };
   month: Month;
   previous_month: Month;
   generated_at: string;
