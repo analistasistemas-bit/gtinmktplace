@@ -428,7 +428,12 @@ export function depsPreview(admin: SupabaseClient, cx: Cx, opts: { reverter: boo
       falhou('origem', error);
       if (!op) return null;
       // Par de catálogo: reverter com a origem em voo deixaria um lado do par para trás (ADR-0196, emenda 2026-11-30).
-      if (op.status === 'executando') return 'em_andamento';
+      if (op.status === 'executando') {
+        const { data: pares, error: eP } = await admin.from(ITENS).select('ml_item_id')
+          .eq('org_id', orgId).eq('operacao_id', origemId).not('par_de', 'is', null).limit(1);
+        falhou('origem.pares', eP);
+        if (pares?.length) return 'em_andamento';
+      }
       const r = await admin.from(ITENS).select('ml_item_id, codigo_pai, preco, preco_anterior, estado_anterior, passos, par_de')
         .eq('org_id', orgId).eq('operacao_id', origemId).eq('status', 'aplicado');
       falhou('itens da origem', r.error);

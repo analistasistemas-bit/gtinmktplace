@@ -158,7 +158,9 @@ async function processar(op: OperacaoReajusteRow, ml: string, token: string, dep
     // Confere o normal em toda conclusão, inclusive na retomada: o PUT do catálogo pode ter propagado.
     if (item.par_de) {
       const n = await lerPreco(item.par_de);
-      if (n !== null && item.par_normal_preco != null && centavos(n) !== centavos(item.par_normal_preco)) {
+      // Sem ler o normal não dá para afirmar que o par ficou certo: segue em conferência (etapa preservada).
+      if (n === null) return agendar();
+      if (item.par_normal_preco != null && centavos(n) !== centavos(item.par_normal_preco)) {
         erroPropagou = MSG_PROPAGOU_NORMAL(n);
       }
       return erroPropagou ? gravar({ status: 'erro', etapa: null, mensagem: erroPropagou })

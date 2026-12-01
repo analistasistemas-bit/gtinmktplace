@@ -827,10 +827,10 @@ describe('montarPreview — par de catálogo (ADR-0196, emenda 2026-11-30)', () 
     expect(r.itens.some((i) => i.par_de)).toBe(false);
   });
 
-  it('normal já no preço e catálogo não → normal sem_alteracao, linha-par elegível', async () => {
+  it('normal já no preço → sem linha-par (catálogo não muda sozinho; consultor Grok P4=A)', async () => {
     const r = await montarPreview(definir(43.9), deps({ alvos: [alvo(N)], vivos: { ...par(), [N]: vivo({ preco: 43.9, relacoes: [{ id: C, variation_id: null }] }) } }));
     if (!r.ok) throw new Error(r.erro);
-    expect(r.itens.map((i) => i.situacao)).toEqual(['sem_alteracao', 'elegivel']);
+    expect(r.itens.map((i) => i.situacao)).toEqual(['sem_alteracao']);
   });
 
   it('catálogo sem par no cadastro → item comum, sem linha-par', async () => {

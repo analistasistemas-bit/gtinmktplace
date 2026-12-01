@@ -353,7 +353,8 @@ async function acrescentarPares(
       const cat = n.par_catalogo;
       if (!cat) continue;
       const precoOp = selecionados.has(n.ml_item_id) && (!!p.ajuste || p.precos?.[n.ml_item_id] !== undefined);
-      if (!precoOp || (n.situacao !== 'elegivel' && n.situacao !== 'sem_alteracao')) continue;
+      // Normal já no preço: o catálogo não muda sozinho (o Reverter não teria o normal para conferir; consultor Grok, P4=A).
+      if (!precoOp || n.situacao !== 'elegivel') continue;
       if (porMl.has(cat)) {
         tirarDoLote(n, MSG_PAR_DUPLICADO);
         const outro = porId.get(cat);

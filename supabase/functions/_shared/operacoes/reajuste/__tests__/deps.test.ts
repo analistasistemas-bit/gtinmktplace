@@ -348,8 +348,11 @@ describe('depsPreview', () => {
   });
 
   it('origem em execução → em_andamento; linha-par traz par_de', async () => {
-    const exec = fakeAdmin((c) => (c.tabela === 'operacoes_massa' ? { id: 'o', status: 'executando' } : []));
+    const exec = fakeAdmin((c) => (c.tabela === 'operacoes_massa' ? { id: 'o', status: 'executando' } : op(c, 'not').length ? [{ ml_item_id: 'C' }] : []));
     expect(await depsPreview(exec.admin, cxT, { reverter: true }).origem('o')).toBe('em_andamento');
+    // Sem par na origem: o Reverter de quem já foi aplicado segue liberado com a operação em execução.
+    const semPar = fakeAdmin((c) => (c.tabela === 'operacoes_massa' ? { id: 'o', status: 'executando' } : []));
+    expect(await depsPreview(semPar.admin, cxT, { reverter: true }).origem('o')).toBeInstanceOf(Map);
     const f = fakeAdmin((c) => (c.tabela === 'operacoes_massa' ? { id: 'o', status: 'concluida' }
       : [{ ml_item_id: 'C', codigo_pai: 'P1', preco: 43.9, preco_anterior: 24.45, estado_anterior: [], par_de: 'N' }]));
     const o = await depsPreview(f.admin, cxT, { reverter: true }).origem('o');

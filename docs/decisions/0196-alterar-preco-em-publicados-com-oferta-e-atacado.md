@@ -230,5 +230,17 @@ produto pelo normal e `reajuste_confirmar` herda a inclusão do normal.
 
 **Continua fora:** Kit Virtual e Legacy com variações (resto da Fatia 4).
 
+**Decisões do consultor (Grok 4.7 xhigh, pelo Diego, 2026-12-01):**
+
+- **Reverter (P1 = A):** normal primeiro; catálogo arrastado pelo ML termina `mudou` ("O ML sincroniza o par"), sem escrita.
+- **Teste real (P2 = A):** só a ida para R$ 43,90; Reverter coberto por testes automatizados.
+- **Janela residual (P3 = A):** entre a última conferência do outro lado e o PUT há uma janela de milissegundos; o ML
+  não tem escrita condicional e o motor já tinha a mesma janela para todo anúncio. Risco aceito: depois do PUT o app
+  relê o outro lado e mostra aviso (normal) ou `erro` (linha-par) se mudou.
+- **Só o catálogo (P4 = A):** com o normal já no preço pedido, o catálogo não muda sozinho (o Reverter não teria o
+  normal para conferir); ele só muda junto com o normal.
+
+**Revisão:** plano — Codex `gpt-6.2-sol` high, 3 rodadas; código — Codex `gpt-6.2-sol` high, 3 rodadas.
+
 **A medir no teste real:** se o ML sincroniza o preço do par sozinho, e se o Reverter do normal arrasta o catálogo
 (nesse caso a linha-par termina `mudou`, sem escrita errada).
