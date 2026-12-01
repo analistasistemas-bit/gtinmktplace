@@ -234,7 +234,7 @@ export function montarPayloadKitVirtual(
   listingTypeId: string,
 ): PayloadKitVirtual {
   return {
-    family_name: input.titulo,
+    family_name: input.titulo.trim(),
     channels: ['marketplace'],
     thumbnail: { id: pictureId, secure_url: secureUrl },
     currency_id: 'BRL',

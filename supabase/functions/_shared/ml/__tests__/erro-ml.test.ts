@@ -8,6 +8,12 @@ describe('humanizarErroML', () => {
     expect(msg).not.toContain('60');
   });
 
+  it('título: pega o limite, não o tamanho do título ("has 121 ... Maximum is 120")', () => {
+    const msg = humanizarErroML(400, { cause: [{ type: 'error', code: 'item.title.length.invalid', message: 'Title has 121 characters. Maximum is 120 characters.' }] });
+    expect(msg).toContain('120');
+    expect(msg).not.toContain('121');
+  });
+
   it('título sem número na mensagem do ML → não inventa limite', () => {
     const msg = humanizarErroML(400, { cause: [{ type: 'error', code: 'item.title.length.invalid', message: 'Invalid title length' }] });
     expect(msg).toContain('título');

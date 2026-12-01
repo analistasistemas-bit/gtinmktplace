@@ -44,7 +44,7 @@ function humanizarCausa(c: Causa): string {
   const msg = c.message ?? '';
   if (code.includes('title') && code.includes('length')) {
     // O teto varia (60 na maioria das categorias, 120 no Kit Virtual): cita o número que o ML informou.
-    const limite = /(\d+)\s*characters/i.exec(msg)?.[1];
+    const limite = /(?:greater than|maximum is)\s+(\d+)/i.exec(msg)?.[1];
     return limite
       ? `O título passou de ${limite} caracteres (limite do Mercado Livre). Encurte o título na revisão.`
       : 'O título passou do limite de caracteres do Mercado Livre. Encurte o título na revisão.';

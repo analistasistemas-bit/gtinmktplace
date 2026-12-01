@@ -179,6 +179,12 @@ function deps(st: EstadoFake, over: Partial<CriarKitVirtualDeps> = {}): CriarKit
 // ── Payload ───────────────────────────────────────────────────────────────────────────────
 
 describe('montarPayloadKitVirtual', () => {
+  it('envia o título sem espaços nas pontas (o teto de 120 vale para o que chega ao ML)', () => {
+    const titulo = `Kit ${'a'.repeat(116)}`;
+    const p = montarPayloadKitVirtual(inputPadrao({ titulo: `  ${titulo} ` }), 'PIC-1', 'https://secure/PIC-1', 'gold_pro');
+    expect(p.family_name).toEqual(titulo);
+  });
+
   it('põe automatic_price em TODOS os componentes e NUNCA envia price (D-3)', () => {
     const p = montarPayloadKitVirtual(
       inputPadrao({ componentes: [comp('MLBU1'), comp('MLBU2', { quantidade: 3 }), comp('MLBU3')] }),

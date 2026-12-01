@@ -62,7 +62,7 @@ export function PreviewKitVirtual({
   avisoKitVinculado: boolean;
 }) {
   const [confirmando, setConfirmando] = useState(false);
-  const tituloExcedeu = titulo.length > TITULO_MAX_KIT_VIRTUAL;
+  const tituloExcedeu = titulo.trim().length > TITULO_MAX_KIT_VIRTUAL;
 
   function regerar() {
     if (textoEditado) setConfirmando(true);
@@ -102,7 +102,7 @@ export function PreviewKitVirtual({
             <label htmlFor="kv-titulo" className="text-sm font-medium text-foreground">
               Título
               <span className={cn('ml-1 font-normal tabular-nums', tituloExcedeu ? 'text-destructive' : 'text-muted-foreground')}>
-                ({titulo.length}/{TITULO_MAX_KIT_VIRTUAL})
+                ({titulo.trim().length}/{TITULO_MAX_KIT_VIRTUAL})
               </span>
             </label>
             <Input
