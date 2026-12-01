@@ -461,9 +461,9 @@ async function parDoItem(admin: SupabaseClient, orgId: string, op: OperacaoReaju
   type L = { ml_item_id: string; operacao_id: string; preco: unknown; preco_anterior: unknown; passos: unknown; status: string };
   const linhas = (Array.isArray(data) ? data : []) as L[];
   // Preços aceitos para o catálogo antes do PUT do normal só vêm de linha confiável: a desta operação com plano (ou já no
-  // preço), senão a da origem aplicada. Linha fora do lote guarda o preço lido, que pode ser uma edição feita por fora.
+  // preço), senão a da origem aplicada ou já no preço. Linha fora do lote guarda o preço lido, que pode ser uma edição feita por fora.
   const confiavel = linhas.find((l) => l.operacao_id === op.id && (l.passos != null || l.status === 'ja_estava'))
-    ?? linhas.find((l) => l.operacao_id === op.origem_id && l.status === 'aplicado');
+    ?? linhas.find((l) => l.operacao_id === op.origem_id && (l.status === 'aplicado' || l.status === 'ja_estava'));
   const precos = confiavel ? [confiavel.preco, confiavel.preco_anterior].filter((x) => x != null).map(Number) : [];
   return { par_de: null, par_irmao: confiavel?.ml_item_id ?? linhas[0]?.ml_item_id ?? null, par_normal_preco: null, par_irmao_precos: precos };
 }
