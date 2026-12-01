@@ -140,7 +140,7 @@ const STATUS_TONE: Record<StatusPublicado, StatusTone> = {
 };
 
 // Alvo de "Ver na lista" (popover do Kit Virtual): mesmo idioma do destaque de "Kits com variação".
-const CLASSE_DESTAQUE = 'bg-primary/5 ring-2 ring-inset ring-primary';
+const CLASSE_DESTAQUE = 'bg-primary/25! ring-[3px] ring-inset ring-primary'; // ! vence o hover:bg-muted da linha
 
 /** Linha de apoio do popover do Kit Virtual: MLB · Clássico · R$ · estoque (o que houver). */
 function detalheKitVirtual(mlb: string | null, d: DadosAoVivo | null): string[] {
@@ -1715,7 +1715,7 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
   }, [focoLinha]);
 
   // Popover do Kit Virtual — "Ver na lista": leva à linha do MLB (página → troca de página → filtro trocado
-  // pela busca do MLB, como o foco do kit com variação), rola, foca e destaca 2,5 s. Estado próprio: não
+  // pela busca do MLB, como o foco do kit com variação), rola, foca e destaca 5 s (Diego, 01/12: forte o bastante no tema escuro). Estado próprio: não
   // disputa o `focoPedido`. Desiste em 8 s (linha que nunca monta).
   const [alvoLinha, setAlvoLinha] = useState<{ mlItemId: string; desde: number } | null>(null);
   const [linhaDestacada, setLinhaDestacada] = useState<string | null>(null);
@@ -1752,7 +1752,7 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
   }, [alvoLinha, loadingPublicados, pag.itensPagina, itensExibidos, doCanal, filtro.busca, tamanho, aplicar]);
   useEffect(() => {
     if (!linhaDestacada) return;
-    const t = setTimeout(() => setLinhaDestacada(null), 2_500);
+    const t = setTimeout(() => setLinhaDestacada(null), 5_000);
     return () => clearTimeout(t);
   }, [linhaDestacada]);
   const verNaLista = useCallback((mlItemId: string) => setAlvoLinha({ mlItemId, desde: Date.now() }), []);
