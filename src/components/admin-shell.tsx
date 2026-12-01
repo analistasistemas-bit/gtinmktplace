@@ -24,7 +24,7 @@ export function AdminShell() {
           <UserMenu />
         </div>
       </header>
-      <main className="flex-1 overflow-y-auto overflow-x-hidden bg-muted/30">
+      <main className="relative flex-1 overflow-y-auto overflow-x-hidden bg-muted/30">
         <Outlet />
       </main>
       <Toaster />
