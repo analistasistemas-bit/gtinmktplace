@@ -174,6 +174,23 @@ describe('efeitoConfirmado', () => {
     expect(efeitoConfirmado('revisar_ok', antes, det({ revisoes: [{ order_id: 500, seller_status: 'failed' }] }), tent({}, 200))).toBe('nao');
     expect(efeitoConfirmado('revisar_ok', det({ revisoes: [{ order_id: 500, seller_status: 'success' }] }), depois, tent({}, 200))).toBe('nao');
   });
+  it('revisão com `reviews: []` antes (ML aguardando o vendedor): alvo são os pedidos da devolução lidos antes', () => {
+    const antes = det({ revisoes: [], pedidos_devolucao: [500] });
+    const depois = det({ revisoes: [{ order_id: 500, seller_status: 'success' }] });
+    expect(efeitoConfirmado('revisar_ok', antes, depois, tent({}, 201))).toBe('confirmado');
+    expect(efeitoConfirmado('revisar_ok', antes, depois, tent({}, null))).toBe('inconclusivo');
+    expect(efeitoConfirmado('revisar_ok', antes, det({ revisoes: [] }), tent({}, 201))).toBe('nao');
+    const p = { revisoes: [{ order_id: 500, motivo_id: 'SRF5', texto: 'x', anexos: [] }] };
+    expect(efeitoConfirmado('revisar_falha', antes, det({ revisoes: [{ order_id: 500, seller_status: 'claimed' }] }), tent(p, 201))).toBe('confirmado');
+  });
+  it('carrinho com `reviews: []` antes: GET parcial depois não confirma', () => {
+    const antes = det({ revisoes: [], pedidos_devolucao: [500, 501] });
+    expect(efeitoConfirmado('revisar_ok', antes, det({ revisoes: [{ order_id: 500, seller_status: 'success' }] }), tent({}, 201))).toBe('nao');
+    const p = { revisoes: [500, 501].map((o) => ({ order_id: o, motivo_id: 'SRF5', texto: 'x', anexos: [] })) };
+    expect(efeitoConfirmado('revisar_falha', antes, det({ revisoes: [{ order_id: 500, seller_status: 'claimed' }] }), tent(p, null))).toBe('nao');
+    const ambos = det({ revisoes: [{ order_id: 500, seller_status: 'success' }, { order_id: 501, seller_status: 'success' }] });
+    expect(efeitoConfirmado('revisar_ok', antes, ambos, tent({}, 201))).toBe('confirmado');
+  });
   it('revisar_falha: pending → claimed/failed → confirmado (mesmo sem 2xx); success sem 2xx → inconclusivo', () => {
     const antes = det({ revisoes: [{ order_id: 500, seller_status: 'pending' }, { order_id: 501, seller_status: 'pending' }] });
     const p = { revisoes: [{ order_id: 500, motivo_id: 'SRF5', texto: 'x', anexos: [] }] };
