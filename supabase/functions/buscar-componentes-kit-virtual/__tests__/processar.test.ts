@@ -351,3 +351,26 @@ describe('enriquecerComponentes — listingTypeId e medidas', () => {
     expect(r[1].medidas).toBeNull();
   });
 });
+
+describe('buscarComponentesKitVirtual — cadeia local em paralelo à paginação do ML', () => {
+  it('ponte e catálogo local rodam antes da busca no ML terminar', async () => {
+    let liberarML!: () => void;
+    const mlPendente = new Promise<void>((r) => { liberarML = r; });
+    const ordem: string[] = [];
+    const deps: BuscarComponentesDeps = {
+      buscarPagina: async () => { await mlPendente; ordem.push('ml'); return { produtos: [], searchAfterHash: null }; },
+      listarItemIdsLocais: async () => ['MLB1'],
+      buscarUserProductIds: async () => {
+        ordem.push('ponte');
+        return [{ itemId: 'MLB1', userProductId: 'UP1', precoAtualML: null, categoriaMlId: null, listingTypeId: null }];
+      },
+      buscarCatalogoLocal: async () => { ordem.push('catalogo'); return []; },
+    };
+    const resultado = buscarComponentesKitVirtual(deps);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(ordem).toEqual(['ponte', 'catalogo']);
+    liberarML();
+    await resultado;
+    expect(ordem).toEqual(['ponte', 'catalogo', 'ml']);
+  });
+});

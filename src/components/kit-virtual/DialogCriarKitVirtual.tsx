@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button';
 import { CampoFoto } from '@/components/estoque/campo-foto';
 import { EtapasKit } from '@/components/kit/etapas-kit';
 import { supabase } from '@/lib/supabase';
+import { normalizarParaBusca } from '@/lib/texto';
 import { effectiveOrgId, useSupportStore } from '@/stores/support-store';
 import { storageOwnerForUpload } from '@/hooks/useUploadLote';
 import { useModulosHabilitados } from '@/hooks/useModulosHabilitados';
@@ -67,7 +68,6 @@ export function DialogCriarKitVirtual({ open, onOpenChange, refazerDe }: {
   const [chaveCadastro, setChaveCadastro] = useState('');
 
   const [searchText, setSearchText] = useState('');
-  const [searchTextAplicado, setSearchTextAplicado] = useState('');
   const [selecionados, setSelecionados] = useState<ComponenteSelecionadoKitVirtual[]>([]);
 
   const [fotoFile, setFotoFile] = useState<File | null>(null);
@@ -121,7 +121,6 @@ export function DialogCriarKitVirtual({ open, onOpenChange, refazerDe }: {
     setEtapa('selecionar');
     setChaveCadastro(crypto.randomUUID());
     setSearchText('');
-    setSearchTextAplicado('');
     setUploadingFoto(false);
     setFotoFile(null);
     setFotoUrlIA(null);
@@ -160,17 +159,29 @@ export function DialogCriarKitVirtual({ open, onOpenChange, refazerDe }: {
   }, [open]);
 
   const buscaQuery = useQuery({
-    queryKey: ['kit-virtual-busca-componentes', searchTextAplicado],
-    queryFn: () => buscarComponentesKitVirtual(searchTextAplicado || undefined),
+    queryKey: ['kit-virtual-busca-componentes'],
+    queryFn: () => buscarComponentesKitVirtual(),
     enabled: open,
+    // Reabrir o diálogo em seguida não refaz a varredura inteira no ML; preço segue editável.
+    staleTime: 2 * 60_000,
   });
+
+  // Busca sem filtro já traz o catálogo inteiro de componentes da org (D-12); o campo filtra
+  // ao digitar, sem ida ao ML (mesmo comportamento da busca de Publicados).
+  // ponytail: teto = MAX_PAGINAS×50 (2000) do edge; acima disso, voltar a busca no ML com debounce.
+  const filtroLocal = normalizarParaBusca(searchText).split(/\s+/).filter(Boolean);
+  const casaFiltro = (c: ComponenteCandidatoKitVirtual) => {
+    if (filtroLocal.length === 0) return true;
+    const alvo = normalizarParaBusca(`${c.title} ${c.codigo ?? ''} ${c.codigoPai ?? ''}`);
+    return filtroLocal.every((p) => alvo.includes(p));
+  };
+  const elegiveisVisiveis = (buscaQuery.data?.elegiveis ?? []).filter(casaFiltro);
+  const inelegiveisVisiveis = (buscaQuery.data?.inelegiveis ?? []).filter(casaFiltro);
 
   // Busca sem filtro (a que roda ao abrir) sem nenhum elegível e tudo recusado por categoria
   // (DISABLED_DOMAIN do ML — roupa/moda): a conta não tem o que pôr em Kit Virtual, avisa já.
-  // Com filtro não esconde a busca, senão o operador de catálogo misto ficaria preso.
   const inelegiveisBusca = buscaQuery.data?.inelegiveis ?? [];
-  const categoriaBloqueada = !searchTextAplicado
-    && buscaQuery.data?.elegiveis.length === 0
+  const categoriaBloqueada = buscaQuery.data?.elegiveis.length === 0
     && inelegiveisBusca.length > 0
     && inelegiveisBusca.every((c) => c.reasons.some((r) => r.id.startsWith('DISABLED_DOMAIN')));
 
@@ -520,11 +531,10 @@ export function DialogCriarKitVirtual({ open, onOpenChange, refazerDe }: {
             <ListaComponentesKitVirtual
               searchText={searchText}
               onSearchTextChange={setSearchText}
-              onBuscar={() => setSearchTextAplicado(searchText.trim())}
               carregando={buscaQuery.isFetching}
               erro={buscaQuery.error instanceof Error ? buscaQuery.error.message : null}
-              elegiveis={buscaQuery.data?.elegiveis ?? []}
-              inelegiveis={buscaQuery.data?.inelegiveis ?? []}
+              elegiveis={elegiveisVisiveis}
+              inelegiveis={inelegiveisVisiveis}
               selecionados={selecionados}
               onAdicionar={adicionar}
               onRemover={remover}

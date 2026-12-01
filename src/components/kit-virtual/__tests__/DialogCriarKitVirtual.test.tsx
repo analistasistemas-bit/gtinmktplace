@@ -194,6 +194,26 @@ describe('DialogCriarKitVirtual — inelegíveis', () => {
   });
 });
 
+describe('DialogCriarKitVirtual — busca ao digitar', () => {
+  it('filtra por título (sem acento) e código sem botão e sem nova ida ao ML', async () => {
+    mockBusca();
+    renderDialog();
+    await screen.findByText('Motosserra Elétrica');
+
+    const campo = screen.getByLabelText('Buscar componente');
+    fireEvent.change(campo, { target: { value: 'eletrica' } });
+    expect(screen.getByText('Motosserra Elétrica')).toBeInTheDocument();
+    expect(screen.queryByText('Canivete Retrátil')).not.toBeInTheDocument();
+
+    fireEvent.change(campo, { target: { value: '00000002' } });
+    expect(screen.getByText('Canivete Retrátil')).toBeInTheDocument();
+    expect(screen.queryByText('Motosserra Elétrica')).not.toBeInTheDocument();
+
+    expect(screen.queryByRole('button', { name: /^Buscar$/ })).not.toBeInTheDocument();
+    expect(buscarComponentesMock).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('DialogCriarKitVirtual — categoria bloqueada pelo ML (DISABLED_DOMAIN)', () => {
   const ROUPA = (n: number) => ({
     ...INELEGIVEL, userProductId: `UP-ROUPA-${n}`, title: `Calça Jeans ${n}`,

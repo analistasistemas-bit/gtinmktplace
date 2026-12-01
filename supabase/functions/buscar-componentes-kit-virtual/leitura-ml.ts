@@ -11,12 +11,22 @@ const API = 'https://api.mercadolibre.com';
 // `price`/`category_id` viajam no MESMO multiget (Gap 1 do plano de entrega): preview-kit-virtual
 // exige os dois por componente, e esta é a fonte confiável (service_role, org-scoped) pra eles —
 // nunca o catálogo local, que não guarda preço nem categoria do ML.
+// ponytail: 4 blocos em paralelo (era 1 por vez) — teto baixo p/ não estourar 429; subir se medir folga.
+const BLOCOS_PARALELOS = 4;
+
 export async function buscarUserProductIdsML(token: string, itemIds: string[]): Promise<ItemBridge[]> {
+  const blocos: string[][] = [];
+  for (let i = 0; i < itemIds.length; i += 20) blocos.push(itemIds.slice(i, i + 20));
+  const respostas: unknown[] = [];
+  for (let i = 0; i < blocos.length; i += BLOCOS_PARALELOS) {
+    const grupo = blocos.slice(i, i + BLOCOS_PARALELOS);
+    const lidos = await Promise.all(grupo.map((bloco) =>
+      mlGet(`${API}${caminhoMultiget(bloco, 'id,user_product_id,price,category_id,listing_type_id')}`, token)
+        .then((r) => comoEnvelopeAntigo(r, bloco))));
+    respostas.push(...lidos);
+  }
   const out: ItemBridge[] = [];
-  for (let i = 0; i < itemIds.length; i += 20) {
-    const bloco = itemIds.slice(i, i + 20);
-    const url = `${API}${caminhoMultiget(bloco, 'id,user_product_id,price,category_id,listing_type_id')}`;
-    const arr = comoEnvelopeAntigo(await mlGet(url, token), bloco);
+  for (const arr of respostas) {
     if (!Array.isArray(arr)) continue;
     for (const entry of arr as {
       code?: number;

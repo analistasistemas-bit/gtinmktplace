@@ -254,16 +254,21 @@ export function enriquecerComponentes(
 export async function buscarComponentesKitVirtual(
   deps: BuscarComponentesDeps,
 ): Promise<ResultadoBuscarComponentes> {
-  const [candidatos, itemIdsLocais] = await Promise.all([
+  // A cadeia local (ids → ponte multiget → catálogo) não depende da busca no ML: roda inteira
+  // em paralelo com a paginação (cursor, sequencial por natureza), em vez de esperar ela acabar.
+  const cadeiaLocal = (async () => {
+    const itemIdsLocais = await deps.listarItemIdsLocais();
+    const bridges = itemIdsLocais.length ? await deps.buscarUserProductIds(itemIdsLocais) : [];
+    const itemIdsComUserProduct = bridges.filter((b) => b.userProductId).map((b) => b.itemId);
+    const catalogo = itemIdsComUserProduct.length
+      ? await deps.buscarCatalogoLocal(itemIdsComUserProduct)
+      : [];
+    return { bridges, catalogo };
+  })();
+  const [candidatos, { bridges, catalogo }] = await Promise.all([
     buscarTodosComponentes(deps.buscarPagina),
-    deps.listarItemIdsLocais(),
+    cadeiaLocal,
   ]);
-
-  const bridges = itemIdsLocais.length ? await deps.buscarUserProductIds(itemIdsLocais) : [];
-  const itemIdsComUserProduct = bridges.filter((b) => b.userProductId).map((b) => b.itemId);
-  const catalogo = itemIdsComUserProduct.length
-    ? await deps.buscarCatalogoLocal(itemIdsComUserProduct)
-    : [];
 
   const enriquecidos = enriquecerComponentes(candidatos, bridges, catalogo);
   return {
