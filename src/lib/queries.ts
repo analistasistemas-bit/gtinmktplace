@@ -1359,7 +1359,7 @@ export async function fetchPublicados(): Promise<PublicadoItem[]> {
   // A tela reconhece a linha por `ehKitVirtual`, nunca por codigoPai/familiaId.
   const { data: kitsVirtuais } = await supabase
     .from('kits_virtuais')
-    .select('id, titulo, ml_item_id, ml_permalink, publicado_em, kits_virtuais_componentes(codigo_pai)')
+    .select('id, titulo, ml_item_id, ml_permalink, publicado_em, kits_virtuais_componentes(codigo_pai, codigo, quantidade, ordem, user_product_id, item_externo_id)')
     .eq('status', 'publicado')
     .not('ml_item_id', 'is', null);
   // A8: semáforo fiscal do kit = pior caso dos componentes (produtos já deduplicados em repPorCodigo).
@@ -1388,6 +1388,12 @@ export async function fetchPublicados(): Promise<PublicadoItem[]> {
     kitVirtualComponentes: (
       (k as { kits_virtuais_componentes?: Array<{ codigo_pai: string | null }> }).kits_virtuais_componentes ?? []
     ).map((c) => c.codigo_pai).filter((c): c is string => !!c),
+    kitVirtualItens: [...(k.kits_virtuais_componentes ?? [])]
+      .sort((a, b) => a.ordem - b.ordem)
+      .map((c) => ({
+        codigoPai: c.codigo_pai, codigo: c.codigo, quantidade: c.quantidade,
+        userProductId: c.user_product_id, itemExternoId: c.item_externo_id,
+      })),
   }));
 
   const incompletas = await fetchPublicacoesIncompletas(new Set(rows.map((r) => r.codigo_pai)));

@@ -88,6 +88,8 @@ export interface PublicadoItem {
   kitVirtualId?: string;
   /** codigo_pai dos componentes do kit virtual (nulos fora). Só presente quando `ehKitVirtual`. */
   kitVirtualComponentes?: string[];
+  /** Componentes do kit virtual (um por SKU, na ordem do kit) — popover de Publicados. Só com `ehKitVirtual`. */
+  kitVirtualItens?: ComponenteKitVirtual[];
   /** ADR-0161: migração para preço por variação em andamento no ML — trava
    *  Migrar/Pausar/Reativar/Remover desta linha. Durante a migração o ML recusa qualquer alteração
    *  no anúncio. `undefined` = false. */
@@ -562,4 +564,69 @@ export function ordenarPublicados(
     if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * fator;
     return String(va).localeCompare(String(vb), 'pt-BR', { numeric: true, sensitivity: 'base' }) * fator;
   });
+}
+
+// ============================================================================
+// Popover do Kit Virtual (Publicados): produto → kits e kit → componentes.
+// ============================================================================
+
+/** Um SKU componente de Kit Virtual (`kits_virtuais_componentes`). `codigoPai` null = fora do PubliAI. */
+export interface ComponenteKitVirtual {
+  codigoPai: string | null;
+  codigo: string | null;
+  quantidade: number;
+  userProductId: string | null;
+  itemExternoId: string | null;
+}
+
+/** Status ao vivo de um MLB, como a linha da tabela mostra. */
+export interface DadosAoVivo {
+  status: StatusPublicado;
+  estoque: number | null;
+  precoAtual: number | null;
+  listingType?: 'classico' | 'premium' | null;
+}
+
+/** Kits virtuais publicados que levam este produto, por título; quantidade = soma dos SKUs do produto no kit. */
+export function kitsVirtuaisDoProduto(itens: PublicadoItem[], codigoPai: string): { kit: PublicadoItem; quantidade: number }[] {
+  const r: { kit: PublicadoItem; quantidade: number }[] = [];
+  for (const kit of itens) {
+    if (!kit.ehKitVirtual) continue;
+    const quantidade = (kit.kitVirtualItens ?? [])
+      .filter((c) => c.codigoPai === codigoPai)
+      .reduce((s, c) => s + c.quantidade, 0);
+    if (quantidade > 0) r.push({ kit, quantidade });
+  }
+  return r.sort((a, b) => a.kit.titulo.localeCompare(b.kit.titulo, 'pt-BR'));
+}
+
+/**
+ * Componentes do kit, cada um com a linha da tabela onde ele mora (`destino`). Casa pelo MLB exato do SKU
+ * (inclui SKU de família UP, que é uma linha só); sem MLB, pelo código pai. Só anúncios do ML concluídos.
+ * `destino` null = sem anúncio no PubliAI.
+ */
+export function componentesDoKitVirtual(
+  itens: PublicadoItem[], kit: PublicadoItem,
+): { chave: string; componente: ComponenteKitVirtual; destino: PublicadoItem | null }[] {
+  const candidatos = itens.filter((i) => !i.ehKitVirtual && !i.publicacaoIncompleta && (i.canal ?? 'mercado_livre') === 'mercado_livre');
+  return (kit.kitVirtualItens ?? []).map((c, idx) => {
+    const id = c.itemExternoId;
+    const destino = (id && candidatos.find((i) => i.mlItemId === id || i.mlItemIdsUP?.includes(id)))
+      || (c.codigoPai ? candidatos.find((i) => i.codigoPai === c.codigoPai) : undefined)
+      || null;
+    return { chave: `${idx}-${c.codigo ?? c.codigoPai ?? ''}`, componente: c, destino };
+  });
+}
+
+/**
+ * Números do SKU componente: o status ao vivo do MLB exato; sem ele, os da linha só quando ela é de um MLB
+ * (linha UP agrega cores — estoque/preço seriam da família, não do SKU do kit; consultor, 30/11).
+ */
+export function dadosDoComponente(
+  c: ComponenteKitVirtual, destino: PublicadoItem | null, aoVivo: ReadonlyMap<string, DadosAoVivo>,
+): DadosAoVivo | null {
+  const exato = c.itemExternoId ? aoVivo.get(c.itemExternoId) : undefined;
+  if (exato) return exato;
+  if (!destino?.status || (destino.mlItemIdsUP?.length ?? 0) > 1) return null;
+  return { status: destino.status, estoque: destino.estoque ?? null, precoAtual: destino.precoAtual ?? null, listingType: destino.listingType ?? null };
 }

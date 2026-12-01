@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactElement, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { RefreshCw, ExternalLink, Trash2, Pause, Play, PackageOpen, PackagePlus, ArrowUp, ArrowDown, ChevronsUpDown, Wallet, ChevronRight, AlertTriangle, RotateCcw, XCircle, Boxes, Package, Split, Loader2, Layers, Settings2, MoreHorizontal } from 'lucide-react';
@@ -45,7 +45,9 @@ import {
 import { cn } from '@/lib/utils';
 import { fmtBRL } from '@/lib/formato';
 import { formatarNomeProduto } from '@/lib/texto';
-import { filtrarPublicados, filtroKitEfetivo, indiceKitsDaTela, ordenarPublicados, rotuloTipo, fiscalPendente, agregarStatusUP, alvosStatus, resumirVariacoesPorCor, vendasDoAnuncio } from '@/lib/publicados';
+import { filtrarPublicados, filtroKitEfetivo, indiceKitsDaTela, ordenarPublicados, rotuloTipo, fiscalPendente, agregarStatusUP, alvosStatus, resumirVariacoesPorCor, vendasDoAnuncio, kitsVirtuaisDoProduto, componentesDoKitVirtual, dadosDoComponente, type DadosAoVivo } from '@/lib/publicados';
+import { urlAnuncioML } from '@/lib/ml-status';
+import { PopoverKitVirtual } from '@/components/kit-virtual/popover-kit-virtual';
 import { CanalTabs } from '@/components/canal-tabs';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ListaOperacoes } from '@/components/operacoes/lista-operacoes';
@@ -136,6 +138,24 @@ const STATUS_TONE: Record<StatusPublicado, StatusTone> = {
   inativo: 'danger',
   indisponivel: 'neutral',
 };
+
+// Alvo de "Ver na lista" (popover do Kit Virtual): mesmo idioma do destaque de "Kits com variação".
+const CLASSE_DESTAQUE = 'bg-primary/5 ring-2 ring-inset ring-primary';
+
+/** Linha de apoio do popover do Kit Virtual: MLB · Clássico · R$ · estoque (o que houver). */
+function detalheKitVirtual(mlb: string | null, d: DadosAoVivo | null): string[] {
+  return [
+    mlb,
+    d?.listingType ? (d.listingType === 'premium' ? 'Premium' : 'Clássico') : null,
+    d?.precoAtual != null ? fmtBRL(d.precoAtual) : null,
+    d?.estoque != null ? `${d.estoque} em estoque` : null,
+  ].filter((s): s is string => !!s);
+}
+
+/** No popover, "Ativo" é o normal e fica quieto; os outros status aparecem. */
+function statusForaDoNormal(status: StatusPublicado | undefined): ReactNode {
+  return status && status !== 'ativo' ? <StatusPill tone={STATUS_TONE[status]}>{STATUS_LABEL[status]}</StatusPill> : undefined;
+}
 
 function BadgeStatus({ status, motivo }: { status: StatusPublicado; motivo?: string | null }) {
   return (
@@ -417,6 +437,10 @@ interface LinhaProps {
   motivoNaoSelecionavel: string | null;
   /** ADR-0196 emenda 2026-11-15: abre o editor de atacado só deste produto. */
   onEditarAtacado: (item: PublicadoItem) => void;
+  /** Popover "Compõe kit virtual" (lista dos kits do produto): recebe o botão-gatilho. */
+  popoverKitVirtual?: (gatilho: ReactElement) => ReactNode;
+  /** Alvo de "Ver na lista": destaque passageiro. */
+  destacada?: boolean;
 }
 
 const CONTEUDO_ML = (
@@ -465,6 +489,7 @@ function LinhaTabela({
   temKitVariacao, kitVariacao, kitsVariacaoDaBase, marcasKit, onCriarKitVariacao, onGerenciarKit, focoKit,
   temImagemIA,
   selecionado, onSelecionar, motivoNaoSelecionavel: motivoSelecao, onEditarAtacado,
+  popoverKitVirtual, destacada,
 }: LinhaProps) {
   // Expansão persistida (sobrevive a ordenar/filtrar/paginar, que remonta a linha), como o sort.
   // Chave por anúncio (mlItemId): familiaId é compartilhado entre anúncios split (ADR-0048).
@@ -523,7 +548,9 @@ function LinhaTabela({
     <>
     <TableRow
       onClick={() => setAberto((a) => !a)}
-      className={cn('cursor-pointer', aberto && 'border-b-0 bg-muted/20')}
+      data-ml-item-id={item.mlItemId}
+      tabIndex={-1}
+      className={cn('cursor-pointer outline-none', aberto && 'border-b-0 bg-muted/20', destacada && CLASSE_DESTAQUE)}
     >
       <TableCell onClick={(e) => e.stopPropagation()}>
         <Checkbox
@@ -550,7 +577,7 @@ function LinhaTabela({
             <p className="mt-0.5 text-xs text-muted-foreground">{item.codigoPai}</p>
             <div className="mt-1 flex flex-wrap items-center gap-1">
               <CanalBadge canal={item.canal ?? 'mercado_livre'} />
-              <BadgesKit marcas={marcasKit} />
+              <BadgesKit marcas={marcasKit} popoverVirtual={popoverKitVirtual} />
               {item.atacado && (
                 <SeloAtacadoBadge
                   selo={item.atacado} ehKit={!!item.kitBaseCodigoPai}
@@ -1051,21 +1078,30 @@ interface LinhaKitVirtualProps {
   onRefazer: (kitId: string) => Promise<void>;
   onEncerrar: (kitId: string) => Promise<void>;
   refazendo: boolean;
+  /** Popover da pill "Kit Virtual" (produtos do kit): recebe o botão-gatilho. */
+  popoverComponentes: (gatilho: ReactElement) => ReactNode;
+  destacada?: boolean;
 }
 
-function LinhaKitVirtual({ item, isAdmin, temFiscal, onRefazer, onEncerrar, refazendo }: LinhaKitVirtualProps) {
+function LinhaKitVirtual({ item, isAdmin, temFiscal, onRefazer, onEncerrar, refazendo, popoverComponentes, destacada }: LinhaKitVirtualProps) {
   // Confirmação controlada: segura aberta mostrando o sinal até a resposta do ML chegar.
   const [refazerAberto, setRefazerAberto] = useState(false);
   const [encerrarAberto, setEncerrarAberto] = useState(false);
   return (
-    <TableRow>
+    <TableRow data-ml-item-id={item.mlItemId} tabIndex={-1} className={cn('outline-none', destacada && CLASSE_DESTAQUE)}>
       <TableCell />
       <TableCell className="whitespace-normal sticky left-0 z-10 bg-background sm:static sm:z-auto sm:bg-transparent">
         <div className="max-w-[260px]">
-          <StatusPill tone="info" className="mb-1 w-fit">
-            <Package className="h-3 w-3" />
-            Kit Virtual
-          </StatusPill>
+          {popoverComponentes(
+            <button
+              type="button"
+              className="mb-1 inline-flex w-fit cursor-pointer items-center gap-1 rounded-full border border-info/20 bg-info/10 px-2 py-0.5 text-xs font-medium text-info outline-none hover:bg-info/20 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            >
+              <Package aria-hidden className="h-3 w-3" />
+              Kit Virtual
+              <ChevronRight aria-hidden className="-mr-0.5 h-3 w-3" />
+            </button>,
+          )}
           <p className="text-sm font-medium break-words">{formatarNomeProduto(item.titulo)}</p>
         </div>
       </TableCell>
@@ -1678,6 +1714,101 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
     return () => clearTimeout(id);
   }, [focoLinha]);
 
+  // Popover do Kit Virtual — "Ver na lista": leva à linha do MLB (página → troca de página → filtro trocado
+  // pela busca do MLB, como o foco do kit com variação), rola, foca e destaca 2,5 s. Estado próprio: não
+  // disputa o `focoPedido`. Desiste em 8 s (linha que nunca monta).
+  const [alvoLinha, setAlvoLinha] = useState<{ mlItemId: string; desde: number } | null>(null);
+  const [linhaDestacada, setLinhaDestacada] = useState<string | null>(null);
+  useEffect(() => {
+    if (!alvoLinha || loadingPublicados) return;
+    const id = alvoLinha.mlItemId;
+    if (Date.now() - alvoLinha.desde > 8_000) {
+      toast.info('Não foi possível chegar a esse anúncio na lista.');
+      setAlvoLinha(null);
+      return;
+    }
+    const casa = (i: PublicadoItem) => i.mlItemId === id;
+    if (pag.itensPagina.some(casa)) {
+      const el = document.querySelector<HTMLElement>(`tr[data-ml-item-id="${CSS.escape(id)}"]`);
+      if (!el) {
+        const t = setTimeout(() => setAlvoLinha((a) => (a ? { ...a } : a)), 150);
+        return () => clearTimeout(t);
+      }
+      const reduzido = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      el.scrollIntoView({ block: 'center', behavior: reduzido ? 'auto' : 'smooth' });
+      el.focus({ preventScroll: true });
+      setLinhaDestacada(id);
+      setAlvoLinha(null);
+      return;
+    }
+    const idx = itensExibidos.findIndex(casa);
+    if (idx >= 0) { aplicar(() => ({ pagina: Math.floor(idx / tamanho) + 1 })); return; }
+    if (doCanal.some(casa) && filtro.busca !== id) {
+      aplicar(() => ({ filtro: { busca: id }, pagina: 1 }));
+      return;
+    }
+    toast.info('Esse anúncio não aparece na lista deste canal.');
+    setAlvoLinha(null);
+  }, [alvoLinha, loadingPublicados, pag.itensPagina, itensExibidos, doCanal, filtro.busca, tamanho, aplicar]);
+  useEffect(() => {
+    if (!linhaDestacada) return;
+    const t = setTimeout(() => setLinhaDestacada(null), 2_500);
+    return () => clearTimeout(t);
+  }, [linhaDestacada]);
+  const verNaLista = useCallback((mlItemId: string) => setAlvoLinha({ mlItemId, desde: Date.now() }), []);
+
+  const aoVivoPorMlb = useMemo(
+    () => new Map<string, DadosAoVivo>((statusData?.itens ?? []).map((s) => [
+      s.ml_item_id, { status: s.status, estoque: s.estoque, precoAtual: s.preco, listingType: s.listingType ?? null },
+    ])),
+    [statusData],
+  );
+  const popoverDoProduto = (item: PublicadoItem) => (gatilho: ReactElement) => (
+    <PopoverKitVirtual
+      titulo="Kits virtuais com este produto"
+      onVerNaLista={verNaLista}
+      linhas={kitsVirtuaisDoProduto(merged, item.codigoPai).map(({ kit, quantidade }) => ({
+        chave: kit.mlItemId,
+        quantidade,
+        titulo: formatarNomeProduto(kit.titulo),
+        detalhe: detalheKitVirtual(kit.mlItemId, kit.status ? {
+          status: kit.status, estoque: kit.estoque ?? null, precoAtual: kit.precoAtual ?? null, listingType: kit.listingType ?? null,
+        } : null),
+        status: statusForaDoNormal(kit.status),
+        linkMl: kit.mlPermalink ?? urlAnuncioML(kit.mlItemId),
+        mlItemIdDestino: kit.mlItemId,
+      }))}
+    >
+      {gatilho}
+    </PopoverKitVirtual>
+  );
+  const popoverDoKit = (kit: PublicadoItem) => (gatilho: ReactElement) => (
+    <PopoverKitVirtual
+      titulo="Produtos deste kit"
+      onVerNaLista={verNaLista}
+      linhas={componentesDoKitVirtual(merged, kit).map(({ chave, componente: c, destino }) => {
+        const dados = dadosDoComponente(c, destino, aoVivoPorMlb);
+        const mlb = c.itemExternoId ?? destino?.mlItemId ?? null;
+        return {
+          chave,
+          quantidade: c.quantidade,
+          titulo: destino ? formatarNomeProduto(destino.titulo) : `Código ${c.codigo ?? c.codigoPai ?? '—'}`,
+          detalhe: destino
+            ? [...detalheKitVirtual(mlb, dados).slice(0, 1), ...(c.codigo ? [`SKU ${c.codigo}`] : []), ...detalheKitVirtual(null, dados)]
+            : [...(mlb ? [mlb] : []), 'sem anúncio no PubliAI'],
+          status: statusForaDoNormal(dados?.status),
+          linkMl: c.itemExternoId ? urlAnuncioML(c.itemExternoId)
+            : c.userProductId ? `https://www.mercadolivre.com.br/up/${c.userProductId}`
+            : destino?.mlPermalink ?? null,
+          mlItemIdDestino: destino?.mlItemId ?? null,
+          semAnuncio: !destino,
+        };
+      })}
+    >
+      {gatilho}
+    </PopoverKitVirtual>
+  );
+
   // Link do aviso de transferência travada (`?kit=<id>`): abre o Gerenciar kit direto e tira o parâmetro.
   const kitDoLink = searchParams.get('kit');
   useEffect(() => {
@@ -2139,6 +2270,8 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
                         onRefazer={handleRefazerKit}
                         onEncerrar={handleEncerrarKit}
                         refazendo={refazendoKit && refazendoKitId === item.kitVirtualId}
+                        popoverComponentes={popoverDoKit(item)}
+                        destacada={linhaDestacada === item.mlItemId}
                       />
                     ) : (
                       <LinhaTabela
@@ -2173,6 +2306,8 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
                         onSelecionar={(v) => setSelecao((s) => { const n = new Set(s); if (v) n.add(item.mlItemId); else n.delete(item.mlItemId); return n; })}
                         motivoNaoSelecionavel={motivoNaoSelecionavel(item)}
                         onEditarAtacado={(i) => setAtacadoAlvo([i])}
+                        popoverKitVirtual={popoverDoProduto(item)}
+                        destacada={linhaDestacada === item.mlItemId}
                       />
                     )
                   ))

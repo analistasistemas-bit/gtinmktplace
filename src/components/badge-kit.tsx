@@ -1,4 +1,5 @@
-import { AlertTriangle, Boxes, Clock, Layers, Loader2, Package } from 'lucide-react';
+import { Fragment, type ReactElement, type ReactNode } from 'react';
+import { AlertTriangle, Boxes, ChevronRight, Clock, Layers, Loader2, Package } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import type { EstadoKit, MarcaKit, TipoKit } from '@/lib/publicados';
@@ -31,34 +32,47 @@ function Icone({ tipo, estado }: { tipo: TipoKit; estado: EstadoKit }) {
   return <Normal aria-hidden className={cls} />;
 }
 
-export function BadgesKit({ marcas, className }: { marcas: MarcaKit[]; className?: string }) {
+export function BadgesKit({ marcas, className, popoverVirtual }: {
+  marcas: MarcaKit[];
+  className?: string;
+  /** "Compõe kit virtual" abre um popover (lista dos kits) no lugar do tooltip: recebe o botão-gatilho. */
+  popoverVirtual?: (gatilho: ReactElement) => ReactNode;
+}) {
   const visiveis = marcas.filter((m) => CLASSES[m.tipo][m.papel]);
   if (visiveis.length === 0) return null;
 
   return (
     <TooltipProvider>
       <div className={cn('flex flex-wrap items-center gap-1', className)}>
-        {visiveis.map((m, i) => (
-          <Tooltip key={`${m.tipo}-${m.papel}-${i}`}>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                data-tipo={m.tipo}
-                data-papel={m.papel}
-                data-estado={m.estado}
-                onClick={(e) => e.stopPropagation()}
-                className={cn(
-                  'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-left text-xs font-medium outline-none sm:whitespace-nowrap focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50',
-                  m.estado === 'falha' ? FALHA : CLASSES[m.tipo][m.papel],
-                )}
-              >
-                <Icone tipo={m.tipo} estado={m.estado} />
-                {m.rotulo}
-              </button>
-            </TooltipTrigger>
-            <TooltipContent>{m.detalhe}</TooltipContent>
-          </Tooltip>
-        ))}
+        {visiveis.map((m, i) => {
+          const comPopover = !!popoverVirtual && m.tipo === 'virtual' && m.papel === 'tem';
+          const botao = (
+            <button
+              type="button"
+              data-tipo={m.tipo}
+              data-papel={m.papel}
+              data-estado={m.estado}
+              onClick={(e) => e.stopPropagation()}
+              className={cn(
+                'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-left text-xs font-medium outline-none sm:whitespace-nowrap focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                m.estado === 'falha' ? FALHA : CLASSES[m.tipo][m.papel],
+                comPopover && 'cursor-pointer hover:bg-info/20',
+              )}
+            >
+              <Icone tipo={m.tipo} estado={m.estado} />
+              {m.rotulo}
+              {comPopover && <ChevronRight aria-hidden className="-mr-0.5 h-3 w-3" />}
+            </button>
+          );
+          const chave = `${m.tipo}-${m.papel}-${i}`;
+          if (comPopover) return <Fragment key={chave}>{popoverVirtual(botao)}</Fragment>;
+          return (
+            <Tooltip key={chave}>
+              <TooltipTrigger asChild>{botao}</TooltipTrigger>
+              <TooltipContent>{m.detalhe}</TooltipContent>
+            </Tooltip>
+          );
+        })}
       </div>
     </TooltipProvider>
   );
