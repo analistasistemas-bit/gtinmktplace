@@ -96,7 +96,7 @@ function imagem(doc: jsPDF, dataUrl: string, x: number, y: number, w: number, h:
 
 /** Logo da loja numa caixa máx. w×h preservando proporção. Devolve a largura desenhada; 0 = sem logo
  *  (ausente ou imagem inválida: o chamador mantém o layout sem logo). `direita`: x é a borda direita. */
-function logoCliente(doc: jsPDF, dataUrl: string | null | undefined, x: number, y: number, maxW: number, maxH: number, direita = false): number {
+function logoCliente(doc: jsPDF, dataUrl: string | null | undefined, x: number, y: number, maxW: number, maxH: number, alinhar: 'esquerda' | 'direita' | 'centro' = 'esquerda'): number {
   if (!dataUrl) return 0;
   let w: number;
   let h: number;
@@ -109,7 +109,10 @@ function logoCliente(doc: jsPDF, dataUrl: string | null | undefined, x: number, 
   } catch {
     return 0;
   }
-  return imagem(doc, dataUrl, direita ? x - w : x, y, w, h) ? w : 0;
+  const lx = alinhar === 'direita' ? x - w : alinhar === 'centro' ? x - w / 2 : x;
+  // Centro: também centraliza na altura da caixa (logo largo fica mais baixo que a caixa).
+  const ly = alinhar === 'centro' ? y + (maxH - h) / 2 : y;
+  return imagem(doc, dataUrl, lx, ly, w, h) ? w : 0;
 }
 
 export async function carregarLogosRelatorio(): Promise<Logos> {
@@ -272,7 +275,7 @@ function rodape(doc: jsPDF, report: MonthlyReport, pagina: number) {
 function moldura(doc: jsPDF, report: MonthlyReport, pagina: number, titulo: string, logos: Logos) {
   cabecalho(doc, report, logos);
   if (titulo) texto(doc, titulo, M, 39, { size: 16, bold: true });
-  logoCliente(doc, logos.cliente, W - M, 32.5, 30, 8, true);
+  logoCliente(doc, logos.cliente, W - M, 32.5, 30, 8, 'direita');
   rodape(doc, report, pagina);
 }
 
@@ -526,11 +529,13 @@ function pagina1(doc: jsPDF, report: MonthlyReport, s: BillingStatement, logos: 
   const k = report.summary.current;
   const p = report.summary.previous;
   cabecalho(doc, report, logos);
-  const lw = logoCliente(doc, logos.cliente, M, 35, 30, 14);
-  const nx = lw ? M + lw + 5 : M;
-  texto(doc, report.org.nome, nx, 41, { max: W - M - nx, size: 20, bold: true });
-  texto(doc, mesPorExtenso(report.month), nx, 48, { size: 12, bold: true, color: INDIGO });
-  texto(doc, 'Seu mês em números', W - M, 48, { size: 9, color: MUTED, align: 'right' });
+  // Com logo da loja: só a logo, centralizada (o nome e o mês já estão na marca e no rótulo do
+  // cabeçalho — pedido do dono em 01/12/2026). Sem logo (ou logo inválida): nome + mês como antes.
+  if (!logoCliente(doc, logos.cliente, W / 2, 33, 60, 16, 'centro')) {
+    texto(doc, report.org.nome, M, 41, { max: CW, size: 20, bold: true });
+    texto(doc, mesPorExtenso(report.month), M, 48, { size: 12, bold: true, color: INDIGO });
+    texto(doc, 'Seu mês em números', W - M, 48, { size: 9, color: MUTED, align: 'right' });
+  }
 
   // Frase-resumo: 10 → 9 pt até caber em 2 linhas (nunca corta o valor/vencimento do fim).
   let tam = 10;

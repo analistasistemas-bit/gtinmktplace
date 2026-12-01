@@ -184,6 +184,9 @@ describe('logo da loja', () => {
     const sem = pdfDe(montar());
     const com = gerarRelatorioMensalPdf({ ...montar(), logos: { daludi: null, publiai: null, cliente: png('logo-publiai-icone.png') } }).output();
     expect(imagens(com)).toBeGreaterThan(imagens(sem));
+    // Com logo: só a logo centralizada na P1 (sem nome, mês e "Seu mês em números").
+    expect(com).not.toContain('Seu mês em números');
+    expect(sem).toContain('Seu mês em números');
     const invalido = gerarRelatorioMensalPdf({ ...montar(), logos: { daludi: null, publiai: null, cliente: `data:image/png;base64,${btoa('<html>404</html>')}` } }).output();
     expect(imagens(invalido)).toBe(imagens(sem));
     expect(invalido).toContain('Loja Exemplo Comércio');
