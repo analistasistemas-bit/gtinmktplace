@@ -204,3 +204,31 @@ e as demais funções que importam `conexao.ts`; conferir o grafo de imports e a
 - Fora no v1, com motivo no editor: Kit Virtual, anúncio que não está ativo/pausado, atacado por cor ou entre lotes, e
   **produto misto UP + partição Legacy** (a expansão de `deps.ts` ignora as partições Legacy quando acha UP).
 - Remover todas as faixas fica fora (o pedido com `[]` é recusado em `pedido.ts`).
+
+## Emenda 2026-11-30 — Fatia 4 parcial: par de catálogo
+
+**Status:** Proposto — em implementação. Design: `docs/superpowers/specs/2026-11-30-reajuste-par-catalogo-design.md`;
+plano: `docs/superpowers/plans/2026-11-30-reajuste-par-catalogo.md`.
+
+**Contexto:** o Diego não conseguia mudar o preço de `MLB5322348511` (Hairfly, normal, R$ 28,50), par de
+`MLB7736509406` (catálogo, R$ 24,45 no site, é o que vende), mesmo `user_product_id` `MLBU5371930296`. O reajuste
+recusava qualquer anúncio de catálogo ou com relação (`elegibilidade.ts`).
+
+**Decisões (Diego, 2026-11-30):**
+
+1. Os dois itens do par ficam com o preço definido. O app grava o normal e confere o de catálogo; se o ML já repassou,
+   não grava de novo.
+2. O par vira duas linhas da mesma operação: a do catálogo é uma **linha-par** (`par_de` = MLB do normal), com o mesmo
+   alvo, ofertas, trava e semáforo próprios, sem cadastro próprio (não casa variações, não grava `preco_publicacao`).
+3. A primeira operação real é o teste do pré-requisito 1: `MLB5322348511` → R$ 43,90 pelo próprio app, com Reverter.
+
+**Regras:** relação única e sem `variation_id` → par suportado; 2+ relações ou relação por variação → "Par de catálogo
+não suportado". Item que é ele mesmo de catálogo, sem par, entra como item comum. Na ida o par é unidade (uma linha
+fora derruba a outra); no Reverter cada linha volta sozinha ao seu preço anterior. Ordem de execução: normais antes das
+linhas-par (Reverter: o contrário). Migration: coluna `operacoes_massa_itens.par_de`, `reajuste_reivindicar` resolve o
+produto pelo normal e `reajuste_confirmar` herda a inclusão do normal.
+
+**Continua fora:** Kit Virtual e Legacy com variações (resto da Fatia 4).
+
+**A medir no teste real:** se o ML sincroniza o preço do par sozinho, e se o Reverter do normal arrasta o catálogo
+(nesse caso a linha-par termina `mudou`, sem escrita errada).
