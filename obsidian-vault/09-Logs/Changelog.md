@@ -11,6 +11,16 @@ Linha do tempo real, não redigida. Fonte: `docs/project-history.md` (curado at�
 
 ## 2026-12-01
 
+- **Publicados: popover nas badges de kit** (só frontend; `main` `ce786445`, `0cc7e2c2` e `0f886b99`, no ar às 08:52 BRT).
+  - "Compõe kit virtual" lista os kits virtuais do produto. A pill "Kit Virtual" lista os produtos do kit, com quantidade,
+    SKU e status ao vivo do MLB exato; o componente sem anúncio no PubliAI aparece apagado.
+  - "Tem kit vinculado" e "Tem kit com variação" listam os kits da base com o estado (aguardando, processando, falhou).
+    No kit, "Kit ×N" e "Kit com variação" levam ao produto-base.
+  - Cada item tem "ML" (nova aba) e "Ver na lista": troca de página, ou troca o filtro pela busca do MLB, e destaca a
+    linha por 5 s com fundo e contorno fortes (pedido do Diego para o tema escuro).
+  - Revisões: Codex gpt-6.2-sol no plano (2 rodadas) e Grok 4.7 no diff. Plano em
+    `docs/superpowers/plans/2026-11-30-popover-kit-virtual.md`.
+
 - **API de agentes v2, passo 3: Ads somente leitura e permissão `ads`** (`main` `8f1b6867` em 30/11 e `b68c89b3` em 01/12;
   `agentes` v15, `agente-conexoes` v6; migration `20261130151755`; ADR-0210 Emenda 8).
   - **Ferramentas:**
