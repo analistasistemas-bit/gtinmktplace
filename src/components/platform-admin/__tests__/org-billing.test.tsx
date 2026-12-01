@@ -173,8 +173,9 @@ describe('OrgBilling', () => {
     expect(screen.getByText('Demonstrativo fechado em 01/09')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Fechar demonstrativo' })).not.toBeInTheDocument();
     expect(mocks.useStatements).toHaveBeenCalledWith('org-a', '2024-01');
-    await user.click(screen.getAllByRole('button', { name: /Gerar relatório mensal/ })[0]);
-    expect(mocks.baixar).toHaveBeenCalledWith('org-a', '2025-01');
+    // O demonstrativo da competência entra na lista mesmo fora da 1ª página, com o mês no nome acessível.
+    await user.click(screen.getByRole('button', { name: 'Gerar relatório mensal de Janeiro de 2024' }));
+    expect(mocks.baixar).toHaveBeenCalledWith('org-a', '2024-01');
   });
 
   it('relatório mensal: falha vira toast de erro', async () => {
@@ -375,6 +376,14 @@ describe('OrgBilling', () => {
     expect(screen.getByText(/3 vendas canceladas no mês \(R\$\s*117,02\) fora da receita bruta/)).toBeInTheDocument();
     cleanup();
     mocks.usePreview.mockReturnValue({ data: makePreview({ cancelled: { count: 0, gross_cents: 0 } }), isLoading: false, isError: false, refetch: mocks.refetch });
+    render(<OrgBilling orgId="org-a" month="2026-08" />);
+    expect(screen.queryByText(/vendas canceladas/)).not.toBeInTheDocument();
+  });
+
+  it('mês fechado: o snapshot congelado não mistura as canceladas lidas ao vivo', () => {
+    const fechado = { ...makeStatement(), month: '2026-08' };
+    mocks.useStatements.mockReturnValue({ data: { rows: [fechado], total: 1, page: 1, page_size: 20 }, isLoading: false, isError: false });
+    mocks.usePreview.mockReturnValue({ data: makePreview({ cancelled: { count: 3, gross_cents: 11_702 } }), isLoading: false, isError: false, refetch: mocks.refetch });
     render(<OrgBilling orgId="org-a" month="2026-08" />);
     expect(screen.queryByText(/vendas canceladas/)).not.toBeInTheDocument();
   });

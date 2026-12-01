@@ -122,4 +122,11 @@ describe('logos no cabeçalho', () => {
     expect(pdf).toContain('DALUDI');
     expect(pdf).toContain('PubliAI  ·  Daludi');
   });
+
+  it('logo inválido (ex.: HTML de um 404) não derruba o PDF: cai para o nome em texto', () => {
+    const html = `data:image/png;base64,${btoa('<html>404</html>')}`;
+    const pdf = pdfDe({ ...montar(), logos: { daludi: html, publiai: html } });
+    expect(pdf).toContain('DALUDI');
+    expect(pdf).toContain('Innovit Consult');
+  });
 });

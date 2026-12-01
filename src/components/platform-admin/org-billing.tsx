@@ -231,6 +231,11 @@ export function OrgBilling({ orgId, month }: Props) {
     />
   );
   const lojaGross = reportQuery.data?.summary.current.gross_cents ?? null;
+  // Competência fechada fora da 1ª página continua com o botão do relatório na lista (achado Codex).
+  const fechados = statementsQuery.data?.rows ?? [];
+  const listaFechados = statementDoMes && !fechados.some((row) => row.month === statementDoMes.month)
+    ? [statementDoMes, ...fechados]
+    : fechados;
 
   return (
     <div className="space-y-4">
@@ -288,7 +293,8 @@ export function OrgBilling({ orgId, month }: Props) {
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
-          <Composition preview={statementDoMes ?? preview} cancelled={preview.cancelled} />
+          {/* Canceladas ao vivo só na prévia: no snapshot congelado mentiriam sobre o que foi cobrado (Codex). */}
+          <Composition preview={statementDoMes ?? preview} cancelled={statementDoMes ? undefined : preview.cancelled} />
           {statementDoMes && (
             <CouponBridge snapshotGross={statementDoMes.gross_cents} coupon={statementDoMes.seller_coupon_cents} storeGross={lojaGross} />
           )}
@@ -336,24 +342,25 @@ export function OrgBilling({ orgId, month }: Props) {
               <span>Não foi possível carregar os demonstrativos.</span>
               <Button variant="outline" size="sm" onClick={() => statementsQuery.refetch()}>Tentar novamente</Button>
             </div>
-          ) : (statementsQuery.data?.rows.length ?? 0) === 0 ? (
+          ) : listaFechados.length === 0 ? (
             <EmptyState icon={FileText} title="Nenhum demonstrativo fechado" />
           ) : (
             <ul className="space-y-2">
-              {statementsQuery.data!.rows.map((statement) => (
-                <li key={statement.id} className="flex items-center justify-between gap-3 rounded-md border p-3">
+              {listaFechados.map((statement) => (
+                <li key={statement.id} className="flex flex-col gap-3 rounded-md border p-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <p className="font-medium">{mesPorExtenso(statement.month)}</p>
                     <p className="text-sm text-muted-foreground tabular-nums">
                       Total: {fmtBRL(statement.total_cents / 100)}
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center justify-end gap-2">
+                  <div className="flex flex-wrap items-center gap-2 sm:justify-end">
                     <Button
                       variant="outline"
                       size="sm"
                       className="max-sm:min-h-11"
                       disabled={gerandoMes !== null}
+                      aria-label={`Gerar relatório mensal de ${mesPorExtenso(statement.month)}`}
                       onClick={() => void gerarRelatorio(statement.month)}
                     >
                       {gerandoMes === statement.month ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <FileText className="h-4 w-4" aria-hidden />}

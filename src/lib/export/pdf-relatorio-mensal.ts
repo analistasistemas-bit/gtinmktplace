@@ -60,9 +60,15 @@ export type RelatorioMensalArgs = {
 
 export type Logos = { daludi: string | null; publiai: string | null };
 
+// Logo é enfeite: resposta não-PNG (ex.: 404 em HTML), erro ou demora > 4 s viram "sem logo" (achado Codex).
 async function dataUrlDe(url: string): Promise<string | null> {
+  const controle = new AbortController();
+  const prazo = setTimeout(() => controle.abort(), 4000);
   try {
-    const blob = await (await fetch(url)).blob();
+    const resposta = await fetch(url, { signal: controle.signal });
+    if (!resposta.ok) return null;
+    const blob = await resposta.blob();
+    if (blob.type && blob.type !== 'image/png') return null;
     return await new Promise((ok, no) => {
       const r = new FileReader();
       r.onload = () => ok(r.result as string);
@@ -71,6 +77,18 @@ async function dataUrlDe(url: string): Promise<string | null> {
     });
   } catch {
     return null; // sem logo o PDF sai igual, com o nome em texto
+  } finally {
+    clearTimeout(prazo);
+  }
+}
+
+/** addImage que nunca derruba o PDF: imagem inválida (assinatura PNG errada) → false, e o chamador usa texto. */
+function imagem(doc: jsPDF, dataUrl: string, x: number, y: number, w: number, h: number): boolean {
+  try {
+    doc.addImage(dataUrl, 'PNG', x, y, w, h);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -211,18 +229,15 @@ function cabecalho(doc: jsPDF, report: MonthlyReport, logos: Logos) {
   const h = 17;
   doc.setFillColor(...BAND).roundedRect(M, y, CW, h, 2, 2, 'F');
   let x = M + 6;
-  if (logos.publiai) {
-    doc.addImage(logos.publiai, 'PNG', x, y + 3.5, 10, 10);
-    x += 13.5;
-  }
+  if (logos.publiai && imagem(doc, logos.publiai, x, y + 3.5, 10, 10)) x += 13.5;
   texto(doc, 'Publi', x, y + 8, { size: 13, bold: true, color: WHITE });
   texto(doc, 'AI', x + doc.getTextWidth('Publi'), y + 8, { size: 13, bold: true, color: BAND_AI });
   texto(doc, 'INTELIGÊNCIA DE MERCADO', x, y + 12.2, { size: 4.8, color: BAND_SUB, spacing: 0.55 });
   const dx = M + CW - 6;
-  if (logos.daludi) {
-    const lw = 24;
-    doc.addImage(logos.daludi, 'PNG', dx - lw, y + 2.6, lw, (lw * 188) / 620);
-  } else texto(doc, 'DALUDI', dx, y + 8, { size: 11, bold: true, color: WHITE, align: 'right' });
+  const lw = 24;
+  if (!logos.daludi || !imagem(doc, logos.daludi, dx - lw, y + 2.6, lw, (lw * 188) / 620)) {
+    texto(doc, 'DALUDI', dx, y + 8, { size: 11, bold: true, color: WHITE, align: 'right' });
+  }
   texto(doc, 'Innovit Consult', dx, y + 13.6, { size: 5, color: [200, 202, 222], align: 'right' });
   texto(doc, `RELATÓRIO MENSAL  ·  ${mesPorExtenso(report.month).toUpperCase()}`, M, y + h + 4.6, { size: 6.2, bold: true, color: MUTED, spacing: 0.7 });
 }
@@ -327,7 +342,9 @@ function evolucao(doc: jsPDF, series: SeriesPoint[], y0: number) {
   const px = M;
   const py = y0 + 4;
   const pw = 118;
-  const ph = 70;
+  // Gráfico + nota de lucro parcial sempre acima do rodapé (linha em 285 mm), achado Codex.
+  const notaH = pts.some((p) => p.partial) ? 6 : 2;
+  const ph = Math.max(46, Math.min(70, 285 - notaH - py));
   paineis(doc, px, py, pw, ph, WHITE);
   // legenda
   doc.setFillColor(...INDIGO).rect(px + 4, py + 4.2, 3, 3, 'F');
