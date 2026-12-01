@@ -1,0 +1,161 @@
+# Reajuste em anúncio com par de catálogo — Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** permitir "Reajustar/Definir preço" em Publicados para anúncio com par de catálogo (normal + catálogo ficam com o mesmo preço) e para anúncio que é ele mesmo de catálogo.
+
+**Architecture:** o preview descobre o par pelo `item_relations` do vivo do normal e acrescenta uma **linha-par** (`par_de = <MLB normal>`) com o mesmo alvo, sem cadastro próprio (não casa variações, não grava banco). A execução processa normais antes das linhas-par (Reverter: o contrário), pula `reajuste_persistir` na linha-par e trata "ML já repassou" como confirmado. Migration: coluna `par_de` + `reajuste_reivindicar` (produto pelo normal) + `reajuste_confirmar` (inclusão da linha-par = a do normal).
+
+**Tech Stack:** Deno edge `operacoes-massa` + `_shared/operacoes/reajuste/*` (vitest), Postgres RPCs (plpgsql), React (`src/components/operacoes/preview-reajuste.tsx`).
+
+**Spec:** `docs/superpowers/specs/2026-11-30-reajuste-par-catalogo-design.md`
+
+## Global Constraints
+
+- Migrations só via `supabase migration new` + `supabase db push`; validar com `npm run db:check` (ADR-0043).
+- Revisão humana no preview antes de qualquer escrita; executar/Reverter só admin/suporte com acesso total (inalterado).
+- Nunca escrever base igual ou abaixo de oferta vigente/agendada de **qualquer** linha (trava existente, por linha).
+- Mensagens ao operador em pt-BR.
+- Portão de pré-push: `pnpm preflight`.
+- Caminho crítico: revisão independente (Codex Sol high ou Opus) do diff antes do merge.
+
+## Review Focus
+
+1. **Relação por variação ou com 2+ relacionados** → normal fica `fora` com "Par de catálogo não suportado" (nunca escreve só um lado). Teste na Task 1 e na Task 3.
+2. **Relacionado que não é `catalog_listing`** → linha-par `fora` e o normal também (par é unidade na ida). Teste na Task 3.
+3. **Leitura do vivo da linha-par falha** → as duas `fora` com "Não foi possível ler o anúncio — tente de novo". Teste na Task 3.
+4. **ML já repassou o preço ao catálogo antes da vez da linha-par** → `aplicado` sem PUT, mensagem "Preço já repassado pelo ML". Teste na Task 4.
+5. **Reverter com o catálogo arrastado pelo ML** → linha-par `mudou` ("O preço mudou desde o preview"/"Não revertível…"), nenhum PUT. Teste na Task 4 (executor) e Task 3 (preview com `orig`).
+
+---
+
+### Task 0: ADR (antes do código)
+
+**Files:**
+- Modify: `docs/decisions/0196-alterar-preco-em-publicados-com-oferta-e-atacado.md` (nova seção "Emenda 2026-11-30 — Fatia 4 parcial: par de catálogo")
+- Modify: `docs/decisions/0178-reajuste-de-preco-em-massa.md` (linha "Emenda" no topo apontando para a de 0196)
+
+- [ ] **Step 1:** Escrever a emenda: decisões 1–3 do design, design 1–11 resumido, não objetivos (Kit, Legacy com variações, relação por variação), riscos medidos no teste real (MLB5322348511 → R$ 43,90, Hairfly). Status "Proposto — em implementação". Terminar seção com links relacionados como nas emendas anteriores.
+- [ ] **Step 2:** `pnpm docs:links` → sem erro.
+- [ ] **Step 3:** Commit `docs(adr-0196): emenda fatia 4 parcial — par de catálogo no reajuste`.
+
+### Task 1: Relações no vivo + elegibilidade
+
+**Files:**
+- Modify: `supabase/functions/_shared/operacoes/reajuste/tipos.ts` (`VivoItem`)
+- Modify: `supabase/functions/_shared/operacoes/reajuste/ml.ts:119-135` (`lerVivo`)
+- Modify: `supabase/functions/_shared/operacoes/reajuste/elegibilidade.ts:21`
+- Test: `__tests__/elegibilidade.test.ts`, `__tests__/ml.test.ts`, `__tests__/preview.test.ts:133` (ajustar fixture), demais fixtures com `tem_relacoes`
+
+**Interfaces:**
+- Produces: `VivoItem.relacoes: { id: string; variation_id: string | null }[]` (substitui `tem_relacoes`; `catalog_listing` fica). `export const MSG_PAR_NAO_SUPORTADO = 'Par de catálogo não suportado (mais de um relacionado ou por variação)'` em `elegibilidade.ts`.
+
+- [ ] **Step 1: testes que falham** em `elegibilidade.test.ts`:
+  - `catalog_listing: true, relacoes: []` → `motivoInelegivel` = `null`.
+  - `relacoes: [{ id: 'MLB2', variation_id: null }]` → `null`.
+  - `relacoes: [{ id: 'MLB2', variation_id: '123' }]` → `MSG_PAR_NAO_SUPORTADO`.
+  - `relacoes: [{ id: 'MLB2', variation_id: null }, { id: 'MLB3', variation_id: null }]` → `MSG_PAR_NAO_SUPORTADO`.
+  - `ml.test.ts`: `lerVivo` com `item_relations: [{ id: 'MLB7736509406', variation_id: null }]` → `relacoes` igual; sem `item_relations` → `[]`; `variation_id` numérico vira string.
+- [ ] **Step 2:** `pnpm vitest run supabase/functions/_shared/operacoes/reajuste/__tests__/elegibilidade.test.ts supabase/functions/_shared/operacoes/reajuste/__tests__/ml.test.ts` → FAIL.
+- [ ] **Step 3:** Implementar. Regra nova no lugar da linha 21: `relacoes.length > 1 || relacoes.some((r) => r.variation_id !== null)` → `MSG_PAR_NAO_SUPORTADO`; `catalog_listing` deixa de barrar. Trocar `tem_relacoes` por `relacoes` em todos os fixtures (`rg -n tem_relacoes supabase/functions`).
+- [ ] **Step 4:** `pnpm vitest run supabase/functions/_shared/operacoes` → PASS.
+- [ ] **Step 5:** Commit `feat(reajuste): relações no vivo e catálogo elegível`.
+
+### Task 2: Migration + persistência da linha-par
+
+**Files:**
+- Create: `supabase/migrations/<ts>_reajuste_par_catalogo.sql` (via `supabase migration new reajuste_par_catalogo`)
+- Modify: `supabase/functions/_shared/operacoes/reajuste/pedido.ts:125-133` (`linhasDoRascunho`)
+- Modify: `supabase/functions/_shared/operacoes/reajuste/deps.ts` (`COLS_ITEM`, `lerItem`, `origem`, `itensPendentes`, `itensAConferir`)
+- Modify: `supabase/functions/_shared/operacoes/reajuste/executar.ts:21-25` (`ItemReajuste`), `preview.ts` (`ItemPreview`, `Origem`, `AlvoExpandido`)
+- Test: `__tests__/pedido.test.ts`, `__tests__/deps.test.ts`
+
+**Interfaces:**
+- Produces: coluna `operacoes_massa_itens.par_de text null`; `ItemPreview.par_de: string | null` e `ItemPreview.par_catalogo: string | null` (no normal: MLB do catálogo); `AlvoExpandido.par_de?: string | null; alvo_fixo?: number`; `Origem.par_de: string | null`; `ItemReajuste.par_de: string | null`.
+
+- [ ] **Step 1: testes que falham:** `pedido.test.ts` — `linhasDoRascunho` leva `par_de` do item (null por padrão). `deps.test.ts` — `lerItem` devolve `par_de`; `origem` devolve `par_de`; `itensPendentes` ordena por `par_de` com nulos primeiro quando `op.origem_id` é null e nulos por último no Reverter, depois por `ml_item_id` (conferir a chamada `.order` no fake do supabase como os testes existentes fazem).
+- [ ] **Step 2:** rodar os dois arquivos → FAIL.
+- [ ] **Step 3: migration** (`create or replace` copiando o corpo vigente de `20261107021935_reajuste_atacado_familia.sql`):
+  - `alter table public.operacoes_massa_itens add column par_de text;`
+  - `reajuste_reivindicar`: a primeira leitura traz também `i.par_de`; quando `v_etapa is null or v_pai is null`: `v_pai := public.reajuste_codigo_pai(p_org, coalesce(v_par_de, p_ml_item));`. Resto igual.
+  - `reajuste_confirmar`: nas duas fases e na checagem `familia_parcial`/reserva, a inclusão de uma linha com `par_de` usa a confirmação/`incluido` da linha `par_de` (chave `coalesce(i.par_de, i.ml_item_id)` só para `incluir`); `risco`/`sem_dado` continuam pela própria `ml_item_id`. Resto igual.
+  - Manter `security definer`, `search_path = ''`, grants iguais aos vigentes.
+- [ ] **Step 4:** Implementar TS: `linhasDoRascunho` grava `par_de: i.par_de ?? null`; `COLS_ITEM` + `par_de`; `lerItem`/`origem` mapeiam `par_de`; `itensPendentes`/`itensAConferir`: `.order('par_de', { ascending: true, nullsFirst: !op.origem_id }).order('ml_item_id')`.
+- [ ] **Step 5:** `pnpm vitest run supabase/functions/_shared/operacoes/reajuste` → PASS; `npm run db:check` → OK.
+- [ ] **Step 6:** Commit `feat(reajuste): coluna par_de e RPCs da linha-par`.
+
+### Task 3: Preview acha o par
+
+**Files:**
+- Modify: `supabase/functions/_shared/operacoes/reajuste/preview.ts` (`montarPreview`, `avaliarItem`)
+- Test: `__tests__/preview.test.ts`
+
+**Interfaces:**
+- Consumes: Task 1 (`relacoes`), Task 2 (campos `par_*`).
+- Produces: `export const MSG_PAR_FORA = (ml: string, motivo: string) => \`Par de catálogo ${ml}: ${motivo}\``; `export const AVISO_PAR = 'Par de catálogo: recebe o mesmo preço do anúncio normal.'`.
+
+Regras:
+- **Ida:** depois do `pool` dos `unicos`, para cada item normal com `situacao` `elegivel` ou `sem_alteracao` cujo vivo tem exatamente uma relação sem `variation_id` e cujo id não está em `porMl`: grava `par_catalogo` no normal e avalia uma linha-par `{ ml_item_id: rel, codigo_pai, sku, titulo: normal.titulo, ehKit: false, familiaPublicando, migracaoPxv do normal, par_de: normal, alvo_fixo: normal.preco }` (ofertas via `deps.ofertasBanco` dos ids de par). `avaliarItem` precisa expor a relação lida (campo interno de retorno ou `par_catalogo` direto).
+- **Linha-par em `avaliarItem`:** exige `vivo.catalog_listing === true` (senão `fora` "Relacionado não é anúncio de catálogo"); não chama `variacoesDoMlb`/`estadoVariacoes` (ids `[]`); alvo = `alvo_fixo` (ida) ou `orig.preco_anterior` (Reverter); `configAtacado` não é chamado e `decidirFaixas` recebe config `null`; `restaurar: []`; aviso inclui `AVISO_PAR`. Edição de preço por item (`p.precos[par]`) é ignorada.
+- **Par é unidade (só na ida):** linha-par `fora` → normal vira `fora` com `MSG_PAR_FORA(par, motivo)` (zerando `passos/restaurar/avaliacao`, como no atacado da família); normal `fora` → linha-par não é criada. Normal `sem_alteracao` com par `elegivel`: ambos ficam como estão.
+- **Ordem:** a linha-par vem logo depois do seu normal em `itens`.
+- **Reverter:** sem descoberta. Itens da origem com `par_de` não passam por `expandir`: viram `AlvoExpandido` com `codigo_pai` da origem, `par_de`, flags `false`. Cada linha é avaliada sozinha (sem unidade).
+
+- [ ] **Step 1: testes que falham** em `preview.test.ts` (fakes de `deps.ml.lerVivo` por id):
+  - `par: normal 28,50 + catálogo 24,45, definir 43,90` → 2 itens, ordem `[normal, catálogo]`; catálogo `par_de = normal`, `preco = 43.9`, `preco_anterior = 24.45`, `restaurar = []`, `variacao_ids = []`; normal `par_catalogo = catálogo`; `variacoesDoMlb` nunca chamado com o id do catálogo.
+  - `ajuste +10%` no par → catálogo `preco` = alvo do normal (31,35), não 24,45 × 1,1.
+  - relacionado com `catalog_listing: false` → os dois `fora`; normal com motivo `MSG_PAR_FORA('MLB…', 'Relacionado não é anúncio de catálogo')`.
+  - `lerVivo` do catálogo lança → os dois `fora`.
+  - oferta de 45,00 só no catálogo, definir 43,90 → catálogo `fora` por trava e normal `fora` por `MSG_PAR_FORA`.
+  - relação com `variation_id` → normal `fora` `MSG_PAR_NAO_SUPORTADO`, sem linha-par.
+  - item `catalog_listing: true` sem relações (no cadastro) → elegível normal, sem linha-par.
+  - Reverter com origem `{normal: anterior 28,50 / preco 43,90; catálogo par_de normal: anterior 24,45 / preco 43,90}` e vivos em 43,90 → catálogo alvo 24,45, `restaurar []`, `expandir` não recebe o id do catálogo; com vivo do catálogo em 28,50 → catálogo `fora` "Não revertível: o preço mudou depois do reajuste" e normal segue elegível.
+  - Fixture existente `preview.test.ts:133` (catálogo barrado) passa a esperar elegível.
+- [ ] **Step 2:** `pnpm vitest run supabase/functions/_shared/operacoes/reajuste/__tests__/preview.test.ts` → FAIL.
+- [ ] **Step 3:** Implementar as regras acima.
+- [ ] **Step 4:** mesmo comando → PASS; `pnpm vitest run supabase/functions/_shared/operacoes` → PASS.
+- [ ] **Step 5:** Commit `feat(reajuste): preview acrescenta o par de catálogo`.
+
+### Task 4: Execução da linha-par
+
+**Files:**
+- Modify: `supabase/functions/_shared/operacoes/reajuste/executar.ts` (`persistir`, `avancar`)
+- Test: `__tests__/executar.test.ts`
+
+**Interfaces:**
+- Consumes: `ItemReajuste.par_de` (Task 2).
+- Produces: `export const MSG_JA_REPASSADO = 'Preço já repassado pelo ML'`.
+
+- [ ] **Step 1: testes que falham:**
+  - linha-par, vivo no anterior → PUT com o alvo, passo `confirmado`, `deps.persistir` **não** chamado, item `aplicado` com `mensagem: null` via `gravarItem`.
+  - linha-par, vivo já no alvo antes da escrita → nenhum `putPreco`, passo `confirmado`, `aplicado` com `MSG_JA_REPASSADO`.
+  - normal (sem `par_de`) com vivo no alvo antes da escrita → comportamento atual (`mudou`, "O preço mudou desde o preview").
+  - linha-par em Reverter com vivo em valor de terceiro → `mudou`, nenhum PUT.
+- [ ] **Step 2:** `pnpm vitest run supabase/functions/_shared/operacoes/reajuste/__tests__/executar.test.ts` → FAIL.
+- [ ] **Step 3:** Implementar: em `persistir`, `if (item.par_de) return gravar({ status: 'aplicado', etapa: null, mensagem })` (mensagem `MSG_JA_REPASSADO` se o base foi confirmado sem escrita, senão `null`); no laço de passos `pendente` de `avancar`, antes de `revalidarPasso`, quando `item.par_de && p.tipo === 'base'`: `reconciliarPasso(p, await acao.ler(), composicao) === 'alvo'` → `marcar(i, 'confirmado')`, registra "repassado", `continue`.
+- [ ] **Step 4:** mesmo comando → PASS; `pnpm vitest run supabase/functions/_shared/operacoes` → PASS.
+- [ ] **Step 5:** Commit `feat(reajuste): execução da linha-par de catálogo`.
+
+### Task 5: Tela do preview
+
+**Files:**
+- Modify: `src/lib/reajuste.ts` (`ItemPreview` + `par_de`, `par_catalogo`)
+- Modify: `src/components/operacoes/preview-reajuste.tsx`
+- Test: `src/components/operacoes/__tests__/preview-reajuste.test.tsx`
+
+- [ ] **Step 1: testes que falham:**
+  - linha com `par_de` mostra o selo "Par de catálogo de {par_de}" e não tem campo "Novo preço de …".
+  - checkbox "Incluir {par}" desabilitado e acompanha o do normal (desmarcar o normal desmarca o par).
+  - payload de confirmação envia a linha-par com `incluir` igual ao do normal.
+- [ ] **Step 2:** `pnpm vitest run src/components/operacoes/__tests__/preview-reajuste.test.tsx` → FAIL.
+- [ ] **Step 3:** Implementar (componentes existentes; selo no padrão dos avisos da linha; sem `<select>` nativo).
+- [ ] **Step 4:** mesmo comando → PASS.
+- [ ] **Step 5:** Commit `feat(reajuste): par de catálogo na tela do preview`.
+
+### Task 6: Docs, validação e entrega
+
+- [ ] **Step 1:** Atualizar `docs/TASKS.md`, `docs/project-status.md`, `docs/reference/edge-functions.md` (operacoes-massa), `obsidian-vault/09-Logs/Changelog.md` (skill `docs-update-checklist`).
+- [ ] **Step 2:** `pnpm preflight` → verde.
+- [ ] **Step 3:** Revisão independente (Codex Sol, effort high, read-only) do diff da branch + design; corrigir achados reais.
+- [ ] **Step 4:** push → CI verde → merge fast-forward na `main` → `supabase db push` → `supabase functions deploy operacoes-massa` (+ qualquer outra função que importe `_shared/operacoes/reajuste`, conferir com `rg -l "operacoes/reajuste" supabase/functions --glob '!**/__tests__/**'`) → conferir versões.
+- [ ] **Step 5:** Teste real: Publicados (Hairfly) → MLB5322348511 → Definir R$ 43,90 → preview com as 2 linhas → confirmar → conferir no ML os dois itens em 43,90 e o banco (`preco_publicacao` do normal, linha-par `aplicado`). Registrar resultado na emenda do ADR.
