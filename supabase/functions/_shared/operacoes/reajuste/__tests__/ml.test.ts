@@ -30,6 +30,15 @@ describe('lerVivo', () => {
     });
   });
 
+  it('item_relations malformado → lança (inconclusivo), nunca vira "sem par"', async () => {
+    for (const rel of [{ id: 'MLB9' }, [{ variation_id: null }], ['MLB9']]) {
+      const f = vi.fn().mockResolvedValue(resp(200, [{ status_code: 200, body: {
+        id: 'MLB1', price: 50, status: 'active', sub_status: [], catalog_listing: false, item_relations: rel,
+      } }]));
+      await expect(criarClienteReajusteML('tok', f).lerVivo('MLB1')).rejects.toThrow();
+    }
+  });
+
   it('HTTP 401 → SemAcessoStatusML', async () => {
     const f = vi.fn().mockResolvedValue(resp(401));
     await expect(criarClienteReajusteML('tok', f).lerVivo('MLB1')).rejects.toBeInstanceOf(SemAcessoStatusML);

@@ -4,6 +4,11 @@
 
 **Ultima atualizacao:** 2026-11-25
 
+## Reajuste em anúncio com par de catálogo (ADR-0196, emenda 2026-11-30): em implantação
+
+Publicados passa a alterar o preço de anúncio de catálogo e de anúncio com par de catálogo: o par vira duas linhas da
+mesma operação, com o mesmo preço. Kit Virtual e Legacy com variações seguem fora. Teste real pendente.
+
 ## Cancelamento e estoque (ADR-0211 + emenda 7 do ADR-0121): no ar e ligado desde 2026-11-24
 
 - **Fila própria de cancelamento (ADR-0211):** trigger `ml_vendas_cancelamento_fila` arma a obrigação quando a venda vira `cancelled` (qualquer caminho, inclusive o `backfill-faturamento`, que antes gravava o cancelamento sem estorno nem aviso); a etapa nova do `reconciliar-faturamento` decide pelo ledger + leitura ao vivo do ML. `DRENAR_CANCELAMENTOS=1` ligado às 08:43 BRT após ensaio em 3 orgs de teste (arquivadas). Migration `20261124091308`; `reconciliar-faturamento` v132, `sync-venda` v142. 1º caso real (Avil, entregue → cancelado) concluiu `avisado`. Reversão = desligar a flag; **nunca remover o trigger**.

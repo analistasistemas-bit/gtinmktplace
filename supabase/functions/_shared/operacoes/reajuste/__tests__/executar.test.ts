@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  executarReajuste, MSG_COMPENSADO, MSG_JA_REPASSADO, MSG_PAR_MUDOU, MSG_PAR_NORMAL_MUDOU, MSG_PAR_SINCRONIZADO, MSG_PROPAGOU, MSG_PROPAGOU_NORMAL, MSG_FAIXAS_MUDARAM, MSG_FAIXAS_NAO_RESTAURADAS, MSG_FAIXAS_PENDENTES, MSG_FINANCEIRO, MSG_NAO_APLICADO, MSG_SEM_CONFIRMACAO,
+  executarReajuste, MSG_COMPENSADO, MSG_JA_REPASSADO, MSG_PAR_MUDOU, MSG_PAR_NORMAL_MUDOU, MSG_PAR_CATALOGO_MUDOU, MSG_PAR_SINCRONIZADO, MSG_PROPAGOU, MSG_PROPAGOU_NORMAL, MSG_FAIXAS_MUDARAM, MSG_FAIXAS_NAO_RESTAURADAS, MSG_FAIXAS_PENDENTES, MSG_FINANCEIRO, MSG_NAO_APLICADO, MSG_SEM_CONFIRMACAO,
   type DepsReajuste, type ItemReajuste, type OperacaoReajusteRow, type ResultadoPersistir,
 } from '../executar.ts';
 import { resumir } from '../avaliacao.ts';
@@ -1440,7 +1440,7 @@ describe('executarReajuste — par de catálogo (ADR-0196, emenda 2026-11-30)', 
   const linhaPar = (over: Partial<Linha> = {}) => item('C', {
     preco: 43.9, preco_anterior: 24.45, restaurar: [], variacao_ids: [], par_de: 'N', par_irmao: 'N', par_normal_preco: 43.9, ...over,
   });
-  const normal = (over: Partial<Linha> = {}) => item('N', { preco: 43.9, preco_anterior: 28.5, par_irmao: 'C', ...over });
+  const normal = (over: Partial<Linha> = {}) => item('N', { preco: 43.9, preco_anterior: 28.5, par_irmao: 'C', par_irmao_precos: [24.45, 43.9], ...over });
 
   it('linha-par no anterior: PUT no catálogo, sem reajuste_persistir, aplicado', async () => {
     const itens = [linhaPar()];
@@ -1523,5 +1523,32 @@ describe('executarReajuste — par de catálogo (ADR-0196, emenda 2026-11-30)', 
     await executarReajuste({ ...OP, origem_id: 'o1' }, deps, OPTS);
     expect(deps.ml.putPreco).not.toHaveBeenCalled();
     expect(resumo(itens[0])).toEqual({ status: 'mudou', etapa: null, mensagem: MSG_PAR_SINCRONIZADO(28.5) });
+  });
+
+  it('retomada da linha-par com o normal arrastado → erro visível, nunca aplicado calado', async () => {
+    const itens = [linhaPar({ preco: 24.45, preco_anterior: 43.9, par_normal_preco: 28.5, etapa: 'escrita_pedida', status: 'conferindo', proxima_conferencia: PASSADO,
+      passos: [base(43.9, 24.45, 'escrita_pedida')], avaliacoes: [precoBase(24.45)] })];
+    const deps = montar(itens, { N: vivoN(24.45), C: vivoC(24.45) });
+    await executarReajuste({ ...OP, origem_id: 'o1' }, deps, OPTS);
+    expect(deps.ml.putPreco).not.toHaveBeenCalled();
+    expect(resumo(itens[0])).toEqual({ status: 'erro', etapa: null, mensagem: MSG_PROPAGOU_NORMAL(24.45) });
+  });
+
+  it('normal: catálogo fora dos preços esperados (editado por fora) → não escreve', async () => {
+    const itens = [normal()];
+    const deps = montar(itens, { N: vivoN(28.5), C: vivoC(60) });
+    await executarReajuste(OP, deps, OPTS);
+    expect(deps.ml.putPreco).not.toHaveBeenCalled();
+    expect(resumo(itens[0])).toEqual({ status: 'mudou', etapa: null, mensagem: MSG_PAR_CATALOGO_MUDOU });
+  });
+
+  it('linha-par: normal editado durante a avaliação financeira → não escreve', async () => {
+    const itens = [linhaPar()];
+    const vivo = { N: vivoN(43.9), C: vivoC(24.45) };
+    const deps = montar(itens, vivo);
+    deps.avaliarFresco.mockImplementation(async () => { vivo.N.preco = 50; return AVAL; });
+    await executarReajuste(OP, deps, OPTS);
+    expect(deps.ml.putPreco).not.toHaveBeenCalled();
+    expect(resumo(itens[0])).toEqual({ status: 'mudou', etapa: null, mensagem: MSG_PAR_NORMAL_MUDOU });
   });
 });

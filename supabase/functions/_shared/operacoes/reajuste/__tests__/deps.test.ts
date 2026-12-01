@@ -189,9 +189,9 @@ describe('depsReajuste', () => {
   });
 
   it('lerItem do normal: irmão = linha com par_de igual a ele (na operação e na origem do Reverter)', async () => {
-    const f = fakeAdmin((c) => (op(c, 'eq').some(([k]) => k === 'par_de') ? [{ ml_item_id: 'C' }] : { preco: 43.9, preco_anterior: 28.5, par_de: null }));
+    const f = fakeAdmin((c) => (op(c, 'eq').some(([k]) => k === 'par_de') ? [{ ml_item_id: 'C', preco: '43.9', preco_anterior: '24.45' }] : { preco: 43.9, preco_anterior: 28.5, par_de: null }));
     const i = await depsReajuste(f.admin, cxT, { ...opRow, origem_id: 'o1' }, 'k').lerItem('op', 'N');
-    expect(i).toMatchObject({ par_de: null, par_irmao: 'C', par_normal_preco: null });
+    expect(i).toMatchObject({ par_de: null, par_irmao: 'C', par_normal_preco: null, par_irmao_precos: [43.9, 24.45] });
     expect(op(f.chamadas[1], 'in')).toEqual([['operacao_id', ['op', 'o1']]]);
     expect(op(f.chamadas[1], 'eq')).toEqual(expect.arrayContaining([['org_id', 'org'], ['par_de', 'N']]));
   });

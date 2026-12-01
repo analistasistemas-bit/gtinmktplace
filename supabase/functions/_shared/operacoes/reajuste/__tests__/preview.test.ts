@@ -850,6 +850,20 @@ describe('montarPreview — par de catálogo (ADR-0196, emenda 2026-11-30)', () 
     expect(r.ok).toBe(false);
   });
 
+  it('normal derrubado pela família (atacado) leva a linha-par junto', async () => {
+    const faixas = [{ min_unidades: 3, desconto_pct: 10 }];
+    const d = deps({
+      alvos: [alvo(N, { codigo_pai: 'P' }), alvo('MLBX', { codigo_pai: 'P' })],
+      vivos: { ...par(), MLBX: vivo({ status: 'closed' }) },
+      familias: { F: { codigo_pai: 'P', atacado: null, porCor: false, lotesDivergentes: false } },
+    });
+    const r = await montarPreview({ familias: [], ml_item_ids: [N], ajuste: { tipo: 'definir', sentido: '+', valor: 43.9 }, atacado: { F: faixas } }, d);
+    if (!r.ok) throw new Error(r.erro);
+    const c = r.itens.find((i) => i.par_de === N);
+    expect(r.itens.find((i) => i.ml_item_id === N)?.situacao).toBe('fora');
+    expect(c?.situacao ?? 'fora').toBe('fora');
+  });
+
   describe('Reverter', () => {
     const origem = new Map([
       [N, { codigo_pai: 'P', preco_anterior: 28.5, preco: 43.9, restaurar: [{ variacao_id: `V-${N}`, esperado: est(28.5, false), novo: est(43.9, true) }], passos: [{ tipo: 'base' as const, anterior: 28.5, alvo: 43.9, estado: 'confirmado' as const }], par_de: null }],

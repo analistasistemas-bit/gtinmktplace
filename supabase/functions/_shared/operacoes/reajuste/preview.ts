@@ -182,6 +182,12 @@ export async function montarPreview(
       });
     }
   }
+  // A família pode ter tirado o normal do lote: a linha-par vai junto.
+  for (const c of itens) {
+    if (!c.par_de || c.situacao === 'fora') continue;
+    const n = itens.find((i) => i.ml_item_id === c.par_de);
+    if (!n || n.situacao === 'fora') tirarDoLote(c, MSG_PAR_FORA(c.par_de, n?.motivo ?? null));
+  }
   const configs = await deps.atacadoDoProduto([...new Set(itens.map((i) => i.codigo_pai).filter(Boolean))]);
   for (const i of itens) i.atacado_config = configs.get(i.codigo_pai) ?? null;
   return { ok: true, itens, executaveis: itens.filter((i) => i.situacao === 'elegivel').length, atacado_familias };

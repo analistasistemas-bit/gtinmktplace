@@ -25,6 +25,8 @@ export interface ItemReajuste {
   /** Par de catálogo (ADR-0196, emenda 2026-11-30). `par_de`: esta é a linha-par e este é o normal. `par_irmao`: o outro
    *  MLB do par (trava de oferta dos dois lados). `par_normal_preco`: preço que esta operação deu ao normal. */
   par_de?: string | null; par_irmao?: string | null; par_normal_preco?: number | null;
+  /** Normal: preços aceitos para o catálogo antes do PUT (o de antes e o que a operação deu a ele). */
+  par_irmao_precos?: number[];
 }
 /** `estado_invalido`: o item não detém a reserva (não está enviando/conferindo) — inconsistência, ver `persistir`.
  *  `sem_posse`: o token é de outro worker; nada foi gravado. */
@@ -72,10 +74,11 @@ const brl = (v: number) => `R$ ${v.toLocaleString('pt-BR', { minimumFractionDigi
 export const MSG_JA_REPASSADO = 'Preço já repassado pelo ML';
 export const MSG_PAR_NORMAL_MUDOU = 'Par de catálogo: o preço do anúncio normal mudou';
 export const MSG_PAR_MUDOU = 'O par de catálogo mudou desde o preview — refaça o preview';
+export const MSG_PAR_CATALOGO_MUDOU = 'Par de catálogo: o preço do anúncio de catálogo mudou por fora';
 export const MSG_PAR_SINCRONIZADO = (preco: number) => `O ML sincroniza o par: o catálogo acompanhou o normal (${brl(preco)})`;
 export const MSG_PROPAGOU = (irmao: string, preco: number) => `O ML levou o preço também para ${irmao} (${brl(preco)})`;
 export const MSG_PROPAGOU_NORMAL = (preco: number) => `O ML propagou o preço do catálogo para o anúncio normal (${brl(preco)}) — confira no ML`;
-const MSG_NORMAL_ILEGIVEL = 'Não foi possível ler o anúncio normal do par — tente de novo';
+const MSG_NORMAL_ILEGIVEL = 'Não foi possível ler o anúncio do outro lado do par — tente de novo';
 
 /** Outro worker reivindicou o item: para tudo, sem gravar nem escrever. */
 class SemPosse extends Error {}
@@ -131,8 +134,7 @@ async function processar(op: OperacaoReajusteRow, ml: string, token: string, dep
     if (!item.par_irmao || irmaoAntes === null) return;
     const depois = await lerPreco(item.par_irmao);
     if (depois === null || centavos(depois) === centavos(irmaoAntes)) return;
-    if (item.par_de) erroPropagou = MSG_PROPAGOU_NORMAL(depois);
-    else avisoPropagou = MSG_PROPAGOU(item.par_irmao, depois);
+    if (!item.par_de) avisoPropagou = MSG_PROPAGOU(item.par_irmao, depois);
   };
   const baseConfirmado = () => passos.some((p) => p.tipo === 'base' && p.estado === 'confirmado');
 
@@ -153,7 +155,12 @@ async function processar(op: OperacaoReajusteRow, ml: string, token: string, dep
 
   const persistir = async () => {
     // Linha-par: sem cadastro próprio, nada a gravar no banco.
+    // Confere o normal em toda conclusão, inclusive na retomada: o PUT do catálogo pode ter propagado.
     if (item.par_de) {
+      const n = await lerPreco(item.par_de);
+      if (n !== null && item.par_normal_preco != null && centavos(n) !== centavos(item.par_normal_preco)) {
+        erroPropagou = MSG_PROPAGOU_NORMAL(n);
+      }
       return erroPropagou ? gravar({ status: 'erro', etapa: null, mensagem: erroPropagou })
         : gravar({ status: 'aplicado', etapa: null, mensagem: repassado ? MSG_JA_REPASSADO : null });
     }
@@ -231,6 +238,22 @@ async function processar(op: OperacaoReajusteRow, ml: string, token: string, dep
     return algumConfirmado() ? compensar('mudou', mensagem) : gravar({ status, etapa: null, mensagem });
   };
 
+  /** Par de catálogo: linha-par só escreve com o normal no preço desta operação; normal só escreve com o catálogo num dos
+   *  preços esperados (senão o PUT propagado sobrescreveria uma edição feita por fora). */
+  const guardaDoPar = async (): Promise<Reprovacao | null> => {
+    const irmao = item.par_irmao;
+    if (!irmao) return null;
+    const preco = await lerPreco(irmao);
+    if (preco === null) return { status: 'retentar', mensagem: MSG_NORMAL_ILEGIVEL, inconclusiva: true };
+    if (item.par_de) {
+      return item.par_normal_preco != null && centavos(preco) === centavos(item.par_normal_preco) ? null
+        : { status: 'mudou', mensagem: MSG_PAR_NORMAL_MUDOU };
+    }
+    const aceitos = item.par_irmao_precos ?? [];
+    return !aceitos.length || aceitos.some((x) => centavos(x) === centavos(preco)) ? null
+      : { status: 'mudou', mensagem: MSG_PAR_CATALOGO_MUDOU };
+  };
+
   /** Antes de cada escrita: o estado vivo, com os passos próprios aplicados, ainda comporta o que falta do plano? */
   const revalidarPasso = async (indice: number): Promise<Reprovacao | null> => {
     let atual: VivoItem;
@@ -254,6 +277,8 @@ async function processar(op: OperacaoReajusteRow, ml: string, token: string, dep
         }
       }
       irmaoAntes = irmao ? (item.par_de ? precoNormal : await lerPreco(irmao)) : null;
+      const guarda = await guardaDoPar();
+      if (guarda) return guarda;
     }
     const [doML, doIrmao, banco, fatos, vivas] = await Promise.all([
       deps.ml.lerOfertas(ml), irmao ? deps.ml.lerOfertas(irmao) : Promise.resolve([]), deps.ofertasBanco(irmao ? [ml, irmao] : [ml]),
@@ -299,6 +324,8 @@ async function processar(op: OperacaoReajusteRow, ml: string, token: string, dep
     if ((fresca.tem_vermelho && !item.confirmado_risco) || (fresca.tem_sem_dado && !item.confirmado_sem_dado)) {
       return { status: 'mudou', mensagem: MSG_SEM_CONFIRMACAO };
     }
+    // As leituras acima levam segundos: o outro lado do par é conferido de novo logo antes do PUT.
+    if (passos[indice].tipo === 'base') return guardaDoPar();
     return null;
   };
 

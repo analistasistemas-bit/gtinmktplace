@@ -448,13 +448,15 @@ async function parDoItem(admin: SupabaseClient, orgId: string, op: OperacaoReaju
     const { data, error } = await admin.from(ITENS).select('preco')
       .eq('org_id', orgId).eq('operacao_id', op.id).eq('ml_item_id', parDe).maybeSingle();
     falhou('lerItem.par_de', error);
-    return { par_de: parDe, par_irmao: parDe, par_normal_preco: data ? Number(data.preco) : null };
+    return { par_de: parDe, par_irmao: parDe, par_normal_preco: data ? Number(data.preco) : null, par_irmao_precos: [] };
   }
-  const { data, error } = await admin.from(ITENS).select('ml_item_id')
+  const { data, error } = await admin.from(ITENS).select('ml_item_id, preco, preco_anterior')
     .eq('org_id', orgId).in('operacao_id', op.origem_id ? [op.id, op.origem_id] : [op.id]).eq('par_de', ml).limit(1);
   falhou('lerItem.par_irmao', error);
-  const irmao = (data as { ml_item_id: string }[] | null)?.[0]?.ml_item_id ?? null;
-  return { par_de: null, par_irmao: irmao, par_normal_preco: null };
+  const linha = (data as { ml_item_id: string; preco: unknown; preco_anterior: unknown }[] | null)?.[0];
+  // Preços em que o catálogo pode estar antes do PUT do normal: o de antes e o que a operação deu a ele.
+  const precos = linha ? [linha.preco, linha.preco_anterior].filter((x) => x != null).map(Number) : [];
+  return { par_de: null, par_irmao: linha?.ml_item_id ?? null, par_normal_preco: null, par_irmao_precos: precos };
 }
 
 export function depsReajuste(admin: SupabaseClient, cx: Cx, op: OperacaoReajusteRow, chave: string): DepsReajuste {

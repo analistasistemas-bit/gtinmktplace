@@ -7,7 +7,8 @@ alter table public.operacoes_massa_itens add column par_de text;
 comment on column public.operacoes_massa_itens.par_de is 'Reajuste: MLB do anúncio normal quando esta linha é o anúncio de catálogo relacionado (ADR-0196, emenda 2026-11-30).';
 
 -- Inclusão confirmada de uma linha do rascunho. Linha-par (`par_de`) cujo normal é executável (tem passos; o status
--- não entra porque a fase 2 do confirmar já o tirou de `rascunho`) acompanha a inclusão do normal; senão, a própria.
+-- não entra porque a fase 2 do confirmar já o tirou de `rascunho`) acompanha a inclusão do normal; normal já no preço
+-- (`ja_estava`) deixa a própria; normal fora do lote (sem passos, outro status) recusa a linha-par.
 create function public.reajuste_incluido(p_org uuid, p_operacao uuid, p_confirmacoes jsonb, p_ml_item text)
 returns boolean
 language sql
@@ -18,6 +19,10 @@ as $$
   with linha as (
     select i.ml_item_id, i.incluido, i.par_de from public.operacoes_massa_itens i
     where i.org_id = p_org and i.operacao_id = p_operacao and i.ml_item_id = p_ml_item
+  ), normal_fora as (
+    select 1 from public.operacoes_massa_itens n, linha l
+    where n.org_id = p_org and n.operacao_id = p_operacao and n.ml_item_id = l.par_de
+      and n.passos is null and n.status <> 'ja_estava'
   ), normal as (
     select n.ml_item_id, n.incluido from public.operacoes_massa_itens n, linha l
     where n.org_id = p_org and n.operacao_id = p_operacao and n.ml_item_id = l.par_de
@@ -26,7 +31,8 @@ as $$
     select coalesce((select ml_item_id from normal), (select ml_item_id from linha)) as ml,
            coalesce((select incluido from normal), (select incluido from linha)) as incluido
   )
-  select coalesce((select (c->>'incluir')::boolean from jsonb_array_elements(coalesce(p_confirmacoes, '[]'::jsonb)) c, dono d
+  select not exists (select 1 from normal_fora)
+     and coalesce((select (c->>'incluir')::boolean from jsonb_array_elements(coalesce(p_confirmacoes, '[]'::jsonb)) c, dono d
                    where c->>'ml_item_id' = d.ml limit 1), (select incluido from dono), false);
 $$;
 revoke execute on function public.reajuste_incluido(uuid, uuid, jsonb, text) from public, anon, authenticated;
