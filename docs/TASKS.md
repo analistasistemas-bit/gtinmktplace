@@ -2,7 +2,7 @@
 
 ## Popover do Kit Virtual em Publicados — 2026-12-01
 
-- [x] Clique em "Compõe kit virtual" lista os kits do produto; clique na pill "Kit Virtual" lista os produtos do kit (quantidade, SKU, status ao vivo do MLB exato, componente sem anúncio no PubliAI). Cada linha: "ML" (nova aba) e "Ver na lista" (página → troca de página → filtro trocado pela busca do MLB; foco e destaque de 2,5 s). Só frontend; plano em `docs/superpowers/plans/2026-11-30-popover-kit-virtual.md` (Codex 2 rodadas, consultor Grok).
+- [x] Clique em "Compõe kit virtual" lista os kits do produto; clique na pill "Kit Virtual" lista os produtos do kit (quantidade, SKU, status ao vivo do MLB exato, componente sem anúncio no PubliAI). Cada linha: "ML" (nova aba) e "Ver na lista" (página → troca de página → filtro trocado pela busca do MLB; foco e destaque de 5 s, fundo e contorno reforçados para o tema escuro). Só frontend; plano em `docs/superpowers/plans/2026-11-30-popover-kit-virtual.md` (Codex 2 rodadas, consultor Grok).
 - [x] Validado no app (VALIDATION + kits injetados): os três caminhos do "Ver na lista", Esc devolve o foco, tema claro/escuro, 390 px sem scroll horizontal, 0 erro no console.
 
 ## Reajuste em anúncio com par de catálogo (ADR-0196, emenda 2026-11-30, Fatia 4 parcial) — 2026-11-30
