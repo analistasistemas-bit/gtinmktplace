@@ -67,6 +67,15 @@ export const MSG_FAIXAS_NAO_RESTAURADAS = 'Faixas de atacado não restauradas';
 const MSG_ATACADO_ILEGIVEL = 'Não foi possível ler o atacado — tente de novo';
 const MSG_FAIXAS_NAO_APLICADAS = 'Faixas de atacado não aplicadas pelo ML';
 const MSG_SEM_PASSOS = 'Preview anterior à execução por passos — refaça o preview';
+// Par de catálogo (ADR-0196, emenda 2026-11-30).
+const brl = (v: number) => `R$ ${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+export const MSG_JA_REPASSADO = 'Preço já repassado pelo ML';
+export const MSG_PAR_NORMAL_MUDOU = 'Par de catálogo: o preço do anúncio normal mudou';
+export const MSG_PAR_MUDOU = 'O par de catálogo mudou desde o preview — refaça o preview';
+export const MSG_PAR_SINCRONIZADO = (preco: number) => `O ML sincroniza o par: o catálogo acompanhou o normal (${brl(preco)})`;
+export const MSG_PROPAGOU = (irmao: string, preco: number) => `O ML levou o preço também para ${irmao} (${brl(preco)})`;
+export const MSG_PROPAGOU_NORMAL = (preco: number) => `O ML propagou o preço do catálogo para o anúncio normal (${brl(preco)}) — confira no ML`;
+const MSG_NORMAL_ILEGIVEL = 'Não foi possível ler o anúncio normal do par — tente de novo';
 
 /** Outro worker reivindicou o item: para tudo, sem gravar nem escrever. */
 class SemPosse extends Error {}
@@ -103,6 +112,28 @@ async function processar(op: OperacaoReajusteRow, ml: string, token: string, dep
     if (estado === 'escrita_pedida' || estado === 'volta_pedida') etapa = 'escrita_pedida';
   };
   const algumConfirmado = () => passos.some((p) => p.estado === 'confirmado');
+  // Par de catálogo: `repassado` = o ML levou o preço ao catálogo antes da vez dele; `irmaoAntes` = preço do outro lado
+  // antes do PUT do base, para mostrar se o ML propagou.
+  let repassado = false;
+  let irmaoAntes: number | null = null;
+  let avisoPropagou: string | null = null;
+  let erroPropagou: string | null = null;
+  const lerPreco = async (id: string): Promise<number | null> => {
+    try {
+      const v = vivoDe(await deps.ml.lerVivo(id));
+      return v.kind === 'ok' && v.todasIguais ? v.preco : null;
+    } catch (e) {
+      if (e instanceof SemAcessoStatusML) throw e;
+      return null;
+    }
+  };
+  const conferirPropagacao = async () => {
+    if (!item.par_irmao || irmaoAntes === null) return;
+    const depois = await lerPreco(item.par_irmao);
+    if (depois === null || centavos(depois) === centavos(irmaoAntes)) return;
+    if (item.par_de) erroPropagou = MSG_PROPAGOU_NORMAL(depois);
+    else avisoPropagou = MSG_PROPAGOU(item.par_irmao, depois);
+  };
   const baseConfirmado = () => passos.some((p) => p.tipo === 'base' && p.estado === 'confirmado');
 
   const lerBase = async (): Promise<Vivo> => {
@@ -121,12 +152,18 @@ async function processar(op: OperacaoReajusteRow, ml: string, token: string, dep
   };
 
   const persistir = async () => {
+    // Linha-par: sem cadastro próprio, nada a gravar no banco.
+    if (item.par_de) {
+      return erroPropagou ? gravar({ status: 'erro', etapa: null, mensagem: erroPropagou })
+        : gravar({ status: 'aplicado', etapa: null, mensagem: repassado ? MSG_JA_REPASSADO : null });
+    }
     // Só faixas: `restaurar` vazio, preço e marca do operador intactos, nada a gravar nas variações.
     if (passos.length && !passos.some((p) => p.tipo === 'base')) return gravar({ status: 'aplicado', etapa: null, mensagem: null });
     const faltaram = passos.some((p) => p.tipo === 'faixas' && p.estado !== 'confirmado');
     // ok / ja_aplicado / conflito: a RPC já gravou o item. estado_invalido: o item saiu da reserva por outro
     // caminho enquanto a escrita estava no ML — inconsistência não recuperável aqui: relança para o retry/inspeção.
-    const r = await deps.persistir(op.id, ml, token, item.preco, item.restaurar, faltaram ? MSG_FAIXAS_PENDENTES : null);
+    const aviso = [faltaram ? MSG_FAIXAS_PENDENTES : null, avisoPropagou].filter(Boolean).join(' ') || null;
+    const r = await deps.persistir(op.id, ml, token, item.preco, item.restaurar, aviso);
     if (r === 'sem_posse') throw new SemPosse();
     if (r === 'estado_invalido') throw new FalhaPosEscrita(new Error(`reajuste_persistir: estado inválido (${ml})`));
   };
@@ -203,12 +240,36 @@ async function processar(op: OperacaoReajusteRow, ml: string, token: string, dep
       if (e instanceof SemAcessoStatusML) throw e;
       return { status: 'retentar', mensagem: mensagemDe(e), inconclusiva: true };
     }
-    const [doML, banco, fatos, vivas] = await Promise.all([deps.ml.lerOfertas(ml), deps.ofertasBanco([ml]), deps.fatos(item), deps.ml.lerFaixas(ml)]);
-    const ofertas = unirOfertas([doML, banco.get(ml) ?? null]);
+    // Par de catálogo: o vínculo tem de ser o do preview, e a linha-par só escreve com o normal no preço desta operação.
+    const irmao = item.par_irmao ?? null;
+    let precoNormal: number | null = null;
+    if (passos[indice].tipo === 'base') {
+      const rels = atual.relacoes.map((r) => r.id).sort().join('\u0000');
+      if (rels !== (irmao ?? '') || (item.par_de && !atual.catalog_listing)) return { status: 'mudou', mensagem: MSG_PAR_MUDOU };
+      if (item.par_de) {
+        precoNormal = await lerPreco(item.par_de);
+        if (precoNormal === null) return { status: 'retentar', mensagem: MSG_NORMAL_ILEGIVEL, inconclusiva: true };
+        if (item.par_normal_preco == null || centavos(precoNormal) !== centavos(item.par_normal_preco)) {
+          return { status: 'mudou', mensagem: MSG_PAR_NORMAL_MUDOU };
+        }
+      }
+      irmaoAntes = irmao ? (item.par_de ? precoNormal : await lerPreco(irmao)) : null;
+    }
+    const [doML, doIrmao, banco, fatos, vivas] = await Promise.all([
+      deps.ml.lerOfertas(ml), irmao ? deps.ml.lerOfertas(irmao) : Promise.resolve([]), deps.ofertasBanco(irmao ? [ml, irmao] : [ml]),
+      deps.fatos(item), deps.ml.lerFaixas(ml),
+    ]);
+    const ofertas = unirOfertas([doML, doIrmao, banco.get(ml) ?? null, ...(irmao ? [banco.get(irmao) ?? null] : [])]);
     const motivo = motivoInelegivel({ vivo: atual, ofertas, ...fatos });
     if (motivo) return { status: 'bloqueado', mensagem: motivo, inconclusiva: ofertas === null };
     const baseAgora = baseConfirmado() ? item.preco : item.preco_anterior;
-    const d = decidirReajuste(null, item.preco, baseAgora, vivoDe(atual), composicao);
+    const vivoAgora = vivoDe(atual);
+    const d = decidirReajuste(null, item.preco, baseAgora, vivoAgora, composicao);
+    // Reverter: o catálogo foi arrastado para o preço do normal — o ML sincroniza o par.
+    if (d.tipo === 'fim' && d.status === 'mudou' && item.par_de && op.origem_id && precoNormal !== null
+        && vivoAgora.kind === 'ok' && centavos(vivoAgora.preco) === centavos(precoNormal)) {
+      return { status: 'mudou', mensagem: MSG_PAR_SINCRONIZADO(precoNormal) };
+    }
     if (d.tipo === 'fim') return { status: d.status, mensagem: d.mensagem, inconclusiva: d.status === 'erro' };
     if (d.tipo !== 'escrever') throw new Error(`decisão inesperada no envio: ${d.tipo}`);
 
@@ -278,6 +339,12 @@ async function processar(op: OperacaoReajusteRow, ml: string, token: string, dep
         await marcar(i, 'confirmado');
         continue;
       }
+      // Linha-par já no alvo: o ML repassou o preço do normal. Nada a escrever.
+      if (item.par_de && p.tipo === 'base' && reconciliarPasso(p, await acao.ler(), composicao) === 'alvo') {
+        await marcar(i, 'confirmado');
+        repassado = true;
+        continue;
+      }
       const reprovada = await revalidarPasso(i);
       if (reprovada) return reprovar(reprovada);
 
@@ -292,6 +359,7 @@ async function processar(op: OperacaoReajusteRow, ml: string, token: string, dep
       const onde = reconciliarPasso(p, lido, composicao);
       if (onde === 'alvo') {
         await marcar(i, 'confirmado');
+        if (p.tipo === 'base') await conferirPropagacao();
         continue;
       }
       if (p.tipo === 'faixas' && onde === 'anterior') {
