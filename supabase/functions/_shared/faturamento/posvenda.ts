@@ -349,10 +349,11 @@ export function efeitoConfirmado(
     return 'inconclusivo';
   }
   if (ehRevisao(acao)) {
-    // `reviews: []` antes = ML aguardando o vendedor (a revisão só nasce no POST): alvo são os pedidos de depois.
+    // `reviews: []` antes = ML aguardando o vendedor (a revisão só nasce no POST): alvo são os pedidos
+    // da devolução lidos antes — nunca os de depois, que podem vir parciais num carrinho.
     const pendentesAntes = antes.revisoes.length
       ? antes.revisoes.filter((r) => r.seller_status === 'pending').map((r) => r.order_id)
-      : depois.revisoes.map((r) => r.order_id);
+      : antes.pedidos_devolucao;
     const itens = t.payload.revisoes ?? [];
     const alvo = acao === 'revisar_falha' && itens.length && itens.every((r) => r.order_id != null)
       ? itens.map((r) => r.order_id!).filter((o) => pendentesAntes.includes(o))
