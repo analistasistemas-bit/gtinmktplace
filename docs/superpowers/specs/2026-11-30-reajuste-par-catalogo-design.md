@@ -65,8 +65,13 @@ o operador tem que mudar o preço direto no ML, e o próximo UPDATE do PubliAI d
    **normal**, não sobre o do catálogo), para os dois terminarem iguais.
 4. **Oferta e financeiro por linha.** Cada linha tem suas ofertas, sua trava, seus passos e seu semáforo (o catálogo
    tem frete grátis e o normal não, então o líquido muda).
-5. **Par é unidade.** Se uma das duas linhas ficar `fora`, a outra também fica (motivo "par de catálogo: <motivo
-   da outra>"), como já se faz com a família no atacado. Excluir uma linha do par no preview exclui a outra.
+5. **Par é unidade na ida.** Se uma das duas linhas ficar `fora`, a outra também fica (motivo "par de catálogo:
+   <motivo da outra>"), como já se faz com a família no atacado. Com o normal executável, a inclusão da linha-par é a
+   do normal; com o normal `sem_alteracao` (já no preço), a linha-par é incluída sozinha (corrigir só o catálogo).
+   Consentimento de risco (🔴/⚪) é por linha. Só operação de preço (±%, ±R$, Definir) cria linha-par; atacado puro
+   não cria, e linha-par nunca participa da conclusão do atacado (`reajuste_atacado_concluir` a ignora).
+   Relacionado já selecionado como item próprio → as duas linhas `fora` ("Selecione só o anúncio normal do par").
+   O limite de 500 linhas vale depois de acrescentar as linhas-par.
 6. **Linha-par (sem cadastro próprio).** O MLB de catálogo não existe no cadastro (`familias`,
    `anuncios_externos_itens`, `ml_variation_id`), então hoje casaria `SEM_CASAMENTO` no preview e
    `reajuste_item_reservar` recalcularia `codigo_pai` nulo. A linha do catálogo é marcada `par_de = <MLB normal>`
@@ -77,14 +82,18 @@ o operador tem que mudar o preço direto no ML, e o próximo UPDATE do PubliAI d
      conjunto de variações) quando a linha é par. O normal grava `preco_publicacao` como hoje.
    Isso exige migration (coluna + RPCs `reajuste_item_reservar`, `reajuste_persistir`/confirmação conforme o
    caminho real) via `supabase migration new` + `db push`. Faixas de atacado: só no normal.
-7. **Execução.** Ordem explícita, não por `ml_item_id`: na ida, linhas normais antes das linhas-par; no Reverter,
-   linhas-par antes das normais (critério de ordenação no laço e na confirmação). O catálogo relê o vivo: já no
-   alvo (ML repassou) → `ja_aplicado`, sem escrita; senão grava. Falha no catálogo não desfaz o normal; aparece na
-   linha do catálogo.
-8. **Reverter.** Cada linha volta ao seu `preco_anterior` (os do par podem ser diferentes, como hoje 28,50 × 24,45),
-   com a mesma comparação atômica. No Reverter, o par **não** é unidade: cada linha é revertida se puder (senão um
-   par aplicado pela metade ficaria preso sem volta pelo app). Conflito (o ML arrastou o catálogo) termina a linha
-   como as divergências de hoje, com motivo "o ML já mudou o preço do catálogo", sem retry automático.
+7. **Execução (revisão Codex).** Dependência durável no claim (`reajuste_reivindicar`), na ida e no Reverter: a
+   linha-par só é reivindicada depois que o normal da mesma operação terminou. Normal ainda em voo → a linha-par fica
+   `conferindo` com nova tentativa em 1 min ("Aguardando o anúncio normal do par"). Na ida, normal terminou sem
+   aplicar (`erro`/`mudou`/`bloqueado`) → linha-par `bloqueado` ("Par de catálogo: o anúncio normal não foi
+   alterado"). O catálogo relê o vivo: já no alvo (ML repassou) → confirmado sem PUT, `etapa = ml_confirmado` antes de
+   concluir, mensagem "Preço já repassado pelo ML". Trava de oferta antes de **cada** PUT de qualquer linha do par usa
+   as ofertas dos **dois** lados (vivo + banco), porque o preço pode propagar.
+8. **Reverter (consultor Grok, P1 = A).** Mesma ordem: normal primeiro. Cada linha volta ao seu `preco_anterior` (os
+   do par podem ser diferentes, como hoje 28,50 × 24,45). O par **não** é unidade no Reverter: depois que o normal
+   terminou (com qualquer resultado), a linha-par segue sozinha. Se o vivo do catálogo estiver igual ao do normal e
+   diferente do esperado (o ML arrastou), a linha termina `mudou` com "O ML sincroniza o par: o catálogo acompanhou o
+   normal (R$ X)", sem escrita. Reverter de origem ainda em execução é recusado.
 9. **Seleção.** Publicados só lista o normal (o catálogo não está no cadastro). Item que é ele mesmo de catálogo e
    está no cadastro (conversão `flex`) é uma linha normal. Dedup por MLB evita linha dupla.
 10. **Tela.** A linha do catálogo aparece logo abaixo do normal, com o selo "par de catálogo".
@@ -107,8 +116,9 @@ o operador tem que mudar o preço direto no ML, e o próximo UPDATE do PubliAI d
 
 ## Calls do Claude (não decididos pelo Diego — conferir)
 
-- Ordem explícita normal → par na ida e par → normal no Reverter.
+- Dependência no claim (normal antes da linha-par), nas duas direções.
 - Reverter sem "par é unidade"; conflito termina a linha com motivo, sem retry.
+- Teste real só da ida (consultor Grok, P2 = A); Reverter coberto por testes automatizados.
 - Migration nova (coluna `par_de` + RPCs). Revisão crítica independente obrigatória (Codex/Opus) antes do merge.
 
 ## Abordagens consideradas
