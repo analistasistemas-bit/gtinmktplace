@@ -406,4 +406,38 @@ describe('PreviewReajuste', () => {
     expect(screen.getByText(/3\+ un\.: nova faixa → R\$\s9,50/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Aplicar em 1 anúncio' })).toBeEnabled();
   });
+
+  describe('par de catálogo (ADR-0196, emenda 2026-11-30)', () => {
+    const par = (o: Partial<ItemPreview> = {}) => item('MLBC', { par_de: 'MLB1', restaurar: [], variacao_ids: [], ...o });
+
+    it('linha-par mostra o selo, não tem campo de preço e acompanha o normal na inclusão', async () => {
+      const user = userEvent.setup();
+      montar([item('MLB1', { par_catalogo: 'MLBC' }), par()]);
+      expect(await screen.findByText('Par de catálogo de MLB1')).toBeInTheDocument();
+      expect(screen.queryByLabelText('Novo preço de MLBC')).not.toBeInTheDocument();
+      const cb = screen.getByLabelText('Incluir MLBC');
+      expect(cb).toBeDisabled();
+      expect(cb).toBeChecked();
+      await user.click(screen.getByLabelText('Incluir MLB1'));
+      expect(screen.getByLabelText('Incluir MLBC')).not.toBeChecked();
+    });
+
+    it('confirmação envia a linha-par com a inclusão do normal e a própria confirmação de risco', async () => {
+      const user = userEvent.setup();
+      montar([item('MLB1', { par_catalogo: 'MLBC' }), par()]);
+      await user.click(await screen.findByLabelText('Incluir MLB1'));
+      await user.click(screen.getByLabelText('Incluir MLB1'));
+      await user.click(botao());
+      await waitFor(() => expect(confirmarMut).toHaveBeenCalled());
+      expect(confirmarMut.mock.calls[0][0].confirmacoes).toEqual([
+        { ml_item_id: 'MLB1', incluir: true, risco: false, sem_dado: false },
+        { ml_item_id: 'MLBC', incluir: true, risco: false, sem_dado: false },
+      ]);
+    });
+
+    it('normal já no preço: linha-par com inclusão própria', async () => {
+      montar([item('MLB1', { situacao: 'sem_alteracao', par_catalogo: 'MLBC' }), par()]);
+      expect(await screen.findByLabelText('Incluir MLBC')).toBeEnabled();
+    });
+  });
 });

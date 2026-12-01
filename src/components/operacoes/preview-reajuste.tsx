@@ -6,6 +6,7 @@ import { ChevronDown } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -217,7 +218,12 @@ export function PreviewReajuste({ pedido, familiaPorPai, onFechar, onCriada }: {
   const elegiveis = itens.filter((i) => i.situacao === 'elegivel');
   const fora = itens.filter((i) => i.situacao === 'fora');
   const semAlteracao = itens.filter((i) => i.situacao === 'sem_alteracao');
-  const estaIncluido = (i: ItemPreview) => incluir[i.ml_item_id] ?? i.incluido;
+  // Linha-par (ADR-0196, emenda 2026-11-30): com o normal executável, acompanha a inclusão dele.
+  const normalDoPar = (i: ItemPreview) => (i.par_de ? elegiveis.find((n) => n.ml_item_id === i.par_de) : undefined);
+  const estaIncluido = (i: ItemPreview): boolean => {
+    const n = normalDoPar(i);
+    return n ? estaIncluido(n) : incluir[i.ml_item_id] ?? i.incluido;
+  };
   const incluidos = elegiveis.filter(estaIncluido);
   const temVermelho = incluidos.some((i) => i.avaliacao?.tem_vermelho);
   const temSemDado = incluidos.some((i) => i.avaliacao?.tem_sem_dado);
@@ -370,12 +376,13 @@ export function PreviewReajuste({ pedido, familiaPorPai, onFechar, onCriada }: {
                     <div className="flex items-start gap-3">
                       <Checkbox
                         aria-label={`Incluir ${i.ml_item_id}`} className="mt-0.5"
-                        checked={estaIncluido(i)} disabled={ocupado}
+                        checked={estaIncluido(i)} disabled={ocupado || !!normalDoPar(i)}
                         onCheckedChange={(v) => setIncluir((s) => ({ ...s, [i.ml_item_id]: v === true }))}
                       />
                       <div className="min-w-0 flex-1">
                         <p className="truncate font-medium">{nomeItem(i)}</p>
                         <p className="text-xs text-muted-foreground">{i.ml_item_id}{i.sku ? ` · SKU ${i.sku}` : ''}</p>
+                        {i.par_de && <Badge variant="outline" className="mt-1 text-xs">Par de catálogo de {i.par_de}</Badge>}
                       </div>
                       <PillsSemaforo item={i} />
                     </div>
@@ -389,7 +396,7 @@ export function PreviewReajuste({ pedido, familiaPorPai, onFechar, onCriada }: {
                     <div className="ml-7 flex flex-wrap items-center gap-2 text-sm">
                       <span className="tabular-nums text-muted-foreground">{fmtBRL(i.preco_anterior)}</span>
                       <span aria-hidden>→</span>
-                      {reverter ? (
+                      {reverter || i.par_de ? (
                         <span className="font-medium tabular-nums">{fmtBRL(i.preco)}</span>
                       ) : (
                         <Input
