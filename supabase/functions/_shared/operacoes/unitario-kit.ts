@@ -27,6 +27,9 @@ export function lerUnitario(x: unknown): PedidoUnitario | null {
   const itens: PedidoUnitario['itens'] = [];
   for (const i of b.itens as Record<string, unknown>[]) {
     if (!i || typeof i.ml_item_id !== 'string' || !i.ml_item_id) return null;
+    // ponytail: aba com o bundle de antes de 01/12 manda `preco` e quebraria com a resposta nova; 400 → bloco some.
+    // Remover quando não houver mais aba antiga (alguns dias).
+    if ('preco' in i) return null;
     itens.push({ ml_item_id: i.ml_item_id });
   }
   return { itens };

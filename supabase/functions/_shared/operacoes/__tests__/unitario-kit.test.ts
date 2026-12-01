@@ -9,11 +9,11 @@ const deps = (o: Partial<DepsUnitario> = {}): DepsUnitario => ({
 const pedido = { itens: [{ ml_item_id: 'KIT' }] };
 
 describe('lerUnitario', () => {
-  it('aceita só o id (campos extras ignorados)', () => {
-    expect(lerUnitario({ itens: [{ ml_item_id: 'KIT', preco: 73.08, preco_original: 84 }] }))
-      .toEqual({ itens: [{ ml_item_id: 'KIT' }] });
+  it('aceita só o id', () => {
+    expect(lerUnitario({ itens: [{ ml_item_id: 'KIT' }] })).toEqual({ itens: [{ ml_item_id: 'KIT' }] });
   });
   it.each([
+    [{ itens: [{ ml_item_id: 'KIT', preco: 73.08, preco_original: 84 }] }], // formato antigo (bundle de antes de 01/12)
     [{ itens: [] }],
     [{ itens: [{ ml_item_id: '' }] }],
     [{ itens: [{}] }],
