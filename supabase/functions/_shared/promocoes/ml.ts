@@ -24,13 +24,22 @@ const unidades = (x: string | null): number | null => {
   return x != null && Number.isInteger(n) && n >= 1 ? n : null;
 };
 
-export function criarGetJson(token: string, f: typeof fetch = fetch): GetJson {
+// 409 "internal capacity constraints", 429 e 5xx do ML são transitórios (01/12/2026: convites da Relâmpago sem faixa).
+const TRANSITORIO = new Set([409, 429, 500, 502, 503, 504]);
+const TENTATIVAS = 3;
+const pausa = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+export function criarGetJson(token: string, f: typeof fetch = fetch, esperar = pausa): GetJson {
   return async (path) => {
-    const r = await f(`${API}${path}`, { method: 'GET', headers: { Authorization: `Bearer ${token}` } });
     const rota = path.split('?')[0];
-    if (r.status === 401 || r.status === 403) throw new SemAcessoPromocoes(`ML ${r.status} em ${rota}`);
-    if (!r.ok) throw new Error(`ML ${r.status} em ${rota}`);
-    return r.json();
+    for (let i = 1; ; i++) {
+      const r = await f(`${API}${path}`, { method: 'GET', headers: { Authorization: `Bearer ${token}` } });
+      if (r.status === 401 || r.status === 403) throw new SemAcessoPromocoes(`ML ${r.status} em ${rota}`);
+      if (r.ok) return r.json();
+      if (!TRANSITORIO.has(r.status) || i === TENTATIVAS) throw new Error(`ML ${r.status} em ${rota}`);
+      await r.body?.cancel();
+      await esperar(1000 * i);
+    }
   };
 }
 

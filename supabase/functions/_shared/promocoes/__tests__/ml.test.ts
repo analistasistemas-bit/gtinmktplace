@@ -134,7 +134,20 @@ describe('criarGetJson', () => {
     const f403 = vi.fn(async () => new Response('{}', { status: 403 }));
     await expect(criarGetJson('t', f403 as unknown as typeof fetch)('/x')).rejects.toBeInstanceOf(SemAcessoPromocoes);
     const f500 = vi.fn(async () => new Response('{}', { status: 500 }));
-    await expect(criarGetJson('t', f500 as unknown as typeof fetch)('/x')).rejects.toThrow('ML 500');
+    await expect(criarGetJson('t', f500 as unknown as typeof fetch, async () => {})('/x')).rejects.toThrow('ML 500');
+    expect(f500).toHaveBeenCalledTimes(3);
+    const f400 = vi.fn(async () => new Response('{}', { status: 400 }));
+    await expect(criarGetJson('t', f400 as unknown as typeof fetch, async () => {})('/x')).rejects.toThrow('ML 400');
+    expect(f400).toHaveBeenCalledTimes(1);
+  });
+  // 01/12/2026 (LGH-MLB1000, Avil): 409 "internal capacity constraints" na visão por item deixou convites sem faixa.
+  it('409/429/5xx transitório: retenta e devolve o sucesso', async () => {
+    const f = vi.fn()
+      .mockResolvedValueOnce(new Response('"capacity"', { status: 409 }))
+      .mockResolvedValueOnce(new Response('{}', { status: 429 }))
+      .mockResolvedValueOnce(new Response('{"ok":1}', { status: 200 }));
+    await expect(criarGetJson('t', f as unknown as typeof fetch, async () => {})('/x')).resolves.toEqual({ ok: 1 });
+    expect(f).toHaveBeenCalledTimes(3);
   });
   it('só GET, com Bearer', async () => {
     const f = vi.fn(async () => new Response('{"ok":1}', { status: 200 }));
