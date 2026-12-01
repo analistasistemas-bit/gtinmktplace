@@ -182,13 +182,27 @@ describe('createPlatformAdminRepository', () => {
     expect(wallet.rows[0]).toMatchObject({ pending_count: null, next_terms_starts_on: null });
   });
 
-  it('loads and enriches one organization by id', async () => {
+  it('preview soma as vendas canceladas do mês da org (fora da receita bruta), sem mexer na revisão', async () => {
+    const vendas = [
+      { org_id: 'org-a', status: 'cancelled', total_amount: 24.22, date_closed: '2026-08-10T12:00:00Z' },
+      { org_id: 'org-a', status: 'cancelled', total_amount: '59.9', date_closed: '2026-08-20T12:00:00Z' },
+      { org_id: 'org-a', status: 'paid', total_amount: 100, date_closed: '2026-08-11T12:00:00Z' },
+      { org_id: 'org-a', status: 'cancelled', total_amount: 10, date_closed: '2026-09-02T12:00:00Z' },
+      { org_id: 'org-b', status: 'cancelled', total_amount: 10, date_closed: '2026-08-15T12:00:00Z' },
+    ];
+    const db = fakeDb({ ml_vendas: { rows: vendas } }, { 'org-a': preview(10) });
+    const result = await createPlatformAdminRepository(db as never).preview('actor', 'org-a', '2026-08');
+    expect(result.cancelled).toEqual({ count: 2, gross_cents: 8_412 });
+    expect(result.revision).toBe(preview(10).revision);
+  });
+
+  it('loads and enriches one organization by id (sem métricas: o detalhe não usa)', async () => {
     const organizations = [{ id: 'org-a', nome: 'Alpha', slug: 'alpha', is_test: false, arquivada_em: null }];
     const db = fakeDb({ organizations: { rows: organizations }, ml_vendas: { rows: [sale('sale-1', 'org-a', 100)] }, variacoes: {}, configuracoes: {}, platform_sonar_searches: {} }, { 'org-a': preview(10) });
     const repository = createPlatformAdminRepository(db as never, () => new Date('2026-09-06T12:00:00Z'));
     await expect(repository.organization('actor', 'org-a', '2026-08')).resolves.toMatchObject({
       id: 'org-a',
-      metrics: { gross_cents: 10_000 },
+      metrics: null,
       forecast_cents: 10,
       next_terms_starts_on: null,
     });

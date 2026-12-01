@@ -107,6 +107,9 @@ export type BillingPreview = {
   seller_coupon_cents?: Cents | null;
   /** ADR-0193 D-9: vencimento dos termos. Ausente em snapshot antigo (ler com `?? 5`). */
   due_day?: number | null;
+  /** Vendas canceladas do mês (fora da receita bruta), lidas ao vivo só na ação `preview` — informativo,
+   *  não entra na revisão nem no snapshot. null = leitura falhou; ausente = snapshot/outra fonte. */
+  cancelled?: { count: number; gross_cents: Cents } | null;
   blockers: Array<{
     code: string;
     message: string;

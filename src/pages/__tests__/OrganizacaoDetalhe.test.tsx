@@ -4,10 +4,11 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
-const { usePlatformOrganization, usePlatformPreview, useMonthlyReport, baixarRelatorioMensal, start, end, requestSupport, cancelSupport, listSupportRequests } = vi.hoisted(() => ({
+const { usePlatformOrganization, usePlatformPreview, useMonthlyReport, usePlatformStatements, baixarRelatorioMensal, start, end, requestSupport, cancelSupport, listSupportRequests } = vi.hoisted(() => ({
   usePlatformOrganization: vi.fn(),
   usePlatformPreview: vi.fn(),
   useMonthlyReport: vi.fn(),
+  usePlatformStatements: vi.fn(),
   baixarRelatorioMensal: vi.fn(),
   start: vi.fn(),
   end: vi.fn(),
@@ -16,7 +17,7 @@ const { usePlatformOrganization, usePlatformPreview, useMonthlyReport, baixarRel
   listSupportRequests: vi.fn(),
 }));
 
-vi.mock('@/hooks/usePlatformAdmin', () => ({ usePlatformOrganization, usePlatformPreview, useMonthlyReport }));
+vi.mock('@/hooks/usePlatformAdmin', () => ({ usePlatformOrganization, usePlatformPreview, useMonthlyReport, usePlatformStatements }));
 vi.mock('@/lib/export/relatorio-mensal-download', () => ({ baixarRelatorioMensal }));
 vi.mock('@/lib/suporte', () => ({ requestSupport, cancelSupport, listSupportRequests }));
 vi.mock('@/stores/support-store', () => ({
@@ -74,6 +75,10 @@ function makePreview(overrides: Record<string, unknown> = {}) {
   };
 }
 
+function makeStatements(rows: Record<string, unknown>[] = [], extra: Record<string, unknown> = {}) {
+  return { data: { rows, total: rows.length }, isLoading: false, isError: false, isSuccess: true, refetch: vi.fn(), ...extra };
+}
+
 function makeReport(statement: Record<string, unknown> = { status: 'open' }, extra: Record<string, unknown> = {}) {
   return { data: { org: { id: 'org-avil' }, statement }, isLoading: false, isError: false, refetch: vi.fn(), ...extra };
 }
@@ -99,6 +104,7 @@ beforeEach(() => {
   });
   usePlatformPreview.mockReturnValue({ data: makePreview(), isLoading: false, isError: false });
   useMonthlyReport.mockReturnValue(makeReport());
+  usePlatformStatements.mockReturnValue(makeStatements());
   listSupportRequests.mockResolvedValue({ requests: [], total: 0, page: 1, pageSize: 50 });
 });
 
@@ -117,7 +123,9 @@ describe('OrganizacaoDetalhe', () => {
     expect(screen.getByRole('combobox', { name: 'Escolher mês' })).toHaveTextContent('Agosto de 2026');
     expect(screen.getByText('Resultados org-avil')).toBeInTheDocument();
     expect(usePlatformOrganization).toHaveBeenCalledWith('org-avil', '2026-08');
-    expect(useMonthlyReport).toHaveBeenCalledWith('org-avil', '2026-08');
+    // Relatório (cálculo pesado) só com a aba Resultados aberta; estado do mês pela leitura leve.
+    expect(useMonthlyReport).toHaveBeenCalledWith('org-avil', '2026-08', true);
+    expect(usePlatformStatements).toHaveBeenCalledWith('org-avil', '2026-08');
     await waitFor(() => expect(listSupportRequests).toHaveBeenCalledWith({ orgId: 'org-avil', page: 1, pageSize: 50, status: 'actionable' }));
     expect(start).not.toHaveBeenCalled();
     expect(screen.queryByText(/pode estar desatualizado/i)).not.toBeInTheDocument();
@@ -300,7 +308,7 @@ describe('OrganizacaoDetalhe', () => {
 
   it('mês fechado: pílula com a data e relatório habilitado que gera o PDF', async () => {
     const user = userEvent.setup();
-    useMonthlyReport.mockReturnValue(makeReport({ status: 'closed', id: 's1', closed_at: '2026-09-01T12:00:00Z', snapshot: {} }));
+    usePlatformStatements.mockReturnValue(makeStatements([{ id: 's1', month: '2026-08', closed_at: '2026-09-01T12:00:00Z' }]));
     baixarRelatorioMensal.mockResolvedValue(undefined);
     renderPage();
     expect(screen.getByText('Demonstrativo fechado em 01/09')).toBeInTheDocument();
@@ -310,10 +318,15 @@ describe('OrganizacaoDetalhe', () => {
     await waitFor(() => expect(baixarRelatorioMensal).toHaveBeenCalledWith('org-avil', '2026-08'));
   });
 
-  it('relatório ainda carregando: sem pílula de estado e botão desabilitado', () => {
-    useMonthlyReport.mockReturnValue({ data: undefined, isLoading: true, isError: false, refetch: vi.fn() });
+  it('estado do mês ainda carregando: sem pílula de estado e botão desabilitado', () => {
+    usePlatformStatements.mockReturnValue({ data: undefined, isLoading: true, isError: false, isSuccess: false, refetch: vi.fn() });
     renderPage();
     expect(screen.queryByText('Mês em aberto')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Gerar relatório mensal/ })).toBeDisabled();
+  });
+
+  it('fora da aba Resultados não pede o relatório mensal', () => {
+    renderPage('/admin/organizacoes/org-avil?mes=2026-08&aba=cobranca');
+    expect(useMonthlyReport).toHaveBeenCalledWith('org-avil', '2026-08', false);
   });
 });

@@ -4,6 +4,8 @@
 // nunca zero. Fonte base é a Helvetica embutida (WinAnsi): sem "−" U+2212 nem glifos de seta, os
 // triângulos de variação são desenhados.
 import { jsPDF } from 'jspdf';
+import logoDaludiUrl from '@/assets/relatorio/logo-daludi.png';
+import logoPubliaiUrl from '@/assets/relatorio/logo-publiai-icone.png';
 import { fmtBRL, fmtInt } from '@/lib/formato';
 import { vencimentoDaCompetencia } from '@/lib/platform-admin';
 import { barraCascata, linhasCascata, lucroDoMes } from '@/lib/relatorio-mensal-ui';
@@ -18,19 +20,24 @@ import type {
 
 type Rgb = [number, number, number];
 
-// Tokens do DS (src/index.css): índigo/violeta de marca e chart-1..5, convertidos para sRGB.
-const INK: Rgb = [24, 27, 46];
-const MUTED: Rgb = [102, 108, 132];
-const HAIR: Rgb = [225, 228, 240];
-const PANEL: Rgb = [246, 246, 252];
-const INDIGO: Rgb = [85, 77, 214];
-const VIOLET: Rgb = [146, 72, 214];
-const TEAL: Rgb = [38, 160, 156];
-const AMBER: Rgb = [214, 142, 22];
-const ROSE: Rgb = [208, 58, 92];
-const GOOD: Rgb = [20, 134, 88];
-const BAD: Rgb = [196, 46, 72];
+// Tokens do DS (src/index.css, tema claro; oklch convertido para sRGB). Paleta única do relatório.
+const INK: Rgb = [22, 24, 34]; // foreground #161822
+const MUTED: Rgb = [102, 104, 117]; // muted-foreground #666875
+const HAIR: Rgb = [227, 228, 235]; // border #E3E4EB
+const PANEL: Rgb = [242, 243, 248]; // muted bg #F2F3F8
+const INDIGO: Rgb = [90, 92, 226]; // primary / chart-1 #5A5CE2
+const VIOLET: Rgb = [144, 81, 225]; // chart-2 #9051E1
+const AMBER: Rgb = [159, 89, 0]; // warning #9F5900
+const GOOD: Rgb = [0, 124, 50]; // success #007C32
+const BAD: Rgb = [210, 3, 34]; // destructive #D20322
 const WHITE: Rgb = [255, 255, 255];
+const BAND: Rgb = [17, 19, 28]; // faixa do cabeçalho #11131C
+const BAND_AI: Rgb = [167, 139, 250]; // "AI" sobre fundo escuro #A78BFA
+const BAND_SUB: Rgb = [150, 150, 185]; // cinza-lilás sobre fundo escuro
+const GOOD_BG: Rgb = [235, 246, 239];
+const BAD_BG: Rgb = [253, 238, 240];
+const BRAND_BG: Rgb = [243, 242, 253];
+const WARN_BG: Rgb = [253, 247, 232];
 
 const W = 210;
 const M = 14;
@@ -47,7 +54,30 @@ export type RelatorioMensalArgs = {
   qrDataUrl?: string | null;
   /** Payload "copia e cola" do mesmo Pix. */
   pixPayload?: string | null;
+  /** Logos como PNG data URL. Ausente/null = cabeçalho cai para texto. */
+  logos?: Logos;
 };
+
+export type Logos = { daludi: string | null; publiai: string | null };
+
+async function dataUrlDe(url: string): Promise<string | null> {
+  try {
+    const blob = await (await fetch(url)).blob();
+    return await new Promise((ok, no) => {
+      const r = new FileReader();
+      r.onload = () => ok(r.result as string);
+      r.onerror = () => no(r.error);
+      r.readAsDataURL(blob);
+    });
+  } catch {
+    return null; // sem logo o PDF sai igual, com o nome em texto
+  }
+}
+
+export async function carregarLogosRelatorio(): Promise<Logos> {
+  const [daludi, publiai] = await Promise.all([dataUrlDe(logoDaludiUrl), dataUrlDe(logoPubliaiUrl)]);
+  return { daludi, publiai };
+}
 
 // ---------------------------------------------------------------------------------------------
 // Formatação
@@ -152,8 +182,7 @@ function paineis(doc: jsPDF, x: number, y: number, w: number, h: number, fill: R
 }
 
 function secao(doc: jsPDF, titulo: string, y: number, nota?: string) {
-  doc.setFillColor(...INDIGO).rect(M, y - 3.4, 1.1, 4.6, 'F');
-  texto(doc, titulo, M + 3.2, y, { size: 10.5, bold: true });
+  texto(doc, titulo.toUpperCase(), M, y, { size: 8, bold: true, color: INDIGO, spacing: 0.5 });
   if (nota) texto(doc, nota, W - M, y, { size: 7, color: MUTED, align: 'right' });
 }
 
@@ -174,29 +203,56 @@ function linhaDelta(doc: jsPDF, d: Delta, x: number, y: number, vazio = 'sem com
   texto(doc, curto ? d.texto.replace('mês anterior', 'mês ant.') : d.texto, x + 3.6, y, { size: 6.8, bold: true, color: cor });
 }
 
-/** Cabeçalho comum das páginas 2 e 3 e rodapé de todas. */
-function moldura(doc: jsPDF, report: MonthlyReport, pagina: number, titulo: string) {
-  faixaMarca(doc, 0, 0, W, 2.4);
-  texto(doc, 'DALUDI', M, 11, { size: 7.5, bold: true, color: INDIGO });
-  texto(doc, 'Relatório mensal', M + 13.5, 11, { size: 7, color: MUTED });
-  texto(doc, `${report.org.nome}  ·  ${mesPorExtenso(report.month)}`, W - M, 11, { size: 7, color: MUTED, align: 'right' });
-  doc.setDrawColor(...HAIR).setLineWidth(0.25).line(M, 14, W - M, 14);
-  if (titulo) texto(doc, titulo, M, 24, { size: 17, bold: true });
-  doc.setDrawColor(...HAIR).line(M, 285, W - M, 285);
-  texto(doc, `Daludi  ·  gerado em ${dataHora(report.generated_at)}`, M, 290, { size: 6.8, color: MUTED });
+const SEM_LOGOS: Logos = { daludi: null, publiai: null };
+
+/** Faixa escura de marca (PubliAI à esquerda, Daludi à direita) + rótulo da competência. */
+function cabecalho(doc: jsPDF, report: MonthlyReport, logos: Logos) {
+  const y = 8;
+  const h = 17;
+  doc.setFillColor(...BAND).roundedRect(M, y, CW, h, 2, 2, 'F');
+  let x = M + 6;
+  if (logos.publiai) {
+    doc.addImage(logos.publiai, 'PNG', x, y + 3.5, 10, 10);
+    x += 13.5;
+  }
+  texto(doc, 'Publi', x, y + 8, { size: 13, bold: true, color: WHITE });
+  texto(doc, 'AI', x + doc.getTextWidth('Publi'), y + 8, { size: 13, bold: true, color: BAND_AI });
+  texto(doc, 'INTELIGÊNCIA DE MERCADO', x, y + 12.2, { size: 4.8, color: BAND_SUB, spacing: 0.55 });
+  const dx = M + CW - 6;
+  if (logos.daludi) {
+    const lw = 24;
+    doc.addImage(logos.daludi, 'PNG', dx - lw, y + 2.6, lw, (lw * 188) / 620);
+  } else texto(doc, 'DALUDI', dx, y + 8, { size: 11, bold: true, color: WHITE, align: 'right' });
+  texto(doc, 'Innovit Consult', dx, y + 13.6, { size: 5, color: [200, 202, 222], align: 'right' });
+  texto(doc, `RELATÓRIO MENSAL  ·  ${mesPorExtenso(report.month).toUpperCase()}`, M, y + h + 4.6, { size: 6.2, bold: true, color: MUTED, spacing: 0.7 });
+}
+
+function rodape(doc: jsPDF, report: MonthlyReport, pagina: number) {
+  doc.setDrawColor(...HAIR).setLineWidth(0.25).line(M, 285, W - M, 285);
+  texto(doc, `PubliAI  ·  Daludi  ·  gerado em ${dataHora(report.generated_at)}`, M, 290, { size: 6.8, color: MUTED });
   texto(doc, `Página ${pagina}/${TOTAL_PAGES}`, W - M, 290, { size: 6.8, color: MUTED, align: 'right' });
+}
+
+/** Cabeçalho comum das páginas 2 e 3 e rodapé. */
+function moldura(doc: jsPDF, report: MonthlyReport, pagina: number, titulo: string, logos: Logos) {
+  cabecalho(doc, report, logos);
+  if (titulo) texto(doc, titulo, M, 39, { size: 16, bold: true });
+  rodape(doc, report, pagina);
 }
 
 // ---------------------------------------------------------------------------------------------
 // Página 1: Seu mês em números
 // ---------------------------------------------------------------------------------------------
 function destaque(doc: jsPDF, x: number, y: number, w: number, h: number, o: {
-  rotulo: string; valor: string; delta: Delta; legenda?: string; marca?: boolean; vazio?: string;
+  rotulo: string; valor: string; delta: Delta; legenda?: string; tom?: Rgb; fundo?: Rgb; vazio?: string;
 }) {
-  paineis(doc, x, y, w, h, o.marca ? [243, 241, 253] : WHITE);
-  if (o.marca) doc.setFillColor(...INDIGO).rect(x, y + 3, 1.2, h - 6, 'F');
+  // Caixa de destaque: contorno e barra lateral na cor do tom, fundo levemente tingido.
+  if (o.tom) {
+    doc.setFillColor(...(o.fundo ?? BRAND_BG)).setDrawColor(...o.tom).setLineWidth(0.4).roundedRect(x, y, w, h, 2.2, 2.2, 'FD');
+    doc.setFillColor(...o.tom).rect(x, y + 3, 1.2, h - 6, 'F');
+  } else paineis(doc, x, y, w, h, WHITE);
   texto(doc, o.rotulo, x + 5, y + 7, { size: 7.4, bold: true, color: MUTED, spacing: 0.3 });
-  texto(doc, o.valor, x + 5, y + 18.5, { size: 21, bold: true, color: o.valor === '—' ? MUTED : INK });
+  texto(doc, o.valor, x + 5, y + 18.5, { size: 21, bold: true, color: o.valor === '—' ? MUTED : o.tom ?? INK });
   linhaDelta(doc, o.delta, x + 5, y + 25, o.vazio);
   if (o.legenda) texto(doc, o.legenda, x + 5, y + h - 3.4, { max: w - 10, size: 6.6, color: MUTED });
 }
@@ -225,7 +281,7 @@ function cascata(doc: jsPDF, k: PeriodKpis, y0: number): number {
       texto(doc, '—', valX - 2, y + 5.4, { size: 8.5, bold: true, color: MUTED, align: 'right' });
       if (l.sub) texto(doc, l.sub, barX, y + 5.2, { size: 6.8, color: MUTED });
     } else {
-      const cor: Rgb = final ? VIOLET : l.tipo === 'total' ? INDIGO : ROSE;
+      const cor: Rgb = final ? GOOD : l.tipo === 'total' ? INDIGO : BAD;
       const negativo = l.valor < 0;
       const b = barraCascata(l, k.gross_cents);
       if (b) {
@@ -233,7 +289,7 @@ function cascata(doc: jsPDF, k: PeriodKpis, y0: number): number {
         if (bw > 0) doc.setFillColor(...(negativo ? BAD : cor)).roundedRect(barX + b.esq * barW, y + 1.9, bw, 4.4, 0.8, 0.8, 'F');
       }
       const txt = l.tipo === 'menos' ? `– ${brl(Math.abs(l.valor))}` : brl(l.valor);
-      texto(doc, txt, valX - 2, y + 5.4, { size: final ? 10 : 8.5, bold: l.tipo !== 'menos', color: final ? VIOLET : INK, align: 'right' });
+      texto(doc, txt, valX - 2, y + 5.4, { size: final ? 10 : 8.5, bold: l.tipo !== 'menos', color: final ? (l.valor < 0 ? BAD : GOOD) : INK, align: 'right' });
     }
     y += rh;
   });
@@ -276,7 +332,7 @@ function evolucao(doc: jsPDF, series: SeriesPoint[], y0: number) {
   // legenda
   doc.setFillColor(...INDIGO).rect(px + 4, py + 4.2, 3, 3, 'F');
   texto(doc, 'Faturamento', px + 8.5, py + 6.7, { size: 6.8, color: MUTED });
-  doc.setFillColor(...TEAL).rect(px + 28, py + 4.2, 3, 3, 'F');
+  doc.setFillColor(...VIOLET).rect(px + 28, py + 4.2, 3, 3, 'F');
   texto(doc, rotuloLucro, px + 32.5, py + 6.7, { size: 6.8, color: MUTED });
   const gx = px + 15;
   const gy = py + 12;
@@ -307,7 +363,7 @@ function evolucao(doc: jsPDF, series: SeriesPoint[], y0: number) {
     if (l != null) {
       const topo = yDe(Math.max(l, 0));
       const bas = yDe(Math.min(l, 0));
-      doc.setFillColor(...(l < 0 ? BAD : TEAL)).rect(cx + 0.3, topo, bw, Math.max(bas - topo, 0.3), 'F');
+      doc.setFillColor(...(l < 0 ? BAD : VIOLET)).rect(cx + 0.3, topo, bw, Math.max(bas - topo, 0.3), 'F');
     }
     if (i === idxMax || i === pts.length - 1) {
       const alt = yDe(Math.max(p.gross_cents ?? 0, 0));
@@ -360,20 +416,16 @@ function evolucao(doc: jsPDF, series: SeriesPoint[], y0: number) {
   if (pts.some((p) => p.partial)) texto(doc, '* mês com lucro parcial (itens sem lucro calculável).', px, py + ph + 4, { size: 6.4, color: MUTED });
 }
 
-function pagina1(doc: jsPDF, report: MonthlyReport) {
+function pagina1(doc: jsPDF, report: MonthlyReport, logos: Logos) {
   const k = report.summary.current;
   const p = report.summary.previous;
-  faixaMarca(doc, 0, 0, W, 2.4);
-  texto(doc, 'DALUDI', M, 11, { size: 7.5, bold: true, color: INDIGO });
-  texto(doc, 'Relatório mensal', M + 13.5, 11, { size: 7, color: MUTED });
-  texto(doc, `Emitido em ${dataHora(report.generated_at).slice(0, 10)}`, W - M, 11, { size: 7, color: MUTED, align: 'right' });
-  doc.setDrawColor(...HAIR).setLineWidth(0.25).line(M, 14, W - M, 14);
-  texto(doc, report.org.nome, M, 26, { max: CW, size: 21, bold: true });
-  texto(doc, mesPorExtenso(report.month), M, 33.5, { size: 12, bold: true, color: INDIGO });
-  texto(doc, 'Seu mês em números', W - M, 33.5, { size: 9, color: MUTED, align: 'right' });
+  cabecalho(doc, report, logos);
+  texto(doc, report.org.nome, M, 41, { max: CW, size: 20, bold: true });
+  texto(doc, mesPorExtenso(report.month), M, 48, { size: 12, bold: true, color: INDIGO });
+  texto(doc, 'Seu mês em números', W - M, 48, { size: 9, color: MUTED, align: 'right' });
 
   // Destaques
-  const hy = 40;
+  const hy = 55;
   const hw = (CW - 4) / 2;
   destaque(doc, M, hy, hw, 33, {
     rotulo: 'FATURAMENTO DA LOJA', valor: brl(k.gross_cents), delta: deltaRel(k.gross_cents, p?.gross_cents),
@@ -383,11 +435,11 @@ function pagina1(doc: jsPDF, report: MonthlyReport) {
   const parcial = k.profit_partial;
   destaque(doc, M + hw + 4, hy, hw, 33, apos ? {
     rotulo: 'LUCRO APÓS ADS', valor: brl(k.profit_after_ads_cents!), delta: deltaRel(k.profit_after_ads_cents, p?.profit_after_ads_cents),
-    legenda: 'Depois de comissão, frete, imposto, custo e Ads', marca: true, vazio: 'sem comparação',
+    legenda: 'Depois de comissão, frete, imposto, custo e Ads', tom: k.profit_after_ads_cents! < 0 ? BAD : GOOD, fundo: k.profit_after_ads_cents! < 0 ? BAD_BG : GOOD_BG, vazio: 'sem comparação',
   } : {
     rotulo: parcial ? 'LUCRO ANTES DE ADS (PARCIAL)' : 'LUCRO ANTES DE ADS',
     valor: brlOuTraco(k.profit_cents), delta: deltaRel(k.profit_cents, p?.profit_cents),
-    legenda: `Após Ads indisponível: ${MOTIVO_APOS_ADS[k.unavailable_reason ?? ''] ?? 'dado ausente'}`, marca: true, vazio: 'sem comparação',
+    legenda: `Após Ads indisponível: ${MOTIVO_APOS_ADS[k.unavailable_reason ?? ''] ?? 'dado ausente'}`, tom: INDIGO, vazio: 'sem comparação',
   });
 
   // Faixa compacta
@@ -412,9 +464,7 @@ function pagina1(doc: jsPDF, report: MonthlyReport) {
   const y = cascata(doc, k, cy + 33);
   // Pela quantidade de competências: mês não calculado é lacuna, não some com a série.
   if (report.series.length > 1) evolucao(doc, report.series, y + 8);
-  doc.setDrawColor(...HAIR).setLineWidth(0.25).line(M, 285, W - M, 285);
-  texto(doc, `Daludi  ·  gerado em ${dataHora(report.generated_at)}`, M, 290, { size: 6.8, color: MUTED });
-  texto(doc, `Página 1/${TOTAL_PAGES}`, W - M, 290, { size: 6.8, color: MUTED, align: 'right' });
+  rodape(doc, report, 1);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -459,7 +509,7 @@ function produtos(doc: jsPDF, report: MonthlyReport, y0: number): number {
   const tf = report.top_families;
   let y = y0 + 4;
   if (!tf) {
-    paineis(doc, M, y, CW, 14, [253, 247, 232]);
+    paineis(doc, M, y, CW, 14, WARN_BG);
     texto(doc, 'Indisponível: o catálogo de famílias não pôde ser lido neste momento.', M + 4, y + 8.4, { size: 8, color: AMBER, bold: true });
     return y + 16;
   }
@@ -476,15 +526,17 @@ function produtos(doc: jsPDF, report: MonthlyReport, y0: number): number {
   cols.forEach((c) => { xs.push(acc); acc += c.w * esc; });
   const ancora = (i: number) => (cols[i].a === 'right' ? xs[i] + cols[i].w * esc - 2 : cols[i].a === 'center' ? xs[i] + (cols[i].w * esc) / 2 : xs[i] + 2);
   doc.setFillColor(...PANEL).rect(M, y, CW, 7, 'F');
-  cols.forEach((c, i) => texto(doc, c.t, ancora(i), y + 4.7, { size: 6.8, bold: true, color: MUTED, align: c.a }));
+  cols.forEach((c, i) => texto(doc, c.t.toUpperCase(), ancora(i), y + 4.7, { size: 6.2, bold: true, color: MUTED, align: c.a, spacing: 0.25 }));
   y += 7;
   if (rows.length === 0) {
     texto(doc, 'Sem vendas de produtos com código no mês.', M + 2, y + 6, { size: 8, color: MUTED });
     y += 10;
   }
-  const corClasse: Record<string, Rgb> = { A: INDIGO, B: TEAL, C: AMBER };
+  const corClasse: Record<string, Rgb> = { A: INDIGO, B: VIOLET, C: AMBER };
+  const maxShare = Math.max(0.0001, ...rows.map((r) => r.share ?? 0));
   rows.forEach((r, n) => {
     const ry = y + n * 9;
+    if (n % 2 === 1) doc.setFillColor(...PANEL).rect(M, ry, CW, 9, 'F');
     doc.setDrawColor(...HAIR).setLineWidth(0.2).line(M, ry + 9, M + CW, ry + 9);
     const marca = r.partial ? '*' : '';
     const cel = [String(n + 1), r.name ?? `Código ${r.key}`, fmtInt(r.units), brl(r.gross_cents), pct(r.share), r.profit_cents == null ? '—' : `${brl(r.profit_cents)}${marca}`, pct(r.margin), r.markup == null ? '—' : pct(r.markup, 0), ''];
@@ -493,6 +545,12 @@ function produtos(doc: jsPDF, report: MonthlyReport, y0: number): number {
       const txt = i === 1 ? (doc.setFont('helvetica', 'bold').setFontSize(7.6), ajustar(doc, c, cols[1].w * esc - 4)) : c;
       texto(doc, txt, ancora(i), ry + 5.9, { size: 7.6, bold: i === 1 || i === 3, color: c === '—' ? MUTED : INK, align: cols[i].a });
     });
+    if (r.share != null && r.share > 0) {
+      const bx = xs[4] + 1.5;
+      const bw = cols[4].w * esc - 3.5;
+      doc.setFillColor(...HAIR).roundedRect(bx, ry + 6.9, bw, 1, 0.5, 0.5, 'F');
+      doc.setFillColor(...VIOLET).roundedRect(bx, ry + 6.9, Math.max(bw * (r.share / maxShare), 0.6), 1, 0.5, 0.5, 'F');
+    }
     if (r.class) {
       const cx = ancora(8);
       doc.setFillColor(...corClasse[r.class]).circle(cx, ry + 4.6, 2.3, 'F');
@@ -518,7 +576,7 @@ function blocoAds(doc: jsPDF, ads: AdsKpis | null, y0: number) {
   secao(doc, 'Anúncios patrocinados (Mercado Ads)', y0);
   let y = y0 + 4;
   if (!ads || ads.coverage !== 'complete') {
-    paineis(doc, M, y, CW, 14, [253, 247, 232]);
+    paineis(doc, M, y, CW, 14, WARN_BG);
     texto(doc, motivoAds(ads), M + 4, y + 8.4, { max: CW - 8, size: 8, bold: true, color: AMBER });
     return;
   }
@@ -544,9 +602,9 @@ function blocoAds(doc: jsPDF, ads: AdsKpis | null, y0: number) {
   });
 }
 
-function pagina2(doc: jsPDF, report: MonthlyReport) {
-  moldura(doc, report, 2, 'Desempenho da loja');
-  let y = desempenho(doc, report, 31);
+function pagina2(doc: jsPDF, report: MonthlyReport, logos: Logos) {
+  moldura(doc, report, 2, 'Desempenho da loja', logos);
+  let y = desempenho(doc, report, 44);
   y = produtos(doc, report, y + 8);
   blocoAds(doc, report.ads, y + 8);
   texto(doc, 'Visitas e conversão consideram apenas os anúncios acompanhados (com leitura diária válida); não representam as visitas totais da loja.', M, 281.5, { size: 6.2, color: MUTED });
@@ -561,14 +619,14 @@ function linhaValor(doc: jsPDF, y: number, rotulo: string, valor: string, o: { b
   texto(doc, valor, W - M - 3, y, { size: 8.4, bold: o.bold, color: o.cor ?? INK, align: 'right' });
 }
 
-function pagina3(doc: jsPDF, a: RelatorioMensalArgs) {
+function pagina3(doc: jsPDF, a: RelatorioMensalArgs, logos: Logos) {
   const { report, statementSnapshot: s, paymentProfile: perfil, qrDataUrl, pixPayload } = a;
-  moldura(doc, report, 3, 'Demonstrativo Daludi');
-  texto(doc, `Remuneração sobre as vendas de ${mesPorExtenso(report.month)}  ·  demonstrativo fechado em ${dataBr(s.closed_at)}`, M, 30, { size: 8, color: MUTED });
+  moldura(doc, report, 3, 'Demonstrativo Daludi', logos);
+  texto(doc, `Remuneração sobre as vendas de ${mesPorExtenso(report.month)}  ·  demonstrativo fechado em ${dataBr(s.closed_at)}`, M, 45, { size: 8, color: MUTED });
   const venc = vencimentoDaCompetencia(report.month, s.due_day ?? 5);
 
   // Composição
-  let y = 40;
+  let y = 55;
   secao(doc, 'Base de cálculo', y);
   paineis(doc, M, y + 3, CW, 34, WHITE);
   let ly = y + 10;
@@ -619,7 +677,7 @@ function pagina3(doc: jsPDF, a: RelatorioMensalArgs) {
   secao(doc, 'Dados para pagamento', y);
   y += 4;
   if (!perfil) {
-    paineis(doc, M, y, CW, 16, [253, 247, 232]);
+    paineis(doc, M, y, CW, 16, WARN_BG);
     texto(doc, 'Dados de recebimento não cadastrados', M + 5, y + 7.4, { size: 9.5, bold: true, color: AMBER });
     texto(doc, 'Cadastre o favorecido e a chave Pix da Daludi para gerar as instruções de pagamento e o QR deste relatório.', M + 5, y + 12.4, { size: 7.2, color: MUTED });
     return;
@@ -656,10 +714,11 @@ function pagina3(doc: jsPDF, a: RelatorioMensalArgs) {
 export function gerarRelatorioMensalPdf(args: RelatorioMensalArgs): jsPDF {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   doc.setProperties({ title: `Relatório mensal · ${args.report.org.nome} · ${args.report.month}`, author: 'Daludi' });
-  pagina1(doc, args.report);
+  const logos = args.logos ?? SEM_LOGOS;
+  pagina1(doc, args.report, logos);
   doc.addPage();
-  pagina2(doc, args.report);
+  pagina2(doc, args.report, logos);
   doc.addPage();
-  pagina3(doc, args);
+  pagina3(doc, args, logos);
   return doc;
 }

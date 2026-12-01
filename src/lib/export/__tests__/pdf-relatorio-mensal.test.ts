@@ -27,7 +27,7 @@ describe('gerarRelatorioMensalPdf', () => {
     expect(doc.getNumberOfPages()).toBe(3);
     expect(doc.internal.pageSize.getWidth()).toBeLessThan(doc.internal.pageSize.getHeight());
     const pdf = doc.output();
-    for (const t of ['Outubro de 2026', 'Evolução dos últimos meses', 'Principais produtos do mês', 'Top 5 = 65% do faturamento', 'Camiseta', 'Jaqueta', 'TOTAL A DEPOSITAR', 'LUCRO APÓS ADS']) expect(pdf).toContain(t);
+    for (const t of ['Outubro de 2026', 'EVOLUÇÃO DOS ÚLTIMOS MESES', 'PRINCIPAIS PRODUTOS DO MÊS', 'Top 5 = 65% do faturamento', 'Camiseta', 'Jaqueta', 'TOTAL A DEPOSITAR', 'LUCRO APÓS ADS']) expect(pdf).toContain(t);
     expect(pdf).toContain('Página 3/3');
   });
 
@@ -39,7 +39,7 @@ describe('gerarRelatorioMensalPdf', () => {
 
   it('omite a evolução com 1 mês e lista sem-código / família desconhecida', () => {
     const pdf = pdfDe(montar({ meses: 1 }));
-    expect(pdf).not.toContain('Evolução dos últimos meses');
+    expect(pdf).not.toContain('EVOLUÇÃO DOS ÚLTIMOS MESES');
     expect(pdf).toContain('sem código de produto');
     expect(pdf).toContain('Família desconhecida');
   });
@@ -48,7 +48,7 @@ describe('gerarRelatorioMensalPdf', () => {
     const report = relatorioFixture({ meses: 2 });
     report.series[0] = { ...report.series[0], gross_cents: null, profit_cents: null, profit_after_ads_cents: null, margin_after_ads: null,
       margin: null, markup: null, profit_coverage: null, unavailable_reason: 'volume' };
-    expect(pdfDe(montar({}, undefined, undefined, report))).toContain('Evolução dos últimos meses');
+    expect(pdfDe(montar({}, undefined, undefined, report))).toContain('EVOLUÇÃO DOS ÚLTIMOS MESES');
   });
 
   it('itens fora do lucro usam o valor do contrato (excluded_gross_cents), não uma subtração no front', () => {
@@ -112,5 +112,14 @@ describe('gerarRelatorioMensalPdf', () => {
       if (args.pixPayload) args.qrDataUrl = await pixQrDataUrl(args.pixPayload);
       writeFileSync(`${dir}/${nome}.pdf`, Buffer.from(gerarRelatorioMensalPdf(args).output('arraybuffer')));
     }
+  });
+});
+
+describe('logos no cabeçalho', () => {
+  it('sem logos o PDF sai com PubliAI e DALUDI em texto', () => {
+    const pdf = pdfDe(montar());
+    expect(pdf).toContain('Innovit Consult');
+    expect(pdf).toContain('DALUDI');
+    expect(pdf).toContain('PubliAI  ·  Daludi');
   });
 });

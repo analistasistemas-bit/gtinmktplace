@@ -140,11 +140,14 @@ afterEach(() => {
 });
 
 describe('OrgBilling', () => {
-  it('relatório mensal: desabilitado sem demonstrativo fechado do mês, com o motivo', () => {
+  it('relatório mensal: cada demonstrativo fechado da lista gera o PDF do próprio mês', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     render(<OrgBilling orgId="org-a" month="2026-07" />);
-    const botao = screen.getByRole('button', { name: /Gerar relatório mensal/ });
-    expect(botao).toBeDisabled();
-    expect(botao).toHaveAttribute('title', expect.stringContaining('Feche o demonstrativo de 2026-07'));
+    // Só um botão (o da linha de agosto): o card da competência aberta não repete a ação.
+    const botoes = screen.getAllByRole('button', { name: /Gerar relatório mensal/ });
+    expect(botoes).toHaveLength(1);
+    await user.click(botoes[0]);
+    expect(mocks.baixar).toHaveBeenCalledWith('org-a', '2026-08');
   });
 
   it('relatório mensal: com mês fechado, gera o PDF da organização e do mês', async () => {
@@ -156,7 +159,7 @@ describe('OrgBilling', () => {
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('Relatório mensal gerado.'));
   });
 
-  it('relatório mensal: com 21+ demonstrativos, o mais antigo (fora da 1ª página) continua habilitado', async () => {
+  it('relatório mensal: com 21+ demonstrativos, o mais antigo (fora da 1ª página) continua reconhecido como fechado', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const pagina = Array.from({ length: 20 }, (_, i) => ({ ...makeStatement(), id: `st-${i}`, month: `2025-${String(i % 12 + 1).padStart(2, '0')}` }));
     const antigo = { ...makeStatement(), id: 'st-antigo', month: '2024-01' };
@@ -166,11 +169,12 @@ describe('OrgBilling', () => {
       isLoading: false,
     }));
     render(<OrgBilling orgId="org-a" month="2024-01" />);
-    const botao = screen.getByRole('button', { name: /Gerar relatório mensal/ });
-    expect(botao).toBeEnabled();
-    await user.click(botao);
-    expect(mocks.baixar).toHaveBeenCalledWith('org-a', '2024-01');
+    // Fechado pela consulta da competência, mesmo fora da 1ª página da lista: sem ação de fechar.
+    expect(screen.getByText('Demonstrativo fechado em 01/09')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Fechar demonstrativo' })).not.toBeInTheDocument();
     expect(mocks.useStatements).toHaveBeenCalledWith('org-a', '2024-01');
+    await user.click(screen.getAllByRole('button', { name: /Gerar relatório mensal/ })[0]);
+    expect(mocks.baixar).toHaveBeenCalledWith('org-a', '2025-01');
   });
 
   it('relatório mensal: falha vira toast de erro', async () => {
@@ -222,7 +226,9 @@ describe('OrgBilling', () => {
     render(<OrgBilling orgId="org-a" month="2026-08" />);
 
     await user.click(screen.getByRole('button', { name: 'Fechar demonstrativo' }));
-    expect(screen.getByText('Confirmar fechamento de 2026-08')).toBeInTheDocument();
+    expect(screen.getByText('Confirmar fechamento de Agosto de 2026')).toBeInTheDocument();
+    expect(screen.getByText(/não pode ser reaberto/)).toBeInTheDocument();
+    expect(screen.queryByText(/rev-1/)).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Confirmar fechamento' }));
 
     expect(mocks.close).toHaveBeenCalledWith({
@@ -241,7 +247,7 @@ describe('OrgBilling', () => {
     await user.click(screen.getByRole('button', { name: 'Confirmar fechamento' }));
 
     await waitFor(() => expect(mocks.refetch).toHaveBeenCalledTimes(1));
-    expect(screen.queryByText('Confirmar fechamento de 2026-08')).not.toBeInTheDocument();
+    expect(screen.queryByText('Confirmar fechamento de Agosto de 2026')).not.toBeInTheDocument();
     expect(toastError).toHaveBeenCalledWith('A prévia mudou. Revise os novos valores e confirme novamente.');
     expect(mocks.close).toHaveBeenCalledTimes(1);
   });
@@ -329,11 +335,10 @@ describe('OrgBilling', () => {
     expect(screen.getByRole('button', { name: 'Fechar demonstrativo' })).toBeEnabled();
   });
 
-  it('mês sem demonstrativo: pill "em aberto", motivo visível e ligado ao botão, sem ponte do cupom', () => {
+  it('mês sem demonstrativo: pill "em aberto", sem ponte do cupom e sem pedir o relatório', () => {
     render(<OrgBilling orgId="org-a" month="2026-07" />);
     expect(screen.getByText('Demonstrativo em aberto')).toBeInTheDocument();
-    const botao = screen.getByRole('button', { name: /Gerar relatório mensal/ });
-    expect(botao).toHaveAccessibleDescription(expect.stringContaining('Feche o demonstrativo de 2026-07'));
+    expect(mocks.useReport).toHaveBeenCalledWith('org-a', '2026-07', false);
     expect(screen.getByText(/Fechamento automático: dia 01, às 06h/)).toBeInTheDocument();
     expect(screen.queryByLabelText('Ponte para o faturamento da loja')).not.toBeInTheDocument();
   });
@@ -361,7 +366,17 @@ describe('OrgBilling', () => {
     render(<OrgBilling orgId="org-a" month="2026-08" />);
     expect(screen.getByText('Estado do fechamento indisponível')).toBeInTheDocument();
     expect(screen.queryByText('Demonstrativo em aberto')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Gerar relatório mensal/ })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Fechar demonstrativo' })).not.toBeInTheDocument();
+  });
+
+  it('vendas canceladas do mês aparecem fora da receita bruta; sem canceladas, nada', () => {
+    mocks.usePreview.mockReturnValue({ data: makePreview({ cancelled: { count: 3, gross_cents: 11_702 } }), isLoading: false, isError: false, refetch: mocks.refetch });
+    render(<OrgBilling orgId="org-a" month="2026-08" />);
+    expect(screen.getByText(/3 vendas canceladas no mês \(R\$\s*117,02\) fora da receita bruta/)).toBeInTheDocument();
+    cleanup();
+    mocks.usePreview.mockReturnValue({ data: makePreview({ cancelled: { count: 0, gross_cents: 0 } }), isLoading: false, isError: false, refetch: mocks.refetch });
+    render(<OrgBilling orgId="org-a" month="2026-08" />);
+    expect(screen.queryByText(/vendas canceladas/)).not.toBeInTheDocument();
   });
 
   it('mês aberto: título "Prévia de cobrança" com mês por extenso e botão de fechar', () => {

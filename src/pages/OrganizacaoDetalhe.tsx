@@ -18,7 +18,7 @@ import { OrgResults } from '@/components/platform-admin/org-results';
 import { SeletorMes } from '@/components/platform-admin/seletor-mes';
 import { OrgSettings } from '@/components/platform-admin/org-settings';
 import { SupportRequestDialog } from '@/components/platform-admin/support-request-dialog';
-import { useMonthlyReport, usePlatformOrganization, usePlatformPreview } from '@/hooks/usePlatformAdmin';
+import { useMonthlyReport, usePlatformOrganization, usePlatformPreview, usePlatformStatements } from '@/hooks/usePlatformAdmin';
 import { baixarRelatorioMensal } from '@/lib/export/relatorio-mensal-download';
 import { diaMesBr, mesPorExtenso } from '@/lib/relatorio-mensal-ui';
 import { cancelSupport, listSupportRequests } from '@/lib/suporte';
@@ -66,7 +66,8 @@ export default function OrganizacaoDetalhe() {
   const primeiraLeitura = organization.isLoading && !jaCarregou;
   const org = organization.data;
   const preview = usePlatformPreview(orgId, month);
-  const report = useMonthlyReport(orgId, month);
+  const report = useMonthlyReport(orgId, month, tab === 'resultados');
+  const statementDoMes = usePlatformStatements(orgId, month);
   const [gerando, setGerando] = useState(false);
   const startSupport = useSupportStore((state) => state.start);
   const endSupport = useSupportStore((state) => state.end);
@@ -143,9 +144,11 @@ export default function OrganizacaoDetalhe() {
   const mesAtual = currentMonth();
   const monthField = <SeletorMes month={month} mesAtual={mesAtual} onChange={(value) => updateSearch('mes', value)} />;
 
-  const fechado = report.data?.statement.status === 'closed' ? report.data.statement : null;
-  const motivoRelatorio = report.isLoading ? 'Carregando o mês…'
-    : report.isError ? 'Não foi possível ler o mês.'
+  // Estado do mês pela leitura leve do demonstrativo (0 ou 1 linha), não pelo relatório inteiro.
+  const fechado = (statementDoMes.data?.rows ?? []).find((row) => row.month === month) ?? null;
+  const mesConhecido = statementDoMes.isSuccess;
+  const motivoRelatorio = statementDoMes.isLoading ? 'Carregando o mês…'
+    : statementDoMes.isError ? 'Não foi possível ler o mês.'
     : fechado ? undefined : `Feche o demonstrativo de ${mesPorExtenso(month)} (aba Cobrança) para gerar o relatório mensal.`;
 
   async function gerarRelatorio() {
@@ -254,7 +257,7 @@ export default function OrganizacaoDetalhe() {
               </StatusPill>
             )}
             {fechado && <StatusPill tone="success">Demonstrativo fechado em {diaMesBr(fechado.closed_at)}</StatusPill>}
-            {report.data && !fechado && <StatusPill tone="neutral">Mês em aberto</StatusPill>}
+            {mesConhecido && !fechado && <StatusPill tone="neutral">Mês em aberto</StatusPill>}
             {subtitleNode}
           </div>
         </div>

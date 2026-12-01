@@ -88,9 +88,13 @@ export function createPlatformAdminRepository(db: Db, now = () => new Date()) {
     for (const row of rows) if (!starts.has(row.org_id)) starts.set(row.org_id, row.starts_on);
     return starts;
   };
-  const enrichOne = async (actorId: string, org: OrgRow, month: string, nextStartsOn: string | null, cache?: MetricsCache): Promise<OrgSummary> => {
+  // `comMetricas: false` (detalhe da org): a tela não usa `metrics` e o cálculo de 6 meses era o
+  // maior custo da abertura da página (lentidão relatada em 01/12/2026).
+  const enrichOne = async (actorId: string, org: OrgRow, month: string, nextStartsOn: string | null, cache?: MetricsCache, comMetricas = true): Promise<OrgSummary> => {
     const [metricsResult, previewResult, daludi] = await Promise.all([
-      readOrgMetrics(db as never, org.id, month, now(), cache).then((value) => ({ value })).catch(() => ({ value: null })),
+      comMetricas
+        ? readOrgMetrics(db as never, org.id, month, now(), cache).then((value) => ({ value })).catch(() => ({ value: null }))
+        : { value: null },
       rpc<BillingPreview>('platform_billing_preview', { p_actor: actorId, p_org: org.id, p_month: monthDate(month) }).then((value) => ({ value })).catch(() => ({ value: null })),
       exactCount(db.from('platform_sonar_searches').select('id', { count: 'exact', head: true }).eq('org_id', org.id).eq('origin', 'daludi').gte('created_at', monthBounds(month)[0]).lt('created_at', monthBounds(month)[1])),
     ]);
@@ -158,7 +162,7 @@ export function createPlatformAdminRepository(db: Db, now = () => new Date()) {
       const { data, error } = await db.from('organizations').select('id,nome,slug,is_test,arquivada_em').eq('id', orgId).maybeSingle(); fail(error);
       if (!data) return null;
       const starts = await nextTermsStarts([orgId], month);
-      return enrichOne(actorId, data as OrgRow, month, starts.get(orgId) ?? null);
+      return enrichOne(actorId, data as OrgRow, month, starts.get(orgId) ?? null, undefined, false);
     },
     // ADR-0158 §3: uma ação por render — enriquece cada organização UMA vez e devolve totais da
     // carteira inteira (antes de paginar) junto com a página.
@@ -233,7 +237,19 @@ export function createPlatformAdminRepository(db: Db, now = () => new Date()) {
       }).eq('id', userId); fail(e2);
       return { chat_id: input.chatId, ativo: input.ativo };
     },
-    preview: (actorId: string, orgId: string, month: string) => rpc<BillingPreview>('platform_billing_preview', { p_actor: actorId, p_org: orgId, p_month: monthDate(month) }),
+    // Canceladas saem da receita bruta sem aparecer em "Ajustes da base": mostradas à parte, mesma
+    // janela da RPC (date_closed no mês, fuso -03:00 de America/Fortaleza). Falha → null, nunca 0.
+    async preview(actorId: string, orgId: string, month: string): Promise<BillingPreview> {
+      const [start, end] = monthBounds(month);
+      const [preview, cancelled] = await Promise.all([
+        rpc<BillingPreview>('platform_billing_preview', { p_actor: actorId, p_org: orgId, p_month: monthDate(month) }),
+        allRows<{ total_amount: number | string | null }>((from, to) => db.from('ml_vendas').select('total_amount')
+          .eq('org_id', orgId).eq('status', 'cancelled').gte('date_closed', start).lt('date_closed', end).order('id').range(from, to))
+          .then((rows) => ({ count: rows.length, gross_cents: rows.reduce((sum, row) => sum + Math.round(Number(row.total_amount ?? 0) * 100), 0) }))
+          .catch(() => null),
+      ]);
+      return { ...preview, cancelled };
+    },
     close: (actorId: string, orgId: string, month: string, revision: string) => rpc<BillingStatement>('platform_billing_close', { p_actor: actorId, p_org: orgId, p_month: monthDate(month), p_expected_revision: revision }),
     reconcile: (actorId: string, input: Record<string, unknown>) => rpc<{ id: string }>('platform_reconcile_revenue', { p_actor: actorId, p_input: input }),
     async statements(_actorId: string, orgId: string, page: number, pageSize: number, month?: string): Promise<Page<BillingStatement>> {

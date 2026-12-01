@@ -191,12 +191,13 @@ export function usePlatformExtensaoUsage(orgId: string, month: Month) {
 }
 
 /** Relatório mensal do cliente (ADR-0193): fonte única do PDF e da aba Resultados. */
-export function useMonthlyReport(orgId: string, month: Month) {
+export function useMonthlyReport(orgId: string, month: Month, enabled = true) {
   const userId = useAuthStore((state) => state.user?.id ?? null);
   return useQuery<MonthlyReport>({
     queryKey: platformAdminKeys.monthlyReport(userId, orgId, month),
     queryFn: () => callPlatformAdmin('monthly_report', { org_id: orgId, month }),
-    enabled: Boolean(userId && orgId && month),
+    // Cálculo mais pesado da Central: só quando a aba Resultados está aberta.
+    enabled: Boolean(enabled && userId && orgId && month),
     staleTime: PLATFORM_ADMIN_STALE_TIME,
   });
 }

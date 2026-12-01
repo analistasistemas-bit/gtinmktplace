@@ -74,7 +74,7 @@ function previewState(preview: BillingPreview, completedMonth: boolean): { tone:
   return { tone: 'success', label: 'Pronta para fechar' };
 }
 
-function Composition({ preview }: { preview: BillingPreview }) {
+function Composition({ preview, cancelled }: { preview: BillingPreview; cancelled?: BillingPreview['cancelled'] }) {
   const setup = amount(preview.lines, 'setup');
   const infrastructure = amount(preview.lines, 'infrastructure');
   const credits = amount(preview.lines, 'credits');
@@ -102,6 +102,12 @@ function Composition({ preview }: { preview: BillingPreview }) {
         <dt className="text-base">{preview.total_cents < 0 ? 'Crédito a favor da organização' : 'Total a cobrar'}</dt>
         <dd className="text-2xl tabular-nums tracking-tight">{fmtBRL(Math.abs(preview.total_cents) / 100)}</dd>
       </div>
+      {cancelled && cancelled.count > 0 && (
+        <p className="text-xs text-muted-foreground">
+          {cancelled.count} {cancelled.count === 1 ? 'venda cancelada' : 'vendas canceladas'} no mês ({fmtBRL(cancelled.gross_cents / 100)}) fora da receita bruta.
+          Devoluções de vendas pagas aparecem em Ajustes da base.
+        </p>
+      )}
     </dl>
   );
 }
@@ -137,11 +143,10 @@ export function OrgBilling({ orgId, month }: Props) {
   // Existência pela competência, não pela 1ª página da lista (com 21+ demonstrativos o antigo sumia).
   const statementDoMesQuery = usePlatformStatements(orgId, month);
   const termsQuery = usePlatformTerms(orgId);
-  const reportQuery = useMonthlyReport(orgId, month);
   const close = useClosePlatformStatement();
   const [confirming, setConfirming] = useState(false);
   const [candidate, setCandidate] = useState<ReconciliationCandidate | null>(null);
-  const [gerandoRelatorio, setGerandoRelatorio] = useState(false);
+  const [gerandoMes, setGerandoMes] = useState<string | null>(null);
   const completedMonth = useMemo(() => month < currentFortalezaMonth(), [month]);
   const preview = previewQuery.data;
   const current = useMemo(
@@ -150,26 +155,22 @@ export function OrgBilling({ orgId, month }: Props) {
   );
 
   const statementDoMes = (statementDoMesQuery.data?.rows ?? []).find((row) => row.month === month) ?? null;
-  const mesFechado = Boolean(statementDoMes);
+  // Relatório (cálculo pesado) só para a ponte de cupons, que só existe com o mês fechado.
+  const reportQuery = useMonthlyReport(orgId, month, Boolean(statementDoMes));
   // Fechar só com a ausência de demonstrativo CONFIRMADA: carregando ou erro não é "mês aberto".
   const estadoMes: 'carregando' | 'erro' | 'fechado' | 'aberto' = statementDoMes ? 'fechado'
     : statementDoMesQuery.isError ? 'erro'
     : statementDoMesQuery.isLoading || !statementDoMesQuery.data ? 'carregando' : 'aberto';
   const canClose = Boolean(preview?.terms && preview.blockers.length === 0 && completedMonth && estadoMes === 'aberto');
-  const motivoRelatorio = statementDoMesQuery.isLoading
-    ? 'Carregando demonstrativos…'
-    : statementDoMesQuery.isError ? 'Não foi possível ler os demonstrativos; o estado do mês é desconhecido.'
-    : mesFechado ? undefined : `Feche o demonstrativo de ${month} para gerar o relatório mensal.`;
-
-  async function gerarRelatorio() {
-    setGerandoRelatorio(true);
+  async function gerarRelatorio(mes: string) {
+    setGerandoMes(mes);
     try {
-      await baixarRelatorioMensal(orgId, month);
+      await baixarRelatorioMensal(orgId, mes);
       toast.success('Relatório mensal gerado.');
     } catch (caught) {
       toast.error(caught instanceof Error ? caught.message : 'Não foi possível gerar o relatório mensal.');
     } finally {
-      setGerandoRelatorio(false);
+      setGerandoMes(null);
     }
   }
 
@@ -237,7 +238,7 @@ export function OrgBilling({ orgId, month }: Props) {
       {!preview.terms && termsForm}
 
       <Card size="sm">
-        <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <CardContent>
           <div className="min-w-0 space-y-2">
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Cobrança · competência</p>
             <p className="font-heading text-lg font-semibold leading-tight">{mesPorExtenso(month)}</p>
@@ -251,22 +252,6 @@ export function OrgBilling({ orgId, month }: Props) {
             <p className="text-xs text-muted-foreground">
               Fechamento automático: dia 01, às 06h (Brasília), da competência anterior. Org com pendência fica aberta.
             </p>
-          </div>
-          <div className="flex shrink-0 flex-col gap-1.5 sm:items-end">
-            <Button
-              variant="outline"
-              className="max-sm:min-h-11"
-              disabled={!mesFechado || gerandoRelatorio}
-              aria-describedby={motivoRelatorio ? 'billing-relatorio-motivo' : undefined}
-              title={motivoRelatorio}
-              onClick={() => void gerarRelatorio()}
-            >
-              {gerandoRelatorio ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <FileText className="h-4 w-4" aria-hidden />}
-              {gerandoRelatorio ? 'Gerando relatório…' : 'Gerar relatório mensal'}
-            </Button>
-            {motivoRelatorio && (
-              <p id="billing-relatorio-motivo" className="max-w-64 text-xs text-muted-foreground sm:text-right">{motivoRelatorio}</p>
-            )}
           </div>
         </CardContent>
       </Card>
@@ -303,7 +288,7 @@ export function OrgBilling({ orgId, month }: Props) {
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
-          <Composition preview={statementDoMes ?? preview} />
+          <Composition preview={statementDoMes ?? preview} cancelled={preview.cancelled} />
           {statementDoMes && (
             <CouponBridge snapshotGross={statementDoMes.gross_cents} coupon={statementDoMes.seller_coupon_cents} storeGross={lojaGross} />
           )}
@@ -338,7 +323,7 @@ export function OrgBilling({ orgId, month }: Props) {
       <Card>
         <CardHeader>
           <CardTitle>Demonstrativos fechados</CardTitle>
-          <CardDescription>O relatório mensal do cliente usa o demonstrativo fechado de {mesPorExtenso(month)}.</CardDescription>
+          <CardDescription>O relatório mensal do cliente é gerado a partir do demonstrativo fechado de cada mês.</CardDescription>
         </CardHeader>
         <CardContent>
           {statementsQuery.isLoading ? (
@@ -363,11 +348,23 @@ export function OrgBilling({ orgId, month }: Props) {
                       Total: {fmtBRL(statement.total_cents / 100)}
                     </p>
                   </div>
-                  <BotaoExportar
-                    montarReport={() => buildBillingReport(statement)}
-                    temKpis
-                    totalLinhas={statement.lines.length}
-                  />
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="max-sm:min-h-11"
+                      disabled={gerandoMes !== null}
+                      onClick={() => void gerarRelatorio(statement.month)}
+                    >
+                      {gerandoMes === statement.month ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <FileText className="h-4 w-4" aria-hidden />}
+                      {gerandoMes === statement.month ? 'Gerando relatório…' : 'Gerar relatório mensal'}
+                    </Button>
+                    <BotaoExportar
+                      montarReport={() => buildBillingReport(statement)}
+                      temKpis
+                      totalLinhas={statement.lines.length}
+                    />
+                  </div>
                 </li>
               ))}
             </ul>
@@ -390,12 +387,12 @@ export function OrgBilling({ orgId, month }: Props) {
       <Dialog open={confirming} onOpenChange={setConfirming}>
         <DialogContent processando={close.isPending} rotuloProcessando="Fechando demonstrativo">
           <DialogHeader>
-            <DialogTitle>Confirmar fechamento de {month}</DialogTitle>
+            <DialogTitle>Confirmar fechamento de {mesPorExtenso(month)}</DialogTitle>
             <DialogDescription>
-              O fechamento usa a revisão {preview.revision}. Confira a composição antes de continuar.
+              Depois de fechado, o demonstrativo não pode ser reaberto. Confira a composição antes de continuar.
             </DialogDescription>
           </DialogHeader>
-          <Composition preview={preview} />
+          <Composition preview={preview} cancelled={preview.cancelled} />
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirming(false)} disabled={close.isPending}>Cancelar</Button>
             <Button onClick={confirmClose} disabled={close.isPending}>

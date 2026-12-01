@@ -13,7 +13,8 @@ export async function baixarRelatorioMensal(orgId: string, month: string): Promi
     ? pixPayload({ chave: perfil.pix_key, valorCents: snapshot.total_cents, nome: perfil.beneficiary_name, cidade: perfil.city, txid: snapshot.id })
     : null;
   const qrDataUrl = payload ? await pixQrDataUrl(payload) : null;
-  const { gerarRelatorioMensalPdf } = await import('./pdf-relatorio-mensal');
-  gerarRelatorioMensalPdf({ report, statementSnapshot: snapshot, paymentProfile: perfil, qrDataUrl, pixPayload: payload })
+  const { gerarRelatorioMensalPdf, carregarLogosRelatorio } = await import('./pdf-relatorio-mensal');
+  const logos = await carregarLogosRelatorio();
+  gerarRelatorioMensalPdf({ report, statementSnapshot: snapshot, paymentProfile: perfil, qrDataUrl, pixPayload: payload, logos })
     .save(`relatorio-${report.org.slug}-${month}.pdf`);
 }
