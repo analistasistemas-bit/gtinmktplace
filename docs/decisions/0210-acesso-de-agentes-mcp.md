@@ -1145,3 +1145,24 @@ Tempo medido no cliente (Mac → edge), período `mes` = 1 a 29/11. O log do gat
 - **"O que merece minha atenção hoje na Zaven?"** (conversa nova, n = 1): o agente chamou `publiai_loja`, depois `publiai_margens_catalogo` duas vezes (`abaixo_de:0` e `sem_numero`), e só então `publiai_meu_dia` (`ok`). **O critério "zero chamadas não pedidas" falhou**, com o mesmo padrão de 30/11.
   - Não verificado: se o aplicativo já usava as instruções novas (`agentes` v13 e v14) ou se guardou as da conexão anterior.
 - **Perguntas 2 e 3 não feitas.** O teste foi interrompido: o Diego estava usando o Mac, e a janela do Claude não estava na tela.
+
+### Aceite da varredura no Claude Desktop (2026-12-01, 07h47 de Brasília)
+
+Feito pelo próprio Diego, com a chave "Claude Desktop" marcada por ele com `{margens,catalogo,vendas,ads}`. Pergunta sobre o Ads abaixo do ROAS mínimo; o agente escolheu `30d` (31/10 a 29/11). Conferido por SQL só leitura.
+
+**Medido (n = 1):**
+- **Uma chamada só:** `publiai_ads_abaixo_do_minimo` com `30d`, `ok`. Nenhuma ferramenta chamada sem pedido.
+- **Números iguais ao banco:**
+  - gasto da conta R$ 689,47;
+  - 10 grupos abaixo do mínimo, somando R$ 411,55;
+  - gasto e ROAS direto de cada grupo, por exemplo `7426410283933201` com R$ 278,95 e 6,83;
+  - classificado 85,44%;
+  - R$ 100,41 em 5 grupos sem número: `8122309229595665` com R$ 99,50, mais 4 em `HOLD` fora do cadastro (R$ 0,91).
+- **Ressalvas que o agente fez:**
+  - comparou o ROAS histórico com o mínimo de hoje, sem afirmar prejuízo;
+  - disse que os dias desde 11/11 ainda podem mudar.
+- **Não conferido:** o "mínimo hoje", que depende do preço ao vivo. Alguns mudaram desde 30/11; por exemplo, `8632963637759506` foi de 4,92 para 2,25.
+- **Lacuna de contrato:**
+  - A lista `grupos` trazia só os grupos abaixo e os sem espaço para Ads. O grupo `8122309229595665` (PAUSED, 14% do gasto) saiu sem número e ficou invisível.
+  - Por isso o agente escreveu "sem número de margem, que não foram avaliados", misturando duas classes.
+  - **Correção:** a lista passa a incluir os grupos `sem_numero`, com motivo, e os `nao_avaliado`; a instrução manda citar cada um pela classe.
