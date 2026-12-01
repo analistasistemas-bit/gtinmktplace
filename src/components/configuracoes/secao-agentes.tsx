@@ -116,7 +116,10 @@ export function SecaoAgentes() {
   const [revogando, setRevogando] = useState<ConexaoAgente | null>(null);
   const [vendo, setVendo] = useState<ConexaoAgente | null>(null);
   const [editando, setEditando] = useState<ConexaoAgente | null>(null);
+  const [verRevogadas, setVerRevogadas] = useState(false);
   const revogar = useRevogarConexao();
+  const nRevogadas = data?.filter((c) => c.revogada_em).length ?? 0;
+  const visiveis = data?.filter((c) => verRevogadas || !c.revogada_em);
 
   return (
     <div className="flex flex-col gap-4">
@@ -130,10 +133,10 @@ export function SecaoAgentes() {
       >
         {isLoading && <LinhasCarregando linhas={2} />}
         {isError && <p className="px-4 py-3.5 text-sm text-destructive">Não foi possível carregar as conexões.</p>}
-        {data && data.length === 0 && (
+        {visiveis && visiveis.length === 0 && (
           <p className="px-4 py-3.5 text-sm text-muted-foreground">Nenhuma conexão criada.</p>
         )}
-        {data?.map((c) => {
+        {visiveis?.map((c) => {
           const s = situacao(c);
           return (
             <SettingsRow
@@ -153,6 +156,14 @@ export function SecaoAgentes() {
           );
         })}
       </SettingsGroup>
+
+      {nRevogadas > 0 && (
+        <div className="flex justify-center">
+          <Button size="sm" variant="ghost" onClick={() => setVerRevogadas((v) => !v)}>
+            {verRevogadas ? 'Ocultar revogadas' : `Mostrar revogadas (${nRevogadas})`}
+          </Button>
+        </div>
+      )}
 
       <DialogNovaConexao aberto={novaAberta} onFechar={() => setNovaAberta(false)} />
 
