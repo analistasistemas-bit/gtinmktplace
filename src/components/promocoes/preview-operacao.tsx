@@ -121,7 +121,7 @@ export function PreviewOperacao({ acao, tipo, promocaoId, promocaoNome, itens, o
     return (
       <>
         <DetalheRecebe r={l.exato!} preco={l.exato!.preco} original={it?.preco_original ?? null} listingType={it?.listing_type_id} variasCores={(it?.projecao.length ?? 0) > 1} />
-        {acao === 'aderir' && <UnitarioKit mlItemId={l.ml_item_id} preco={l.exato!.preco} original={it?.preco_original ?? null} />}
+        {acao === 'aderir' && <UnitarioKit mlItemId={l.ml_item_id} precoKit={l.exato!.preco} />}
       </>
     );
   };

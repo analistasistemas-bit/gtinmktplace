@@ -94,17 +94,46 @@ describe('Você recebe por venda ao aderir', () => {
     expect(screen.getByText(/margem/)).toHaveTextContent(/R\$\s27,88.*21%.*44%/);
   });
 
-  it('kit vinculado: mostra o produto unitário (avulso da base) com o mesmo desconto, abaixo do card', () => {
-    vi.mocked(useUnitarioKit).mockReturnValue({ data: {
-      ml_item_id: 'MLB1', base_item_id: 'MLB9', unidades: 2, preco_cheio: 45.9, preco: 39.93, pior_semaforo: 'verde',
-      projecao: [cor({ custo: 3.11, comissao_pct: 12, frete: 0, aliquota_pct: 4, liquido: 33.54 })],
-    }, isLoading: false } as never);
+  // Kit da campanha a R$ 134,45 (tarifado()). 6 unidades.
+  const unitario = (o: Record<string, unknown>) =>
+    vi.mocked(useUnitarioKit).mockReturnValue({ data: { ml_item_id: 'MLB1', base_item_id: 'MLB9', unidades: 6, ...o }, isLoading: false } as never);
+
+  it('kit vinculado: preço de hoje do avulso sem promoção e comparação com N avulsos', () => {
+    unitario({ preco_atual: 25, preco_regular: null });
     renderPreview({ acao: 'aderir', tipo: 'DEAL', itens: [tarifado()] });
     const bloco = screen.getByTestId('unitario-kit');
     expect(bloco).toHaveTextContent(/Produto unitário.*MLB9/);
-    expect(bloco).toHaveTextContent(/valor cheio R\$\s45,90.*promoção R\$\s39,93 \(−13%\)/);
-    expect(bloco).toHaveTextContent(/lucro R\$\s30,43.*margem 76%.*markup 978%/);
-    expect(vi.mocked(useUnitarioKit)).toHaveBeenCalledWith({ ml_item_id: 'MLB1', preco: 134.45, preco_original: 154.55 });
+    expect(bloco).toHaveTextContent(/hoje R\$\s25,00 \(sem promoção\)/);
+    expect(bloco).toHaveTextContent(/6 avulsos = R\$\s150,00.*kit R\$\s134,45 = R\$\s22,41\/un.*10% mais barato/);
+    expect(screen.getByText(/mais barato/).closest('p')).toHaveClass('text-success');
+    expect(vi.mocked(useUnitarioKit)).toHaveBeenCalledWith('MLB1');
+    vi.mocked(useUnitarioKit).mockReturnValue({ data: null, isLoading: false } as never);
+  });
+
+  it('kit vinculado: avulso em promoção mostra o "de"', () => {
+    unitario({ preco_atual: 25, preco_regular: 30 });
+    renderPreview({ acao: 'aderir', tipo: 'DEAL', itens: [tarifado()] });
+    expect(screen.getByTestId('unitario-kit')).toHaveTextContent(/hoje R\$\s25,00 em promoção \(de R\$\s30,00\)/);
+    vi.mocked(useUnitarioKit).mockReturnValue({ data: null, isLoading: false } as never);
+  });
+
+  it('kit vinculado: kit igual ou acima de N avulsos → "não compensa" em vermelho', () => {
+    unitario({ preco_atual: 22.41, preco_regular: null }); // 6 × 22,41 = 134,46 > 134,45 → compensa por 1 centavo
+    const { unmount } = renderPreview({ acao: 'aderir', tipo: 'DEAL', itens: [tarifado()] });
+    expect(screen.getByTestId('unitario-kit')).not.toHaveTextContent(/não compensa/);
+    unmount();
+    unitario({ preco_atual: 20, preco_regular: null });
+    renderPreview({ acao: 'aderir', tipo: 'DEAL', itens: [tarifado()] });
+    const linha = screen.getByText(/não compensa/);
+    expect(linha).toHaveTextContent(/kit não compensa: 6 avulsos saem por R\$\s120,00/);
+    expect(linha).toHaveClass('text-destructive');
+    vi.mocked(useUnitarioKit).mockReturnValue({ data: null, isLoading: false } as never);
+  });
+
+  it('kit vinculado: resposta sem preco_atual (edge antiga) → bloco não aparece', () => {
+    unitario({ preco_cheio: 45.9, preco: 39.93 });
+    renderPreview({ acao: 'aderir', tipo: 'DEAL', itens: [tarifado()] });
+    expect(screen.queryByTestId('unitario-kit')).toBeNull();
     vi.mocked(useUnitarioKit).mockReturnValue({ data: null, isLoading: false } as never);
   });
 

@@ -1,5 +1,10 @@
 # PubliAI — Tasks
 
+## Aderir com kit: preço de hoje do avulso — 2026-12-01
+
+- [x] Bloco "Produto unitário" do Aderir mostra o preço de hoje do avulso da base ("sem promoção" ou "em promoção (de R$ X)", via `/sale_price`) e compara o kit com N avulsos: "% mais barato" em verde, ou "kit não compensa" em vermelho quando o kit ≥ N × unitário. Sai a simulação do mesmo desconto no avulso, que confundia. Design: `docs/superpowers/specs/2026-12-01-unitario-kit-preco-real-design.md`.
+- [ ] Deploy `operacoes-massa` e conferir na tela com o kit MLB8005808720 (avulso MLB5528456409, R$ 25 sem promoção em 01/12).
+
 ## Kit Virtual: título até 120 caracteres (emenda ADR-0154) — 2026-12-01
 
 - [x] O ML passou a aceitar título de Kit Virtual com até 120 caracteres (contador "/120" na tela do ML, inclusive em categoria de teto 60). `LIMITE_TITULO_KIT` 60 → 120 (IA, validação, template); `criar-kit-virtual` recusa > 120 e envia o título sem espaços nas pontas; a tela mostra `x/120` e bloqueia "Publicar kit" acima disso. Kit vinculado e com variação seguem em 60.
