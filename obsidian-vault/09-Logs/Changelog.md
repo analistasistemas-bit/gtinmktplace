@@ -1,6 +1,6 @@
 ---
 tags: [logs, changelog]
-atualizado: 2026-11-30
+atualizado: 2026-12-01
 ---
 
 # Changelog
@@ -8,6 +8,24 @@ atualizado: 2026-11-30
 Linha do tempo real, não redigida. Fonte: `docs/project-history.md` (curado até 2026-06-15) +
 `docs/project-status.md` (snapshot mais recente) + histórico de commits na `main`. Ver
 [[Sprint Atual]], [[Problemas Resolvidos]].
+
+## 2026-12-01
+
+- **API de agentes v2, passo 3: Ads somente leitura e permissão `ads`** (`main` `8f1b6867` em 30/11 e `b68c89b3` em 01/12;
+  `agentes` v15, `agente-conexoes` v6; migration `20261130151755`; ADR-0210 Emenda 8).
+  - **Ferramentas:**
+    - `publiai_ads_periodo`: gasto e retorno do mês, 7 ou 30 dias, da coleta diária no banco. Na Zaven, igual ao ML ao
+      vivo nos 29 dias de novembro (M2 e M3);
+    - `publiai_ads_abaixo_do_minimo`: grupos (família do ML) com ROAS direto abaixo do mínimo de agora; lista também
+      os sem número (com o anúncio e o motivo) e os não avaliados. Zaven: 24,5 s na 1ª chamada e 3,6 s pelo cache;
+    - `publiai_ads_anuncio`: ROAS do grupo ao lado do mínimo de um anúncio.
+  - **Permissão `ads`:** desmarcada por padrão, nunca por omissão, revalidada a cada requisição; a varredura exige
+    também `catalogo`, e a de um anúncio, `margens`.
+  - **Prazo da varredura:** 45 s, por decisão do Diego, depois de medir 22 s com o prazo de 20 s.
+  - **Tela:** quarta caixa "Ads" e chaves revogadas escondidas atrás de "Mostrar revogadas (N)".
+  - **Revisões:** Codex `gpt-6.2-sol` high na emenda, no plano, no branch e na correção dos grupos sem número.
+  - **Aceite:** varredura no Claude Desktop pelo Diego (1 chamada só, números iguais ao banco). Pendente: refazer "o
+    que merece atenção hoje" com as instruções novas (em 30/11 o agente ainda chamou o catálogo sem pedido).
 
 ## 2026-11-30
 
