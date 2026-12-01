@@ -1173,3 +1173,15 @@ Feito pelo próprio Diego, com a chave "Claude Desktop" marcada por ele com `{ma
 - A instrução manda citar `nao_avaliado` sem atribuir causa (teto, prazo ou cota do dia).
 - Revisão Codex gpt-6.2-sol high: 1 importante e 2 menores, aplicados.
 - Junto saiu, só no front: a tela de Agentes esconde as chaves revogadas atrás de "Mostrar revogadas (N)".
+
+### Aceite do "meu dia" com as instruções novas (2026-12-01, 09h03 de Brasília)
+
+Feito pelo Diego, numa conversa nova do Claude Desktop, com a pergunta "o que merece minha atenção hoje?". Auditoria conferida por SQL só leitura.
+
+- **Uma chamada só:** `publiai_meu_dia` (`ontem:2026-11-30`, `ok`). Nem `publiai_loja` nem `publiai_margens_catalogo` antes. **O critério "zero chamadas não pedidas" passou** (n = 1).
+- **Resposta:**
+  - 7 pedidos ontem, R$ 422,62, ticket R$ 60,37 e lucro R$ 70,29;
+  - novembro com R$ 8.386,60 e 153 pedidos;
+  - os cartões "estoque acabando" (7) e "abaixo do mínimo" (2), na ordem recebida. O agente avisou que o primeiro lista só 3 nomes (limite de 3 por cartão, como no Telegram);
+  - as seções zeradas, citadas sem seção nova.
+- **Inferência:** a falha de 30/11 (catálogo chamado duas vezes) veio do aplicativo ainda com as instruções antigas. A amostra é de 1 contra 1, sem prova; a trava no servidor não é necessária por ora.
