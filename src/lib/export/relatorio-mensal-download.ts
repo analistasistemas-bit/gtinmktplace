@@ -6,11 +6,22 @@ import { pixPayload, pixQrDataUrl } from '@/lib/pix';
 export function logoClienteDataUrl(url: string, prazoMs = 4000): Promise<string | null> {
   return new Promise((ok) => {
     const img = new Image();
-    const prazo = setTimeout(() => ok(null), prazoMs);
-    const fim = (v: string | null) => { clearTimeout(prazo); ok(v); };
+    let feito = false;
+    // Encerramento único: depois dele nenhum evento (load tardio, erro) faz mais nada.
+    const fim = (v: string | null) => {
+      if (feito) return;
+      feito = true;
+      clearTimeout(prazo);
+      img.onload = null;
+      img.onerror = null;
+      if (v == null) img.src = '';
+      ok(v);
+    };
+    const prazo = setTimeout(() => fim(null), prazoMs);
     img.crossOrigin = 'anonymous';
     img.onerror = () => fim(null);
     img.onload = () => {
+      if (feito) return;
       try {
         // ponytail: até 600 px no lado maior, sobra para 30×14 mm impresso e mantém o PDF leve.
         const esc = Math.min(1, 600 / Math.max(img.naturalWidth, img.naturalHeight, 1));

@@ -412,6 +412,17 @@ function evolucao(doc: jsPDF, series: SeriesPoint[], y0: number) {
   const bw = Math.min(slot * 0.34, 4.6);
   let idxMax = -1;
   pts.forEach((p, i) => { if (p.gross_cents != null && (idxMax < 0 || p.gross_cents > (pts[idxMax].gross_cents ?? 0))) idxMax = i; });
+  // Rótulo de valor no pico e no mês atual; se as caixas colidem, fica só o do mês atual.
+  const rotuloBarra = (i: number) => ({ txt: abreviar(pts[i].gross_cents ?? 0), y: yDe(Math.max(pts[i].gross_cents ?? 0, 0)) - 1.4 });
+  const ultimoIdx = pts.length - 1;
+  const rotulos = new Set([ultimoIdx]);
+  if (idxMax >= 0 && idxMax !== ultimoIdx) {
+    doc.setFont('helvetica', 'bold').setFontSize(8);
+    const [a, b] = [rotuloBarra(idxMax), rotuloBarra(ultimoIdx)];
+    const larguras = (doc.getTextWidth(a.txt) + doc.getTextWidth(b.txt)) / 2;
+    const colide = slot * (ultimoIdx - idxMax) < larguras + 1 && Math.abs(a.y - b.y) < 3.6;
+    if (!colide) rotulos.add(idxMax);
+  }
   const base = yDe(Math.max(lo, 0));
   pts.forEach((p, i) => {
     const cx = gx + slot * i + slot / 2;
@@ -426,10 +437,7 @@ function evolucao(doc: jsPDF, series: SeriesPoint[], y0: number) {
       const bas = yDe(Math.min(l, 0));
       doc.setFillColor(...(l < 0 ? BAD : GOOD)).rect(cx + 0.3, topo, bw, Math.max(bas - topo, 0.3), 'F');
     }
-    if (i === idxMax || i === pts.length - 1) {
-      const alt = yDe(Math.max(p.gross_cents ?? 0, 0));
-      texto(doc, abreviar(p.gross_cents ?? 0), cx - 0.3, alt - 1.4, { size: 8, bold: true, color: INDIGO, align: 'center' });
-    }
+    if (rotulos.has(i)) texto(doc, rotuloBarra(i).txt, cx - 0.3, rotuloBarra(i).y, { size: 8, bold: true, color: INDIGO, align: 'center' });
     texto(doc, rotuloMes(p.month, i === 0 || i === pts.length - 1 || p.month.endsWith('-01')), cx, gy + gh + 4.4, { size: 7, color: MUTED, align: 'center' });
     const marcas = `${p.partial ? '*' : ''}${!todosApos && !nenhumApos && p.unavailable_reason == null && !lucroDoMes(p).aposAds ? '°' : ''}`;
     if (marcas) texto(doc, marcas, cx, gy + gh + 8.6, { size: 10, bold: true, color: AMBER, align: 'center' });
@@ -486,13 +494,16 @@ export function fraseResumo(report: MonthlyReport, s: BillingStatement): string 
   const mes = mesPorExtenso(report.month);
   let f = `Em ${mes.charAt(0).toLowerCase()}${mes.slice(1)} a loja vendeu ${brl(k.gross_cents)}`;
   if (ant) {
-    const v = Math.round(((k.gross_cents - ant) / Math.abs(ant)) * 1000) / 10;
+    // "igual" só com centavos idênticos; diferença que arredonda a 0,0% vira "menos de 0,1%", com o sinal.
+    const dif = k.gross_cents - ant;
+    const v = Math.round((Math.abs(dif) / Math.abs(ant)) * 1000) / 10;
     const sobre = nomeDoMes(report.previous_month);
-    f += v === 0 ? ` (igual a ${sobre})` : ` (${v > 0 ? 'alta' : 'queda'} de ${um(Math.abs(v))}% sobre ${sobre})`;
+    f += dif === 0 ? ` (igual a ${sobre})` : ` (${dif > 0 ? 'alta' : 'queda'} de ${v === 0 ? 'menos de 0,1' : um(v)}% sobre ${sobre})`;
   }
   const sobra = (cents: number, depois: string) => (cents >= 0 ? ` e sobraram ${brl(cents)} ${depois}` : ` e ficou um prejuízo de ${brl(-cents)} ${depois}`);
   if (k.profit_after_ads_cents != null) f += sobra(k.profit_after_ads_cents, 'depois de taxas, imposto, custo dos produtos e anúncios');
   else if (k.profit_cents != null) f += sobra(k.profit_cents, `antes dos anúncios${k.profit_partial ? ' (parcial)' : ''}`);
+  else f += ' e a sobra do mês ficou indisponível';
   f += '.';
   f += s.total_cents > 0
     ? ` Valor a depositar à Daludi: ${brl(s.total_cents)} até ${dataBr(vencimentoDaCompetencia(report.month, s.due_day ?? 5))}.`
@@ -726,11 +737,23 @@ function linhaValor(doc: jsPDF, y: number, rotulo: string, valor: string, o: { b
   texto(doc, valor, W - M - 3, y, { size: 8.6, bold: o.bold, color: o.cor ?? INK, align: 'right' });
 }
 
-/** Fatias de `n` caracteres, sem perder nenhum (nem espaço): `fatias.join('') === s`. */
+/** Fatias de até `n` caracteres, sem perder nenhum: `fatias.join('') === s`. O corte nunca deixa espaço na
+ *  borda da linha (leitores de PDF e a cópia descartam espaço no início/fim de linha → CRC do Pix inválido):
+ *  quando cairia junto de um espaço, recua (ou, sem como recuar, avança) até ter caractere visível dos dois lados. */
 export function fatiar(s: string, n: number): string[] {
-  const passo = Math.max(1, n);
+  const passo = Math.max(2, n);
+  const borda = (c: number) => s[c - 1] === ' ' || s[c] === ' ';
   const out: string[] = [];
-  for (let i = 0; i < s.length; i += passo) out.push(s.slice(i, i + passo));
+  let i = 0;
+  while (i < s.length) {
+    let c = Math.min(i + passo, s.length);
+    if (c < s.length) {
+      while (c > i + 1 && borda(c)) c--;
+      if (borda(c)) { c = i + passo; while (c < s.length && borda(c)) c++; }
+    }
+    out.push(s.slice(i, c));
+    i = c;
+  }
   return out;
 }
 
@@ -854,8 +877,16 @@ function pagina3(doc: jsPDF, a: RelatorioMensalArgs, logos: Logos) {
   doc.setDrawColor(...HAIR).line(M + esq, y + 6, M + esq, y + bh - 6);
   const chave = (xr: number, yr: number) => {
     texto(doc, `Chave Pix (${tipo})`, xr, yr, { size: 7.4, bold: true, color: MUTED });
-    doc.setFont('helvetica', 'bold').setFontSize(10).setTextColor(...INDIGO);
-    doc.text((doc.splitTextToSize(perfil.pix_key, W - M - 4 - xr) as string[]).slice(0, 3), xr, yr + 5, { lineHeightFactor: 1.2 });
+    // Chave sempre inteira (e-mail vai a 77 caracteres): fonte desce de 10 a 7 pt até caber em 4 linhas; nunca corta.
+    let tam = 10;
+    let linhas: string[];
+    for (;;) {
+      doc.setFont('helvetica', 'bold').setFontSize(tam);
+      linhas = doc.splitTextToSize(perfil.pix_key, W - M - 4 - xr) as string[];
+      if (linhas.length <= 4 || tam <= 7) break;
+      tam -= 0.5;
+    }
+    doc.setTextColor(...INDIGO).text(linhas, xr, yr + 1.5 + tam * 0.35, { lineHeightFactor: 1.2 });
   };
   if (qrDataUrl && pixPayload) {
     doc.addImage(qrDataUrl, 'PNG', qx, y + 6, 38, 38);

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fatiar, fraseResumo, gerarRelatorioMensalPdf, mesPorExtenso, passoRedondo } from '../pdf-relatorio-mensal';
-import { pixPayload, pixQrDataUrl } from '@/lib/pix';
+import { crc16, pixPayload, pixQrDataUrl } from '@/lib/pix';
 import { kpisFixture, perfilFixture, relatorioFixture, snapshotFixture } from './relatorio-mensal-fixture';
 
 function montar(
@@ -18,6 +18,8 @@ function montar(
 // Sem o escape de parênteses do PDF, para buscar o texto como aparece.
 const pdfDe = (args: ReturnType<typeof montar>) => gerarRelatorioMensalPdf(args).output().replace(/\\([()])/g, '$1');
 const png = (arq: string) => `data:image/png;base64,${readFileSync(`src/assets/relatorio/${arq}`).toString('base64')}`;
+/** Strings de texto do PDF na ordem do conteúdo (operadores `(…) Tj`), sem escapes. */
+const textos = (pdf: string) => [...pdf.matchAll(/\(((?:\\.|[^\\)])*)\) Tj/g)].map((m) => m[1].replace(/\\(.)/g, '$1'));
 const imagens = (pdf: string) => pdf.split('/Subtype /Image').length - 1;
 
 describe('mesPorExtenso', () => {
@@ -144,6 +146,14 @@ describe('gerarRelatorioMensalPdf', () => {
         r.summary.current = kpisFixture({ gross_cents: 187_654_321, profit_cents: -12_345_678, profit_partial: true, profit_after_ads_cents: null, margin_after_ads: null, markup_after_ads: null, unavailable_reason: 'lucro_parcial' });
         return montar({}, snapshotFixture({ month: '2026-02', total_cents: 12_345_678 }), undefined, r);
       })()],
+      // Pico no penúltimo mês, parecido com o atual (rótulos colidiriam) + chave e-mail de 77 caracteres
+      // + nome com espaço exatamente na borda do corte do copia e cola.
+      ['g-pico-penultimo-chave-longa', (() => {
+        const r = relatorioFixture();
+        r.series[10] = { ...r.series[10], gross_cents: 19_000_000 };
+        const chave = `${'financeiro.cobranca.'.repeat(3)}daludi@exemplo.com.br`.slice(0, 77);
+        return montar({}, undefined, { ...perfilFixture(), beneficiary_name: `${'D'.repeat(13)} ${'L'.repeat(10)}`, pix_key_type: 'email', pix_key: chave }, r);
+      })()],
     ];
     for (const [nome, args] of cenarios) {
       if (args.pixPayload) args.qrDataUrl = await pixQrDataUrl(args.pixPayload);
@@ -191,14 +201,28 @@ describe('fraseResumo', () => {
     expect(f).not.toContain('sobre setembro');
     expect(f).toContain('a loja vendeu R$ 184.523,90 e sobraram');
   });
-  it('sem sobra após anúncios: usa a sobra antes dos anúncios (parcial); sem lucro: omite a sobra', () => {
+  it('sem sobra após anúncios: usa a sobra antes dos anúncios (parcial)', () => {
     const r = relatorioFixture();
     r.summary.current = kpisFixture({ profit_after_ads_cents: null, profit_partial: true });
     expect(fraseResumo(r, snap)).toContain('e sobraram R$ 61.240,00 antes dos anúncios (parcial).');
+  });
+  it('sem lucro e sem lucro após anúncios: diz que a sobra ficou indisponível', () => {
+    const r = relatorioFixture();
     r.summary.current = kpisFixture({ profit_after_ads_cents: null, profit_cents: null });
-    const f = fraseResumo(r, snap);
-    expect(f).not.toContain('sobraram');
-    expect(f).toContain('sobre setembro). Valor a depositar');
+    expect(fraseResumo(r, snap)).toContain('(alta de 14,6% sobre setembro) e a sobra do mês ficou indisponível. Valor a depositar');
+  });
+  it('"igual" só com centavos idênticos; diferença mínima mostra o sinal', () => {
+    const com = (atual: number, anterior: number) => {
+      const r = relatorioFixture();
+      r.summary.current = kpisFixture({ gross_cents: atual });
+      r.summary.previous = kpisFixture({ gross_cents: anterior });
+      return fraseResumo(r, snap);
+    };
+    expect(com(10_000, 10_000)).toContain('(igual a setembro)');
+    expect(com(9_995, 10_000)).toContain('(queda de 0,1% sobre setembro)');
+    expect(com(10_000_000, 10_000_001)).toContain('(queda de menos de 0,1% sobre setembro)');
+    expect(com(10_000_001, 10_000_000)).toContain('(alta de menos de 0,1% sobre setembro)');
+    expect(com(9_995, 10_000)).not.toContain('igual');
   });
   it('total <= 0: sem valor a depositar', () => {
     expect(fraseResumo(relatorioFixture(), snapshotFixture({ total_cents: 0 }))).toContain('Neste mês não há valor a depositar à Daludi.');
@@ -206,11 +230,48 @@ describe('fraseResumo', () => {
 });
 
 describe('fatiar (Pix copia e cola)', () => {
-  it('não perde caracteres, nem os espaços do nome/cidade', () => {
-    const payload = pixPayload({ chave: '11222333000181', valorCents: 901_854, nome: 'DALUDI EXEMPLO LTDA', cidade: 'SAO PAULO', txid: 'T1' });
-    const f = fatiar(payload, 48);
-    expect(f.join('')).toBe(payload);
-    expect(f.every((l) => l.length <= 48)).toBe(true);
+  it('não perde caracteres e nunca deixa espaço na borda da linha', () => {
+    for (let j = 0; j < 24; j++) {
+      const payload = pixPayload({ chave: '11222333000181', valorCents: 901_854, nome: `${'X'.repeat(j)} ${'Y'.repeat(23 - j)}`, cidade: 'SAO PAULO', txid: 'T1' });
+      const f = fatiar(payload, 48);
+      expect(f.join('')).toBe(payload);
+      expect(f.every((l) => l.length <= 48 && l === l.trim())).toBe(true);
+    }
+  });
+
+  it('PDF: o código lido como um leitor faria (linhas sem espaço de borda, coladas) é o payload byte a byte, com CRC válido', () => {
+    const qr = png('logo-publiai-icone.png');
+    // Espaço em cada posição do nome: algumas caem exatamente na borda do corte (índices 95–97 do payload).
+    for (let j = 0; j < 24; j++) {
+      const perfil = { ...perfilFixture(), beneficiary_name: `${'D'.repeat(j)} ${'L'.repeat(23 - j)}`, city: 'SAO PAULO' };
+      const args = montar({}, undefined, perfil);
+      const payload = args.pixPayload!;
+      const linhas = textos(gerarRelatorioMensalPdf({ ...args, qrDataUrl: qr }).output()).map((t) => t.trim());
+      const ini = linhas.findIndex((t) => t.startsWith('000201'));
+      let lido = '';
+      for (let i = ini; ini >= 0 && lido.length < payload.length; i++) lido += linhas[i];
+      expect(lido).toBe(payload);
+      expect(crc16(lido.slice(0, -4))).toBe(lido.slice(-4));
+    }
+  });
+});
+
+describe('chave Pix longa', () => {
+  it('e-mail de 77 caracteres aparece inteiro ao lado do QR', () => {
+    const chave = `${'financeiro.cobranca.'.repeat(3)}daludi@exemplo.com.br`.slice(0, 77);
+    expect(chave).toHaveLength(77);
+    const args = montar({}, undefined, { ...perfilFixture(), pix_key_type: 'email', pix_key: chave });
+    expect(textos(gerarRelatorioMensalPdf({ ...args, qrDataUrl: png('logo-publiai-icone.png') }).output()).join('')).toContain(chave);
+  });
+});
+
+describe('gráfico: rótulos de valor', () => {
+  it('pico no penúltimo mês colado ao atual: fica só o rótulo do mês atual', () => {
+    const r = relatorioFixture();
+    r.series[10] = { ...r.series[10], gross_cents: 19_000_000 };
+    const pdf = pdfDe(montar({}, undefined, undefined, r));
+    expect(pdf).toContain('185 mil');
+    expect(pdf).not.toContain('190 mil');
   });
 });
 
