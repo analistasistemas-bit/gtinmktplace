@@ -4,11 +4,13 @@
 
 - [x] Mesmo popover do Kit Virtual nas badges "Tem kit vinculado" e "Tem kit com variação" (kits da base por tamanho/peças, com estado: aguardando, processando, falhou) e, no kit, "Kit ×N" e "Kit com variação" levam ao produto-base. Ações "ML" e "Ver na lista". Só frontend.
 - [x] Validado no app (VALIDATION): kit vinculado real nos dois sentidos; kit com variação injetado (publicado + com falha); Kit Virtual sem regressão; 0 erro no console.
+- [x] No ar: `0f886b99` (08:52 BRT). Aceite real na Hairfly pendente.
 
 ## Popover do Kit Virtual em Publicados — 2026-12-01
 
 - [x] Clique em "Compõe kit virtual" lista os kits do produto; clique na pill "Kit Virtual" lista os produtos do kit (quantidade, SKU, status ao vivo do MLB exato, componente sem anúncio no PubliAI). Cada linha: "ML" (nova aba) e "Ver na lista" (página → troca de página → filtro trocado pela busca do MLB; foco e destaque de 5 s, fundo e contorno reforçados para o tema escuro). Só frontend; plano em `docs/superpowers/plans/2026-11-30-popover-kit-virtual.md` (Codex 2 rodadas, consultor Grok).
 - [x] Validado no app (VALIDATION + kits injetados): os três caminhos do "Ver na lista", Esc devolve o foco, tema claro/escuro, 390 px sem scroll horizontal, 0 erro no console.
+- [x] No ar: `ce786445` (06:44 BRT), destaque reforçado `0cc7e2c2` (08:13 BRT). Aceite real na Hairfly pendente.
 
 ## Reajuste em anúncio com par de catálogo (ADR-0196, emenda 2026-11-30, Fatia 4 parcial) — 2026-11-30
 
