@@ -455,13 +455,17 @@ async function parDoItem(admin: SupabaseClient, orgId: string, op: OperacaoReaju
     falhou('lerItem.par_de', error);
     return { par_de: parDe, par_irmao: parDe, par_normal_preco: data ? Number(data.preco) : null, par_irmao_precos: [] };
   }
-  const { data, error } = await admin.from(ITENS).select('ml_item_id, preco, preco_anterior')
-    .eq('org_id', orgId).in('operacao_id', op.origem_id ? [op.id, op.origem_id] : [op.id]).eq('par_de', ml).limit(1);
+  const { data, error } = await admin.from(ITENS).select('ml_item_id, operacao_id, preco, preco_anterior, passos, status')
+    .eq('org_id', orgId).in('operacao_id', op.origem_id ? [op.id, op.origem_id] : [op.id]).eq('par_de', ml);
   falhou('lerItem.par_irmao', error);
-  const linha = (data as { ml_item_id: string; preco: unknown; preco_anterior: unknown }[] | null)?.[0];
-  // Preços em que o catálogo pode estar antes do PUT do normal: o de antes e o que a operação deu a ele.
-  const precos = linha ? [linha.preco, linha.preco_anterior].filter((x) => x != null).map(Number) : [];
-  return { par_de: null, par_irmao: linha?.ml_item_id ?? null, par_normal_preco: null, par_irmao_precos: precos };
+  type L = { ml_item_id: string; operacao_id: string; preco: unknown; preco_anterior: unknown; passos: unknown; status: string };
+  const linhas = (Array.isArray(data) ? data : []) as L[];
+  // Preços aceitos para o catálogo antes do PUT do normal só vêm de linha confiável: a desta operação com plano (ou já no
+  // preço), senão a da origem aplicada. Linha fora do lote guarda o preço lido, que pode ser uma edição feita por fora.
+  const confiavel = linhas.find((l) => l.operacao_id === op.id && (l.passos != null || l.status === 'ja_estava'))
+    ?? linhas.find((l) => l.operacao_id === op.origem_id && l.status === 'aplicado');
+  const precos = confiavel ? [confiavel.preco, confiavel.preco_anterior].filter((x) => x != null).map(Number) : [];
+  return { par_de: null, par_irmao: confiavel?.ml_item_id ?? linhas[0]?.ml_item_id ?? null, par_normal_preco: null, par_irmao_precos: precos };
 }
 
 export function depsReajuste(admin: SupabaseClient, cx: Cx, op: OperacaoReajusteRow, chave: string): DepsReajuste {

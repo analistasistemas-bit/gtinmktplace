@@ -1566,4 +1566,12 @@ describe('executarReajuste — par de catálogo (ADR-0196, emenda 2026-11-30)', 
     expect(itens[0].status).toBe('conferindo');
     expect(itens[0].etapa).toBe('ml_confirmado');
   });
+
+  it('normal com irmão sem preço confiável → não escreve (fecha)', async () => {
+    const itens = [normal({ par_irmao_precos: [] })];
+    const deps = montar(itens, { N: vivoN(28.5), C: vivoC(24.45) });
+    await executarReajuste(OP, deps, OPTS);
+    expect(deps.ml.putPreco).not.toHaveBeenCalled();
+    expect(resumo(itens[0])).toEqual({ status: 'mudou', etapa: null, mensagem: MSG_PAR_CATALOGO_MUDOU });
+  });
 });

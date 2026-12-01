@@ -810,6 +810,17 @@ describe('montarPreview — par de catálogo (ADR-0196, emenda 2026-11-30)', () 
     expect(r.itens[0].situacao).toBe('fora');
   });
 
+  it('normal já no preço que só muda o atacado → sem linha-par', async () => {
+    const faixas = [{ min_unidades: 3, desconto_pct: 10 }];
+    const d = deps({
+      alvos: [alvo(N, { codigo_pai: 'P' })], vivos: { ...par(), [N]: vivo({ preco: 43.9, relacoes: [{ id: C, variation_id: null }] }) },
+      familias: { F: { codigo_pai: 'P', atacado: null, porCor: false, lotesDivergentes: false } },
+    });
+    const r = await montarPreview({ familias: [], ml_item_ids: [N], ajuste: { tipo: 'definir', sentido: '+', valor: 43.9 }, atacado: { F: faixas } }, d);
+    if (!r.ok) throw new Error(r.erro);
+    expect(r.itens.some((i) => i.par_de)).toBe(false);
+  });
+
   it('atacado puro não cria linha-par', async () => {
     const faixas = [{ min_unidades: 3, desconto_pct: 10 }];
     const d = deps({

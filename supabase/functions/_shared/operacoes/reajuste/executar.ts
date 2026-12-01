@@ -252,7 +252,8 @@ async function processar(op: OperacaoReajusteRow, ml: string, token: string, dep
         : { status: 'mudou', mensagem: MSG_PAR_NORMAL_MUDOU };
     }
     const aceitos = item.par_irmao_precos ?? [];
-    return !aceitos.length || aceitos.some((x) => centavos(x) === centavos(preco)) ? null
+    // Sem preço confiável para o catálogo, fecha: o PUT do normal pode propagar.
+    return aceitos.some((x) => centavos(x) === centavos(preco)) ? null
       : { status: 'mudou', mensagem: MSG_PAR_CATALOGO_MUDOU };
   };
 
