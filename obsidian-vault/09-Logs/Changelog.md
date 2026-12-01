@@ -24,8 +24,8 @@ Linha do tempo real, não redigida. Fonte: `docs/project-history.md` (curado at�
   - **Prazo da varredura:** 45 s, por decisão do Diego, depois de medir 22 s com o prazo de 20 s.
   - **Tela:** quarta caixa "Ads" e chaves revogadas escondidas atrás de "Mostrar revogadas (N)".
   - **Revisões:** Codex `gpt-6.2-sol` high na emenda, no plano, no branch e na correção dos grupos sem número.
-  - **Aceite:** varredura no Claude Desktop pelo Diego (1 chamada só, números iguais ao banco). Pendente: refazer "o
-    que merece atenção hoje" com as instruções novas (em 30/11 o agente ainda chamou o catálogo sem pedido).
+  - **Aceite:** varredura no Claude Desktop pelo Diego (1 chamada só, números iguais ao banco) e "o que merece atenção
+    hoje" com uma chamada só (`publiai_meu_dia`), sem catálogo antes.
 
 ## 2026-11-30
 

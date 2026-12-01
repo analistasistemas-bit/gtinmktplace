@@ -31,7 +31,7 @@
 - [x] Permissão `ads`, `publiai_ads_periodo`, `publiai_ads_anuncio`, `publiai_ads_abaixo_do_minimo`, tela, guias e `INSTRUCOES`.
 - [x] No ar 30/11 (main `8f1b6867`; migration `20261130151755`; `agentes` v13→v14, `agente-conexoes` v6). M3 na Zaven: paridade exata com o ML ao vivo; prazo da varredura subiu para 45 s (decisão do Diego): 24,5 s fria, 3,6 s pelo cache.
 - [x] 01/12: aceite da varredura no Claude Desktop (1 chamada, números iguais ao banco). Correção da lacuna: `grupos` lista também `sem_numero` (anúncio e motivo) e `nao_avaliado`; tela esconde chaves revogadas (main `b68c89b3`, `agentes` v15).
-- [ ] Refazer "o que merece atenção hoje" numa conversa nova: em 30/11 o agente ainda chamou o catálogo sem pedido (n = 1).
+- [x] 01/12: "o que merece atenção hoje" refeito numa conversa nova: uma chamada só (`publiai_meu_dia`), sem catálogo antes (n = 1).
 - [ ] Adiados: otimizar os lotes da varredura (cadastro uma vez) quando loja maior ligar o módulo; sobra de reserva de leituras no lote do corte.
 
 ## Kit duplicado bloqueado + botão "Encerrar kit" — 2026-11-29
