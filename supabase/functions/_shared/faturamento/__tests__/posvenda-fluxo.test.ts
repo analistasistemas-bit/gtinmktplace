@@ -164,11 +164,13 @@ describe('executarAcao — caminho feliz e recusas', () => {
     c.ctl.resposta = { status: 400, body: { message: 'Percentage not found 35.0' } };
     const r = await executarAcao(c.deps, c.entrada(OP1));
     expect(r).toMatchObject({ ok: false, estado: 'recusada' });
-    expect(r.erro).toBe('O Mercado Livre recusou (erro 400).');
+    expect(r.erro).toBe('O Mercado Livre recusou a ação (erro 400).');
+    c.ctl.resposta = { status: 400, body: { message: 'x', cause: [{ code: 'item.pictures.invalid', message: 'picture does not exist' }] } };
+    expect((await executarAcao(c.deps, c.entrada(OP3))).erro).toBe('O Mercado Livre recusou a ação (erro 400).');
     c.ctl.resposta = { status: 403, body: { message: 'forbidden' } };
     const r2 = await executarAcao(c.deps, c.entrada(OP2));
     expect(r2).toMatchObject({ ok: false, estado: 'recusada', erro: MSG_RECONECTAR, codigo: 'reconectar' });
-    expect(c.ml.posts).toHaveLength(2);
+    expect(c.ml.posts).toHaveLength(3);
   });
 
   it('mesmo operacao_id com payload diferente → 409; verificar de operação inexistente → 404 sem POST', async () => {

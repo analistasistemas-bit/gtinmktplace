@@ -1,5 +1,4 @@
 // IO de mensagens pós-venda (ADR-0067): chamadas à API do ML e persistência. Não testado por vitest.
-import { humanizarErroML } from '../ml/erro-ml.ts';
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { extrairMensagens, leiturasPorData, mapearMensagem, packDaMensagem, packsNaoLidos, type MensagemML } from './mensagem-mapper.ts';
 
@@ -29,9 +28,9 @@ export function mensagemErroEnvioML(status: number, corpo: string): string {
   if (status === 403 && (corpo.includes('blocked_by_mediation') || corpo.includes('blocked_by_claim'))) {
     return ERRO_EM_MEDIACAO;
   }
-  let json: unknown = { message: corpo };
-  try { json = JSON.parse(corpo); } catch { /* corpo não-JSON: vai como message */ }
-  return humanizarErroML(status, json); // texto cru do ML só no log
+  // Texto cru do ML (inglês) só no log; `humanizarErroML` não serve: as frases dele são de anúncio.
+  console.error('ml_erro_bruto', status, corpo.slice(0, 2000));
+  return `O Mercado Livre recusou a mensagem (erro ${status}).`;
 }
 
 /** Pack de uma mensagem (GET /messages/{id}). Webhook `messages` só traz o id. Lança em não-2xx

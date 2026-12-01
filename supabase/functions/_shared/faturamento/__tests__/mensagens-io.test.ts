@@ -378,8 +378,9 @@ describe('regras de envio pós-venda', () => {
   });
 
   it('erro genérico sai em pt-BR com o status, sem o texto cru do ML', () => {
-    expect(mensagemErroEnvioML(429, 'Too many requests')).toBe('O Mercado Livre recusou (erro 429).');
-    expect(mensagemErroEnvioML(400, '{"message":"Required request body is missing"}')).toBe('O Mercado Livre recusou (erro 400).');
+    expect(mensagemErroEnvioML(429, 'Too many requests')).toBe('O Mercado Livre recusou a mensagem (erro 429).');
+    expect(mensagemErroEnvioML(400, '{"message":"Required request body is missing"}')).toBe('O Mercado Livre recusou a mensagem (erro 400).');
+    expect(mensagemErroEnvioML(400, '{"cause":[{"message":"picture does not exist"}]}')).toBe('O Mercado Livre recusou a mensagem (erro 400).');
   });
 });
 

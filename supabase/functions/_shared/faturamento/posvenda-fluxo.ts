@@ -7,7 +7,6 @@
 //   por update condicional). Repetição do mesmo `operacao_id` nunca chega em `enviar`.
 // - A trava (índice único parcial em reservada|enviada|desconhecido) só sai sem confirmação quando o
 //   próprio ML não aceita mais a ação (`mlAceitaAinda`).
-import { humanizarErroML } from '../ml/erro-ml.ts';
 import {
   chaveRecurso, destinatarioResposta, efeitoConfirmado, ehAcaoPosvenda, mlAceitaAinda, montarRequisicao, validarAcao,
   type AcaoPosvenda, type CorpoAcao, type DetalheReclamacao, type Efeito, type RevisaoFalhaItem,
@@ -136,7 +135,9 @@ export function classificar(status: number | null): EstadoAcao {
 
 function mensagemRecusa(status: number, body: unknown): string {
   if (status === 401 || status === 403) return MSG_RECONECTAR;
-  return humanizarErroML(status, body); // texto cru do ML só no log
+  // Texto cru do ML (inglês) só no log; `humanizarErroML` não serve: as frases dele são de anúncio.
+  console.error('ml_erro_bruto', status, JSON.stringify(body));
+  return `O Mercado Livre recusou a ação (erro ${status}).`;
 }
 
 const reler = async (deps: DepsAcao, t: Tentativa) => (await deps.porOperacao(t.operacao_id)) ?? t;

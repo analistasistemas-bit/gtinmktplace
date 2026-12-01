@@ -128,7 +128,7 @@ describe('depsMensagemReal.erroRecusa', () => {
   });
 
   it('sem corpo: pt-BR com o status', () => {
-    expect(erroRecusa(400, null)).toBe('O Mercado Livre recusou (erro 400).');
+    expect(erroRecusa(400, null)).toBe('O Mercado Livre recusou a mensagem (erro 400).');
   });
 });
 
