@@ -131,7 +131,10 @@ export function criarClienteReajusteML(token: string, f: typeof fetch = fetch): 
         status: String(b.status ?? ''),
         sub_status: Array.isArray(b.sub_status) ? b.sub_status.map(String) : [],
         catalog_listing: b.catalog_listing === true,
-        tem_relacoes: Array.isArray(b.item_relations) && b.item_relations.length > 0,
+        relacoes: (Array.isArray(b.item_relations) ? b.item_relations : []).map((rel) => {
+          const x = rel as { id?: unknown; variation_id?: unknown };
+          return { id: String(x.id ?? ''), variation_id: x.variation_id == null ? null : String(x.variation_id) };
+        }),
       };
     },
 

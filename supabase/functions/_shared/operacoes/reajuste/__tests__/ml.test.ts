@@ -11,21 +11,22 @@ describe('lerVivo', () => {
   it('Legacy com variações → VivoItem; URL do bulk e Bearer', async () => {
     const f = vi.fn().mockResolvedValue(resp(200, [{ status_code: 200, body: {
       id: 'MLB1', price: 100, status: 'active', sub_status: [], catalog_listing: false,
-      variations: [{ id: 111, price: 100 }, { id: 222, price: '100' }], item_relations: [{ id: 'MLB9' }],
+      variations: [{ id: 111, price: 100 }, { id: 222, price: '100' }], item_relations: [{ id: 'MLB9' }, { id: 'MLB8', variation_id: 777 }],
     } }]));
     expect(await criarClienteReajusteML('tok', f).lerVivo('MLB1')).toEqual({
       preco: 100, variacoes: [{ id: '111', preco: 100 }, { id: '222', preco: 100 }], status: 'active',
-      sub_status: [], catalog_listing: false, tem_relacoes: true,
+      sub_status: [], catalog_listing: false,
+      relacoes: [{ id: 'MLB9', variation_id: null }, { id: 'MLB8', variation_id: '777' }],
     });
     expect(f).toHaveBeenCalledWith(URL_VIVO, { headers: { Authorization: 'Bearer tok' } });
   });
 
-  it('sem variações e sem relações → variacoes null, tem_relacoes false', async () => {
+  it('sem variações e sem relações → variacoes null, relacoes []', async () => {
     const f = vi.fn().mockResolvedValue(resp(200, [{ status_code: 200, body: {
       id: 'MLB1', price: 50, status: 'paused', sub_status: ['out_of_stock'], catalog_listing: true, variations: [],
     } }]));
     expect(await criarClienteReajusteML('tok', f).lerVivo('MLB1')).toEqual({
-      preco: 50, variacoes: null, status: 'paused', sub_status: ['out_of_stock'], catalog_listing: true, tem_relacoes: false,
+      preco: 50, variacoes: null, status: 'paused', sub_status: ['out_of_stock'], catalog_listing: true, relacoes: [],
     });
   });
 

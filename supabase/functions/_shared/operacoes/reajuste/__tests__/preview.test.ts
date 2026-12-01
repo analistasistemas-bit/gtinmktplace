@@ -18,7 +18,7 @@ const alvo = (ml: string, o: Partial<AlvoExpandido> = {}): AlvoExpandido => ({
   ehKit: false, familiaPublicando: false, migracaoPxv: false, ...o,
 });
 const vivo = (o: Partial<VivoItem> = {}): VivoItem => ({
-  preco: 100, variacoes: null, status: 'active', sub_status: [], catalog_listing: false, tem_relacoes: false, ...o,
+  preco: 100, variacoes: null, status: 'active', sub_status: [], catalog_listing: false, relacoes: [], ...o,
 });
 const cor = (s: Semaforo): CorAvaliada => ({
   variation_id: null, sku: null, custo: 10, piso: 20, origem: 'nacional', aliquota_pct: 8, comissao_pct: 16, comissao_fixa: 0,
@@ -130,7 +130,7 @@ describe('montarPreview — item', () => {
   const fora: [string, Parameters<typeof deps>[0], string][] = [
     ['inativo', { vivos: { MLB1: vivo({ status: 'closed' }) } }, 'Anúncio moderado, encerrado ou inativo'],
     ['kit', { alvos: [alvo('MLB1', { ehKit: true })] }, 'Kit Virtual não entra no reajuste'],
-    ['catálogo', { vivos: { MLB1: vivo({ catalog_listing: true }) } }, 'Anúncio de catálogo (ou com par de catálogo) fica fora do reajuste'],
+    ['relação por variação', { vivos: { MLB1: vivo({ relacoes: [{ id: 'MLB2', variation_id: '9' }] }) } }, 'Par de catálogo não suportado (mais de um relacionado ou por variação)'],
     ['promoção inconclusiva', { ofertasML: null }, 'Não foi possível conferir promoções — tente de novo'],
     ['banco sem o MLB pedido', { semBanco: true }, 'Não foi possível conferir promoções — tente de novo'],
     ['oferta sem preço comprovado', { banco: [of('P', null)] }, 'Não foi possível conferir promoções — tente de novo'],

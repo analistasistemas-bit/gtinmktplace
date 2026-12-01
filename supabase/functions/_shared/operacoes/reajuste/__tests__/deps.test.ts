@@ -200,7 +200,7 @@ describe('depsPreview', () => {
       ['MLB1', { codigo_pai: 'P1', preco_anterior: 100, preco: 110, restaurar: restaurar('v1'), passos: [] }],
       ['MLB2', { codigo_pai: 'P2', preco_anterior: 100, preco: 110, restaurar: restaurar('v2'), passos: [] }],
     ]);
-    const vivo = { preco: 110, variacoes: null, status: 'active', sub_status: [], catalog_listing: false, tem_relacoes: false };
+    const vivo = { preco: 110, variacoes: null, status: 'active', sub_status: [], catalog_listing: false, relacoes: [] };
     const r = await montarPreview({ familias: [], ml_item_ids: [], ajuste: null, origem_id: 'o' }, {
       expandir: depsPreview(semProduto().admin, cxT, { reverter: true }).expandir,
       origem: async () => origem,
@@ -246,7 +246,7 @@ describe('depsPreview', () => {
   it('caminho normal: canônica NULL e lote antigo com config recalcula as faixas, sem tocar em familias', async () => {
     const cinco = [{ min_unidades: 2, desconto_pct: 5 }];
     const f = fakeAdmin((c) => (c.tabela === 'variacoes' ? [{ atacado: null, familias: { codigo_pai: 'P' } }] : [{ codigo_pai: 'P', atacado: null }, { codigo_pai: 'P', atacado: cinco }]));
-    const vivo = { preco: 100, variacoes: null, status: 'active', sub_status: [], catalog_listing: false, tem_relacoes: false };
+    const vivo = { preco: 100, variacoes: null, status: 'active', sub_status: [], catalog_listing: false, relacoes: [] };
     const r = await montarPreview({ familias: [], ml_item_ids: ['MLB1'], ajuste: { tipo: 'pct', sentido: '+', valor: 10 } }, {
       expandir: async () => [{ ml_item_id: 'MLB1', codigo_pai: 'P', variacao_ids: [], variacoes_ml_esperadas: null, sku: null, titulo: null, ehKit: false, familiaPublicando: false, migracaoPxv: false }],
       origem: async () => null, origemAtacado: async () => [], familiasAtacado: async () => new Map(), atacadoDoProduto: async () => new Map(),

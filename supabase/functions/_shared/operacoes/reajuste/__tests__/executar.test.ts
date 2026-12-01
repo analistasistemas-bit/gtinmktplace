@@ -41,7 +41,7 @@ const item = (id: string, over: Partial<Linha> = {}): Linha => {
     passos: [base(anterior, preco, over.etapa ? ESTADO_DA_ETAPA[over.etapa] : 'pendente')], avaliacoes: [precoBase(preco)], ...over,
   };
 };
-const plano = (preco: number): VivoItem => ({ preco, variacoes: null, status: 'active', sub_status: [], catalog_listing: false, tem_relacoes: false });
+const plano = (preco: number): VivoItem => ({ preco, variacoes: null, status: 'active', sub_status: [], catalog_listing: false, relacoes: [] });
 const legacy = (...precos: number[]): VivoItem => ({ ...plano(precos[0]), variacoes: precos.map((p, i) => ({ id: String(i + 1), preco: p })) });
 
 function montar(itens: Linha[], vivo: Record<string, VivoItem>, atacado: Record<string, FaixaPreco[]> = {}) {

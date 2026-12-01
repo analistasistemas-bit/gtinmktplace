@@ -12,13 +12,15 @@ export interface FatosElegibilidade {
 const STATUS_OK = new Set(['active', 'paused']);
 const SUB_STATUS_BLOQUEIA = new Set(['forbidden', 'waiting_for_patch', 'poor_quality_thumbnail', 'poor_quality_picture']);
 export const MSG_INCONCLUSIVA ='Não foi possível conferir promoções — tente de novo';
+export const MSG_PAR_NAO_SUPORTADO = 'Par de catálogo não suportado (mais de um relacionado ou por variação)';
 
 export function motivoInelegivel(f: FatosElegibilidade): string | null {
   if (!STATUS_OK.has(f.vivo.status) || f.vivo.sub_status.some((s) => SUB_STATUS_BLOQUEIA.has(s))) {
     return 'Anúncio moderado, encerrado ou inativo';
   }
   if (f.ehKit) return 'Kit Virtual não entra no reajuste';
-  if (f.vivo.catalog_listing || f.vivo.tem_relacoes) return 'Anúncio de catálogo (ou com par de catálogo) fica fora do reajuste';
+  // ADR-0196 (emenda 2026-11-30): catálogo e par único entram; o preview acrescenta a linha-par.
+  if (f.vivo.relacoes.length > 1 || f.vivo.relacoes.some((r) => r.variation_id !== null)) return MSG_PAR_NAO_SUPORTADO;
   if (f.ofertas === null) return MSG_INCONCLUSIVA;
   if (f.familiaPublicando) return 'Família em publicação/atualização';
   if (f.migracaoPxv) return 'Migração para preço por variação em curso';
