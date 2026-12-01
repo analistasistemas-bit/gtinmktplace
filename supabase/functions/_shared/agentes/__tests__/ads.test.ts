@@ -273,10 +273,29 @@ describe('adsAbaixoDoMinimo', () => {
     if (r.estado !== 'ok') throw new Error(r.estado);
     expect(r.contagens).toMatchObject({ sem_numero: 1, dentro: 1, abaixo: 0 });
     expect(r.gasto_fora_do_publiai_brl).toBe(262.82);
-    expect(r.grupos).toEqual([]);
+    expect(r.grupos).toEqual([expect.objectContaining({
+      familia_ml: FA, nome: `Nome ${FA}`, classe: 'sem_numero', motivo: 'fora_do_publiai', pior_mlb: null, roas_minimo_atual: null,
+    })]);
     const lidos = d.margens.buscarItensML.mock.calls.flatMap(([ids]) => ids);
     expect(lidos).toEqual(['MLB201']);
     expect(d.margens.reservarTarifas).toHaveBeenCalledWith(2);
+  });
+
+  it('sem_numero (motivo da referência) e fora_do_publiai na lista, por gasto; dentro fica fora', async () => {
+    const FC = '333333333333';
+    const d = depsAds({
+      foraDoCadastro: ['MLB102'],
+      grupos: [GA(), GB(), grupo(3, FC, ['MLB301'], [linhaG('2026-11-27', 10, 1000)])],
+      anuncios: [...ANUNCIOS.slice(0, 2), { mlb: 'MLB201', custo: null, familia: FB }, { mlb: 'MLB301', custo: 54, familia: FC }],
+    });
+    const r = await adsAbaixoDoMinimo('7d', d);
+    if (r.estado !== 'ok') throw new Error(r.estado);
+    expect(r.contagens).toMatchObject({ sem_numero: 2, dentro: 1 });
+    expect(r.grupos.map((g) => [g.familia_ml, g.nome, g.classe, g.motivo])).toEqual([
+      [FA, `Nome ${FA}`, 'sem_numero', 'fora_do_publiai'],
+      [FB, `Nome ${FB}`, 'sem_numero', 'anuncio_sem_numero'],
+    ]);
+    expect(d.nomes).toHaveBeenCalledWith([FA, FB]);
   });
 
   it('conta com dia faltando: classifica igual, sem gasto da conta nem sem grupo (conta_incompleta)', async () => {
@@ -385,6 +404,9 @@ describe('cache da varredura', () => {
     });
     const r = await adsAbaixoDoMinimo('7d', d);
     expect(r).toMatchObject({ estado: 'ok', contagens: { abaixo: 1, nao_avaliado: 1 } });
+    if (r.estado !== 'ok') throw new Error(r.estado);
+    // Teto e prazo não se distinguem por grupo (porGrupo só diz 'nao_avaliado'): motivo null.
+    expect(r.grupos.map((g) => [g.familia_ml, g.classe, g.motivo, g.pior_mlb])).toEqual([[FA, 'abaixo', null, 'MLB101'], [FB, 'nao_avaliado', null, null]]);
     expect(cache.dados.size).toBe(1);
   });
 

@@ -60,7 +60,10 @@ const INSTRUCOES = [
   'Ads: os números vêm da coleta diária (diga o período e que dias desde atribuicao_aberta_desde ainda mudam). O ROAS é ' +
     'do grupo (família do ML), não do anúncio. Em publiai_ads_abaixo_do_minimo, compare o ROAS direto histórico com o ' +
     'mínimo de agora: não diga que o período deu prejuízo; preço, promoção ou membros podem ter mudado. Diga ' +
-    'gasto_classificado_pct quando for menor que 100 e cite nao_avaliado. varios_anuncios: peça ao usuário um MLB.',
+    'gasto_classificado_pct quando for menor que 100 e cite nao_avaliado. varios_anuncios: peça ao usuário um MLB. ' +
+    'A lista grupos traz os abaixo e sem_espaco_para_ads e, separados, os sem_numero (com motivo: margem não calculada, ' +
+    'cadastro a corrigir ou fora do PubliAI) e os nao_avaliado (não couberam no teto ou no prazo); cite cada um pela ' +
+    'classe, sem misturar.',
   AVISO,
 ].join('\n');
 
@@ -182,7 +185,8 @@ export const FERRAMENTAS: Record<string, Ferramenta> = {
   },
   publiai_ads_abaixo_do_minimo: {
     descricao: `${SO_LISTA} ` + 'Grupos de Ads (família do ML) cujo ROAS direto do período ficou abaixo do ROAS mínimo ' +
-      'de agora, por gasto. Requer permissões de Ads e catálogo.',
+      'de agora, por gasto, e, separados pela classe, os sem número de margem e os não avaliados. Requer permissões de ' +
+      'Ads e catálogo.',
     permissao: ['ads', 'catalogo'],
     schema: { type: 'object', properties: { periodo: periodoAds }, required: ['periodo'] },
     alvo: (a) => a.periodo as string,
