@@ -1,4 +1,5 @@
 // IO de mensagens pós-venda (ADR-0067): chamadas à API do ML e persistência. Não testado por vitest.
+import { humanizarErroML } from '../ml/erro-ml.ts';
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { extrairMensagens, leiturasPorData, mapearMensagem, packDaMensagem, packsNaoLidos, type MensagemML } from './mensagem-mapper.ts';
 
@@ -24,10 +25,13 @@ export function mensagemErroEnvioML(status: number, corpo: string): string {
   if (status === 403 && corpo.includes('blocked_by_cancelled_order')) {
     return ERRO_PEDIDO_CANCELADO;
   }
-  if (status === 403 && corpo.includes('blocked_by_mediation')) {
+  // `blocked_by_claim` = mesma saída da mediação; a edge responder-mensagem mapeia os dois para `reclamacao_aberta`.
+  if (status === 403 && (corpo.includes('blocked_by_mediation') || corpo.includes('blocked_by_claim'))) {
     return ERRO_EM_MEDIACAO;
   }
-  return `ML /messages ${status}: ${corpo.slice(0, 200)}`;
+  let json: unknown = { message: corpo };
+  try { json = JSON.parse(corpo); } catch { /* corpo não-JSON: vai como message */ }
+  return humanizarErroML(status, json); // texto cru do ML só no log
 }
 
 /** Pack de uma mensagem (GET /messages/{id}). Webhook `messages` só traz o id. Lança em não-2xx

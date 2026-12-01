@@ -159,12 +159,12 @@ describe('executarAcao — caminho feliz e recusas', () => {
     expect(c.ml.posts).toHaveLength(0);
   });
 
-  it('400 do ML → recusada (libera, mensagem do ML); 403 → reconectar', async () => {
+  it('400 do ML → recusada (libera, mensagem em pt-BR, texto cru só no log); 403 → reconectar', async () => {
     const c = cenario();
     c.ctl.resposta = { status: 400, body: { message: 'Percentage not found 35.0' } };
     const r = await executarAcao(c.deps, c.entrada(OP1));
     expect(r).toMatchObject({ ok: false, estado: 'recusada' });
-    expect(r.erro).toContain('Percentage not found 35.0');
+    expect(r.erro).toBe('O Mercado Livre recusou (erro 400).');
     c.ctl.resposta = { status: 403, body: { message: 'forbidden' } };
     const r2 = await executarAcao(c.deps, c.entrada(OP2));
     expect(r2).toMatchObject({ ok: false, estado: 'recusada', erro: MSG_RECONECTAR, codigo: 'reconectar' });

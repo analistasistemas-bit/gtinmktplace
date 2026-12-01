@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { depsMensagemReal } from '../mensagem-fluxo-io';
+import { ERRO_EM_MEDIACAO } from '../mensagens-io';
 
 const CTX = { orgId: 'org-1', packId: '123', sellerId: '999', buyerId: '111', token: 'tk' };
 
@@ -121,13 +122,13 @@ describe('depsMensagemReal.postML: observação do bloqueio', () => {
 describe('depsMensagemReal.erroRecusa', () => {
   const erroRecusa = depsMensagemReal(semBanco, CTX).erroRecusa;
 
-  it('traduz o bloqueio e preserva blocked_by_claim para a edge', () => {
+  it('traduz o bloqueio; blocked_by_claim vira o aviso de mediação (a edge mapeia p/ reclamacao_aberta)', () => {
     expect(erroRecusa(403, { message: 'blocked_by_cancelled_order' })).toBe('Não é possível responder porque o pedido foi cancelado.');
-    expect(erroRecusa(403, { message: 'blocked_by_claim' })).toContain('blocked_by_claim');
+    expect(erroRecusa(403, { message: 'blocked_by_claim' })).toBe(ERRO_EM_MEDIACAO);
   });
 
-  it('sem corpo mantém o status', () => {
-    expect(erroRecusa(400, null)).toMatch(/^ML \/messages 400/);
+  it('sem corpo: pt-BR com o status', () => {
+    expect(erroRecusa(400, null)).toBe('O Mercado Livre recusou (erro 400).');
   });
 });
 

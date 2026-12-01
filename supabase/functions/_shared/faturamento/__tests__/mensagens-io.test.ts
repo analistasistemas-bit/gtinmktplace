@@ -366,7 +366,7 @@ describe('resolverMetaPack', () => {
 });
 
 describe('regras de envio pós-venda', () => {
-  it('traduz bloqueio por cancelamento e preserva erros genéricos do ML', () => {
+  it('traduz bloqueio por cancelamento e por mediação', () => {
     expect(mensagemErroEnvioML(
       403,
       '{"code":"forbidden","message":"blocked_by_cancelled_order"}',
@@ -375,12 +375,11 @@ describe('regras de envio pós-venda', () => {
       403,
       '{"status_code":403,"code":"forbidden","message":"blocked_by_mediation","stacktrace":null}',
     )).toBe(ERRO_EM_MEDIACAO);
-    expect(mensagemErroEnvioML(429, 'Too many requests')).toMatch(/ML \/messages 429/);
   });
 
-  it('erro genérico leva o status e trunca o corpo em 200 caracteres', () => {
-    const msg = mensagemErroEnvioML(429, 'x'.repeat(500));
-    expect(msg).toBe(`ML /messages 429: ${'x'.repeat(200)}`);
+  it('erro genérico sai em pt-BR com o status, sem o texto cru do ML', () => {
+    expect(mensagemErroEnvioML(429, 'Too many requests')).toBe('O Mercado Livre recusou (erro 429).');
+    expect(mensagemErroEnvioML(400, '{"message":"Required request body is missing"}')).toBe('O Mercado Livre recusou (erro 400).');
   });
 });
 
