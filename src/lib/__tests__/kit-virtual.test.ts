@@ -5,8 +5,17 @@
 import { describe, expect, it } from 'vitest';
 import {
   pctParaFracaoDesconto, fracaoParaPctDesconto, descreverFaltandoMargemKit, kitIgualPublicado,
+  TITULO_MAX_KIT_VIRTUAL,
   type ComponenteSelecionadoKitVirtual, type ComponenteCandidatoKitVirtual,
 } from '../kit-virtual';
+
+describe('TITULO_MAX_KIT_VIRTUAL', () => {
+  // Espelho de LIMITE_TITULO_KIT (_shared/ai/titulo-kit-virtual.ts), fixado em 120 também no teste de lá.
+  // Não dá para importar o de lá: o typecheck do front seguiria o import('./client.ts') do Deno.
+  it('é 120, o teto do Kit Virtual no ML', () => {
+    expect(TITULO_MAX_KIT_VIRTUAL).toBe(120);
+  });
+});
 
 describe('pctParaFracaoDesconto / fracaoParaPctDesconto', () => {
   it('converte 15% (escala humana) para a fração 0.15 (escala do ML)', () => {

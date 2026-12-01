@@ -2,7 +2,10 @@
 // `gerarTituloKit` quando devolve `null` (erro/timeout) ou quando `tituloKitValido` reprova.
 
 /**
- * Teto do título do kit = o teto real do ML (`TITULO_MAX = 60`, `_shared/ai/titulo-montar.ts`).
+ * Teto do título do Kit Virtual = 120, teto próprio do kit no ML (emenda ADR-0154, 2026-12-01). Não é
+ * o `max_title_length` da categoria: a tela de kits do ML conta "/120" num kit de Shampoos (categoria
+ * de teto 60), e o exemplo oficial de `POST /items/kits` publica um `family_name` de 84 caracteres.
+ * Só vale para o Kit Virtual — kit vinculado e kit com variação são itens comuns e seguem 60.
  *
  * Era 40, reservando 1/3 para a expansão que o exemplo da doc oficial sugere (ela troca
  * *"1 Motosserra"* por *"1 Motosserra Elétrica 2200w 16 Pol"*). **Medido no kit real
@@ -10,7 +13,7 @@
  * `family_name` enviado, só capitalizado. A folga não protegia de nada e custava caro: o anúncio
  * publicado saiu como *"Kit 2 Itens: 1 Gel De Sobrancelhas - Me"*, cortado no meio de "Melu".
  */
-export const LIMITE_TITULO_KIT = 60;
+export const LIMITE_TITULO_KIT = 120;
 
 /** Título da IA só vale se começa com "Kit " e cabe no teto do ML. */
 export function tituloKitValido(t: string): boolean {

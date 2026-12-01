@@ -70,8 +70,8 @@ describe('gerarTituloKit — template determinístico (Decisão 4)', () => {
     expect(titulo.endsWith('…')).toBe(false);
   });
 
-  it('usa o teto real do ML (60), não a folga antiga de 40', () => {
-    expect(LIMITE_TITULO_KIT).toBe(60);
+  it('usa o teto do Kit Virtual no ML (120), não o 60 da categoria', () => {
+    expect(LIMITE_TITULO_KIT).toBe(120);
   });
 
   // Visto no preview real: cortar por palavra resolvia a palavra partida mas deixava o começo
@@ -80,8 +80,9 @@ describe('gerarTituloKit — template determinístico (Decisão 4)', () => {
     const titulo = gerarTituloKit([
       { ordem: 0, titulo: "Body Splash Liberty White We'be 200ml", quantidade: 1 },
       { ordem: 1, titulo: 'Hidratante Corporal E Facial Better Me Para Pele Pitaya 150g', quantidade: 1 },
+      { ordem: 2, titulo: 'Sabonete Líquido Esfoliante Corporal 250ml', quantidade: 1 },
     ]);
-    expect(titulo).toBe("Kit 2 itens: 1 Body Splash Liberty White We'be 200ml");
+    expect(titulo).toBe("Kit 3 itens: 1 Body Splash Liberty White We'be 200ml + 1 Hidratante Corporal E Facial Better Me Para Pele Pitaya 150g");
     expect(/[+\-\s]$/.test(titulo)).toBe(false);
     expect(/\+\s*\d*$/.test(titulo)).toBe(false);
   });

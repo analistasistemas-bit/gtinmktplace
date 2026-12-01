@@ -9,6 +9,13 @@ import type { DimensoesFrete } from './tarifa';
 // ─── Desconto: 0-1 no ML, 0-100 na tela (D-3 da migration — nunca confundir com as demais
 // colunas `desconto_pct` do projeto, que já são 0-100) ───────────────────────────────────────
 
+/**
+ * Teto do título do Kit Virtual no ML (120), espelho de `LIMITE_TITULO_KIT` em
+ * `_shared/ai/titulo-kit-virtual.ts` (teste trava a igualdade). Não importar de lá: o módulo tem
+ * `import('./client.ts')` (npm:openai), que o Vite não resolve. Kit vinculado segue `TITULO_MAX_KIT` (60).
+ */
+export const TITULO_MAX_KIT_VIRTUAL = 120;
+
 /** Teto exclusivo — o ML e a migration rejeitam `desconto_pct >= 1` (100%). */
 export const DESCONTO_KIT_VIRTUAL_MAX_PCT = 99;
 

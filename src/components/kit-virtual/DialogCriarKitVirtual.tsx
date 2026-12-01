@@ -29,7 +29,7 @@ import {
   pctParaFracaoDesconto, buscarKitIgualPublicado,
   type PreviewKitVirtualResultado,
   type ComponenteSelecionadoKitVirtual, type ComponenteCandidatoKitVirtual,
-  type KitVirtualParaRefazer,
+  type KitVirtualParaRefazer, TITULO_MAX_KIT_VIRTUAL,
 } from '@/lib/kit-virtual';
 import { corrigirRotuloQuantidade } from '../../../supabase/functions/_shared/ai/unidade.ts';
 import { ListaComponentesKitVirtual } from '@/components/kit-virtual/lista-componentes-kit-virtual';
@@ -453,7 +453,7 @@ export function DialogCriarKitVirtual({ open, onOpenChange, refazerDe }: {
   const somaComponentes = selecionados.reduce((t, s) => t + s.precoAtualML * s.quantidade, 0);
   const precoEstimado = round2(somaComponentes * (1 - descontoPct / 100));
   const podePublicar = composicaoValida && precosValidos && fotoValida && !!categoriaMlIdPrincipal
-    && titulo.trim().length > 0 && !gerandoTexto && !criarMutation.isPending;
+    && titulo.trim().length > 0 && titulo.trim().length <= TITULO_MAX_KIT_VIRTUAL && !gerandoTexto && !criarMutation.isPending;
 
   const secaoCapa = (
     <div className="flex flex-col gap-3">

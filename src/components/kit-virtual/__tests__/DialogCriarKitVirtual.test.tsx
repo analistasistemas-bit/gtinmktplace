@@ -281,6 +281,26 @@ describe('DialogCriarKitVirtual — foto obrigatória só bloqueia o publicar', 
     await waitFor(() => expect(previewMock).toHaveBeenCalled());
     await waitFor(() => expect(screen.getByRole('button', { name: 'Publicar kit' })).not.toBeDisabled());
   });
+
+  it('título do Kit Virtual: 120 caracteres publica, 121 bloqueia "Publicar kit" (teto do Kit Virtual)', async () => {
+    mockBusca();
+    mockPreview();
+    renderDialog();
+
+    await selecionarDoisComponentes();
+    await avancar();
+    await anexarFoto();
+    await waitFor(() => expect(previewMock).toHaveBeenCalled());
+
+    const campo = await screen.findByLabelText('Título do kit');
+    fireEvent.change(campo, { target: { value: `Kit ${'a'.repeat(116)}` } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Publicar kit' })).not.toBeDisabled());
+    expect(screen.getByText('(120/120)')).toBeInTheDocument();
+
+    fireEvent.change(campo, { target: { value: `Kit ${'a'.repeat(117)}` } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Publicar kit' })).toBeDisabled());
+    expect(screen.getByText('Título acima de 120 caracteres.')).toBeInTheDocument();
+  });
 });
 
 describe('DialogCriarKitVirtual — margem indisponível não bloqueia (Decisão 6)', () => {

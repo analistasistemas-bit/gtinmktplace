@@ -218,6 +218,11 @@ describe('montarPayloadKitVirtual', () => {
 // ── Validação (antes de qualquer rede) ────────────────────────────────────────────────────
 
 describe('validarKitVirtual', () => {
+  it('título do Kit Virtual: aceita até 120 caracteres, recusa 121 (teto próprio do Kit Virtual no ML)', () => {
+    expect(validarKitVirtual(inputPadrao({ titulo: `Kit ${'a'.repeat(116)}` }))).toBeNull();
+    expect(validarKitVirtual(inputPadrao({ titulo: `Kit ${'a'.repeat(117)}` }))).toEqual('titulo_invalido');
+  });
+
   it('recusa desconto DIFERENTE entre componentes (D-3)', () => {
     expect(validarKitVirtual(inputPadrao({
       componentes: [comp('MLBU1', { descontoPct: 0.3 }), comp('MLBU2', { descontoPct: 0.2 })],

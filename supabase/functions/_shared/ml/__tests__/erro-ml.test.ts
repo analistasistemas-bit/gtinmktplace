@@ -2,6 +2,18 @@ import { describe, it, expect } from 'vitest';
 import { humanizarErroML, ehErroRetentavel, classificarErroML, precisaItemPlano, precisaGtinDePack } from '../erro-ml';
 
 describe('humanizarErroML', () => {
+  it('título: usa o limite que o ML informou (120 no Kit Virtual), nunca um 60 fixo', () => {
+    const msg = humanizarErroML(400, { cause: [{ type: 'error', code: 'item.title.length.invalid', message: 'Title must not be greater than 120 characters' }] });
+    expect(msg).toContain('120');
+    expect(msg).not.toContain('60');
+  });
+
+  it('título sem número na mensagem do ML → não inventa limite', () => {
+    const msg = humanizarErroML(400, { cause: [{ type: 'error', code: 'item.title.length.invalid', message: 'Invalid title length' }] });
+    expect(msg).toContain('título');
+    expect(msg).not.toMatch(/\d/);
+  });
+
   it('título acima de 60 → mensagem clara em PT (ignora os warnings de frete)', () => {
     const json = {
       message: 'Validation error',

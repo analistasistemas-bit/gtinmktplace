@@ -338,3 +338,21 @@ Detalhes, cobrança e teto em [ADR-0206](0206-kit-virtual-capa-ia-texto-recebe.m
 - Design: `docs/superpowers/specs/2026-11-29-kit-duplicado-e-encerrar-design.md`.
 - 30/11: o diálogo de criação faz a mesma checagem no "Avançar" (etapa 1), lendo com a RLS da org; falha de
   leitura deixa seguir e a edge recusa ao publicar. Mesmo critério no "Próximo" do kit com variação (ADR-0200).
+
+## Emenda 2026-12-01 — teto do título do Kit Virtual passa de 60 para 120
+
+A tela de kits do Mercado Livre passou a contar o título do Kit Virtual em "/120", inclusive num
+kit de Shampoos e Condicionadores, categoria cujo `max_title_length` é 60. O exemplo oficial de
+`POST /items/kits` já publicava um `family_name` de 84 caracteres. Logo o 120 é teto próprio do Kit
+Virtual, não da categoria. A doc oficial não cita o número nem a data da mudança.
+
+- `LIMITE_TITULO_KIT` (`_shared/ai/titulo-kit-virtual.ts`) vai a 120: prompt da IA, validação do
+  título da IA e o template `Kit N itens: A + B` passam a usar até 120.
+- `criar-kit-virtual` recusa título acima de 120 (`titulo_invalido`) antes de qualquer chamada ao ML;
+  a tela mostra `x/120` e bloqueia "Publicar kit" acima disso (`TITULO_MAX_KIT_VIRTUAL`, espelho no front).
+- A mensagem de título longo (`erro-ml.ts`) cita o limite que o ML informou, nunca um 60 fixo.
+- **Fora do escopo:** kit vinculado (ADR-0151) e kit com variação (ADR-0200) são itens comuns e
+  continuam no teto da categoria (60). Kits já publicados não são editados: o ML só permite editar o
+  título sem venda, e "Refazer kit" encerra e recria.
+- **Pendente:** 1º kit real com título acima de 60. A org de validação (DSA) não tem componente
+  elegível; se o ML recusar, o erro aparece na criação e nada é publicado (falha fechada).

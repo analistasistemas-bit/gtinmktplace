@@ -10,9 +10,8 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 import { fmtBRL } from '@/lib/formato';
-import { TITULO_MAX_KIT } from '@/lib/kit';
 import {
-  DESCONTO_KIT_VIRTUAL_MAX_PCT, pctParaFracaoDesconto, descreverFaltandoMargemKit,
+  DESCONTO_KIT_VIRTUAL_MAX_PCT, TITULO_MAX_KIT_VIRTUAL, pctParaFracaoDesconto, descreverFaltandoMargemKit,
   type PreviewKitVirtualResultado, type ComponenteSelecionadoKitVirtual,
 } from '@/lib/kit-virtual';
 
@@ -63,7 +62,7 @@ export function PreviewKitVirtual({
   avisoKitVinculado: boolean;
 }) {
   const [confirmando, setConfirmando] = useState(false);
-  const tituloExcedeu = titulo.length > TITULO_MAX_KIT;
+  const tituloExcedeu = titulo.length > TITULO_MAX_KIT_VIRTUAL;
 
   function regerar() {
     if (textoEditado) setConfirmando(true);
@@ -103,7 +102,7 @@ export function PreviewKitVirtual({
             <label htmlFor="kv-titulo" className="text-sm font-medium text-foreground">
               Título
               <span className={cn('ml-1 font-normal tabular-nums', tituloExcedeu ? 'text-destructive' : 'text-muted-foreground')}>
-                ({titulo.length}/{TITULO_MAX_KIT})
+                ({titulo.length}/{TITULO_MAX_KIT_VIRTUAL})
               </span>
             </label>
             <Input
@@ -111,7 +110,7 @@ export function PreviewKitVirtual({
               value={titulo} onChange={(e) => onTituloChange(e.target.value)} aria-invalid={tituloExcedeu}
               placeholder={regerando ? 'Gerando com IA…' : undefined}
             />
-            {tituloExcedeu && <span className="text-xs text-destructive">Título acima de {TITULO_MAX_KIT} caracteres.</span>}
+            {tituloExcedeu && <span className="text-xs text-destructive">Título acima de {TITULO_MAX_KIT_VIRTUAL} caracteres.</span>}
             {tituloPadrao && (
               <span className="flex items-center gap-1 text-xs text-muted-foreground">
                 <Info aria-hidden className="size-3 shrink-0" />Título padrão: a IA não gerou um título válido

@@ -64,7 +64,7 @@ export interface PreviewKitResultado {
   margem: ResultadoMargemKit;
 }
 
-// Teto do título (60 = teto real do ML) e a validação do título da IA vivem em _shared/ai/titulo-kit-virtual.ts.
+// Teto do título (120 = teto do Kit Virtual no ML) e a validação do título da IA vivem em _shared/ai/titulo-kit-virtual.ts.
 export { LIMITE_TITULO_KIT };
 
 /**

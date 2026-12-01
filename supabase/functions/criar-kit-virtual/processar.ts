@@ -18,6 +18,7 @@
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import type { PayloadKitVirtual, RespostaKitML } from '../_shared/ml/kit-virtual.ts';
 import { moduloHabilitadoStrict } from '../_shared/produto/modulo.ts';
+import { LIMITE_TITULO_KIT } from '../_shared/ai/titulo-kit-virtual.ts';
 import { exigirFiscalCompletoSePreciso, type FamiliaFiscalRow } from '../_shared/fiscal/gate.ts';
 import { EMBED_MODULOS, kitLigado, skusParticipantes } from '../_shared/kit-variacao/politica.ts';
 import { ehPreviaReprovada, fotoDaOrg } from '../criar-kit-variacao/processar.ts';
@@ -177,6 +178,7 @@ const MSG_FOTO_INVALIDA = 'A foto do kit não pertence a esta organização. Env
 export function validarKitVirtual(input: CriarKitVirtualInput): MotivoCriarKitVirtual | null {
   if (typeof input.chaveCadastro !== 'string' || !input.chaveCadastro.trim()) return 'chave_invalida';
   if (typeof input.titulo !== 'string' || !input.titulo.trim()) return 'titulo_invalido';
+  if (input.titulo.trim().length > LIMITE_TITULO_KIT) return 'titulo_invalido';
 
   const comps = input.componentes;
   if (!Array.isArray(comps) || comps.length < 2 || comps.length > 6) return 'componentes_invalidos';
