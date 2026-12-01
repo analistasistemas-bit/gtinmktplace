@@ -167,7 +167,8 @@ describe('margensDeGrupos', () => {
     if ('estado' in r) throw new Error(r.estado);
     expect(r.porGrupo[0]).toMatchObject({ mlb: 'MLB1', motivo: null });
     expect((r.porGrupo[0] as { margem_pct: number }).margem_pct).toBeCloseTo(10, 9);
-    expect(r.porGrupo[1]).toEqual({ margem_pct: null, roas_minimo: null, mlb: null, motivo: 'anuncio_sem_numero' });
+    // Grupo sem número: o 1º MLB sem margem (na ordem do grupo) e o motivo dele.
+    expect(r.porGrupo[1]).toEqual({ margem_pct: null, roas_minimo: null, mlb: 'MLB3', motivo: 'sem_custo' });
   });
 });
 
@@ -293,9 +294,22 @@ describe('adsAbaixoDoMinimo', () => {
     expect(r.contagens).toMatchObject({ sem_numero: 2, dentro: 1 });
     expect(r.grupos.map((g) => [g.familia_ml, g.nome, g.classe, g.motivo])).toEqual([
       [FA, `Nome ${FA}`, 'sem_numero', 'fora_do_publiai'],
-      [FB, `Nome ${FB}`, 'sem_numero', 'anuncio_sem_numero'],
+      [FB, `Nome ${FB}`, 'sem_numero', 'sem_custo'],
     ]);
     expect(d.nomes).toHaveBeenCalledWith([FA, FB]);
+  });
+
+  it('sem_numero por preço não verificado → motivo e pior_mlb do anúncio sem número', async () => {
+    const d = depsAds({
+      margens: { lerPrecos: vi.fn(async (ids: string[]) => new Map(ids.filter((m) => m !== 'MLB102').map((m): [string, PrecoComprador] => [m, {
+        preco: 100, precoTabela: null, emPromocao: false, promocaoTipo: null, priceId: '4', lidoEm: COLETA,
+      }]))) },
+    });
+    const r = await adsAbaixoDoMinimo('7d', d);
+    if (r.estado !== 'ok') throw new Error(r.estado);
+    expect(r.grupos).toEqual([expect.objectContaining({
+      familia_ml: FA, classe: 'sem_numero', motivo: 'preco_nao_verificado', pior_mlb: 'MLB102', roas_minimo_atual: null,
+    })]);
   });
 
   it('conta com dia faltando: classifica igual, sem gasto da conta nem sem grupo (conta_incompleta)', async () => {
