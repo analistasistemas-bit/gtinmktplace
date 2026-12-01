@@ -79,15 +79,17 @@ describe('BadgesKit', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('"Compõe kit virtual" vira gatilho do popover; as demais seguem com tooltip', () => {
-    const popover = vi.fn((g) => <span data-testid="popover">{g}</span>);
+  it('marca com popover vira gatilho dele; as demais seguem com tooltip', async () => {
+    const embrulhar = vi.fn((g) => <span data-testid="popover">{g}</span>);
     render(
       <BadgesKit
-        popoverVirtual={popover}
+        popover={(m) => (m.tipo === 'virtual' ? embrulhar : null)}
         marcas={[marca(), marca({ tipo: 'virtual', rotulo: 'Compõe kit virtual', detalhe: 'Compõe o kit virtual: Kit A' })]}
       />,
     );
-    expect(popover).toHaveBeenCalledTimes(1);
+    expect(embrulhar).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('popover')).toContainElement(screen.getByRole('button', { name: 'Compõe kit virtual' }));
+    act(() => screen.getByRole('button', { name: 'Tem kit vinculado' }).focus());
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Kit vinculado: Kit 4 (ativo)');
   });
 });

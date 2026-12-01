@@ -32,11 +32,11 @@ function Icone({ tipo, estado }: { tipo: TipoKit; estado: EstadoKit }) {
   return <Normal aria-hidden className={cls} />;
 }
 
-export function BadgesKit({ marcas, className, popoverVirtual }: {
+export function BadgesKit({ marcas, className, popover }: {
   marcas: MarcaKit[];
   className?: string;
-  /** "Compõe kit virtual" abre um popover (lista dos kits) no lugar do tooltip: recebe o botão-gatilho. */
-  popoverVirtual?: (gatilho: ReactElement) => ReactNode;
+  /** Marca clicável: devolve quem embrulha o botão-gatilho num popover (no lugar do tooltip); null = tooltip. */
+  popover?: (m: MarcaKit) => ((gatilho: ReactElement) => ReactNode) | null;
 }) {
   const visiveis = marcas.filter((m) => CLASSES[m.tipo][m.papel]);
   if (visiveis.length === 0) return null;
@@ -45,7 +45,8 @@ export function BadgesKit({ marcas, className, popoverVirtual }: {
     <TooltipProvider>
       <div className={cn('flex flex-wrap items-center gap-1', className)}>
         {visiveis.map((m, i) => {
-          const comPopover = !!popoverVirtual && m.tipo === 'virtual' && m.papel === 'tem';
+          const embrulhar = popover?.(m) ?? null;
+          const comPopover = !!embrulhar;
           const botao = (
             <button
               type="button"
@@ -56,7 +57,7 @@ export function BadgesKit({ marcas, className, popoverVirtual }: {
               className={cn(
                 'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-left text-xs font-medium outline-none sm:whitespace-nowrap focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50',
                 m.estado === 'falha' ? FALHA : CLASSES[m.tipo][m.papel],
-                comPopover && 'cursor-pointer hover:bg-info/20',
+                comPopover && 'cursor-pointer hover:opacity-80',
               )}
             >
               <Icone tipo={m.tipo} estado={m.estado} />
@@ -65,7 +66,7 @@ export function BadgesKit({ marcas, className, popoverVirtual }: {
             </button>
           );
           const chave = `${m.tipo}-${m.papel}-${i}`;
-          if (comPopover) return <Fragment key={chave}>{popoverVirtual(botao)}</Fragment>;
+          if (embrulhar) return <Fragment key={chave}>{embrulhar(botao)}</Fragment>;
           return (
             <Tooltip key={chave}>
               <TooltipTrigger asChild>{botao}</TooltipTrigger>

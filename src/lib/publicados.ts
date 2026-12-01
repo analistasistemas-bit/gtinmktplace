@@ -345,6 +345,38 @@ function estadoVinculado(k: Pick<KitVinculado, 'status' | 'mlItemId'>): EstadoKi
 const PALAVRA: Record<EstadoKit, string> = {
   normal: 'ativo', aguardando: 'aguardando publicação', montando: 'processando', falha: 'falhou',
 };
+export const PALAVRA_ESTADO_KIT = PALAVRA;
+
+const estadoVar = (s: string): EstadoKit =>
+  s === 'erro' ? 'falha' : s === 'publicando' || s === 'encerrando' ? 'montando' : 'normal';
+
+/** Kit vinculado vivo por (base, tamanho): o mais recente (ciclos de UPDATE deixam linhas antigas). */
+function vinculadosVivos<K extends Pick<KitVinculado, 'kitBaseCodigoPai' | 'multiplicador' | 'criadoEm'>>(vinculados: K[]): K[] {
+  const vivos = new Map<string, K>();
+  for (const k of vinculados) {
+    if (!k.kitBaseCodigoPai) continue;
+    const chave = `${k.kitBaseCodigoPai}|${k.multiplicador}`;
+    const atual = vivos.get(chave);
+    if (!atual || k.criadoEm > atual.criadoEm) vivos.set(chave, k);
+  }
+  return [...vivos.values()];
+}
+
+/** Popover "Tem kit vinculado": kits vivos da base, por tamanho, com o estado de cada um. */
+export function kitsVinculadosDaBase(vinculados: KitVinculado[], codigoBase: string): { kit: KitVinculado; estado: EstadoKit }[] {
+  return vinculadosVivos(vinculados)
+    .filter((k) => k.kitBaseCodigoPai === codigoBase)
+    .sort((a, b) => a.multiplicador - b.multiplicador)
+    .map((kit) => ({ kit, estado: estadoVinculado(kit) }));
+}
+
+/** Popover "Tem kit com variação": kits não encerrados da base, por nº de peças, com o estado. */
+export function kitsVariacaoDaBase(kits: KitVariacaoResumo[], codigoBase: string): { kit: KitVariacaoResumo; estado: EstadoKit }[] {
+  return kits
+    .filter((k) => k.codigoPaiBase === codigoBase && k.status !== 'encerrado')
+    .sort((a, b) => a.pecasPorKit - b.pecasPorKit)
+    .map((kit) => ({ kit, estado: estadoVar(kit.status) }));
+}
 
 /**
  * Marcas de kit por produto em Publicados (badges + filtro). Chave = `codigoPai` do item.
@@ -362,15 +394,9 @@ export function indiceKits(
   };
 
   // Vinculado: dedupe por (base, multiplicador) pelo criadoEm mais recente (ciclos de UPDATE).
-  const vivos = new Map<string, (typeof vinculados)[number]>();
-  for (const k of vinculados) {
-    if (!k.kitBaseCodigoPai) continue;
-    const chave = `${k.kitBaseCodigoPai}|${k.multiplicador}`;
-    const atual = vivos.get(chave);
-    if (!atual || k.criadoEm > atual.criadoEm) vivos.set(chave, k);
-  }
+  const vivos = vinculadosVivos(vinculados);
   const porBase = new Map<string, (typeof vinculados)[number][]>();
-  for (const k of vivos.values()) {
+  for (const k of vivos) {
     const l = porBase.get(k.kitBaseCodigoPai as string);
     if (l) l.push(k); else porBase.set(k.kitBaseCodigoPai as string, [k]);
   }
@@ -384,7 +410,7 @@ export function indiceKits(
   }
   for (const it of itens) {
     if (!it.kitBaseCodigoPai) continue;
-    const kit = [...vivos.values()].find((k) => k.codigoPai === it.codigoPai);
+    const kit = vivos.find((k) => k.codigoPai === it.codigoPai);
     add(it.codigoPai, {
       tipo: 'vinculado', papel: 'e', estado: kit ? estadoVinculado(kit) : 'normal',
       rotulo: kit ? `Kit ×${kit.multiplicador}` : 'Kit vinculado',
@@ -394,8 +420,6 @@ export function indiceKits(
 
   // Variação: encerrado não acende. A base recebe a marca mesmo sem o kit estar em `itens`.
   const ativos = variacao.filter((k) => k.status !== 'encerrado');
-  const estadoVar = (s: string): EstadoKit =>
-    s === 'erro' ? 'falha' : s === 'publicando' || s === 'encerrando' ? 'montando' : 'normal';
   const varPorBase = new Map<string, typeof ativos>();
   for (const k of ativos) {
     const l = varPorBase.get(k.codigoPaiBase);

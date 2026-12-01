@@ -45,9 +45,9 @@ import {
 import { cn } from '@/lib/utils';
 import { fmtBRL } from '@/lib/formato';
 import { formatarNomeProduto } from '@/lib/texto';
-import { filtrarPublicados, filtroKitEfetivo, indiceKitsDaTela, ordenarPublicados, rotuloTipo, fiscalPendente, agregarStatusUP, alvosStatus, resumirVariacoesPorCor, vendasDoAnuncio, kitsVirtuaisDoProduto, componentesDoKitVirtual, dadosDoComponente, type DadosAoVivo } from '@/lib/publicados';
+import { filtrarPublicados, filtroKitEfetivo, indiceKitsDaTela, ordenarPublicados, rotuloTipo, fiscalPendente, agregarStatusUP, alvosStatus, resumirVariacoesPorCor, vendasDoAnuncio, kitsVirtuaisDoProduto, componentesDoKitVirtual, dadosDoComponente, kitsVinculadosDaBase, kitsVariacaoDaBase, PALAVRA_ESTADO_KIT, type DadosAoVivo } from '@/lib/publicados';
 import { urlAnuncioML } from '@/lib/ml-status';
-import { PopoverKitVirtual } from '@/components/kit-virtual/popover-kit-virtual';
+import { PopoverKitVirtual, type LinhaPopoverKit } from '@/components/kit-virtual/popover-kit-virtual';
 import { CanalTabs } from '@/components/canal-tabs';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ListaOperacoes } from '@/components/operacoes/lista-operacoes';
@@ -56,7 +56,7 @@ import { useGaleriaPendentes } from '@/hooks/useGaleriaPendentes';
 import { CanalBadge } from '@/components/canal-badge';
 import { BadgesKit } from '@/components/badge-kit';
 import { useKitsVinculadosOrg } from '@/hooks/useKitsVinculadosOrg';
-import type { FiltroAtacado, FiltroKit, MarcaKit } from '@/lib/publicados';
+import type { EstadoKit, FiltroAtacado, FiltroKit, MarcaKit } from '@/lib/publicados';
 import { MovimentosEstoque } from '@/components/movimentos-estoque';
 import { CatalogoEmRisco } from '@/components/catalogo-em-risco';
 import { agruparCatalogoRisco, filtrarCatalogForewarning } from '@/lib/catalogo-risco';
@@ -437,8 +437,8 @@ interface LinhaProps {
   motivoNaoSelecionavel: string | null;
   /** ADR-0196 emenda 2026-11-15: abre o editor de atacado só deste produto. */
   onEditarAtacado: (item: PublicadoItem) => void;
-  /** Popover "Compõe kit virtual" (lista dos kits do produto): recebe o botão-gatilho. */
-  popoverKitVirtual?: (gatilho: ReactElement) => ReactNode;
+  /** Popover por marca de kit (lista dos kits do produto, ou o produto-base no kit); null = tooltip. */
+  popoverKit?: (m: MarcaKit) => ((gatilho: ReactElement) => ReactNode) | null;
   /** Alvo de "Ver na lista": destaque passageiro. */
   destacada?: boolean;
 }
@@ -489,7 +489,7 @@ function LinhaTabela({
   temKitVariacao, kitVariacao, kitsVariacaoDaBase, marcasKit, onCriarKitVariacao, onGerenciarKit, focoKit,
   temImagemIA,
   selecionado, onSelecionar, motivoNaoSelecionavel: motivoSelecao, onEditarAtacado,
-  popoverKitVirtual, destacada,
+  popoverKit, destacada,
 }: LinhaProps) {
   // Expansão persistida (sobrevive a ordenar/filtrar/paginar, que remonta a linha), como o sort.
   // Chave por anúncio (mlItemId): familiaId é compartilhado entre anúncios split (ADR-0048).
@@ -577,7 +577,7 @@ function LinhaTabela({
             <p className="mt-0.5 text-xs text-muted-foreground">{item.codigoPai}</p>
             <div className="mt-1 flex flex-wrap items-center gap-1">
               <CanalBadge canal={item.canal ?? 'mercado_livre'} />
-              <BadgesKit marcas={marcasKit} popoverVirtual={popoverKitVirtual} />
+              <BadgesKit marcas={marcasKit} popover={popoverKit} />
               {item.atacado && (
                 <SeloAtacadoBadge
                   selo={item.atacado} ehKit={!!item.kitBaseCodigoPai}
@@ -1763,25 +1763,60 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
     ])),
     [statusData],
   );
-  const popoverDoProduto = (item: PublicadoItem) => (gatilho: ReactElement) => (
-    <PopoverKitVirtual
-      titulo="Kits virtuais com este produto"
-      onVerNaLista={verNaLista}
-      linhas={kitsVirtuaisDoProduto(merged, item.codigoPai).map(({ kit, quantidade }) => ({
-        chave: kit.mlItemId,
-        quantidade,
-        titulo: formatarNomeProduto(kit.titulo),
-        detalhe: detalheKitVirtual(kit.mlItemId, kit.status ? {
-          status: kit.status, estoque: kit.estoque ?? null, precoAtual: kit.precoAtual ?? null, listingType: kit.listingType ?? null,
-        } : null),
-        status: statusForaDoNormal(kit.status),
-        linkMl: kit.mlPermalink ?? urlAnuncioML(kit.mlItemId),
-        mlItemIdDestino: kit.mlItemId,
-      }))}
-    >
-      {gatilho}
-    </PopoverKitVirtual>
+  // Linha do popover para um anúncio da tabela (kit ou produto): MLB · tipo · preço · estoque, ML e Ver na lista.
+  const linhaDoAnuncio = (row: PublicadoItem, extra: Partial<LinhaPopoverKit> = {}): LinhaPopoverKit => ({
+    chave: row.mlItemId,
+    titulo: formatarNomeProduto(row.titulo),
+    detalhe: detalheKitVirtual(row.mlItemId, row.status ? {
+      status: row.status, estoque: row.estoque ?? null, precoAtual: row.precoAtual ?? null, listingType: row.listingType ?? null,
+    } : null),
+    status: statusForaDoNormal(row.status),
+    linkMl: row.mlPermalink ?? urlAnuncioML(row.mlItemId),
+    mlItemIdDestino: row.mlItemId,
+    ...extra,
+  });
+  // Anúncio do ML (não kit virtual, concluído) de cada código pai — destino dos popovers de kit vinculado/variação.
+  const anuncioPorCodigo = useMemo(() => {
+    const m = new Map<string, PublicadoItem>();
+    for (const i of merged) {
+      if (i.ehKitVirtual || i.publicacaoIncompleta || (i.canal ?? 'mercado_livre') !== 'mercado_livre') continue;
+      if (!m.has(i.codigoPai)) m.set(i.codigoPai, i);
+    }
+    return m;
+  }, [merged]);
+  const pillEstado = (estado: EstadoKit): ReactNode => (estado === 'normal' ? undefined : (
+    <StatusPill tone={estado === 'falha' ? 'danger' : 'warning'}>{PALAVRA_ESTADO_KIT[estado].replace(/^./, (c) => c.toUpperCase())}</StatusPill>
+  ));
+  const linhaDoKit = (codigoKit: string, quantidade: number, estado: EstadoKit, rotulo: string, link: string | null): LinhaPopoverKit => {
+    const row = anuncioPorCodigo.get(codigoKit);
+    if (row) return linhaDoAnuncio(row, { chave: codigoKit, quantidade, ...(estado !== 'normal' && { status: pillEstado(estado) }), linkMl: link ?? row.mlPermalink ?? urlAnuncioML(row.mlItemId) });
+    return { chave: codigoKit, quantidade, titulo: rotulo, detalhe: [codigoKit, 'ainda sem anúncio na lista'], status: pillEstado(estado), linkMl: link, semAnuncio: true };
+  };
+  const linhaDaBase = (codigoBase: string | null | undefined): LinhaPopoverKit[] => {
+    if (!codigoBase) return [];
+    const row = anuncioPorCodigo.get(codigoBase);
+    return [row ? linhaDoAnuncio(row) : { chave: codigoBase, titulo: `Código ${codigoBase}`, detalhe: ['produto-base fora da lista'], semAnuncio: true }];
+  };
+  const popover = (titulo: string, linhas: LinhaPopoverKit[]) => (gatilho: ReactElement) => (
+    <PopoverKitVirtual titulo={titulo} onVerNaLista={verNaLista} linhas={linhas}>{gatilho}</PopoverKitVirtual>
   );
+  /** Badges de kit da linha do produto: cada marca abre a lista dos seus kits (ou do produto-base, no kit). */
+  const popoverDaMarca = (item: PublicadoItem) => (m: MarcaKit): ((gatilho: ReactElement) => ReactNode) | null => {
+    if (m.tipo === 'virtual' && m.papel === 'tem') {
+      return popover('Kits virtuais com este produto', kitsVirtuaisDoProduto(merged, item.codigoPai).map(({ kit, quantidade }) => linhaDoAnuncio(kit, { quantidade })));
+    }
+    if (m.tipo === 'vinculado' && m.papel === 'tem') {
+      return popover('Kits vinculados deste produto', kitsVinculadosDaBase(kitsVinculados ?? [], item.codigoPai).map(({ kit, estado }) =>
+        linhaDoKit(kit.codigoPai, kit.multiplicador, estado, `Kit ${kit.multiplicador} unidades`, kit.mlPermalink)));
+    }
+    if (m.tipo === 'variacao' && m.papel === 'tem') {
+      return popover('Kits com variação deste produto', kitsVariacaoDaBase(kitsVariacao ?? [], item.codigoPai).map(({ kit, estado }) =>
+        linhaDoKit(kit.codigoPaiKit, kit.pecasPorKit, estado, `Kit ${kit.pecasPorKit} peças`, kit.permalink ?? null)));
+    }
+    if (m.tipo === 'vinculado' && m.papel === 'e') return popover('Produto-base deste kit', linhaDaBase(item.kitBaseCodigoPai));
+    if (m.tipo === 'variacao' && m.papel === 'e') return popover('Produto-base deste kit', linhaDaBase(kitPorCodigo.get(item.codigoPai)?.codigoPaiBase));
+    return null;
+  };
   const popoverDoKit = (kit: PublicadoItem) => (gatilho: ReactElement) => (
     <PopoverKitVirtual
       titulo="Produtos deste kit"
@@ -2306,7 +2341,7 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
                         onSelecionar={(v) => setSelecao((s) => { const n = new Set(s); if (v) n.add(item.mlItemId); else n.delete(item.mlItemId); return n; })}
                         motivoNaoSelecionavel={motivoNaoSelecionavel(item)}
                         onEditarAtacado={(i) => setAtacadoAlvo([i])}
-                        popoverKitVirtual={popoverDoProduto(item)}
+                        popoverKit={popoverDaMarca(item)}
                         destacada={linhaDestacada === item.mlItemId}
                       />
                     )
