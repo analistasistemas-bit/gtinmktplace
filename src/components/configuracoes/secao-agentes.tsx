@@ -134,7 +134,9 @@ export function SecaoAgentes() {
         {isLoading && <LinhasCarregando linhas={2} />}
         {isError && <p className="px-4 py-3.5 text-sm text-destructive">Não foi possível carregar as conexões.</p>}
         {visiveis && visiveis.length === 0 && (
-          <p className="px-4 py-3.5 text-sm text-muted-foreground">Nenhuma conexão criada.</p>
+          <p className="px-4 py-3.5 text-sm text-muted-foreground">
+            {nRevogadas > 0 ? 'Nenhuma conexão ativa.' : 'Nenhuma conexão criada.'}
+          </p>
         )}
         {visiveis?.map((c) => {
           const s = situacao(c);
