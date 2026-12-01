@@ -350,7 +350,7 @@ Virtual, não da categoria. A doc oficial não cita o número nem a data da muda
   título da IA e o template `Kit N itens: A + B` passam a usar até 120.
 - `criar-kit-virtual` recusa título acima de 120 (`titulo_invalido`) antes de qualquer chamada ao ML;
   a tela mostra `x/120` e bloqueia "Publicar kit" acima disso (`TITULO_MAX_KIT_VIRTUAL`, espelho no front).
-- A mensagem de título longo (`erro-ml.ts`) cita o limite que o ML informou, nunca um 60 fixo.
+- A mensagem de título longo (`erro-ml.ts`, compartilhada por ~78 edges) fica como está: só aparece se o ML recusar, e aí o "60" dela é o diagnóstico certo.
 - **Fora do escopo:** kit vinculado (ADR-0151) e kit com variação (ADR-0200) são itens comuns e
   continuam no teto da categoria (60). Kits já publicados não são editados: o ML só permite editar o
   título sem venda, e "Refazer kit" encerra e recria.

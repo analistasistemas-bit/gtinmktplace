@@ -43,11 +43,7 @@ function humanizarCausa(c: Causa): string {
   const code = (c.code ?? '').toLowerCase();
   const msg = c.message ?? '';
   if (code.includes('title') && code.includes('length')) {
-    // O teto varia (60 na maioria das categorias, 120 no Kit Virtual): cita o número que o ML informou.
-    const limite = /(?:greater than|maximum is)\s+(\d+)/i.exec(msg)?.[1];
-    return limite
-      ? `O título passou de ${limite} caracteres (limite do Mercado Livre). Encurte o título na revisão.`
-      : 'O título passou do limite de caracteres do Mercado Livre. Encurte o título na revisão.';
+    return 'O título passou de 60 caracteres (limite da categoria no Mercado Livre). Encurte o título na revisão.';
   }
   if (code.includes('title')) return 'O Mercado Livre recusou o título do anúncio. Revise o título e clique em Reenviar.';
   // Prefixo "Problema nas fotos" é mantido: ehErroDefinitivoFoto (publish-familia-ml) depende dele para limpar o cache.
