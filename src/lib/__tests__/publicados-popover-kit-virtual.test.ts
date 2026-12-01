@@ -49,6 +49,12 @@ describe('componentesDoKitVirtual', () => {
     expect(componentesDoKitVirtual([incompleta, shopee, k, ml], k)[0].destino).toBe(ml);
   });
 
+  it('MLB do componente sem linha na tela não cai em outro anúncio do mesmo código', () => {
+    const outro = item('A', { mlItemId: 'MLB-OUTRO' });
+    const k = kit('1', 'Kit', [comp('A', { itemExternoId: 'MLB-SUMIU' })]);
+    expect(componentesDoKitVirtual([outro, k], k)[0].destino).toBeNull();
+  });
+
   it('componente fora do PubliAI (sem código ou sem anúncio) → destino null, na ordem do kit', () => {
     const k = kit('1', 'Kit', [comp('A'), comp(null), comp('SUMIU')]);
     const r = componentesDoKitVirtual([item('A'), k], k);

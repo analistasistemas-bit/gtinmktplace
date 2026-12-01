@@ -611,9 +611,10 @@ export function componentesDoKitVirtual(
   const candidatos = itens.filter((i) => !i.ehKitVirtual && !i.publicacaoIncompleta && (i.canal ?? 'mercado_livre') === 'mercado_livre');
   return (kit.kitVirtualItens ?? []).map((c, idx) => {
     const id = c.itemExternoId;
-    const destino = (id && candidatos.find((i) => i.mlItemId === id || i.mlItemIdsUP?.includes(id)))
-      || (c.codigoPai ? candidatos.find((i) => i.codigoPai === c.codigoPai) : undefined)
-      || null;
+    // Com MLB, só o casamento exato vale: cair no código pai focaria outro anúncio (outra partição/canal).
+    const destino = (id
+      ? candidatos.find((i) => i.mlItemId === id || i.mlItemIdsUP?.includes(id))
+      : c.codigoPai ? candidatos.find((i) => i.codigoPai === c.codigoPai) : undefined) ?? null;
     return { chave: `${idx}-${c.codigo ?? c.codigoPai ?? ''}`, componente: c, destino };
   });
 }
