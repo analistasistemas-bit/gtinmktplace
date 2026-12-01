@@ -90,8 +90,9 @@ o operador tem que mudar o preço direto no ML, e o próximo UPDATE do PubliAI d
    concluir, mensagem "Preço já repassado pelo ML". Trava de oferta antes de **cada** PUT de qualquer linha do par usa
    as ofertas dos **dois** lados (vivo + banco), porque o preço pode propagar.
 8. **Reverter (consultor Grok, P1 = A).** Mesma ordem: normal primeiro. Cada linha volta ao seu `preco_anterior` (os
-   do par podem ser diferentes, como hoje 28,50 × 24,45). O par **não** é unidade no Reverter: depois que o normal
-   terminou (com qualquer resultado), a linha-par segue sozinha. Se o vivo do catálogo estiver igual ao do normal e
+   do par podem ser diferentes, como hoje 28,50 × 24,45). Revisão Codex rodada 2: a linha-par (ida e Reverter) só grava se o
+   normal da mesma operação terminou aplicado e, logo antes do PUT, o vivo do normal é o que a operação deixou —
+   senão um PUT no catálogo poderia propagar e sobrescrever uma edição do normal. Se o vivo do catálogo estiver igual ao do normal e
    diferente do esperado (o ML arrastou), a linha termina `mudou` com "O ML sincroniza o par: o catálogo acompanhou o
    normal (R$ X)", sem escrita. Reverter de origem ainda em execução é recusado.
 9. **Seleção.** Publicados só lista o normal (o catálogo não está no cadastro). Item que é ele mesmo de catálogo e

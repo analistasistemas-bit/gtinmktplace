@@ -6,7 +6,9 @@
 
 **Architecture:** o preview descobre o par pelo `item_relations` do vivo do normal e acrescenta uma **linha-par** (`par_de = <MLB normal>`) com o mesmo alvo, sem cadastro próprio (não casa variações, não grava banco). `reajuste_reivindicar` só libera a linha-par depois que o normal da operação terminou (ida e Reverter). Trava de oferta com as ofertas dos dois lados. A linha-par pula `reajuste_persistir` e trata "ML já repassou" como confirmado. Migration: coluna `par_de` + `reajuste_reivindicar` + `reajuste_confirmar` + `reajuste_atacado_concluir`.
 
-**Revisão do plano:** Codex gpt-6.2-sol (high) → REVISE (5 achados, corrigidos nesta versão); decisões de produto pelo consultor Grok 4.7 xhigh (Reverter P1=A, teste real P2=A).
+**Revisão do plano:** Codex gpt-6.2-sol (high) → rodada 1 REVISE (5 achados) e rodada 2 REVISE (5 parciais), corrigidos nesta versão; decisões de produto pelo consultor Grok 4.7 xhigh (Reverter P1=A, teste real P2=A).
+
+**Regra-mestra da linha-par (ida e Reverter):** só grava se o normal da mesma operação terminou `aplicado`/`ja_estava` **e**, imediatamente antes do PUT, o vivo do normal é igual ao `preco` da linha do normal nesta operação. Normal fora da operação ou terminado sem aplicar → linha-par `bloqueado` ("Par de catálogo: o anúncio normal não foi alterado"). Vivo do normal diferente → `mudou` ("Par de catálogo: o preço do anúncio normal mudou"). Inclusão da linha-par = a do normal quando o normal é executável, nas duas direções.
 
 **Tech Stack:** Deno edge `operacoes-massa` + `_shared/operacoes/reajuste/*` (vitest), Postgres RPCs (plpgsql), React (`src/components/operacoes/preview-reajuste.tsx`).
 
@@ -75,15 +77,16 @@
 - Test: `__tests__/pedido.test.ts`, `__tests__/deps.test.ts`
 
 **Interfaces:**
-- Produces: coluna `operacoes_massa_itens.par_de text null`; `ItemPreview.par_de: string | null` e `ItemPreview.par_catalogo: string | null` (no normal: MLB do catálogo); `AlvoExpandido.par_de?: string | null; alvo_fixo?: number`; `Origem.par_de: string | null`; `ItemReajuste.par_de: string | null`; `ItemReajuste.par_irmao: string | null` (o outro MLB do par na mesma operação).
+- Produces: coluna `operacoes_massa_itens.par_de text null`; `ItemPreview.par_de: string | null` e `ItemPreview.par_catalogo: string | null` (no normal: MLB do catálogo); `AlvoExpandido.par_de?: string | null; alvo_fixo?: number`; `Origem.par_de: string | null`; `ItemReajuste.par_de: string | null`; `ItemReajuste.par_irmao: string | null` (o outro MLB do par); `ItemReajuste.par_normal_preco: number | null` (linha-par: `preco` da linha do normal na mesma operação).
 
-- [ ] **Step 1: testes que falham:** `pedido.test.ts` — `linhasDoRascunho` leva `par_de` do item (null por padrão). `deps.test.ts` — `lerItem` devolve `par_de` e `par_irmao` (linha-par: o `par_de`; normal: o `ml_item_id` da linha da mesma operação cujo `par_de` = ele; senão null); `origem` devolve `par_de` e rejeita (null → erro) origem com `status = 'executando'`; `itensPendentes` ordena `par_de` com nulos primeiro, depois `ml_item_id`.
+- [ ] **Step 1: testes que falham:** `pedido.test.ts` — `linhasDoRascunho` leva `par_de` do item (null por padrão). `deps.test.ts` — `lerItem` devolve `par_de`, `par_normal_preco` (linha-par: `preco` da linha `par_de` na mesma operação) e `par_irmao` (linha-par: o `par_de`; normal: o `ml_item_id` da linha cujo `par_de` = ele na mesma operação **ou, no Reverter, na operação de origem**; senão null); `encerrarSemEtapa` também leva a `erro` linhas `conferindo` sem etapa; `origem` devolve `par_de` e rejeita (null → erro) origem com `status = 'executando'`; `itensPendentes` ordena `par_de` com nulos primeiro, depois `ml_item_id`.
 - [ ] **Step 2:** rodar os dois arquivos → FAIL.
 - [ ] **Step 3: migration** (`create or replace` copiando o corpo vigente de `20261107021935_reajuste_atacado_familia.sql`):
   - `alter table public.operacoes_massa_itens add column par_de text;`
-  - `reajuste_reivindicar`: a primeira leitura traz `i.par_de`. Produto: quando `v_etapa is null or v_pai is null`, `v_pai := public.reajuste_codigo_pai(p_org, coalesce(v_par_de, p_ml_item))`. **Dependência** (depois do lock do item, só com `v_it.etapa is null` e `v_it.par_de is not null`): lê o status da linha `par_de` da mesma operação. Status em `('pendente','enviando','conferindo')` → `update … set status='conferindo', proxima_conferencia = now() + interval '1 minute', mensagem = 'Aguardando o anúncio normal do par'`, `return 'ocupado'`. Na ida (`origem_id is null`) status em `('erro','mudou','bloqueado')` → `v_motivo := 'Par de catálogo: o anúncio normal não foi alterado'` (vira `bloqueado`). Linha `par_de` inexistente na operação ou demais status → segue.
-  - `reajuste_confirmar` (ida, `origem_id is null`): a inclusão de uma linha com `par_de` cujo normal está `rascunho` e executável usa a confirmação/`incluido` do normal; normal não executável (`ja_estava`/`bloqueado`) → a própria. No Reverter, a própria. `risco`/`sem_dado` sempre pela própria `ml_item_id`. Aplicar nas duas fases, em `familia_parcial` e na reserva.
+  - `reajuste_reivindicar`: a primeira leitura traz `i.par_de`. Produto: quando `v_etapa is null or v_pai is null`, `v_pai := public.reajuste_codigo_pai(p_org, coalesce(v_par_de, p_ml_item))`. **Dependência** (depois do lock do item, só com `v_it.etapa is null` e `v_it.par_de is not null`): lê o status da linha `par_de` da mesma operação. Status em `('pendente','enviando','conferindo')` → `update … set status='conferindo', proxima_conferencia = now() + interval '1 minute', mensagem = 'Aguardando o anúncio normal do par'`, `return 'ocupado'`. Status em `('aplicado','ja_estava')` → segue. Qualquer outro status, ou linha `par_de` inexistente na operação → `v_motivo := 'Par de catálogo: o anúncio normal não foi alterado'` (vira `bloqueado`). Vale na ida e no Reverter.
+  - `reajuste_confirmar`: a inclusão de uma linha com `par_de` cujo normal está `rascunho` e executável usa a confirmação/`incluido` do normal; normal não executável (`ja_estava`) → a própria. `risco`/`sem_dado` sempre pela própria `ml_item_id`. Aplicar nas duas fases e na reserva. `familia_parcial` ignora linhas com `par_de`.
   - `reajuste_atacado_concluir`: as checagens de itens por `codigo_pai` ignoram `par_de is not null`.
+  - TS `encerrarSemEtapa` (`deps.ts:108`): o update "sem etapa → erro" inclui `conferindo` com `etapa is null` (a espera da linha-par), para não girar sem acesso.
   - Manter `security definer`, `search_path = ''`, grants iguais aos vigentes.
 - [ ] **Step 4:** Implementar TS: `linhasDoRascunho` grava `par_de: i.par_de ?? null`; `COLS_ITEM` + `par_de`; `lerItem` mapeia `par_de` e resolve `par_irmao`; `origem` mapeia `par_de` e seleciona o `status` da operação; `itensPendentes`/`itensAConferir`: `.order('par_de', { ascending: true, nullsFirst: true }).order('ml_item_id')`.
 - [ ] **Step 5:** `pnpm vitest run supabase/functions/_shared/operacoes/reajuste` → PASS; `npm run db:check` → OK.
@@ -106,7 +109,8 @@ Regras:
 - **Linha-par em `avaliarItem`:** exige `vivo.catalog_listing === true` (senão `fora` "Relacionado não é anúncio de catálogo"); não chama `variacoesDoMlb`/`estadoVariacoes` (ids `[]`); alvo = `alvo_fixo` (ida) ou `orig.preco_anterior` (Reverter); `configAtacado` não é chamado e `decidirFaixas` recebe config `null`; `restaurar: []`; aviso inclui `AVISO_PAR`. Edição de preço por item (`p.precos[par]`) é ignorada.
 - **Par é unidade (só na ida):** linha-par `fora` → normal vira `fora` com `MSG_PAR_FORA(par, motivo)` (zerando `passos/restaurar/avaliacao`, como no atacado da família); normal `fora` → linha-par não é criada. Normal `sem_alteracao` com par `elegivel`: ambos ficam como estão.
 - **Ordem:** a linha-par vem logo depois do seu normal em `itens`.
-- **Reverter:** sem descoberta. Itens da origem com `par_de` não passam por `expandir`: viram `AlvoExpandido` com `codigo_pai` da origem, `par_de`, flags `false`. Cada linha é avaliada sozinha (sem unidade), com ofertas dos dois lados quando o normal também está na origem. `deps.origem` null por origem `executando` → `{ ok: false, erro: 'A operação de origem ainda está em andamento' }`.
+- **Reverter:** sem descoberta. Itens da origem com `par_de` não passam por `expandir`: viram `AlvoExpandido` com `codigo_pai` da origem, `par_de`, flags `false`. Linha-par cujo normal não está entre os itens revertíveis → `fora` ("Par de catálogo: o anúncio normal não será revertido"); normal `fora` → linha-par `fora` (unidade também no Reverter, pela regra-mestra). Ofertas dos dois lados.
+- **Atacado da família:** o agrupamento por `codigo_pai` que derruba a família inteira (`doPai` em `montarPreview`) ignora linhas com `par_de`. `deps.origem` null por origem `executando` → `{ ok: false, erro: 'A operação de origem ainda está em andamento' }`.
 
 - [ ] **Step 1: testes que falham** em `preview.test.ts` (fakes de `deps.ml.lerVivo` por id):
   - `par: normal 28,50 + catálogo 24,45, definir 43,90` → 2 itens, ordem `[normal, catálogo]`; catálogo `par_de = normal`, `preco = 43.9`, `preco_anterior = 24.45`, `restaurar = []`, `variacao_ids = []`; normal `par_catalogo = catálogo`; `variacoesDoMlb` nunca chamado com o id do catálogo.
@@ -144,8 +148,10 @@ Regras:
   - normal (sem `par_de`) com vivo no alvo antes da escrita → comportamento atual (`mudou`, "O preço mudou desde o preview").
   - normal com `par_irmao` e oferta de 45,00 só no irmão (via `ofertasBanco`/`lerOfertas` do irmão), alvo 43,90 → nenhum PUT, `mudou` com o motivo da trava.
   - Reverter, linha-par com vivo igual ao vivo do normal e diferente do esperado → `mudou` com `MSG_PAR_SINCRONIZADO(vivo)`, nenhum PUT; vivo em valor de terceiro (≠ normal) → `mudou` com a mensagem atual.
+  - linha-par (ida ou Reverter) com vivo do normal ≠ `par_normal_preco` logo antes do PUT → nenhum PUT, `mudou` com `MSG_PAR_NORMAL_MUDOU = 'Par de catálogo: o preço do anúncio normal mudou'`.
 - [ ] **Step 2:** `pnpm vitest run supabase/functions/_shared/operacoes/reajuste/__tests__/executar.test.ts` → FAIL.
 - [ ] **Step 3:** Implementar:
+  - `revalidarPasso` da linha-par: lê o vivo do `par_de`; preço ≠ `item.par_normal_preco` → reprovação `mudou` com `MSG_PAR_NORMAL_MUDOU` (leitura falhou → inconclusiva, `retentar`).
   - `revalidarPasso`: com `item.par_irmao`, ofertas = `unirOfertas([lerOfertas(ml), lerOfertas(irmao), banco(ml), banco(irmao)])` (`deps.ofertasBanco([ml, irmao])`).
   - no laço de passos `pendente` de `avancar`, antes de `revalidarPasso`, quando `item.par_de && p.tipo === 'base'`: `reconciliarPasso(p, await acao.ler(), composicao) === 'alvo'` → `marcar(i, 'confirmado')`, marca "repassado", `continue` (o `concluir` grava `etapa: 'ml_confirmado'` antes de `persistir`).
   - `persistir`: `if (item.par_de) return gravar({ status: 'aplicado', etapa: null, mensagem: repassado ? MSG_JA_REPASSADO : null })`.
@@ -164,7 +170,7 @@ Regras:
   - linha com `par_de` mostra o selo "Par de catálogo de {par_de}" e não tem campo "Novo preço de …".
   - com o normal elegível: checkbox "Incluir {par}" desabilitado e acompanha o do normal (desmarcar o normal desmarca o par); payload envia a linha-par com `incluir` igual ao do normal e `risco`/`sem_dado` próprios.
   - com o normal `sem_alteracao`: checkbox da linha-par habilitado e independente.
-  - no Reverter (`origem_id`): checkbox da linha-par independente.
+  - no Reverter (`origem_id`): mesma regra (acompanha o normal executável).
 - [ ] **Step 2:** `pnpm vitest run src/components/operacoes/__tests__/preview-reajuste.test.tsx` → FAIL.
 - [ ] **Step 3:** Implementar (componentes existentes; selo no padrão dos avisos da linha; sem `<select>` nativo).
 - [ ] **Step 4:** mesmo comando → PASS.
