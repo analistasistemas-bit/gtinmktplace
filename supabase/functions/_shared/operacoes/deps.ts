@@ -13,7 +13,7 @@ import { criarClienteML } from './ml.ts';
 import { semaforoReal, type LinhaCentral, type SemaforoExato } from './validar.ts';
 import type { ProjecaoExata } from './simular.ts';
 import type { DepsUnitario } from './unitario-kit.ts';
-import { caminhoMultiget, comoEnvelopeAntigo } from '../ml/multiget.ts';
+import { lerSalePriceML } from '../ml/sale-price.ts';
 import type { DepsExecutar, ItemRow, OperacaoRow } from './executar.ts';
 import type { DepsLaco } from './laco.ts';
 import type { DepsStatus, OperacaoStatusRow } from './executar-status.ts';
@@ -79,8 +79,6 @@ export function criarProjecaoExata(admin: SupabaseClient, cx: Cx): ProjecaoExata
 
 /** Kit vinculado → anúncio avulso da base (unitario-kit.ts). Mesma âncora do kit: família mais recente (ADR-0151). */
 export function criarDepsUnitario(admin: SupabaseClient, cx: Cx): DepsUnitario {
-  const get = criarGetJson(cx.token);
-  const projetar = criarProjecaoExata(admin, cx);
   return {
     async baseDoKit(kitItemId) {
       const { data: kit, error } = await admin.from('familias').select('kit_base_codigo_pai, kit_multiplicador')
@@ -101,12 +99,10 @@ export function criarDepsUnitario(admin: SupabaseClient, cx: Cx): DepsUnitario {
       // ponytail: base com mais de um anúncio (UP por SKU, partição) → sem bloco; escolher qual exigiria regra nova.
       return itens.size === 1 ? { item_id: [...itens][0], unidades: Number(kit.kit_multiplicador) } : null;
     },
-    async precoNormal(itemId) {
-      const r = comoEnvelopeAntigo(await get(caminhoMultiget([itemId], 'id,price')), [itemId]) as Record<string, unknown>[];
-      const b = Array.isArray(r) && r[0]?.code === 200 ? r[0].body as Record<string, unknown> : null;
-      return typeof b?.price === 'number' && b.price > 0 ? b.price : null;
+    async precoAtual(itemId) {
+      const v = await lerSalePriceML(cx.token, itemId);
+      return v ? { preco: v.preco, precoRegular: v.precoRegular } : null;
     },
-    projetar: (itemId, preco) => projetar({ ml_item_id: itemId } as LinhaCentral, preco),
   };
 }
 
