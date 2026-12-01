@@ -32,12 +32,18 @@ async function buscarPaginaML(
   const body: Record<string, unknown> = { active_channels: ['marketplace'] };
   if (searchAfterHash) body.paging = { search_after_hash: searchAfterHash };
 
-  const resp = await fetch(`${API}/users/${sellerId}/kits/components/search?${params.toString()}`, {
+  const post = () => fetch(`${API}/users/${sellerId}/kits/components/search?${params.toString()}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     signal: AbortSignal.timeout(15_000),
     body: JSON.stringify(body),
   });
+  let resp = await post();
+  // Roda em paralelo com o multiget da ponte: um 429 ganha 1 nova tentativa (mesmo padrão de mlGet).
+  if (resp.status === 429) {
+    await new Promise((r) => setTimeout(r, 1500));
+    resp = await post();
+  }
   const respJson = await resp.json().catch(() => null);
   if (!resp.ok) throw new Error(`ML kits/components/search ${resp.status}: ${JSON.stringify(respJson)}`);
   return parsePaginaML(respJson);

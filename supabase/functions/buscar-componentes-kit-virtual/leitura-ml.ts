@@ -17,14 +17,18 @@ const BLOCOS_PARALELOS = 4;
 export async function buscarUserProductIdsML(token: string, itemIds: string[]): Promise<ItemBridge[]> {
   const blocos: string[][] = [];
   for (let i = 0; i < itemIds.length; i += 20) blocos.push(itemIds.slice(i, i + 20));
+  const ler = (bloco: string[]) =>
+    mlGet(`${API}${caminhoMultiget(bloco, 'id,user_product_id,price,category_id,listing_type_id')}`, token)
+      .then((r) => comoEnvelopeAntigo(r, bloco));
   const respostas: unknown[] = [];
+  const falhos: string[][] = [];
   for (let i = 0; i < blocos.length; i += BLOCOS_PARALELOS) {
     const grupo = blocos.slice(i, i + BLOCOS_PARALELOS);
-    const lidos = await Promise.all(grupo.map((bloco) =>
-      mlGet(`${API}${caminhoMultiget(bloco, 'id,user_product_id,price,category_id,listing_type_id')}`, token)
-        .then((r) => comoEnvelopeAntigo(r, bloco))));
-    respostas.push(...lidos);
+    const lidos = await Promise.all(grupo.map(ler));
+    lidos.forEach((arr, j) => (Array.isArray(arr) ? respostas.push(arr) : falhos.push(grupo[j])));
   }
+  // Bloco que falhou na onda paralela (429 em rajada) ganha mais uma chance, um por vez.
+  for (const bloco of falhos) respostas.push(await ler(bloco));
   const out: ItemBridge[] = [];
   for (const arr of respostas) {
     if (!Array.isArray(arr)) continue;
