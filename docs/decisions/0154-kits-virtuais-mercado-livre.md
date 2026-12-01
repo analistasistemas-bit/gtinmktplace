@@ -354,5 +354,5 @@ Virtual, não da categoria. A doc oficial não cita o número nem a data da muda
 - **Fora do escopo:** kit vinculado (ADR-0151) e kit com variação (ADR-0200) são itens comuns e
   continuam no teto da categoria (60). Kits já publicados não são editados: o ML só permite editar o
   título sem venda, e "Refazer kit" encerra e recria.
-- **Pendente:** 1º kit real com título acima de 60. A org de validação (DSA) não tem componente
-  elegível; se o ML recusar, o erro aparece na criação e nada é publicado (falha fechada).
+- **Validado 2026-12-01:** o Diego publicou pelo app um Kit Virtual com título acima de 60 e o ML
+  aceitou. A org de validação (DSA) não tinha componente elegível para o agente testar.
