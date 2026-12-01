@@ -14,12 +14,11 @@ import type { ComponenteCandidatoKitVirtual, ComponenteSelecionadoKitVirtual } f
 const CHAVE = (c: ComponenteCandidatoKitVirtual) => c.userProductId;
 
 export function ListaComponentesKitVirtual({
-  searchText, onSearchTextChange, onBuscar, carregando, erro,
+  searchText, onSearchTextChange, carregando, erro,
   elegiveis, inelegiveis, selecionados, onAdicionar, onRemover, onAlterarQuantidade, onAlterarPreco, onTornarPrincipal,
 }: {
   searchText: string;
   onSearchTextChange: (v: string) => void;
-  onBuscar: () => void;
   carregando: boolean;
   erro: string | null;
   elegiveis: ComponenteCandidatoKitVirtual[];
@@ -98,21 +97,15 @@ export function ListaComponentesKitVirtual({
         </section>
       )}
 
-      <div className="flex gap-2">
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            aria-label="Buscar componente"
-            placeholder="Buscar por título…"
-            className="h-8 pl-7 text-sm"
-            value={searchText}
-            onChange={(e) => onSearchTextChange(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') onBuscar(); }}
-          />
-        </div>
-        <Button type="button" variant="outline" size="sm" onClick={onBuscar} disabled={carregando}>
-          {carregando ? 'Buscando…' : 'Buscar'}
-        </Button>
+      <div className="relative">
+        <Search className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          aria-label="Buscar componente"
+          placeholder="Buscar por título ou código…"
+          className="h-8 pl-7 text-sm"
+          value={searchText}
+          onChange={(e) => onSearchTextChange(e.target.value)}
+        />
       </div>
 
       {erro && (

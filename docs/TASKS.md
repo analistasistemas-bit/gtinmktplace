@@ -5,6 +5,13 @@
 - [x] Clique em "Compõe kit virtual" lista os kits do produto; clique na pill "Kit Virtual" lista os produtos do kit (quantidade, SKU, status ao vivo do MLB exato, componente sem anúncio no PubliAI). Cada linha: "ML" (nova aba) e "Ver na lista" (página → troca de página → filtro trocado pela busca do MLB; foco e destaque de 2,5 s). Só frontend; plano em `docs/superpowers/plans/2026-11-30-popover-kit-virtual.md` (Codex 2 rodadas, consultor Grok).
 - [x] Validado no app (VALIDATION + kits injetados): os três caminhos do "Ver na lista", Esc devolve o foco, tema claro/escuro, 390 px sem scroll horizontal, 0 erro no console.
 
+## Kit Virtual: busca de componentes mais rápida + filtro ao digitar — 2026-12-01
+
+- [x] Edge `buscar-componentes-kit-virtual`: cadeia local em paralelo à paginação do ML; multiget em 4 lotes simultâneos; bloco com falha repetido em série; retry no 429 do search.
+- [x] Front: catálogo carregado uma vez (cache 2 min) e filtro local por título/código ao digitar; sai o botão Buscar.
+- [x] Revisão Grok 4.7 medium (1 achado de 429 corrigido). No ar 01/12 00:04 BRT (main `09774e71`): edge v24, front Vercel ok.
+- [ ] Aceite real na Hairfly: tempo de abertura do "Criar Kit Virtual" e filtro ao digitar.
+
 ## API de agentes v2, passo 3 (Ads, Emenda 8 do ADR-0210) — 2026-11-30
 
 - [x] Implementado no branch `worktree-agentes-v2-passo3`: permissão `ads`, `publiai_ads_periodo`, `publiai_ads_anuncio`, `publiai_ads_abaixo_do_minimo`, tela, guias e `INSTRUCOES`.

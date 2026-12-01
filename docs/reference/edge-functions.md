@@ -1388,6 +1388,11 @@ produto.
   preco_atual_ml, categoria_ml_id, listing_type_id` e as medidas do item (ADR-0206, alimentam o frete do card "recebe avulso"). Inelegíveis aparecem **com o motivo** do ML
   (`COMPONENT_NOT_MIGRATED_TO_UP`, `OUT_OF_STOCK_ERROR`, `LOGISTIC_TYPE_MISMATCH` etc.) — nunca
   escondidos (D-12). 409 `sem_conexao_ml` sem credencial.
+  Desempenho (01/12/2026): a cadeia local (ids → multiget → catálogo) roda **em paralelo** à
+  paginação do ML; o multiget vai em grupos de 4 lotes simultâneos, e bloco que falha (429 em
+  rajada) é repetido em série; o POST do search tem 1 retry no 429. O front (`DialogCriarKitVirtual`)
+  não manda mais `search_text`: carrega o catálogo uma vez (`staleTime` 2 min) e filtra por
+  título/código ao digitar, sem botão. Teto: 40 páginas × 50 = 2000 componentes.
 - **preview-kit-virtual** (D-4/6/7/15; ADR-0206) — monta título (template; com `gerar_texto: true` o título nasce por IA junto da descrição, "Kit..." até 60 caracteres, inválido cai no template; o recálculo usa `gerar_texto: false` e nunca sobrescreve texto), rateio proporcional do preço por componente, margem (união discriminada `{ok:true,...}`
   ou `{ok:false, faltando:[...]}`, nunca um `0%`/`—` silencioso, D-6) e, sob pedido
   (`gerar_descricao: true`), descrição por IA reusando `gerarCopy`/`posProcessarDescricao` da

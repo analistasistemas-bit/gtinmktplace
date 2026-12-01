@@ -27,16 +27,25 @@ describe('buscarUserProductIdsML', () => {
     expect(r.map((x) => x.itemId)).toEqual(ids21.filter((i) => i !== 'MLB3'));
     expect(r[0]).toEqual({ itemId: 'MLB0', userProductId: 'UPMLB0', precoAtualML: 10, categoriaMlId: 'MLB1', listingTypeId: 'gold_special' });
   });
+  it('bloco que falhou na onda paralela é repetido em série e entra no resultado', async () => {
+    const falhou = new Set<string>();
+    porBloco((ids) => {
+      if (ids[0] === 'MLB20' && !falhou.has('MLB20')) { falhou.add('MLB20'); return resp('erro', 500); }
+      return resp(ids.map(ok));
+    });
+    const r = await buscarUserProductIdsML('tok', ids21);
+    expect(r.map((x) => x.itemId).sort()).toEqual([...ids21].sort());
+  });
   it('bloco do meio com HTTP 500 (mlGet → null) é pulado e os outros seguem', async () => {
     const ids41 = Array.from({ length: 41 }, (_, i) => `MLB${i}`);
-    porBloco((ids, n) => (n === 2 ? resp({}, 500) : resp(ids.map(ok))));
+    porBloco((ids) => (ids[0] === 'MLB20' ? resp({}, 500) : resp(ids.map(ok))));
     const r = await buscarUserProductIdsML('tok', ids41);
     expect(r.map((x) => x.itemId)).toEqual([...ids41.slice(0, 20), 'MLB40']);
   });
   it('HTTP 200 com objeto ou null (não-array) → bloco ignorado, sem lançar, próximo bloco segue', async () => {
-    porBloco((ids, n) => (n === 1 ? resp({ message: 'x' }) : resp(ids.map(ok))));
+    porBloco((ids) => (ids[0] === 'MLB0' ? resp({ message: 'x' }) : resp(ids.map(ok))));
     expect((await buscarUserProductIdsML('tok', ids21)).map((x) => x.itemId)).toEqual(['MLB20']);
-    porBloco((ids, n) => (n === 1 ? resp('null') : resp(ids.map(ok))));
+    porBloco((ids) => (ids[0] === 'MLB0' ? resp('null') : resp(ids.map(ok))));
     expect((await buscarUserProductIdsML('tok', ids21)).map((x) => x.itemId)).toEqual(['MLB20']);
   });
   it('entrada sem body ou sem id fica fora; campos ausentes viram null; preço não numérico vira null', async () => {
