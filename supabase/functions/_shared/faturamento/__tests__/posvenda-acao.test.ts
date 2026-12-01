@@ -119,7 +119,7 @@ describe('validarAcao', () => {
 describe('montarRequisicao', () => {
   const R = '/post-purchase/v1';
   it('as 7 ações', () => {
-    expect(montarRequisicao('revisar_ok', 10, 77, {}, 'complainant')).toEqual({ path: `${R}/returns/77/return-review`, corpo: {} });
+    expect(montarRequisicao('revisar_ok', 10, 77, {}, 'complainant')).toEqual({ path: `${R}/returns/77/return-review`, corpo: [] });
     expect(montarRequisicao('revisar_falha', 10, 77, { revisoes: [{ motivo_id: 'SRF2', texto: 'quebrado', anexos: ['a.jpg'] }] }, 'complainant'))
       .toEqual({ path: `${R}/returns/77/return-review`, corpo: [{ reason: 'SRF2', message: 'quebrado', attachments: ['a.jpg'] }] });
     expect(montarRequisicao('responder', 10, 77, { texto: ' Olá ', anexos: ['b.pdf'] }, 'mediator'))

@@ -72,7 +72,7 @@ O que já existe e não muda de natureza:
 - **Escrita — documentada, ainda não executada** (docs oficiais `gerenciar-devolucoes`,
   `gerenciar-mensagem-de-uma-eclamacao`, `gerenciar-resolucao-de-reclamacoes`,
   `gerenciar-evidencias-de-reclamacoes`):
-  - `POST /post-purchase/v1/returns/{return_id}/return-review` (body vazio = OK; com motivo = falha)
+  - `POST /post-purchase/v1/returns/{return_id}/return-review` (OK = lista vazia `[]`; com motivo = falha. A doc do ML mostra `{}`, mas o ML recusa com 400 de corpo — medido 30/11/2026)
   - `POST /post-purchase/v1/claims/{id}/returns/attachments` (foto da revisão com falha)
   - `POST /post-purchase/v1/claims/{id}/actions/send-message` + `POST .../attachments`
   - `POST .../expected-resolutions/refund`, `.../partial-refund` (`percentage`; ofertas em

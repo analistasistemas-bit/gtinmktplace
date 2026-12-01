@@ -297,7 +297,7 @@ export function montarRequisicao(
   const v1 = '/post-purchase/v1';
   const claim = `${v1}/claims/${claimId}`;
   switch (acao) {
-    case 'revisar_ok': return { path: `${v1}/returns/${returnId}/return-review`, corpo: {} };
+    case 'revisar_ok': return { path: `${v1}/returns/${returnId}/return-review`, corpo: [] }; // ML desserializa lista: `{}` (exemplo da doc) dá 400 de corpo (medido 30/11/2026)
     case 'revisar_falha': return {
       path: `${v1}/returns/${returnId}/return-review`,
       corpo: (body.revisoes ?? []).map((r) => ({
