@@ -22,6 +22,9 @@ export interface ItemReajuste {
   ml_item_id: string; status: StatusItem; preco: number; preco_anterior: number; etapa: Etapa;
   conferencias: number; avaliacoes: PrecoAvaliado[]; passos: Passo[]; restaurar: EntradaRestauracao[]; variacoes_ml: string[] | null;
   confirmado_risco: boolean; confirmado_sem_dado: boolean; codigo_pai: string; variacao_ids: string[];
+  /** Par de catálogo (ADR-0196, emenda 2026-11-30). `par_de`: esta é a linha-par e este é o normal. `par_irmao`: o outro
+   *  MLB do par (trava de oferta dos dois lados). `par_normal_preco`: preço que esta operação deu ao normal. */
+  par_de?: string | null; par_irmao?: string | null; par_normal_preco?: number | null;
 }
 /** `estado_invalido`: o item não detém a reserva (não está enviando/conferindo) — inconsistência, ver `persistir`.
  *  `sem_posse`: o token é de outro worker; nada foi gravado. */

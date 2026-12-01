@@ -25,7 +25,11 @@ export interface EntradaAtacado { familia_id: string; novo: FaixaAtacado[] | nul
 /** `atacado`: configuração do produto (`configDoProduto`). `porCor` e `lotesDivergentes` olham todas as linhas dele. */
 export interface FamiliaAtacado { codigo_pai: string; atacado: FaixaAtacado[] | null; porCor: boolean; lotesDivergentes: boolean }
 export interface AlvoExpandido { ml_item_id: string; codigo_pai: string; variacao_ids: string[]; variacoes_ml_esperadas: string[] | null;
-  sku: string | null; titulo: string | null; ehKit: boolean; familiaPublicando: boolean; migracaoPxv: boolean }
+  sku: string | null; titulo: string | null; ehKit: boolean; familiaPublicando: boolean; migracaoPxv: boolean;
+  /** Linha-par: MLB do anúncio normal (ADR-0196, emenda 2026-11-30). */
+  par_de?: string | null;
+  /** Linha-par na ida: o alvo é o do normal. */
+  alvo_fixo?: number }
 export interface ItemPreview { ml_item_id: string; codigo_pai: string; variacao_ids: string[]; titulo: string | null; sku: string | null;
   preco_anterior: number; preco: number;
   /** Agregado de `precos_avaliados`. */
@@ -35,7 +39,9 @@ export interface ItemPreview { ml_item_id: string; codigo_pai: string; variacao_
   /** Faixas vivas; `faixas_alvo` null = não mudam. */
   faixas_anteriores: FaixaPreco[] | null; faixas_alvo: FaixaPreco[] | null;
   /** Configuração completa do produto, com ou sem passo de faixas: o anúncio pode ter só parte das faixas. */
-  atacado_config: FaixaAtacado[] | null }
+  atacado_config: FaixaAtacado[] | null;
+  /** Linha-par: MLB do anúncio normal. Normal: MLB do anúncio de catálogo relacionado (ADR-0196, emenda 2026-11-30). */
+  par_de?: string | null; par_catalogo?: string | null }
 // `restaurar` é o ÚNICO formato de estado: gravado na coluna `estado_anterior` (Task 7), lido pelo executor e enviado à RPC.
 export interface DepsPreview {
   expandir(familias: string[], mlItemIds: string[]): Promise<AlvoExpandido[]>;
@@ -45,7 +51,7 @@ export interface DepsPreview {
   ml: ClienteReajusteML;
   avaliar(mlItemId: string, preco: number): Promise<Avaliacao>;
   /** Itens `aplicado` da origem; `restaurar` = o `estado_anterior` gravado nela (esperado = antes, novo = gravado). `passos` vazio = origem anterior ao ADR-0196. */
-  origem(origemId: string): Promise<Map<string, Origem> | null>;
+  origem(origemId: string): Promise<Map<string, Origem> | null | 'em_andamento'>;
   /** Ofertas por MLB pedido segundo a Central e as escritas recentes do app; todo id pedido vem na resposta. */
   ofertasBanco(mlItemIds: string[]): Promise<Map<string, OfertaVigente[]>>;
   /** Configuração de atacado das variações casadas do MLB. */
@@ -68,7 +74,7 @@ const AVISO_D10 = 'Reverter: o preço restaurado volta a divergir do banco/ML se
 
 /** Edição de atacado que alcança um produto. `grava` false: Reverter de origem `nao_aplicado`, só confere a família. */
 type Edicao = { familia_id: string; novo: FaixaAtacado[] | null; esperado: FaixaAtacado[] | null; porCor: boolean; lotesDivergentes: boolean; grava: boolean; restaurar?: LinhaAtacado[] };
-export type Origem = { codigo_pai: string; preco_anterior: number; preco: number; restaurar: EntradaRestauracao[]; passos: Passo[] };
+export type Origem = { codigo_pai: string; preco_anterior: number; preco: number; restaurar: EntradaRestauracao[]; passos: Passo[]; par_de?: string | null };
 const mesmoEstado = (a: EstadoVariacao, b: EstadoVariacao) =>
   a.preco_editado_pelo_operador === b.preco_editado_pelo_operador &&
   (a.preco_publicacao === null || b.preco_publicacao === null
@@ -83,8 +89,10 @@ export async function montarPreview(
   let pedidas: Edicao[];
   if (p.origem_id) {
     // Reverter ignora ajuste/precos: o alvo é o preço anterior da origem.
-    origem = await deps.origem(p.origem_id);
-    if (!origem) return { ok: false, erro: 'Operação de origem não encontrada' };
+    const o = await deps.origem(p.origem_id);
+    if (o === 'em_andamento') return { ok: false, erro: 'A operação de origem ainda está em andamento' };
+    if (!o) return { ok: false, erro: 'Operação de origem não encontrada' };
+    origem = o;
     alvos = origem.size ? await deps.expandir([], [...origem.keys()]) : [];
     const entradas = await deps.origemAtacado(p.origem_id);
     if (entradas.some((e) => e.status === 'pendente')) return { ok: false, erro: 'A operação de origem ainda está em andamento' };
