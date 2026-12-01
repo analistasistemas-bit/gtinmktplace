@@ -9,8 +9,10 @@
 
 - [x] Design `docs/superpowers/specs/2026-11-30-reajuste-par-catalogo-design.md` e plano `docs/superpowers/plans/2026-11-30-reajuste-par-catalogo.md`; plano revisado pelo Codex `gpt-6.2-sol` (3 rodadas) e decisões de produto pelo consultor Grok 4.7 xhigh.
 - [x] Catálogo e par único deixam de barrar o reajuste; o preview acrescenta a linha-par (`par_de`) com o mesmo alvo; claim só depois do normal; trava de oferta dos dois lados; aviso de propagação. Migration `reajuste_par_catalogo` (coluna `par_de`, `reajuste_reivindicar`, `reajuste_confirmar`, `reajuste_atacado_concluir`, `reajuste_incluido`).
-- [ ] Revisão final, merge, `db push`, deploy `operacoes-massa`.
-- [ ] Teste real: MLB5322348511 → R$ 43,90 (normal + catálogo MLB7736509406); registrar se o ML sincroniza o par.
+- [x] Revisão final do código: Codex `gpt-6.2-sol` high, 4 rodadas (achados corrigidos com teste); decisões P1–P4 pelo consultor Grok 4.7 xhigh.
+- [x] No ar 01/12 00:55 BRT (main `95237d51`): migration `reajuste_par_catalogo` (testada antes em transação desfeita), `operacoes-massa` v63, `preco-avulso-kit` v9, `publicar-familias` v74, `reconciliar-convergencia-up` v110, `update-familia-ml` v181; front em produção.
+- [x] Teste real 01/12 07:29 BRT: MLB5322348511 e MLB7736509406 → R$ 43,90, os dois `aplicado` e conferidos no ML (`price`/`sale_price` 43,90). O ML não repassou o preço ao catálogo em ~2 s (a linha-par gravou o próprio PUT).
+- [ ] Reverter com par não testado em campo (coberto por testes).
 
 ## Kit Virtual: busca de componentes mais rápida + filtro ao digitar — 2026-12-01
 

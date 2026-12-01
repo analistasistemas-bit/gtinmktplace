@@ -4,10 +4,11 @@
 
 **Ultima atualizacao:** 2026-11-25
 
-## Reajuste em anúncio com par de catálogo (ADR-0196, emenda 2026-11-30): em implantação
+## Reajuste em anúncio com par de catálogo (ADR-0196, emenda 2026-11-30): no ar desde 2026-12-01
 
-Publicados passa a alterar o preço de anúncio de catálogo e de anúncio com par de catálogo: o par vira duas linhas da
-mesma operação, com o mesmo preço. Kit Virtual e Legacy com variações seguem fora. Teste real pendente.
+Publicados altera o preço de anúncio de catálogo e de anúncio com par de catálogo: o par vira duas linhas da mesma
+operação, com o mesmo preço. Validado em campo em 01/12 (os dois lados em R$ 43,90 no ML). Kit Virtual e Legacy com
+variações seguem fora; Reverter com par não testado em campo.
 
 ## Cancelamento e estoque (ADR-0211 + emenda 7 do ADR-0121): no ar e ligado desde 2026-11-24
 

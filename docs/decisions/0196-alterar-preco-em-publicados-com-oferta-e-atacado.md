@@ -207,7 +207,7 @@ e as demais funções que importam `conexao.ts`; conferir o grafo de imports e a
 
 ## Emenda 2026-11-30 — Fatia 4 parcial: par de catálogo
 
-**Status:** Proposto — em implementação. Design: `docs/superpowers/specs/2026-11-30-reajuste-par-catalogo-design.md`;
+**Status:** Aceito — em produção desde 2026-12-01 00:55 BRT (main `95237d51`; migration `20261201025748_reajuste_par_catalogo`; `operacoes-massa` v63, `preco-avulso-kit` v9, `publicar-familias` v74, `reconciliar-convergencia-up` v110, `update-familia-ml` v181). Validado em campo em 2026-12-01 (abaixo). Design: `docs/superpowers/specs/2026-11-30-reajuste-par-catalogo-design.md`;
 plano: `docs/superpowers/plans/2026-11-30-reajuste-par-catalogo.md`.
 
 **Contexto:** o Diego não conseguia mudar o preço de `MLB5322348511` (Hairfly, normal, R$ 28,50), par de
@@ -244,3 +244,11 @@ produto pelo normal e `reajuste_confirmar` herda a inclusão do normal.
 
 **A medir no teste real:** se o ML sincroniza o preço do par sozinho, e se o Reverter do normal arrasta o catálogo
 (nesse caso a linha-par termina `mudou`, sem escrita errada).
+
+**Teste real (2026-12-01 07:29 BRT, Hairfly, operação `f50f7312`, confirmada pelo Diego no preview):** Definir R$ 43,90
+em `MLB5322348511`. As duas linhas terminaram `aplicado` com 1 PUT cada: normal 28,50 → 43,90 (banco: `preco_publicacao`
+43,90 fixado, `preco_publicado_ml` 43,90) e linha-par `MLB7736509406` 28,50 → 43,90. Leitura direta no ML depois:
+os dois `active`, `price` e `sale_price` 43,90. Medido: **o ML não repassou o preço ao catálogo nos ~2 s até a vez da
+linha-par** (ela gravou o próprio PUT, sem "já repassado") e nenhum lado mudou o outro depois do PUT (sem aviso de
+propagação). Observação: o "R$ 24,45" do catálogo visto na JoomPulse antes do teste era dado de coleta antiga; o vivo
+no preview era 28,50. Reverter não testado em campo (consultor P2 = A).

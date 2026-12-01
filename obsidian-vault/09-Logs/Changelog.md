@@ -11,7 +11,7 @@ Linha do tempo real, não redigida. Fonte: `docs/project-history.md` (curado at�
 
 ## 2026-11-30
 
-**Reajuste em anúncio com par de catálogo (ADR-0196, emenda 2026-11-30).** Publicados altera o preço de anúncio de catálogo e do par normal + catálogo (linha-par `par_de`, mesmo alvo, claim depois do normal, trava de oferta dos dois lados). Migration `reajuste_par_catalogo`; edge `operacoes-massa`.
+**Reajuste em anúncio com par de catálogo (ADR-0196, emenda 2026-11-30).** Publicados altera o preço de anúncio de catálogo e do par normal + catálogo (linha-par `par_de`, mesmo alvo, claim depois do normal, trava de oferta dos dois lados). Migration `reajuste_par_catalogo`; edges `operacoes-massa` v63, `preco-avulso-kit` v9, `publicar-familias` v74, `reconciliar-convergencia-up` v110, `update-familia-ml` v181 (main `95237d51`, 01/12 00:55 BRT). Teste real 01/12: par em R$ 43,90 nos dois lados, conferido no ML; o ML não repassou o preço ao catálogo em ~2 s.
 
 - **Kit duplicado barrado já no "Avançar"/"Próximo"** (`main` `5dfd945d`, só front). A trava de 29/11 só rodava no
   publicar e deixava preencher a etapa 2; agora os diálogos de Kit Virtual e kit com variação consultam antes de
