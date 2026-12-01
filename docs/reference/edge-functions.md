@@ -1397,7 +1397,7 @@ produto.
   rajada) é repetido em série; o POST do search tem 1 retry no 429. O front (`DialogCriarKitVirtual`)
   não manda mais `search_text`: carrega o catálogo uma vez (`staleTime` 2 min) e filtra por
   título/código ao digitar, sem botão. Teto: 40 páginas × 50 = 2000 componentes.
-- **preview-kit-virtual** (D-4/6/7/15; ADR-0206) — monta título (template; com `gerar_texto: true` o título nasce por IA junto da descrição, "Kit..." até 60 caracteres, inválido cai no template; o recálculo usa `gerar_texto: false` e nunca sobrescreve texto), rateio proporcional do preço por componente, margem (união discriminada `{ok:true,...}`
+- **preview-kit-virtual** (D-4/6/7/15; ADR-0206) — monta título (template; com `gerar_texto: true` o título nasce por IA junto da descrição, "Kit..." até 120 caracteres — teto do Kit Virtual no ML, emenda 01/12 ao ADR-0154 —, inválido cai no template; o recálculo usa `gerar_texto: false` e nunca sobrescreve texto), rateio proporcional do preço por componente, margem (união discriminada `{ok:true,...}`
   ou `{ok:false, faltando:[...]}`, nunca um `0%`/`—` silencioso, D-6) e, sob pedido
   (`gerar_descricao: true`), descrição por IA reusando `gerarCopy`/`posProcessarDescricao` da
   esteira de copy do app (D-4). Read-only. Body `{ componentes: [{user_product_id, quantidade,
@@ -1408,7 +1408,7 @@ produto.
   trava LOUD do `process-familia`. Resposta `{ ok: true, titulo, desconto_pct, descricao,
   descricao_gerada_por_ia, aviso_kit_vinculado, margem_estimativa, margem }` — `margem` rotulada
   como **estimativa** (D-15: três incógnitas de tarifa só a primeira venda real resolve).
-- **criar-kit-virtual** — publica o kit no ML. Idempotente por `chave_cadastro`. Recusa `kit_duplicado` (409) quando já há kit `publicado` com a mesma composição (produto × quantidade), checado após a idempotência (emenda 29/11 ao ADR-0154). Body
+- **criar-kit-virtual** — publica o kit no ML. Idempotente por `chave_cadastro`. Recusa `titulo_invalido` (400) com título vazio ou acima de 120 caracteres; envia o `family_name` sem espaços nas pontas (emenda 01/12 ao ADR-0154). Recusa `kit_duplicado` (409) quando já há kit `publicado` com a mesma composição (produto × quantidade), checado após a idempotência (emenda 29/11 ao ADR-0154). Body
   `{ chave_cadastro, titulo, descricao?, foto_storage_path?, foto_ml_picture_id?,
   listing_type_id? (default 'gold_pro'), componentes: [{user_product_id, quantidade,
   desconto_pct, item_externo_id?, codigo?, codigo_pai?}] }`. Sobe a foto (fallback quando

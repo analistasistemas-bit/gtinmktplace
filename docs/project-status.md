@@ -4,6 +4,11 @@
 
 **Ultima atualizacao:** 2026-11-25
 
+## Kit Virtual: título até 120 caracteres (emenda ADR-0154): no ar desde 2026-12-01
+
+IA, template e tela do Kit Virtual vão até 120 caracteres (teto próprio do kit no ML, não o da categoria); o servidor
+recusa acima disso. Validado com kit real. Kit vinculado e com variação seguem em 60.
+
 ## Reajuste em anúncio com par de catálogo (ADR-0196, emenda 2026-11-30): no ar desde 2026-12-01
 
 Publicados altera o preço de anúncio de catálogo e de anúncio com par de catálogo: o par vira duas linhas da mesma

@@ -1,5 +1,11 @@
 # PubliAI — Tasks
 
+## Kit Virtual: título até 120 caracteres (emenda ADR-0154) — 2026-12-01
+
+- [x] O ML passou a aceitar título de Kit Virtual com até 120 caracteres (contador "/120" na tela do ML, inclusive em categoria de teto 60). `LIMITE_TITULO_KIT` 60 → 120 (IA, validação, template); `criar-kit-virtual` recusa > 120 e envia o título sem espaços nas pontas; a tela mostra `x/120` e bloqueia "Publicar kit" acima disso. Kit vinculado e com variação seguem em 60.
+- [x] Testes RED → GREEN, `pnpm preflight` e CI verdes; revisão Codex gpt-6.2-sol high (2 achados corrigidos, re-revisão sem achados). Validado pelo Diego publicando um kit real com título > 60.
+- [x] No ar 01/12 13:07 BRT (main `eab11c0f`): `preview-kit-virtual` v41, `criar-kit-virtual` v43, `subir-foto-kit-virtual` v25.
+
 ## Promoções: GET do ML retenta erro transitório — 2026-12-01
 
 - [x] Relâmpago LGH-MLB1000: 409 "internal capacity constraints" na visão por item deixava 57 convites sem preço máximo ("O ML não informou a faixa", "Sem líquido" no modal de adesão). `criarGetJson` (`_shared/promocoes/ml.ts`) agora tenta até 3x em 409/429/5xx (1 s, 2 s); 400/401/403 seguem sem retentar.
