@@ -12,6 +12,8 @@ const linhas: LinhaPopoverKit[] = [
 
 function montar(onVerNaLista = vi.fn(), onLinha = vi.fn()) {
   render(
+    // Simula a linha clicável da tabela; o handler só existe para provar que o clique não sobe.
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
     <div onClick={onLinha}>
       <PopoverKitVirtual titulo="Kits virtuais com este produto" linhas={linhas} onVerNaLista={onVerNaLista}>
         <button type="button">Compõe kit virtual</button>
