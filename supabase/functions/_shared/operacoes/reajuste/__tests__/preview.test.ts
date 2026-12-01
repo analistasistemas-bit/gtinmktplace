@@ -3,7 +3,7 @@ import type { FaixaAtacado } from '../../../canais/contrato.ts';
 import type { ConfigMlb } from '../faixas.ts';
 import { oferta } from '../ofertas.ts';
 import { planejarPassos } from '../passos.ts';
-import { MAX_MLBS, montarPreview, type AlvoExpandido, type DepsPreview, type EntradaAtacado, type FamiliaAtacado, type PedidoPreview } from '../preview.ts';
+import { AVISO_PAR, MAX_MLBS, MSG_PAR_DUPLICADO, MSG_PAR_FORA, montarPreview, type AlvoExpandido, type DepsPreview, type EntradaAtacado, type FamiliaAtacado, type PedidoPreview } from '../preview.ts';
 import { resumir } from '../avaliacao.ts';
 import { SemAcessoStatusML } from '../../ml-status.ts';
 import type { CorAvaliada, EntradaRestauracao, EstadoVariacao, FaixaPreco, OfertaVigente, Passo, Semaforo, VivoItem } from '../tipos.ts';
@@ -32,7 +32,7 @@ function deps(o: {
   alvos?: AlvoExpandido[]; vivos?: Record<string, VivoItem | Error>; ofertasML?: OfertaVigente[] | null; banco?: OfertaVigente[]; semBanco?: boolean; semaforo?: Semaforo[];
   estados?: Record<string, EstadoVariacao>; origem?: Awaited<ReturnType<DepsPreview['origem']>>;
   faixas?: FaixaPreco[] | null | Error; config?: ConfigMlb; familias?: Record<string, FamiliaAtacado>; origemAtacado?: EntradaAtacado[];
-  doProduto?: Record<string, FaixaAtacado[]>;
+  doProduto?: Record<string, FaixaAtacado[]>; ofertasPorMl?: Record<string, OfertaVigente[]>;
 } = {}): DepsPreview {
   return {
     expandir: vi.fn(async () => o.alvos ?? [alvo('MLB1')]),
@@ -48,7 +48,7 @@ function deps(o: {
         return v;
       }),
       putPreco: vi.fn(),
-      lerOfertas: vi.fn(async () => (o.ofertasML === undefined ? [] : o.ofertasML)),
+      lerOfertas: vi.fn(async (ml: string) => o.ofertasPorMl?.[ml] ?? (o.ofertasML === undefined ? [] : o.ofertasML)),
       lerFaixas: vi.fn(async () => {
         if (o.faixas instanceof Error) throw o.faixas;
         return o.faixas === undefined ? [] : o.faixas;
@@ -747,6 +747,145 @@ describe('montarPreview — atacado por família', () => {
       }));
       expect(r.de('MLB1')).toMatchObject({ situacao: 'elegivel', faixas_alvo: viva(90) });
       expect(r.atacado_familias).toEqual([{ familia_id: F, novo: NOVO, esperado: ANTES, status: 'pendente', motivo: null }]);
+    });
+  });
+});
+
+describe('montarPreview — par de catálogo (ADR-0196, emenda 2026-11-30)', () => {
+  const N = 'MLB5322348511';
+  const C = 'MLB7736509406';
+  const par = (o: Partial<VivoItem> = {}) => ({
+    [N]: vivo({ preco: 28.5, relacoes: [{ id: C, variation_id: null }] }),
+    [C]: vivo({ preco: 24.45, catalog_listing: true, relacoes: [{ id: N, variation_id: null }], ...o }),
+  });
+  const definir = (valor: number, ids = [N]): PedidoPreview => ({ familias: [], ml_item_ids: ids, ajuste: { tipo: 'definir', sentido: '+', valor } });
+
+  it('definir 43,90: linha-par logo depois do normal, mesmo alvo, sem cadastro próprio', async () => {
+    const d = deps({ alvos: [alvo(N)], vivos: par() });
+    const r = await montarPreview(definir(43.9), d);
+    if (!r.ok) throw new Error(r.erro);
+    expect(r.itens.map((i) => i.ml_item_id)).toEqual([N, C]);
+    const [n, c] = r.itens;
+    expect(n).toMatchObject({ situacao: 'elegivel', preco: 43.9, preco_anterior: 28.5, par_catalogo: C });
+    expect(c).toMatchObject({
+      situacao: 'elegivel', par_de: N, preco: 43.9, preco_anterior: 24.45, restaurar: [], variacao_ids: [], codigo_pai: `P-${N}`, sku: `SKU-${N}`,
+    });
+    expect(c.aviso).toContain(AVISO_PAR);
+    expect(r.executaveis).toBe(2);
+    expect(d.variacoesDoMlb).not.toHaveBeenCalledWith(expect.anything(), C, expect.anything());
+    expect(d.configAtacado).not.toHaveBeenCalledWith([]);
+  });
+
+  it('+10%: o catálogo recebe o alvo do normal, não 10% sobre o próprio preço', async () => {
+    const r = await montarPreview({ familias: [], ml_item_ids: [N], ajuste: { tipo: 'pct', sentido: '+', valor: 10 } }, deps({ alvos: [alvo(N)], vivos: par() }));
+    if (!r.ok) throw new Error(r.erro);
+    expect(r.itens.map((i) => i.preco)).toEqual([31.35, 31.35]);
+  });
+
+  it('relacionado que não é de catálogo → as duas linhas fora', async () => {
+    const r = await montarPreview(definir(43.9), deps({ alvos: [alvo(N)], vivos: par({ catalog_listing: false }) }));
+    if (!r.ok) throw new Error(r.erro);
+    expect(r.itens.map((i) => i.situacao)).toEqual(['fora', 'fora']);
+    expect(r.itens[0].motivo).toBe(MSG_PAR_FORA(C, 'Relacionado não é anúncio de catálogo'));
+    expect(r.executaveis).toBe(0);
+  });
+
+  it('leitura do catálogo falha → as duas linhas fora', async () => {
+    const r = await montarPreview(definir(43.9), deps({ alvos: [alvo(N)], vivos: { ...par(), [C]: new Error('x') } }));
+    if (!r.ok) throw new Error(r.erro);
+    expect(r.itens.map((i) => i.situacao)).toEqual(['fora', 'fora']);
+  });
+
+  it('oferta de 45,00 só no catálogo trava as duas linhas em 43,90', async () => {
+    const r = await montarPreview(definir(43.9), deps({ alvos: [alvo(N)], vivos: par(), ofertasPorMl: { [C]: [of('P', 45)] } }));
+    if (!r.ok) throw new Error(r.erro);
+    expect(r.itens.map((i) => i.situacao)).toEqual(['fora', 'fora']);
+    expect(r.itens[0].motivo).toMatch(/R\$ 45,00/);
+  });
+
+  it('relação por variação → normal fora, sem linha-par', async () => {
+    const r = await montarPreview(definir(43.9), deps({ alvos: [alvo(N)], vivos: { [N]: vivo({ preco: 28.5, relacoes: [{ id: C, variation_id: '1' }] }) } }));
+    if (!r.ok) throw new Error(r.erro);
+    expect(r.itens).toHaveLength(1);
+    expect(r.itens[0].situacao).toBe('fora');
+  });
+
+  it('atacado puro não cria linha-par', async () => {
+    const faixas = [{ min_unidades: 3, desconto_pct: 10 }];
+    const d = deps({
+      alvos: [alvo(N, { codigo_pai: 'P' })], vivos: par(), familias: { F: { codigo_pai: 'P', atacado: null, porCor: false, lotesDivergentes: false } },
+    });
+    const r = await montarPreview({ familias: [], ml_item_ids: [], ajuste: null, atacado: { F: faixas } }, d);
+    if (!r.ok) throw new Error(r.erro);
+    expect(r.itens.some((i) => i.par_de)).toBe(false);
+  });
+
+  it('relacionado também selecionado → as duas fora com MSG_PAR_DUPLICADO', async () => {
+    const r = await montarPreview(definir(43.9, [N, C]), deps({ alvos: [alvo(N), alvo(C)], vivos: par() }));
+    if (!r.ok) throw new Error(r.erro);
+    expect(r.itens.filter((i) => i.situacao === 'fora').map((i) => i.motivo)).toEqual([MSG_PAR_DUPLICADO, MSG_PAR_DUPLICADO]);
+    expect(r.itens.some((i) => i.par_de)).toBe(false);
+  });
+
+  it('normal já no preço e catálogo não → normal sem_alteracao, linha-par elegível', async () => {
+    const r = await montarPreview(definir(43.9), deps({ alvos: [alvo(N)], vivos: { ...par(), [N]: vivo({ preco: 43.9, relacoes: [{ id: C, variation_id: null }] }) } }));
+    if (!r.ok) throw new Error(r.erro);
+    expect(r.itens.map((i) => i.situacao)).toEqual(['sem_alteracao', 'elegivel']);
+  });
+
+  it('catálogo sem par no cadastro → item comum, sem linha-par', async () => {
+    const r = await montarPreview(definir(43.9), deps({ alvos: [alvo(C)], vivos: { [C]: vivo({ preco: 24.45, catalog_listing: true }) } }));
+    if (!r.ok) throw new Error(r.erro);
+    expect(r.itens).toHaveLength(1);
+    expect(r.itens[0]).toMatchObject({ situacao: 'elegivel', preco: 43.9 });
+  });
+
+  it('limite: linhas-par contam no teto', async () => {
+    const ns = Array.from({ length: MAX_MLBS / 2 + 1 }, (_, i) => `MLBN${i}`);
+    const vivos = Object.fromEntries(ns.flatMap((n) => [
+      [n, vivo({ preco: 28.5, relacoes: [{ id: `${n}C`, variation_id: null }] })],
+      [`${n}C`, vivo({ preco: 24.45, catalog_listing: true })],
+    ]));
+    const r = await montarPreview(definir(43.9, ns), deps({ alvos: ns.map((n) => alvo(n)), vivos }));
+    expect(r.ok).toBe(false);
+  });
+
+  describe('Reverter', () => {
+    const origem = new Map([
+      [N, { codigo_pai: 'P', preco_anterior: 28.5, preco: 43.9, restaurar: [{ variacao_id: `V-${N}`, esperado: est(28.5, false), novo: est(43.9, true) }], passos: [{ tipo: 'base' as const, anterior: 28.5, alvo: 43.9, estado: 'confirmado' as const }], par_de: null }],
+      [C, { codigo_pai: 'P', preco_anterior: 24.45, preco: 43.9, restaurar: [], passos: [{ tipo: 'base' as const, anterior: 24.45, alvo: 43.9, estado: 'confirmado' as const }], par_de: N }],
+    ]);
+    const rev: PedidoPreview = { familias: [], ml_item_ids: [], ajuste: null, origem_id: 'o' };
+    const vivos43 = { [N]: vivo({ preco: 43.9, relacoes: [{ id: C, variation_id: null }] }), [C]: vivo({ preco: 43.9, catalog_listing: true, relacoes: [{ id: N, variation_id: null }] }) };
+
+    it('cada linha volta ao seu anterior; o catálogo não passa por expandir', async () => {
+      const d = deps({ alvos: [alvo(N, { codigo_pai: 'P' })], vivos: vivos43, origem, estados: { [`V-${N}`]: est(43.9, true) } });
+      const r = await montarPreview(rev, d);
+      if (!r.ok) throw new Error(r.erro);
+      expect(d.expandir).toHaveBeenCalledWith([], [N]);
+      expect(r.itens.map((i) => [i.ml_item_id, i.situacao, i.preco])).toEqual([[N, 'elegivel', 28.5], [C, 'elegivel', 24.45]]);
+      expect(r.itens[1]).toMatchObject({ par_de: N, restaurar: [] });
+    });
+
+    it('catálogo arrastado (28,50) → linha-par fora, normal segue', async () => {
+      const d = deps({ alvos: [alvo(N, { codigo_pai: 'P' })], vivos: { ...vivos43, [C]: vivo({ preco: 28.5, catalog_listing: true, relacoes: [{ id: N, variation_id: null }] }) }, origem, estados: { [`V-${N}`]: est(43.9, true) } });
+      const r = await montarPreview(rev, d);
+      if (!r.ok) throw new Error(r.erro);
+      expect(r.itens.map((i) => i.situacao)).toEqual(['elegivel', 'fora']);
+      expect(r.itens[1].motivo).toBe('Não revertível: o preço mudou depois do reajuste');
+    });
+
+    it('normal não revertível → linha-par fora', async () => {
+      const d = deps({ alvos: [alvo(N, { codigo_pai: 'P' })], vivos: { ...vivos43, [N]: vivo({ preco: 50, relacoes: [{ id: C, variation_id: null }] }) }, origem, estados: { [`V-${N}`]: est(43.9, true) } });
+      const r = await montarPreview(rev, d);
+      if (!r.ok) throw new Error(r.erro);
+      expect(r.itens.map((i) => i.situacao)).toEqual(['fora', 'fora']);
+      expect(r.itens[1].motivo).toBe('Par de catálogo: o anúncio normal não será revertido');
+    });
+
+    it('origem em andamento → erro', async () => {
+      const r = await montarPreview(rev, deps({ origem: 'em_andamento' }));
+      expect(r).toEqual({ ok: false, erro: 'A operação de origem ainda está em andamento' });
     });
   });
 });

@@ -6,7 +6,7 @@ import { mensagemDe } from '../laco.ts';
 import { SemAcessoStatusML } from '../ml-status.ts';
 import { calcularAlvo, centavos, maxDuasCasas, reais, semAlteracao } from './alvo.ts';
 import { avaliarPassos, resumirPrecos } from './avaliacao.ts';
-import { motivoInelegivel, motivoTravaOferta } from './elegibilidade.ts';
+import { motivoInelegivel, motivoTravaOferta, MSG_INCONCLUSIVA } from './elegibilidade.ts';
 import { decidirFaixas, mesmaConfig, mesmasFaixas, MSG_ATACADO_ENTRE_CORES, MSG_ATACADO_ENTRE_LOTES, MSG_ATACADO_MUDOU, MSG_ATACADO_POR_COR, type ConfigMlb } from './faixas.ts';
 import type { ClienteReajusteML } from './ml.ts';
 import { unirOfertas } from './ofertas.ts';
@@ -29,7 +29,9 @@ export interface AlvoExpandido { ml_item_id: string; codigo_pai: string; variaca
   /** Linha-par: MLB do anúncio normal (ADR-0196, emenda 2026-11-30). */
   par_de?: string | null;
   /** Linha-par na ida: o alvo é o do normal. */
-  alvo_fixo?: number }
+  alvo_fixo?: number;
+  /** Ofertas do outro lado do par: a trava olha os dois MLBs (o preço pode propagar). */
+  ofertas_irmao?: OfertaVigente[] | null }
 export interface ItemPreview { ml_item_id: string; codigo_pai: string; variacao_ids: string[]; titulo: string | null; sku: string | null;
   preco_anterior: number; preco: number;
   /** Agregado de `precos_avaliados`. */
@@ -70,6 +72,11 @@ const SEM_CASAMENTO = 'Não foi possível casar todas as variações do anúncio
 const AVISO_AMARELO = '🟡 Abaixo do piso em alguma cor';
 const AVISO_FAIXA = 'Atacado: o alerta considera o lucro por unidade.';
 const AVISO_IRMAO = 'Atacado da família: neste anúncio mudam só as faixas.';
+export const AVISO_PAR = 'Par de catálogo: recebe o mesmo preço do anúncio normal.';
+export const MSG_PAR_FORA = (ml: string, motivo: string | null) => `Par de catálogo ${ml}: ${motivo ?? 'fora do lote'}`;
+export const MSG_PAR_DUPLICADO = 'Selecione só o anúncio normal do par de catálogo';
+const MSG_REL_NAO_CATALOGO = 'Relacionado não é anúncio de catálogo';
+const MSG_PAR_SEM_NORMAL = 'Par de catálogo: o anúncio normal não será revertido';
 const AVISO_D10 = 'Reverter: o preço restaurado volta a divergir do banco/ML se já divergia; cores com marca desligada voltam a ser recalculadas no re-ingest.';
 
 /** Edição de atacado que alcança um produto. `grava` false: Reverter de origem `nao_aplicado`, só confere a família. */
@@ -93,7 +100,9 @@ export async function montarPreview(
     if (o === 'em_andamento') return { ok: false, erro: 'A operação de origem ainda está em andamento' };
     if (!o) return { ok: false, erro: 'Operação de origem não encontrada' };
     origem = o;
-    alvos = origem.size ? await deps.expandir([], [...origem.keys()]) : [];
+    // Linha-par não tem cadastro: entra pela origem, depois do normal (ADR-0196, emenda 2026-11-30).
+    const normais = [...origem.keys()].filter((ml) => !origem!.get(ml)!.par_de);
+    alvos = normais.length ? await deps.expandir([], normais) : [];
     const entradas = await deps.origemAtacado(p.origem_id);
     if (entradas.some((e) => e.status === 'pendente')) return { ok: false, erro: 'A operação de origem ainda está em andamento' };
     // `aplicado` troca os lados; `nao_aplicado` não mudou a família e só as faixas aplicadas voltam.
@@ -142,7 +151,7 @@ export async function montarPreview(
   ));
   // Reverter: item da origem que sumiu do cadastro aparece como não revertível, não some em silêncio.
   for (const ml of origem?.keys() ?? []) {
-    if (unicos.some((a) => a.ml_item_id === ml)) continue;
+    if (unicos.some((a) => a.ml_item_id === ml) || origem!.get(ml)!.par_de) continue;
     const o = origem!.get(ml)!;
     itens.push({
       ml_item_id: ml, codigo_pai: o.codigo_pai, variacao_ids: [], titulo: null, sku: null, preco_anterior: o.preco, preco: o.preco_anterior,
@@ -150,11 +159,16 @@ export async function montarPreview(
       faixas_anteriores: null, faixas_alvo: null, atacado_config: null,
     });
   }
+  const comPar = await acrescentarPares(itens, p, deps, origem, porMl, selecionados);
+  itens.splice(0, itens.length, ...comPar);
+  if (itens.length > MAX_MLBS) {
+    return { ok: false, erro: `No máximo ${MAX_MLBS} anúncios por operação (a seleção expandiu para ${itens.length}).` };
+  }
   // A família é a unidade: um MLB fora recusa todos, sem rascunho parcial.
   const atacado_familias: EntradaAtacado[] = [];
   for (const [pai, e] of edicoes) {
     if (!e.grava) continue;
-    const doPai = itens.filter((i) => i.codigo_pai === pai);
+    const doPai = itens.filter((i) => i.codigo_pai === pai && !i.par_de);
     const ruim = doPai.find((i) => i.situacao === 'fora');
     if (!ruim) {
       atacado_familias.push({ familia_id: e.familia_id, novo: e.novo, esperado: e.esperado, status: 'pendente', motivo: null, ...(e.restaurar ? { restaurar: e.restaurar } : {}) });
@@ -206,12 +220,16 @@ async function avaliarItem(
   if (base === null || !(base >= 0.01) || !Number.isFinite(base)) return fora('Não foi possível ler o anúncio — tente de novo');
   item.preco_anterior = item.preco = reais(centavos(base));
   item.variacoes_ml = vivo.variacoes ? vivo.variacoes.map((v) => v.id) : null;
+  if (a.par_de && !vivo.catalog_listing) return fora(MSG_REL_NAO_CATALOGO);
+  // Candidato a par: relação única do item inteiro. `acrescentarPares` decide se a linha-par entra.
+  const rel = vivo.relacoes.length === 1 && vivo.relacoes[0].variation_id === null ? vivo.relacoes[0].id : null;
+  if (!a.par_de && rel) item.par_catalogo = rel;
   if (!precos.every((x) => x !== null && x >= 0.01 && Number.isFinite(x) && centavos(x) === centavos(base))) {
     return fora('Variações com preços diferentes no ML');
   }
   if (orig && centavos(base) !== centavos(orig.preco)) return fora('Não revertível: o preço mudou depois do reajuste');
 
-  const ofertas = item.ofertas = unirOfertas([await deps.ml.lerOfertas(ml), doBanco]);
+  const ofertas = item.ofertas = unirOfertas([await deps.ml.lerOfertas(ml), doBanco, ...(a.ofertas_irmao !== undefined ? [a.ofertas_irmao] : [])]);
   const motivo = motivoInelegivel({
     vivo, ehKit: a.ehKit, ofertas, familiaPublicando: a.familiaPublicando, migracaoPxv: a.migracaoPxv,
   });
@@ -219,19 +237,24 @@ async function avaliarItem(
 
   // Variações casadas pelo vivo. Reverter: o conjunto tem de ser exatamente o do restaurar da origem
   // (cor que entrou/saiu depois receberia o preço antigo sem ser restaurada no banco).
-  const casadas = await deps.variacoesDoMlb(a.codigo_pai, ml, item.variacoes_ml ?? []);
-  const semCasar = !casadas.length || casadas.some((c) => !c.variacao_id);
-  let ids = [...new Set(casadas.map((c) => c.variacao_id as string))].sort();
-  if (orig && !soFaixas) {
-    const daOrigem = [...new Set(orig.restaurar.map((r) => r.variacao_id))].sort();
-    if (semCasar || ids.join('\u0000') !== daOrigem.join('\u0000')) {
-      return fora('Não revertível: as variações do anúncio mudaram depois do reajuste');
-    }
-    ids = orig.restaurar.map((r) => r.variacao_id);
-  } else if (semCasar) return fora(SEM_CASAMENTO);
-  const estados = await deps.estadoVariacoes(ids);
-  if (ids.some((id) => !estados.has(id))) return fora(SEM_CASAMENTO);
-  item.variacao_ids = ids;
+  // Linha-par: sem cadastro próprio, não casa variações nem grava banco.
+  let ids: string[] = [];
+  let estados = new Map<string, EstadoVariacao>();
+  if (!a.par_de) {
+    const casadas = await deps.variacoesDoMlb(a.codigo_pai, ml, item.variacoes_ml ?? []);
+    const semCasar = !casadas.length || casadas.some((c) => !c.variacao_id);
+    ids = [...new Set(casadas.map((c) => c.variacao_id as string))].sort();
+    if (orig && !soFaixas) {
+      const daOrigem = [...new Set(orig.restaurar.map((r) => r.variacao_id))].sort();
+      if (semCasar || ids.join('\u0000') !== daOrigem.join('\u0000')) {
+        return fora('Não revertível: as variações do anúncio mudaram depois do reajuste');
+      }
+      ids = orig.restaurar.map((r) => r.variacao_id);
+    } else if (semCasar) return fora(SEM_CASAMENTO);
+    estados = await deps.estadoVariacoes(ids);
+    if (ids.some((id) => !estados.has(id))) return fora(SEM_CASAMENTO);
+    item.variacao_ids = ids;
+  }
 
   let alvo: number | null;
   if (orig) {
@@ -240,7 +263,7 @@ async function avaliarItem(
     }
     alvo = orig.preco_anterior;
   } else {
-    const editado = p.precos?.[ml];
+    const editado = a.alvo_fixo ?? p.precos?.[ml];
     alvo = editado !== undefined ? (editado > 0 ? reais(centavos(editado)) : null)
       : p.ajuste && !irmao ? calcularAlvo(base, p.ajuste) : editando ? item.preco_anterior : null;
   }
@@ -252,7 +275,7 @@ async function avaliarItem(
   const vivas = item.faixas_anteriores = await deps.ml.lerFaixas(ml);
   if (vivas === null) return fora('Não foi possível ler o atacado — tente de novo');
   // Reverter não recalcula as faixas: volta às que a origem trocou, ou só não deixa o base restaurado passar por elas.
-  const config = orig && !faixasOrigem && !ed ? null : await deps.configAtacado(ids);
+  const config = (orig && !faixasOrigem && !ed) || a.par_de ? null : await deps.configAtacado(ids);
   if (ed && (config!.divergente || config!.porCor || !mesmaConfig(config!.faixas, ed.esperado))) {
     return fora(orig ? MSG_ATACADO_MUDOU : config!.porCor ? MSG_ATACADO_POR_COR : config!.divergente && !config!.lotesDivergentes ? MSG_ATACADO_ENTRE_CORES : MSG_ATACADO_ENTRE_LOTES);
   }
@@ -283,14 +306,86 @@ async function avaliarItem(
   const precos_avaliados = await avaliarPassos(passos, (preco) => deps.avaliar(ml, preco));
   const avaliacao = resumirPrecos(precos_avaliados);
   const faixaEmAlerta = precos_avaliados.some((x) => x.tipo === 'faixa' && x.avaliacao.pior !== 'verde');
-  const avisos = [avaliacao.pior === 'amarelo' ? AVISO_AMARELO : null, faixaEmAlerta ? AVISO_FAIXA : null, orig && !soFaixas ? AVISO_D10 : null, irmao ? AVISO_IRMAO : null].filter(Boolean);
+  const avisos = [avaliacao.pior === 'amarelo' ? AVISO_AMARELO : null, faixaEmAlerta ? AVISO_FAIXA : null, orig && !soFaixas && !a.par_de ? AVISO_D10 : null, irmao ? AVISO_IRMAO : null, a.par_de ? AVISO_PAR : null].filter(Boolean);
   return {
     ...item, situacao: 'elegivel', avaliacao, precos_avaliados, passos, faixas_alvo,
     // Sem passo de base o preço não muda: a marca do operador não pode ser fixada.
-    restaurar: !passos.some((x) => x.tipo === 'base') ? [] : orig
+    restaurar: !passos.some((x) => x.tipo === 'base') || a.par_de ? [] : orig
       ? orig.restaurar.map((r) => ({ variacao_id: r.variacao_id, esperado: r.novo, novo: r.esperado }))
       : ids.map((id) => ({ variacao_id: id, esperado: estados.get(id)!, novo: { preco_publicacao: alvo, preco_editado_pelo_operador: true } })),
     incluido: !(avaliacao.tem_vermelho || avaliacao.tem_sem_dado), // D7: 🔴/⚪ entram desmarcados
     aviso: avisos.length ? avisos.join(' ') : null,
   };
+}
+
+const tirarDoLote = (i: ItemPreview, motivo: string) => Object.assign(i, {
+  situacao: 'fora', motivo, incluido: false, aviso: null, avaliacao: null, precos_avaliados: null, restaurar: null, passos: null, faixas_alvo: null,
+});
+
+/** Par de catálogo (ADR-0196, emenda 2026-11-30). Ida: o normal que muda de preço leva a linha-par do catálogo relacionado,
+ *  com o mesmo alvo; uma linha fora derruba a outra. Reverter: a linha-par vem da origem e só volta com o normal. A trava de
+ *  oferta de cada lado olha os dois MLBs. Devolve os itens com cada linha-par logo depois do seu normal. */
+async function acrescentarPares(
+  itens: ItemPreview[], p: PedidoPreview, deps: DepsPreview, origem: Map<string, Origem> | null,
+  porMl: Map<string, AlvoExpandido>, selecionados: Set<string>,
+): Promise<ItemPreview[]> {
+  const pares: { normal: ItemPreview | undefined; alvo: AlvoExpandido; orig: Origem | null }[] = [];
+  const porId = new Map(itens.map((i) => [i.ml_item_id, i]));
+  const base = (ml: string, n: ItemPreview | undefined, pai: string, normal: string): AlvoExpandido => ({
+    ml_item_id: ml, codigo_pai: pai, variacao_ids: [], variacoes_ml_esperadas: null, sku: n?.sku ?? null, titulo: n?.titulo ?? null,
+    ehKit: false, familiaPublicando: porMl.get(normal)?.familiaPublicando ?? false, migracaoPxv: porMl.get(normal)?.migracaoPxv ?? false,
+    par_de: normal, ofertas_irmao: n?.ofertas ?? null,
+  });
+  if (origem) {
+    for (const [ml, o] of origem) {
+      if (!o.par_de) continue;
+      const n = porId.get(o.par_de);
+      pares.push({ normal: n, alvo: base(ml, n, o.codigo_pai, o.par_de), orig: o });
+    }
+  } else {
+    for (const n of itens) {
+      const cat = n.par_catalogo;
+      if (!cat) continue;
+      const precoOp = selecionados.has(n.ml_item_id) && (!!p.ajuste || p.precos?.[n.ml_item_id] !== undefined);
+      if (!precoOp || (n.situacao !== 'elegivel' && n.situacao !== 'sem_alteracao')) continue;
+      if (porMl.has(cat)) {
+        tirarDoLote(n, MSG_PAR_DUPLICADO);
+        const outro = porId.get(cat);
+        if (outro) tirarDoLote(outro, MSG_PAR_DUPLICADO);
+        continue;
+      }
+      pares.push({ normal: n, alvo: { ...base(cat, n, n.codigo_pai, n.ml_item_id), alvo_fixo: n.preco }, orig: null });
+    }
+  }
+  for (const i of itens) i.par_catalogo = null;
+  if (!pares.length) return itens;
+
+  const banco = await deps.ofertasBanco(pares.map((x) => x.alvo.ml_item_id));
+  const linhas = await pool(PARALELISMO, pares, (x) => avaliarItem(
+    x.alvo, p, deps, x.orig, banco.get(x.alvo.ml_item_id) ?? null, null, true,
+  ));
+  const depois = new Map<string, ItemPreview>();
+  const orfas: ItemPreview[] = [];
+  pares.forEach((x, k) => {
+    const c = linhas[k];
+    c.par_de = x.alvo.par_de;
+    const n = x.normal;
+    if (origem && (!n || n.situacao !== 'elegivel')) tirarDoLote(c, MSG_PAR_SEM_NORMAL);
+    if (!n) return void orfas.push(c);
+    n.par_catalogo = c.ml_item_id;
+    depois.set(n.ml_item_id, c);
+    if (c.situacao === 'fora') {
+      if (!origem && n.situacao !== 'fora') tirarDoLote(n, MSG_PAR_FORA(c.ml_item_id, c.motivo));
+      return;
+    }
+    // O normal foi avaliado sem as ofertas do catálogo: confere de novo com os dois lados.
+    if (n.situacao === 'elegivel') {
+      const trava = c.ofertas ? motivoTravaOferta(n.preco, c.ofertas) : MSG_INCONCLUSIVA;
+      if (trava) {
+        tirarDoLote(n, trava);
+        tirarDoLote(c, MSG_PAR_FORA(n.ml_item_id, trava));
+      }
+    }
+  });
+  return [...itens.flatMap((i) => (depois.has(i.ml_item_id) ? [i, depois.get(i.ml_item_id)!] : [i])), ...orfas];
 }
