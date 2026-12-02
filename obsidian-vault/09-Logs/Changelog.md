@@ -1,6 +1,6 @@
 ---
 tags: [logs, changelog]
-atualizado: 2026-12-01
+atualizado: 2026-12-02
 ---
 
 # Changelog
@@ -8,6 +8,12 @@ atualizado: 2026-12-01
 Linha do tempo real, não redigida. Fonte: `docs/project-history.md` (curado até 2026-06-15) +
 `docs/project-status.md` (snapshot mais recente) + histórico de commits na `main`. Ver
 [[Sprint Atual]], [[Problemas Resolvidos]].
+
+## 2026-12-02
+
+- **Aderir com kit: preço de hoje do avulso** (`main` `705e6f38`, `operacoes-massa` v65, no ar 07:56 BRT). O bloco
+  "Produto unitário" mostra o preço atual do avulso da base (com ou sem promoção) e compara o kit com N avulsos;
+  "kit não compensa" em vermelho quando kit ≥ N × unitário. Sai a simulação do mesmo desconto no avulso.
 
 ## 2026-12-01
 

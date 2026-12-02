@@ -1,6 +1,6 @@
 ---
 tags: [modulo, promocoes]
-atualizado: 2026-09-24
+atualizado: 2026-12-02
 ---
 
 # Promoções
@@ -110,7 +110,7 @@ acesso/sem promoções/erro (dados injetados); 4 defeitos visuais achados e corr
 - Verde e amarelo (selo "Abaixo do piso"), lucro maior que zero. Campanha recomendada = maior desconto; até 2 pontos é empate e ganha o lucro.
 - Dispensar vale 30 dias para a org. Adesão vinda de sugestão fica marcada em `operacoes_massa.sugestao` para medir depois.
 - Card mostra preço atual e "Vendeu 0 · esperado ~3, pela média da conta". Painel Aderir mostra preço atual e o "Você recebe por venda" no tipo real do anúncio (Clássico ou Premium), a partir da projeção do servidor.
-- Kit vinculado (ADR-0151) no Aderir (2026-11-15): abaixo do "Você recebe", bloco "Produto unitário" com o anúncio avulso da base no mesmo desconto % do kit (valor cheio vivo, promoção, lucro, margem, markup). Etapa só leitura `unitario_kit` de `operacoes-massa`; base com mais de um anúncio não mostra o bloco.
+- Kit vinculado (ADR-0151) no Aderir (2026-11-15): abaixo do "Você recebe", bloco "Produto unitário" com o anúncio avulso da base. Desde 2026-12-02 mostra o preço de HOJE do avulso (`/sale_price`: "sem promoção" ou "em promoção (de R$ X)") e compara o kit com N avulsos — verde "% mais barato" ou vermelho "kit não compensa" quando kit ≥ N × unitário; a simulação do mesmo desconto saiu. Etapa só leitura `unitario_kit` de `operacoes-massa`; base com mais de um anúncio não mostra o bloco.
 - Produto com 2+ campanhas DEAL abre a escolha com caixas de marcação; cada uma é confirmada no painel, em sequência, e vira uma operação própria. SMART e Relâmpago seguem uma por vez. Período cruzado no mesmo anúncio mostra aviso: o ML aplica o menor preço.
 - Comissão e frete mudam por faixa de preço do ML: a conta do Aderir pode diferir da de Publicados no mesmo anúncio porque os preços são outros.
 

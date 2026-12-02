@@ -3,7 +3,9 @@
 ## Aderir com kit: preço de hoje do avulso — 2026-12-01
 
 - [x] Bloco "Produto unitário" do Aderir mostra o preço de hoje do avulso da base ("sem promoção" ou "em promoção (de R$ X)", via `/sale_price`) e compara o kit com N avulsos: "% mais barato" em verde, ou "kit não compensa" em vermelho quando o kit ≥ N × unitário. Sai a simulação do mesmo desconto no avulso, que confundia. Design: `docs/superpowers/specs/2026-12-01-unitario-kit-preco-real-design.md`.
-- [ ] Deploy `operacoes-massa` e conferir na tela com o kit MLB8005808720 (avulso MLB5528456409, R$ 25 sem promoção em 01/12).
+- [x] No ar 02/12 07:56 BRT (main `705e6f38`): `operacoes-massa` v65, deployada depois do front. CI verde; revisão Grok 4.7 (1 achado — aba com bundle antigo — corrigido: pedido antigo recebe 400).
+- [ ] Conferir na tela com o kit MLB8005808720 (avulso MLB5528456409, R$ 25 sem promoção em 01/12).
+- [ ] Remover a recusa do pedido antigo em `lerUnitario` (`'preco' in i`) depois de alguns dias.
 
 ## Kit Virtual: título até 120 caracteres (emenda ADR-0154) — 2026-12-01
 
