@@ -27,11 +27,15 @@ describe('coresCandidatas', () => {
   });
 
   it('duas indefinidas com cores diferentes → []', () => {
-    expect(coresCandidatas([], [v(null, 'Esmalte Rosa'), v('Outra', 'Esmalte Azul')], 'Esmalte')).toEqual([]);
+    expect(coresCandidatas([], [v(null, 'Esmalte Rosa'), v('Outra', 'Esmalte Preto')], 'Esmalte')).toEqual([]);
   });
 
   it('sem cor extraível → []', () => {
     expect(coresCandidatas([], [v(null, 'Shampoo Hidratante')], 'Shampoo Hidratante')).toEqual([]);
+  });
+
+  it('variação sem cor extraível não anula a única candidata', () => {
+    expect(coresCandidatas([], [v(null, 'Shampoo 12 Rosa'), v(null, 'Shampoo Hidratante')], 'Shampoo')).toEqual(['Rosa 12']);
   });
 
   it('idempotente', () => {
@@ -69,5 +73,18 @@ describe('decidirCorBeleza', () => {
     ['sem candidata', { candidatas: [] }, NEUTRA],
   ])('%s', (_n, over, esperado) => {
     expect(decidirCorBeleza({ ...base, ...over })).toEqual(esperado);
+  });
+
+  it('reprocesso depois do descarte persistido: mesmo veto, sem novo descarte', () => {
+    const nome = 'Shampoo Natuplant Rosa Mosqueta';
+    const decidir = (cor: string | null, cor_origem: string | null) => decidirCorBeleza({
+      ...base,
+      candidatas: coresCandidatas(cor ? [cor] : [], [{ cor, nome }], nome),
+      variacoes: [{ cor, cor_origem }],
+    });
+    const antes = decidir('Rosa', 'descricao');
+    const depois = decidir(null, null);
+    expect(antes).toEqual({ coresVetadas: ['Rosa'], descartarCampo: true });
+    expect(depois).toEqual({ coresVetadas: ['Rosa'], descartarCampo: false });
   });
 });

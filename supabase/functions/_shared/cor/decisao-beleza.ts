@@ -17,12 +17,14 @@ export function coresCandidatas(
   if (coresEfetivas.length === 1) return [coresEfetivas[0]];
   if (coresEfetivas.length > 1) return [];
   // Sem cor efetiva: a cor descartada antes (null/'Outra') volta a ser lida do nome no reprocesso,
-  // na mesma ordem do worker (process-familia, passo 3) — é ela que vetamos.
+  // na mesma ordem do worker (process-familia, passo 3) — é ela que vetamos. 'Outra' entra de
+  // propósito (plano v4): o worker não a relê, mas o veto vale sobre a cor já descartada.
+  // Variação sem cor extraível não conta: não pode anular a única candidata (revisão Codex).
   const extraidas = new Set(
     variacoes.filter((v) => ehCorIndefinida(v.cor)).map((v) => {
       const comCodigo = extrairCorECodigo(v.nome ?? '');
       return comCodigo ? `${comCodigo.cor} ${comCodigo.codigo}` : extrairCorDeVariacao(v.nome, nomePai);
-    }),
+    }).filter((c): c is string => !!c),
   );
   const [unica] = extraidas;
   return extraidas.size === 1 && unica ? [unica] : [];
