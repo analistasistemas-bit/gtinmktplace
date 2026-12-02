@@ -69,6 +69,28 @@ describe('veto de cor em `variacao`', () => {
     expect(t).toContain('Rosa Mosqueta');
   });
 
+  describe('variacaoDiscrimina sob veto', () => {
+    const condicionador = (variacao: string) => posProcessarTitulo(
+      slots({ produto: 'Condicionador Hidratante Concentrado', medida: '1000ml', variacao }),
+      fonte(`Condicionador Hidratante Concentrado ${variacao} 1000ml`, { cores: ['Rosa'], coresVetadas: ['Rosa'] }),
+    );
+
+    it.each(['Tratamento Intensivo Diário 2', 'Tratamento Intensivo Diário'])('"%s" vira cortável: não lança, ≤60, sem Rosa', (v) => {
+      const t = condicionador(v);
+      expect(t.length).toBeLessThanOrEqual(60);
+      expect(t).not.toContain('Rosa');
+    });
+
+    it('"12" continua protegido do corte', () => {
+      const t = posProcessarTitulo(
+        slots({ produto: 'Esmalte Cremoso Hipoalergênico', modelo: 'Coleção Clássicos da Vovó', medida: '8ml', variacao: '12' }),
+        fonte('Esmalte Cremoso Hipoalergenico Colecao Classicos da Vovo 12 Rosa 8ml', { cores: ['Rosa 12'], coresVetadas: ['Rosa 12'] }),
+      );
+      expect(t).toMatch(/\b12$/);
+      expect(t.length).toBeLessThanOrEqual(60);
+    });
+  });
+
   it('cor em `modelo` não é tocada', () => {
     const t = posProcessarTitulo(slots({ produto: 'Sabonete', modelo: 'Rosa' }),
       fonte('Sabonete Rosa', { cores: ['Rosa'], coresVetadas: ['Rosa'] }));

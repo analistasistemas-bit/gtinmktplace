@@ -96,9 +96,15 @@ export function diagnosticarTitulo(slotsIa: TituloSlots, fonte: DadosFonteTitulo
   // irmãs, mesma FUNÇÃO que a cor cumpre quando existe (ADR-0099: a regra é sobre função, não
   // sobre tipo). Sem esta proteção o corte de 60 chars podia derrubá-la como qualquer slot comum.
   const semCorMasComVariacao = fonte.cores.length === 0 && !!validados.variacao.trim();
+  // Emenda ADR-0044 (2026-12-02): sob veto a cor saiu de `variacao`; o que sobrou só é protegido
+  // do corte se for o número do tom ("12"). Texto livre que a copy pôs ali volta a ser cortável —
+  // senão "Tratamento Intensivo Diário 2" virava obrigatório e o título ficava inviável.
+  const sobVeto = !!fonte.coresVetadas?.length;
   const montado = montarTituloDetalhado(validados, {
     // Na grade, aplicarRegrasGrade só deixa em `variacao` a cor única que discrimina.
-    variacaoDiscrimina: grade ? !!validados.variacao.trim() : corDiscrimina || semCorMasComVariacao,
+    variacaoDiscrimina: grade
+      ? !!validados.variacao.trim()
+      : sobVeto ? /^\d+(?:\s+\d+)*$/.test(validados.variacao.trim()) : corDiscrimina || semCorMasComVariacao,
     grade,
     // Emenda ADR-0184 (2026-10-18): só vestido/legging feminino podem perder o público, por último.
     publicoCortavel: grade && fonte.genero === 'feminino'
