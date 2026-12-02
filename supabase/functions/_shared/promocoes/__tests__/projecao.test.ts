@@ -145,3 +145,27 @@ describe('contar', () => {
     expect(contar([l('candidate', 0)]).ml_pct_max).toBeNull();
   });
 });
+
+describe('ateQuantoDescer em preco_venda (ADR-0212)', () => {
+  const tarifaFixa = async () => t(10, 0, 0); // líquido = 0,82·P
+  const e = (o: object) => ({ custo: 5, piso: 18.39, aliquotaPct: 8, min: 10, max: 30, modo: 'preco_venda' as const, ...o });
+
+  it('PRECO é preço pago: sem gross-up', async () => {
+    expect(await ateQuantoDescer(e({}), tarifaFixa)).toEqual({ valor: 18.39, motivo: null });
+  });
+  it('empate do custo acima do PRECO vence (mesmo valor do modo líquido com piso = custo)', async () => {
+    const r = await ateQuantoDescer(e({ custo: 20 }), tarifaFixa);
+    const liq = await ateQuantoDescer({ custo: 20, piso: 20, aliquotaPct: 8, min: 10, max: 30 }, tarifaFixa);
+    expect(r.valor).toBeGreaterThan(18.39);
+    expect(r).toEqual(liq);
+  });
+  it('PRECO acima do máximo da faixa → nenhum', async () => {
+    expect(await ateQuantoDescer(e({ piso: 35 }), tarifaFixa)).toEqual({ valor: null, motivo: 'nenhum' });
+  });
+  it('custo que nem o máximo cobre → nenhum', async () => {
+    expect(await ateQuantoDescer(e({ custo: 40 }), tarifaFixa)).toEqual({ valor: null, motivo: 'nenhum' });
+  });
+  it('PRECO abaixo do mínimo da faixa e custo baixo → qualquer', async () => {
+    expect(await ateQuantoDescer(e({ piso: 5, custo: 0, min: 13 }), tarifaFixa)).toEqual({ valor: null, motivo: 'qualquer' });
+  });
+});

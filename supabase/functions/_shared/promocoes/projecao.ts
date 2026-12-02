@@ -68,9 +68,16 @@ export function liquidoNoPreco(preco: number, t: Tarifa, aliquotaPct: number): n
  * cujo líquido fique abaixo do custo, mesmo com piso cadastrado mais baixo.
  */
 export async function ateQuantoDescer(
-  entrada: { piso: number; custo: number; aliquotaPct: number; min: number; max: number },
+  entrada: { piso: number; custo: number; aliquotaPct: number; min: number; max: number; modo?: PisoPlanilha },
   tarifaEm: (preco: number) => Promise<Tarifa>,
 ): Promise<{ valor: number | null; motivo: 'qualquer' | 'nenhum' | null }> {
+  if (entrada.modo === 'preco_venda') {
+    // ADR-0212: o piso é preço pago (sem gross-up); só a perna do custo desce pelo líquido.
+    const perna = await ateQuantoDescer({ ...entrada, piso: entrada.custo, modo: undefined }, tarifaEm);
+    if (perna.motivo === 'nenhum' || entrada.piso > entrada.max) return { valor: null, motivo: 'nenhum' };
+    const valor = Math.max(entrada.piso, perna.valor ?? entrada.min);
+    return valor <= entrada.min ? { valor: null, motivo: 'qualquer' } : { valor, motivo: null };
+  }
   const a = { ...entrada, piso: Math.max(entrada.piso, entrada.custo) };
   let t = await tarifaEm(a.max);
   if (liquidoNoPreco(a.max, t, a.aliquotaPct) < a.piso) return { valor: null, motivo: 'nenhum' };

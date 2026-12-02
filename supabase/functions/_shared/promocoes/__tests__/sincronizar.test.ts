@@ -96,6 +96,46 @@ describe('projetarItem', () => {
     expect(l.projecao[0].liquido).toBeCloseTo(50 - 5 - 8, 10);
   });
 
+  describe('preco_venda (ADR-0212)', () => {
+    const pv = (o: Partial<LinhaVariacao> = {}) => montarCadastro([linhaVar({ id: 'a', custo: 5, preco: 18.39, ...o })], [], 'preco_venda');
+    const proj = (cad: ReturnType<typeof montarCadastro>, it_: ItemPromocaoML, tarifa: (q: { preco: number }) => Promise<Tarifa> = async () => tarifa10) =>
+      projetarItem(it_, itemMl(), cad, aliq, tarifa as never).then((l) => l.projecao[0]);
+
+    it('preço abaixo do PRECO → amarelo; no PRECO → verde; carimba o modo', async () => {
+      const a = await proj(pv(), item({ status: 'started', preco_promo: 18.34 }));
+      expect(a).toMatchObject({ semaforo: 'amarelo', modo_piso: 'preco_venda' });
+      expect(await proj(pv(), item({ status: 'started', preco_promo: 18.39 }))).toMatchObject({ semaforo: 'verde' });
+    });
+    it('sem PRECO: líquido < custo → vermelho; senão indisponível / sem_preco_minimo', async () => {
+      const sem = pv({ preco: null });
+      expect(await proj(sem, item({ status: 'started', preco_promo: 4 }))).toMatchObject({ semaforo: 'vermelho', motivo: null });
+      expect(await proj(sem, item({ status: 'started', preco_promo: 40 }))).toMatchObject({ semaforo: 'indisponivel', motivo: 'sem_preco_minimo' });
+      expect(await proj(pv({ custo: null }), item({ status: 'started', preco_promo: 40 }))).toMatchObject({ motivo: 'sem_custo' });
+    });
+    it('até onde ir abaixo de R$ 19 com faixa até 30 → 19', async () => {
+      const r = await proj(pv(), item({ preco_min: 5, preco_max: 30, preco_sugerido: 25 }));
+      expect(r).toMatchObject({ ate_quanto: 19, ate_quanto_motivo: null });
+    });
+    it('líquido em R$ 19 abaixo do custo → nenhum (E4)', async () => {
+      // custo 15: o empate fica em ~18,3 (< 19) com tarifa 10%; em R$ 19 o frete salta e o líquido cai abaixo do custo
+      const tarifa = async (q: { preco: number }) => ({ comissao: { percentual: 10, fixa: 0 }, frete: q.preco >= 19 && q.preco < 25 ? 8 : 0 });
+      const r = await proj(pv({ custo: 15, preco: 10 }), item({ preco_min: 5, preco_max: 30, preco_sugerido: 25 }), tarifa);
+      expect(r).toMatchObject({ ate_quanto: null, ate_quanto_motivo: 'nenhum' });
+    });
+    it('kit de 3 unidades: piso 3 × PRECO comparado com o preço do pack', async () => {
+      const cad = montarCadastro([linhaVar({ id: 'u', codigo: '1', custo: 10, preco: 20, familias: { ml_item_id: 'MLBU', origem: 'nacional' } })], [], 'preco_venda');
+      const it_ = (p: number) => item({ status: 'started', preco_promo: p });
+      const ml = itemMl({ sku: '1', unidades: 3 });
+      const v = (p: number) => projetarItem(it_(p), ml, cad, aliq, async () => tarifa10).then((l) => l.projecao[0]);
+      expect(await v(59.9)).toMatchObject({ piso: 60, semaforo: 'amarelo' });
+      expect(await v(60)).toMatchObject({ semaforo: 'verde' });
+    });
+    it('modo liquido: mesma saída de hoje, com modo_piso liquido', async () => {
+      const cad = montarCadastro([linhaVar({ id: 'a', preco: 30 })], []);
+      expect(await proj(cad, item({ status: 'started', preco_promo: 45 }))).toMatchObject({ semaforo: 'verde', modo_piso: 'liquido' });
+    });
+  });
+
   it('convidado com faixa: avalia no sugerido e calcula até quanto descer', async () => {
     const cad = montarCadastro([linhaVar({ id: 'a', preco: 30 })], []);
     const l = await projetarItem(item({ preco_min: 20, preco_max: 60, preco_sugerido: 45 }), itemMl(), cad, aliq, async () => tarifa10);

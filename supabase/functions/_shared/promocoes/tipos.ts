@@ -1,12 +1,13 @@
 // tipos.ts
 import type { Comissao } from '../preco/sugerir.ts';
 import type { DimensoesPacote } from '../ml/pacote.ts';
+import type { PisoPlanilha } from '../preco/tipo-piso.ts';
 
 export type Semaforo = 'verde' | 'amarelo' | 'vermelho' | 'indisponivel';
 export type Origem = 'nacional' | 'importado' | null;
 /** Kit (ADR-0151): unidades do anúncio ≠ cadastro, GTIN/SKU apontando cadastros diferentes, ou kit sem medidas. */
 export type MotivoKit = 'kit_divergente' | 'kit_ambiguo' | 'kit_sem_dimensao';
-export type MotivoSemLiquido = 'sem_cadastro' | 'sem_custo' | 'sem_origem' | 'sem_preco' | 'sem_categoria' | 'erro_tarifa' | MotivoKit;
+export type MotivoSemLiquido = 'sem_cadastro' | 'sem_custo' | 'sem_origem' | 'sem_preco' | 'sem_categoria' | 'erro_tarifa' | 'sem_preco_minimo' | MotivoKit;
 
 export interface Tarifa { comissao: Comissao; frete: number }
 export interface Aliquotas { nacional: number; importado: number }
@@ -64,6 +65,8 @@ export interface ProjecaoCor {
   comissao_pct: number | null; comissao_fixa: number | null; frete: number | null; aliquota_pct: number | null;
   liquido: number | null; ate_quanto: number | null; ate_quanto_motivo: 'qualquer' | 'nenhum' | null;
   semaforo: Semaforo; motivo: MotivoSemLiquido | null;
+  /** Significado do `piso` na hora do cálculo (ADR-0212); ausente = 'liquido'. */
+  modo_piso?: PisoPlanilha;
 }
 export interface LinhaItem extends ItemPromocaoML {
   titulo: string | null; thumbnail: string | null; permalink: string | null; listing_type_id: string | null;

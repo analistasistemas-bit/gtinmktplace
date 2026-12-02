@@ -102,18 +102,20 @@ async function projetarCor(
     custo: r?.custo ?? null, piso: r?.piso ?? null, origem: r?.origem ?? null,
     comissao_pct: null, comissao_fixa: null, frete: null, aliquota_pct: null,
     liquido: null, ate_quanto: null, ate_quanto_motivo: null, semaforo: 'indisponivel', motivo: null,
+    modo_piso: cad.modo,
   };
+  const precoVenda = cad.modo === 'preco_venda';
   const motivo: MotivoSemLiquido | null =
     typeof achado === 'string' ? achado
     : !r ? 'sem_cadastro'
-    : r.custo == null || r.piso == null ? 'sem_custo'
+    : r.custo == null || (r.piso == null && !precoVenda) ? 'sem_custo'
     : r.origem == null ? 'sem_origem'
     : preco == null ? 'sem_preco'
     : !ml?.categoria || !ml.listing_type_id ? 'sem_categoria'
     : null;
   if (motivo) return { ...base, motivo };
 
-  const piso = r!.piso!, custo = r!.custo!;
+  const piso = r!.piso, custo = r!.custo!;
   const aliquotaPct = r!.origem === 'importado' ? aliq.importado : aliq.nacional;
   const tarifaNo = (p: number) => tarifaEm({ preco: p, categoria: ml!.categoria!, listingType: ml!.listing_type_id!, dim: r!.dim });
   let t: Tarifa;
@@ -126,21 +128,29 @@ async function projetarCor(
   }
   const liquido = liquidoNoPreco(preco!, t, aliquotaPct);
   let ate: { valor: number | null; motivo: 'qualquer' | 'nenhum' | null } = { valor: null, motivo: null };
-  if ((it.status === 'candidate' || it.convite_aberto) && it.preco_min != null && it.preco_max != null) {
+  if ((it.status === 'candidate' || it.convite_aberto) && it.preco_min != null && it.preco_max != null && piso != null) {
     try {
-      ate = await ateQuantoDescer({ piso, custo, aliquotaPct, min: it.preco_min, max: it.preco_max }, tarifaNo);
+      let a = await ateQuantoDescer({ piso, custo, aliquotaPct, min: it.preco_min, max: it.preco_max, modo: cad.modo }, tarifaNo);
       // Calcula na faixa real (subir o mínimo viraria um falso "qualquer preço") e só então para no piso de R$ 19.
-      if (ate.valor != null && ate.valor < PRECO_MIN_PROMOCAO && it.preco_max >= PRECO_MIN_PROMOCAO) ate = { valor: PRECO_MIN_PROMOCAO, motivo: null };
+      if (a.valor != null && a.valor < PRECO_MIN_PROMOCAO && it.preco_max >= PRECO_MIN_PROMOCAO) {
+        a = { valor: PRECO_MIN_PROMOCAO, motivo: null };
+        // preco_venda: o líquido em R$ 19 pode ficar abaixo do custo (a trava sobe o preço, mas a tarifa muda).
+        if (precoVenda && liquidoNoPreco(PRECO_MIN_PROMOCAO, await tarifaNo(PRECO_MIN_PROMOCAO), aliquotaPct) < custo) a = { valor: null, motivo: 'nenhum' };
+      }
+      ate = a;
     } catch (e) {
       // sem "até quanto"; o líquido no preço avaliado continua válido
       console.warn('[promocoes] até quanto indisponível', { ml_item_id: it.ml_item_id, variation_id: c.variation_id, erro: mensagem(e) });
     }
   }
-  return {
+  const calculado = {
     ...base, comissao_pct: t.comissao.percentual, comissao_fixa: t.comissao.fixa, frete: t.frete,
     aliquota_pct: aliquotaPct, liquido, ate_quanto: ate.valor, ate_quanto_motivo: ate.motivo,
-    semaforo: semaforo(liquido, piso, custo),
   };
+  if (piso == null) { // só em preco_venda: sem PRECO não há régua, mas prejuízo continua 🔴
+    return liquido < custo ? { ...calculado, semaforo: 'vermelho' } : { ...calculado, semaforo: 'indisponivel', motivo: 'sem_preco_minimo' };
+  }
+  return { ...calculado, semaforo: semaforo(liquido, piso, custo, precoVenda ? { modo: cad.modo, preco } : undefined) };
 }
 
 export async function projetarItem(
