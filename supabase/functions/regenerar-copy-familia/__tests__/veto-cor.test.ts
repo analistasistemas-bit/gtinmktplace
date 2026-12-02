@@ -69,6 +69,8 @@ import { gerarCopy } from '../../_shared/ai/copywriter';
 import { diagnosticarTitulo } from '../../_shared/ai/titulo-pos';
 import { posProcessarDescricao } from '../../_shared/ai/copywriter-prompt';
 import { resolverConexao } from '../../_shared/canais/conexao';
+import { getValidAccessTokenConexao } from '../../_shared/ml/token';
+import { lerSchemaAtributos } from '../../_shared/categoria/schema';
 
 let handler: (req: Request) => Promise<Response>;
 beforeAll(async () => {
@@ -168,6 +170,7 @@ describe('regenerar-copy-familia — veto de cor em Beleza', () => {
     f.schema = () => new Promise(() => {});
     const r = await post();
     expect(r.status).toBe(200);
+    expect(lerSchemaAtributos).toHaveBeenCalled();
     expect(fonteTitulo().coresVetadas ?? []).toEqual([]);
   }, 10_000);
 
@@ -176,6 +179,7 @@ describe('regenerar-copy-familia — veto de cor em Beleza', () => {
     f.token = async () => { throw new Error('token'); };
     const r = await post();
     expect(r.status).toBe(200);
+    expect(getValidAccessTokenConexao).toHaveBeenCalled();
     expect(fonteTitulo().coresVetadas ?? []).toEqual([]);
   });
 });

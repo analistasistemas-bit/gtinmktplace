@@ -207,6 +207,7 @@ describe('process-familia — veto de cor em Beleza', () => {
     const r = await post();
     expect(r.status).toBe(200);
     expect(familiaFinal()).toMatchObject({ status: 'pronto' });
+    expect(updatesCor()).toHaveLength(1);
     expect(vi.mocked(posProcessarDescricao).mock.calls.at(-1)![3].map((v) => v.cor)).toEqual(['Rosa']);
   });
 
@@ -275,6 +276,7 @@ describe('process-familia — veto de cor em Beleza', () => {
     f.raizes.MLB1265 = 'pendura';
     const r = await post();
     expect(r.status).toBe(200);
+    expect(lerRaizCategoria).toHaveBeenCalledWith('MLB1265');
     expect(vetadas()).toEqual([]);
     expect(familiaFinal()).toMatchObject({ status: 'pronto' });
     expect(updatesCor()).toEqual([]);
