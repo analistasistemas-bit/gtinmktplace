@@ -46,6 +46,43 @@ bem acima da tabela dela, e o operador não sabe até onde descer. Além disso, 
 7. **Rótulos**: no modo `preco_venda`, "mín. líquido" / "líquido mínimo" viram "preço mín. venda" nas
    telas de promoção e de estoque.
 
+## Regras de implementação (emendas da revisão Codex gpt-6.2-sol, 2026-12-02)
+
+E1. **Proteção da coluna.** `piso_planilha` tem `CHECK (piso_planilha in ('liquido','preco_venda'))`,
+    `NOT NULL DEFAULT 'liquido'`. Um trigger `BEFORE INSERT OR UPDATE` em `configuracoes` recusa valor
+    diferente do atual (ou do default, no INSERT) quando quem grava não é administrador da plataforma,
+    no padrão de `20261109122959_configuracoes_ai_model_galeria.sql`. A coluna entra no `GRANT SELECT`:
+    não é segredo, o front precisa dela para trocar os rótulos. "Oculta" quer dizer que não há controle na
+    tela da organização.
+E2. **Leitura do modo.** Cada edge lê o modo uma vez por execução, pelo `org_id` do contexto autenticado
+    ou do job assinado: `sincronizar-promocoes` (worker), `operacoes-massa` (validar, simular, executar e
+    reajuste), `resumo-diario` e `agentes` (resumo compartilhado). Em `validar`, a leitura vem antes do
+    atalho de preço idêntico. Linha ausente = `liquido`. Erro de leitura = falha da execução, nunca
+    `liquido` em silêncio.
+E3. **Sem `PRECO` no modo `preco_venda`.** Com custo e tarifa, o 🔴 pelo líquido é calculado. Sem 🔴, a cor
+    é `sem_custo` (o mesmo motivo de hoje, "cadastro a corrigir"), sem 🟢/🟡. O fallback `piso ?? custo`
+    fica só no modo `liquido`.
+E4. **"Até onde ir" conferido no preço final.** Depois de `max(PRECO, empate)` e da trava de R$ 19, o
+    líquido é conferido de novo na tarifa do preço final. Se ficar abaixo do custo, o ponto fixo continua a
+    partir dali. Com `preco_max < 19`, vale a regra de hoje. O motivo `qualquer` só aparece quando todo
+    preço da faixa, já com a trava, atende às duas condições. O tooltip de "nenhum preço" ganha um motivo
+    próprio ("abaixo do preço mínimo de venda" × "não cobre o custo"), e não reaproveita `custo > piso`.
+E5. **Troca de modo.** A projeção gravada, a simulação exata do modal e o detalhe guardam o modo, e só são
+    reaproveitados com o mesmo modo, inclusive em respostas que ainda estavam em processamento. Trocar o
+    parâmetro invalida a rodada de sincronização em curso e enfileira a ressincronização das promoções da
+    org; os totais gravados (cartões, sugestões, alertas de prazo) se recalculam por ela. A prévia do
+    reajuste guarda o modo; executar com modo diferente exige nova prévia. O cache do `meu_dia` usa o modo
+    na chave.
+E6. **Reajuste e atacado.** A comparação vale para cada faixa de atacado **escrita pela operação**, em preço
+    unitário. Faixas vigentes que a operação não toca não são avaliadas. Como hoje, 🟡 continua elegível,
+    com aviso; só 🔴 bloqueia.
+E7. **Kit no resumo gerencial.** O piso de venda de um item vendido é resolvido pelo mesmo vínculo usado
+    nas promoções (`resolverPack`, com N e a exceção do kit próprio), a partir do anúncio/variação da
+    venda. Resolução ambígua ou sem vínculo: o item não entra como 🟡 (só o 🔴 pelo líquido vale). Na
+    dúvida, prefere-se não alertar a alertar errado.
+E8. **Paridade.** O teste de paridade passa a cobrir as três cópias, inclusive a do resumo do Telegram,
+    com resultados esperados nos dois modos.
+
 ## Fora do escopo (fica no líquido mesmo com o parâmetro ligado)
 
 - Tela de revisão, preço sugerido na publicação (`process-familia`, gross-up) e semáforo da publicação.
