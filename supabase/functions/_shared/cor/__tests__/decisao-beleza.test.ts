@@ -128,6 +128,10 @@ describe('removerSecaoCores', () => {
     ['"cores disponíveis" no meio de uma frase', 'Consulte as cores disponíveis na embalagem.\n- Rosa\nModo de uso: enxágue.'],
     ['sem item', `🎨 CORES DISPONÍVEIS\n\n${AVISO}\n\n${RESTO}`],
     ['sem seção', `${PROSA}\n\n${RESTO}`],
+    // Checagem final do Codex.
+    ['pergunta "▪ Cores disponíveis?" não é cabeçalho', '❓ PERGUNTAS SOBRE ESTE PRODUTO\n\n▪ Qual o volume? 200 ml.\n▪ Tem fragrância? Sem perfume.\n▪ Cores disponíveis?\nRosa.\n\n📦 O QUE VOCÊ RECEBE\n• 1 unidade'],
+    ['aviso com pontuação diferente não é o aviso', '🎨 CORES DISPONÍVEIS:\n- Rosa\nA tonalidade pode variar conforme a tela do dispositivo?'],
+    ['segunda cor "✅ Azul" depois de branco', '🎨 CORES DISPONÍVEIS:\n- Rosa\n\n✅ Azul'],
   ])('%s → nada muda', (_n, d) => {
     expect(removerSecaoCores(d, 'Rosa')).toBe(d);
   });

@@ -70,21 +70,27 @@ const semAcento = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLo
  * tocada: "óleo de Rosa Mosqueta", "na cor Rosa", "(Rosa)" de ingrediente ficam.
  *
  * Regra conservadora (revisões Codex e Grok): o cabeçalho é a linha que, sem emoji e pontuação, é
- * só "cores disponiveis"; a seção vai até o próximo cabeçalho de seção depois de um branco (mesma
- * fronteira de formatarDescricao: ehCabecalho) ou o fim. Brancos são da seção. Só sai se TODA
+ * só "cores disponiveis" e começa com 🎨; a seção vai até o próximo cabeçalho de seção em
+ * maiúsculas depois de um branco (ehCabecalho, como em formatarDescricao) ou o fim. Brancos são da seção. Só sai se TODA
  * linha com texto for a cor (qualquer marcador) ou o aviso exato; qualquer outra linha (outra cor,
  * prosa) deixa a descrição intacta.
  */
 export function removerSecaoCores(descricao: string, cor: string): string {
   const linhas = descricao.split('\n');
-  const ini = linhas.findIndex((l) => semAcento(l) === 'cores disponiveis');
+  // Cabeçalho = linha que começa com 🎨 ("▪ Cores disponíveis?" é pergunta, não cabeçalho).
+  const ini = linhas.findIndex((l) => l.trim().startsWith('🎨') && semAcento(l) === 'cores disponiveis');
   if (ini === -1) return descricao;
+  // Fronteira: cabeçalho de seção do template (todo em maiúsculas) depois de um branco. "✅ Azul"
+  // não é fronteira: fica dentro da seção e a mantém inteira.
+  const fronteira = (i: number) => ehCabecalho(linhas[i]) && !linhas[i - 1].trim()
+    && linhas[i] === linhas[i].toUpperCase();
   let fim = ini + 1;
-  while (fim < linhas.length && !(ehCabecalho(linhas[fim]) && !linhas[fim - 1].trim())) fim++;
+  while (fim < linhas.length && !fronteira(fim)) fim++;
   const alvo = semAcento(cor);
-  const aviso = semAcento(DISCLAIMER_TONALIDADE);
-  const texto = linhas.slice(ini + 1, fim).filter((l) => l.trim()).map(semAcento);
-  if (!texto.includes(alvo) || !texto.every((l) => l === alvo || l === aviso)) return descricao;
+  // Aviso: só o texto exato que garantirDisclaimerTonalidade injeta.
+  const texto = linhas.slice(ini + 1, fim).map((l) => l.trim()).filter(Boolean)
+    .filter((l) => l !== DISCLAIMER_TONALIDADE).map(semAcento);
+  if (!texto.includes(alvo) || !texto.every((l) => l === alvo)) return descricao;
   const antes = linhas.slice(0, ini);
   while (antes.length && !antes[antes.length - 1].trim()) antes.pop();
   const depois = linhas.slice(fim);
