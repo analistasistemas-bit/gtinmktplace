@@ -1,39 +1,58 @@
-# Plano — Cor de texto em categoria sem cor (emenda ADR-0044, fase 1)
+# Plano — Cor de texto em categoria de Beleza sem atributo de cor (emenda ADR-0044, fase 1)
 
 > Planejador: Fable 5.2 (autorizado pelo Diego em 2026-12-02). Grilling com o Diego em 2026-12-02.
 > Status: **aguardando aprovação do Diego**. Nada implementado.
 
-## Decisões do Diego (fechadas)
+## 0. Decisões fechadas e achados
 
-1. Fase 1 = só correção genérica da cor; regra por ramo (cosmético: emoji 🧵, box sem linha, "Cachos Cachos") é a fase 2, com ADR própria.
-2. Categoria do ML sem atributo de cor: título nunca recebe cor cravada (qualquer origem). Campo cor da variação: `descricao` descartada como `vision`; `manual` mantida.
-3. `HAIR_TONE` (Coloração) fica como hoje (ver achado C).
-4. Trava em `process-familia` **e** `regenerar-copy-familia`. Sem backfill; publicados o Diego corrige pelo fluxo Atualizar.
-5. Fora de escopo: repetição parcial de cor em categoria COM cor (caminho Avil), emoji, box.
-6. Não-regressão obrigatória para **Avil, Zaven e Daludi Shop**.
+**Decisões do Diego (1 a 6):**
+1. Fase 1 é só a correção genérica; regra por ramo fica para a fase 2 com ADR própria.
+2. Em categoria sem atributo de cor, o título nunca recebe cor cravada, de qualquer origem. Campo de origem `descricao` é descartado como o de `vision`; o de `manual` é mantido.
+3. `HAIR_TONE` isenta a categoria das regras novas (Coloração fica como hoje).
+4. A trava vale em `process-familia` e em `regenerar-copy-familia`. Sem backfill.
+5. Fora de escopo: repetição parcial de cor em categoria com cor, emoji da descrição, box sem linha, "Cachos Cachos".
+6. (a) As regras novas só valem quando a raiz da categoria (`path_from_root[0].id`) é `MLB1246` "Beleza e Cuidado Pessoal". Fora dela, tudo como hoje, inclusive o descarte de `vision` da emenda de 27/10. (b) Nunca alteram o campo cor de família com 2+ variações. Motivo: o censo T0 achou Avil em categoria sem cor (lápis MLB430146; chaton MLB47592 com 5 cores por família), ambas sob MLB1368.
 
-## 0. Achados que mudam o desenho
-
-**A. Descartar o campo e passar `cores: []` não basta.** `_shared/ai/titulo-guards.ts:451` (ADR-0198) só zera `variacao` quando a cor **não** está no nome. Em "Shampoo Natuplant Rosa Mosqueta 300ml", "Rosa" está no nome, então o slot sobrevive e `variacao` nunca é removido por redundância (`NUNCA_REDUNDANTE`, L575). No CREATE a copy é escrita vendo a cor (`process-familia/index.ts:261-276`), porque a categoria só sai no passo 5c. O `removerCorDosSlots` existente não ajuda: `semRespaldo` (`_shared/cor/sem-atributo.ts:46-55`) poupa cor que está na fonte. Falta um passo que tire de `variacao` o que for só cor.
-
-**B. `titulo_slots` não é persistido** (só `titulo_ml` e `titulo_descartes`). Não dá para retestar sem chamar a IA de novo. A prova vira censo determinístico (seção 5).
-
-**C. Decisão 3 literal muda a Coloração.** Hoje, em MLB264861 (sem `COLOR`), a cor de Vision já é descartada. Pôr `HAIR_TONE` dentro de `categoriaAceitaCor` faria a cor da caixa da tintura voltar a ser cravada. O plano preserva a intenção ("Coloração exatamente como hoje"): `categoriaAceitaCor` fica intocada e `HAIR_TONE` só isenta as regras novas (descricao, manual, veto de título).
+**Achados:**
+- **Descartar o campo e passar `cores: []` não basta.** `_shared/ai/titulo-guards.ts:451` só zera `variacao` quando a cor não está no nome ("Rosa" em "Rosa Mosqueta" sobrevive); `variacao` nunca sai por redundância (L575). No CREATE a copy é escrita vendo a cor (`process-familia/index.ts:261-276`). `removerCorDosSlots` poupa cor com respaldo na fonte (`_shared/cor/sem-atributo.ts:46-55`). Precisa de passo novo que zere `variacao` quando ela é só cor.
+- **`titulo_slots` não é persistido** (só `titulo_ml` e `titulo_descartes`, migration `20260812182613`). O retroteste é um censo (seção 5).
+- **`HAIR_TONE` dentro de `categoriaAceitaCor` faria a cor de Vision voltar à Coloração.** `categoriaAceitaCor` fica intocada; `HAIR_TONE` só isenta as regras novas.
+- **A raiz da categoria não está persistida** (`familias` tem `categoria_ml_id`, `categoria_nome`). `buscarCaminhosCategorias` (`_shared/ml/domain-discovery.ts:162-200`) cacheia `catpath:{id}` mas devolve só nomes. `galeria-gerar/index.ts:49-58` e `gerar-foto-kit/index.ts:84-91` leem ids sem cache, locais à função.
 
 ## 1. Desenho
 
-Toda a mudança fica em `_shared/cor/sem-atributo.ts` e nos dois call sites. **`_shared/ai/**` não é tocado** (guards, pós, montagem, grade); isso sustenta a prova da Avil e da Zaven.
+Mudança em: `_shared/cor/sem-atributo.ts`, arquivo novo `_shared/categoria/raiz.ts` e os dois call sites. **Nenhum arquivo de `_shared/ai/` é tocado.**
+
+### 1.1 `supabase/functions/_shared/categoria/raiz.ts` (novo)
 
 ```ts
-/** Regra de cor da categoria. Schema vazio ou com COLOR/MAIN_COLOR → nada muda. */
-export function regraCorCategoria(schema: AtributoSchema[]): { descarta: string[]; vetaTitulo: boolean } {
+/** Id da categoria-raiz (`path_from_root[0].id`, GET público). Falha → null. Cacheado no Redis. */
+export async function lerRaizCategoria(
+  categoriaId: string,
+  deps: { fetchFn?: typeof fetch; cacheGet?: typeof redisGet; cacheSet?: typeof redisSet } = {},
+): Promise<string | null>
+```
+
+Molde de `buscarCaminhosCategorias`: guard `ehCategoriaMlValida`, chave `catraiz:{id}`, `AbortSignal.timeout(3_000)`, nunca lança, deps injetáveis. Arquivo novo para não alargar o redeploy. Comparar por nome ("Beleza e Cuidado Pessoal") foi descartado: renome no ML desligaria a trava em silêncio.
+
+### 1.2 `supabase/functions/_shared/cor/sem-atributo.ts`
+
+```ts
+export const RAIZ_BELEZA = 'MLB1246';
+
+/** Regra de cor da categoria. Fora de Beleza, com COLOR/MAIN_COLOR, ou sem leitura → como hoje. */
+export function regraCorCategoria(
+  schema: AtributoSchema[],
+  raizId: string | null,
+  nVariacoes: number,
+): { descarta: string[]; vetaTitulo: boolean } {
   if (categoriaAceitaCor(schema)) return { descarta: [], vetaTitulo: false };
-  // HAIR_TONE ("Tom"): cor do nome/manual é o tom do produto; só a da foto segue descartada.
-  if (schema.some((a) => a.id === 'HAIR_TONE')) return { descarta: ['vision'], vetaTitulo: false };
-  return { descarta: ['vision', 'descricao'], vetaTitulo: true };
+  const hoje = { descarta: ['vision'], vetaTitulo: false }; // emenda 27/10, intacta
+  if (raizId !== RAIZ_BELEZA || schema.some((a) => a.id === 'HAIR_TONE')) return hoje;
+  return { descarta: nVariacoes === 1 ? ['vision', 'descricao'] : ['vision'], vetaTitulo: true };
 }
 
-/** Categoria sem cor: tira cor sem respaldo dos slots e zera `variacao` quando ela é só cor. */
+/** Tira a cor sem respaldo de todos os slots e zera `variacao` quando ela é só cor. */
 export function removerCorDoTitulo<T extends { variacao?: string }>(slots: T, cores: string[], fonteNome: string): T {
   const s = removerCorDosSlots(slots, cores, fonteNome);
   const corPalavras = new Set(cores.flatMap((c) => palavras(semAcento(c))));
@@ -42,92 +61,113 @@ export function removerCorDoTitulo<T extends { variacao?: string }>(slots: T, co
 }
 ```
 
-`removerCorDoSlot` não muda (único import de `criar-kit-variacao/processar.ts:17`, uso L295).
+`nVariacoes` = total de variações da família (mesmo número de `corSemAtributo`, `process-familia/index.ts:218`). Funções existentes não mudam; `removerCorDoSlot` (`criar-kit-variacao/processar.ts:17`) igual.
 
-| Schema | Campo vision | Campo descricao | Campo manual | Título |
+### 1.3 Comportamento
+
+| Categoria | Campo vision | Campo descricao | Campo manual | Título |
 |---|---|---|---|---|
-| vazio (não lido) | mantém | mantém | mantém | como hoje |
-| COLOR/MAIN_COLOR (Avil, Zaven) | mantém | mantém | mantém | como hoje |
-| HAIR_TONE sem COLOR (Coloração) | descarta (hoje) | mantém | mantém | como hoje |
-| sem cor (shampoo, máscara, sérum) | descarta (hoje) | **descarta** | mantém | **sem cor cravada** |
+| Schema não lido | mantém | mantém | mantém | como hoje |
+| Com COLOR/MAIN_COLOR (qualquer raiz) | mantém | mantém | mantém | como hoje |
+| Sem cor, raiz ≠ MLB1246 ou não lida | descarta (hoje) | mantém | mantém | como hoje |
+| Sem cor, com HAIR_TONE | descarta (hoje) | mantém | mantém | como hoje |
+| Sem cor, MLB1246, 1 variação | descarta (hoje) | **descarta** | mantém | **sem cor cravada** |
+| Sem cor, MLB1246, 2+ variações | descarta (hoje) | mantém | mantém | **sem cor cravada** se sobrar uma cor só |
+
+Com 2+ cores reais o guard já não crava (`titulo-guards.ts:432, 443-450`).
 
 ## 2. Mapa de mudanças
 
-**`supabase/functions/_shared/cor/sem-atributo.ts`** — acrescentar as duas funções. Nada existente muda.
+**`_shared/categoria/raiz.ts`** (novo): `lerRaizCategoria`.
 
-**`supabase/functions/process-familia/index.ts`**
-- L203-214: `descartaCorDaFoto` passa a devolver `regraCorCategoria(schema)`. Sem token/categoria/erro → schema `[]` → regra neutra. `categoriaChecada` (L206, 212) igual.
-- L203: predicado `corDaFoto` vira `descartavel = (v) => regra.descarta.includes(v.cor_origem)`.
-- L215: gate `resolvidasBrutas.some(corDaFoto)` vira "tem alguma cor real". Efeito na Avil: uma leitura a mais de schema (Redis, TTL 30d, `_shared/categoria/schema.ts:69-83`) com resultado neutro — único efeito observável em categoria com COLOR.
-- L216-220: forma inalterada; `corSemAtributo` decide null ou 'Outra'.
-- L600-603 (CREATE): mesmo `descartavel` com a regra de `categoriaMlId`; gate vira "tem cor real" (o veto precisa da regra mesmo só com cor manual).
-- L614-618: guardar `coresReaisBrutas` (antes do descarte, qualquer origem). Se `regra.vetaTitulo` → `slotsTitulo = removerCorDoTitulo(copy.titulo_slots, coresReaisBrutas, nomes)`; senão o ramo atual byte a byte.
-- L619-622: descrição sem mudança de código.
+**`_shared/cor/sem-atributo.ts`**: `RAIZ_BELEZA`, `regraCorCategoria`, `removerCorDoTitulo`.
+
+**`process-familia/index.ts`**
+- L203-214: `descartaCorDaFoto` devolve a regra; lê schema como hoje; só com `!categoriaAceitaCor(schema)` chama `lerRaizCategoria` (categoria com COLOR não lê raiz). `categoriaChecada` (L206, 212) igual.
+- L203: predicado vira `descartavel = (v) => regra.descarta.includes(v.cor_origem)`.
+- L215: gate `some(corDaFoto)` vira "tem alguma cor real". Efeito fora de Beleza: uma leitura de schema a mais (Redis, TTL 30d) e, sem cor, uma de raiz; resultado = regra de hoje.
+- L216-220: forma inalterada.
+- L600-603 (CREATE): mesmo predicado com a regra de `categoriaMlId`; gate "tem cor real".
+- L614-618: guardar `coresReaisBrutas` (antes do descarte, qualquer origem). Com `regra.vetaTitulo` → `removerCorDoTitulo(copy.titulo_slots, coresReaisBrutas, nomes)`; sem veto, ramo atual byte a byte.
+- L619-622: descrição sem mudança.
 - L635: `cores: regra.vetaTitulo && coresUnicas.length === 1 ? [] : coresUnicas`.
-- Reprocesso com categoria já checada no passo 3: reusar a regra lida lá (o veto vale por causa da cor manual).
+- Reprocesso: passo 6 reusa a regra do passo 3.
 
-**`supabase/functions/regenerar-copy-familia/index.ts`**
+**`regenerar-copy-familia/index.ts`**
 - L46: select ganha `categoria_ml_id, tipo_aviamento, operacao`; variações `id, cor_origem`.
 - Antes de L57: obter a regra (seção 3).
-- L57-65: variação com origem em `regra.descarta` → `cor = corSemAtributo(n, tipo_aviamento, operacao)` (n = total de variações, igual `process-familia:218`); persistir em `variacoes` (null zera `cor_origem`, como `process-familia:607`); erro de escrita → 500.
+- L57-65: origem em `regra.descarta` → `corSemAtributo(n, tipo_aviamento, operacao)`, persistido em `variacoes` (null zera `cor_origem`, como `process-familia:607`); erro → 500.
 - L78-91: mesmo `removerCorDoTitulo` e `cores: []`.
 
-**Multivariação:** com 2+ cores o guard nunca crava e zera `variacao` (`titulo-guards.ts:432, 443-450`; grade `titulo-grade.ts:264`). O veto só troca o ramo quando sobra exatamente uma cor real.
+**Não mudam:** grade (Zaven, `titulo-grade.ts:264-266`; roupa fora de MLB1246; censo: zero linhas Zaven); UPDATE (`process-familia` retorna cedo L241-254); kits (`process-familia` recusa kit L85-90; `gerar-texto-kit/index.ts:162` e `_shared/split/titulo-particao.ts:82` fora; variação de kit `cor_origem: null`).
 
-**UPDATE:** `process-familia` retorna cedo (L241-254); título herdado não é regenerado. Só o campo muda, mesmo caminho da cor de Vision. Em categoria com COLOR nada muda.
+## 3. Schema e raiz na regeneração
 
-**Kits:** `process-familia` recusa kit (L85-90); `criar-kit-variacao` só importa `removerCorDoSlot` (recompila); variação de kit tem `cor_origem: null` (`criar-kit-variacao/processar.ts:381`, `criar-kit-vinculado/processar.ts:257`); `gerar-texto-kit/index.ts:162` e `_shared/split/titulo-particao.ts:82` ficam fora.
-
-**Grade (Zaven, ADR-0184):** nenhum arquivo do caminho da grade muda. Em categoria de roupa com `COLOR` a regra é neutra e o título sai byte-idêntico. Grade em categoria sem cor: `titulo-grade.ts:266` zera `variacao` com `cores: []`, sem risco novo de `TituloInviavelError`. Detecção de grade (`copywriter-prompt.ts:414-426`) não depende de cor.
-
-## 3. Schema na regeneração
-
-Padrão de `atributos-familia/index.ts:29, 73-76`: `resolverConexao(adminClient(), orgId, 'mercado_livre')` → `getValidAccessTokenConexao` → `lerSchemaAtributos(token, categoria_ml_id)` (cache Redis). Tudo em try/catch → `[]` → regra neutra. Nunca erro ao operador por isso.
+Padrão de `atributos-familia/index.ts:29, 73-76`: `resolverConexao(adminClient(), orgId, 'mercado_livre')` → `getValidAccessTokenConexao` → `lerSchemaAtributos` (Redis) → só se sem cor, `lerRaizCategoria` (público). Falha em 1-3 → schema `[]` → neutra; falha em 4 → raiz null → como hoje. Nunca erro ao operador.
 
 ## 4. Tarefas TDD
 
-Testes em `supabase/functions/_shared/cor/__tests__/sem-atributo.test.ts` (helper `attr` L6-9).
+- **T0 — Censo inicial:** rodado (seção 5).
+- **T1 — `lerRaizCategoria`** (`_shared/categoria/__tests__/raiz.test.ts`): `path_from_root[0].id='MLB1246'` → retorna e grava cache; cache presente → sem fetch; 404/JSON inválido/vazio/fetch lança → null; id fora de `MLB\d+` → null sem fetch.
+- **T2 — `regraCorCategoria`** (`it.each`, helper `attr`):
 
-- **T0 — Gate de dados (antes de codar):** censo da seção 5. Avil/Zaven/Daludi Shop com linhas → parar e levar ao Diego.
-- **T1 — `regraCorCategoria`** (`it.each`): `[]` neutra; `[BRAND, COLOR]` e `[MAIN_COLOR]` neutra; `[BRAND, HAIR_TONE]` → `{descarta:['vision'], vetaTitulo:false}`; `[BRAND, TOTAL_CONTENT_VOLUME]` → `{descarta:['vision','descricao'], vetaTitulo:true}`; `'manual'` nunca em `descarta`.
-- **T2 — `removerCorDoTitulo`:** Rosa Mosqueta (`variacao:'Rosa'` → `''`, `modelo` intacto); Café Marrom (`variacao:'Café Marrom'` → `''`); `'Marrom'` com cor `'Café Marrom'` → `''`; `variacao:'Rosa Mosqueta'` com cor `'Rosa'` fica; `'300ml'` fica; cores `[]` → mesmo objeto (`toBe`).
-- **T3 — Ponta a ponta** (`_shared/ai/__tests__/titulo-categoria-sem-cor.test.ts`, helpers de `titulo-identidade.test.ts:6-9`): shampoo descricao sem " Rosa" final; controle Avil (sem trava, termina em "Rosa"); condicionador manual sem "Marrom" e "Café" uma vez; Coloração "Preto Azulado" mantida; aviamento "ALFINETE N.0 PRATA" mantém "Prata"; multivariação 2 cores manuais igual a hoje; grade `cores:['Preto']` regra neutra mantém "Preto"; grade `cores:[]` com `variacao:'Preto'` sai sem "Preto" e sem erro.
-- **T4/T5 — Fiação** em `process-familia` e `regenerar-copy-familia`: `pnpm preflight` + leitura do diff; ramo `!regra.vetaTitulo` textualmente o código atual.
-- **T5b — Censo com o código final** salvo ao lado deste plano.
-- **T5c — Revisão manual do Diego** da lista inteira, aprovação por escrito. Sem aprovação, sem merge nem deploy.
-- **T6 — Fumaça real:** regenerar as 3 famílias Hairfly do relato; regenerar uma mono-cor da Avil e uma grade da Zaven com cor única e conferir que a cor continua.
+| Caso | schema | raiz | nVar | Esperado |
+|---|---|---|---|---|
+| Schema não lido | `[]` | qualquer | 1 | `[]`, false |
+| Aviamento Avil | `[BRAND, COLOR]` | MLB1368 | 1 | `[]`, false |
+| Beleza com COLOR | `[COLOR]` | MLB1246 | 1 | `[]`, false |
+| Lápis Avil MLB430146 | `[BRAND]` | MLB1368 | 1 | `['vision']`, false |
+| Chaton Avil MLB47592 | `[BRAND]` | MLB1368 | 5 | `['vision']`, false |
+| Raiz não lida | `[BRAND]` | null | 1 | `['vision']`, false |
+| Coloração MLB264861 | `[BRAND, HAIR_TONE]` | MLB1246 | 1 | `['vision']`, false |
+| Shampoo MLB1265 | `[BRAND]` | MLB1246 | 1 | `['vision','descricao']`, true |
+| Sabonete Daludi MLB198494 | `[BRAND]` | MLB1246 | 1 | `['vision','descricao']`, true |
+| Beleza multivariação | `[BRAND]` | MLB1246 | 2 | `['vision']`, true |
 
-## 5. Não-regressão (todas as orgs)
+`'manual'` nunca em `descarta`.
+- **T3 — `removerCorDoTitulo`:** Rosa Mosqueta (`variacao:'Rosa'` → `''`, `modelo` intacto); Café Marrom (→ `''`); `'Marrom'` com `'Café Marrom'` → `''`; `'Rosa Mosqueta'` com `'Rosa'` fica; `'300ml'` fica; cores `[]` → mesmo objeto.
+- **T4 — Título ponta a ponta** (`_shared/ai/__tests__/titulo-categoria-sem-cor.test.ts`): shampoo sem " Rosa" final; controle sem trava termina em "Rosa"; condicionador sem "Marrom", "Café" uma vez; sabonete Daludi contém "Óleo de Banho" sem " Óleo" final; lápis Avil mantém "Preto"; chaton 5 cores igual a hoje; Coloração mantém "Preto Azulado"; grade `cores:['Preto']` mantém "Preto".
+- **T5/T6 — Fiação** `process-familia` e `regenerar-copy-familia`: `pnpm preflight` + diff; ramo sem veto textualmente o atual.
+- **T7 — Censo final + revisão do Diego.** Bloqueia merge e deploy.
+- **T8 — Fumaça pós-deploy:** regenerar as 3 Hairfly do relato; regenerar mono-cor Avil com COLOR, o lápis MLB430146 e uma grade Zaven — os três mantêm a cor.
 
-**Estrutural:** `git diff --stat main -- supabase/functions/_shared/ai/` vazio; linhas novas só atrás de `regra.vetaTitulo`/`regra.descarta`; suíte de título existente (inclui `titulo-grade.test.ts`) passa sem alteração.
+## 5. Retroteste — censo em todas as organizações
 
-**Censo (só SELECT, sem IA):** toda variação com cor real de todas as orgs (org, família, categoria, título, cor, origem, n variações) → para cada categoria, JSON cru de `https://api.mercadolibre.com/categories/{id}/attributes` (oráculo independente, **não** usar `regraCorCategoria`) → prever campo e título. Saída por org, com totais.
+**Estrutural:** `git diff --stat main -- supabase/functions/_shared/ai/` vazio; linhas novas só atrás de `regra.*`; suíte de título (inclui `titulo-grade.test.ts`) passa sem alteração.
 
-**Bloqueio:** qualquer linha em categoria com `COLOR`/`MAIN_COLOR`/`HAIR_TONE`, ou mudança de campo em origem `manual`, bloqueia. Destacar grade, kit e pares de irmãs que ficariam com título igual (duplicado no ML).
+**Censo (só SELECT, sem IA):** toda variação com cor real, todas as orgs (org, família, `codigo_pai`, `nome_pai`, `operacao`, `ml_item_id`, categoria, `titulo_ml`, `tipo_aviamento`, `grade_tamanho`, cor, `cor_origem`, total de variações). Oráculo = JSON cru de `GET /categories/{id}/attributes` e `GET /categories/{id}` (`path_from_root[0].id`), **sem** usar `regraCorCategoria`. Prever campo (descricao, MLB1246, sem COLOR/MAIN_COLOR/HAIR_TONE, 1 variação → null ou 'Outra') e título (sobra 1 cor; marcar quando `titulo_ml` contém a cor). Saída por org com totais.
 
-**Limite:** produção lê schema do Redis (TTL 30d); o censo lê ao vivo.
+**Bloqueio (qualquer um):** linha com raiz ≠ MLB1246; linha em categoria com COLOR/MAIN_COLOR/HAIR_TONE; campo mudando em família com 2+ variações; campo mudando em origem `manual`.
+
+**T0 (2026-12-02):** Zaven 0 linhas. Avil: MLB430146 e MLB47592 sob MLB1368 → com a decisão 6 ficam neutras; censo final tem de dar 0 linhas Avil. Afetadas esperadas (todas MLB1246): Hairfly (MLB1265, MLB32130, MLB388017, MLB264874), Daludi Shop (MLB198494), DSA (MLB264874, MLB264880, MLB1262, MLB199648). Coloração MLB264861: 13 famílias intactas (HAIR_TONE).
+
+**Revisão manual:** o Diego lê a lista final por org e aprova por escrito. Olhar irmãs que ficariam com título igual, e kit/grade na lista.
+
+**Limite:** produção lê schema/raiz do Redis; censo lê ao vivo.
 
 ## 6. Docs e deploy
 
-- `docs/decisions/0044-cor-no-titulo-mono-cor.md`: "Emenda (2026-12-02)" — revoga "cor `descricao` e manual não mudam" da emenda de 27/10; registra a tabela, `HAIR_TONE`, regeneração, sem backfill.
-- `docs/reference/edge-functions.md` (process-familia ~L455, regenerar-copy-familia ~L843); `docs/TASKS.md` com censo e versões do deploy; skill `docs-update-checklist`.
+- `docs/decisions/0044-cor-no-titulo-mono-cor.md`: "Emenda (2026-12-02)" com a tabela 1.3, recorte MLB1246, regra de 1 variação, HAIR_TONE, regeneração, sem backfill; "cor do nome/descrição e manual não mudam" (27/10) deixa de valer só dentro de Beleza.
+- `docs/reference/edge-functions.md` (process-familia ~L455, regenerar-copy-familia ~L843); `docs/TASKS.md` com censo final e versões; skill `docs-update-checklist`.
 - Deploy: `process-familia`, `regenerar-copy-familia`, `criar-kit-variacao` (recompila). Conferir versão ativa. Sem migration, sem front.
 
 ## 7. Riscos e rollback
 
-- **Duplicado no ML:** irmãs que só diferem na cor, em categoria sem cor, ficam com título igual. Censo mede.
-- **Regeneração grava 'Outra'/null em família publicada:** efeito no próximo `update-familia-ml` só lido no filtro de descrição (`update-familia-ml/processar.ts:635`). Saída se o revisor achar problema: não persistir quando há `ml_item_id`.
-- **Categoria trocada à mão:** trava só no próximo reprocesso/regeneração.
-- **Regenerar kit:** `regenerar-copy-familia` não recusa kit (já era assim).
-- **Rollback:** `git revert` + redeploy das 3. Cores gravadas como 'Outra'/null não voltam sozinhas (produto simples reextrai no reprocesso; demais, correção manual).
+- Título duplicado em Beleza (irmãs que só diferem na cor) — revisão T7.
+- Raiz por id fixo: se o ML reorganizar a árvore, a trava desliga e volta ao comportamento de hoje (nada quebra fora da Hairfly).
+- Regeneração grava 'Outra'/null em família publicada; efeito no `update-familia-ml` só lido no filtro de descrição (`update-familia-ml/processar.ts:635`). Saída: não persistir quando há `ml_item_id`.
+- Categoria trocada à mão não regenera título.
+- Rollback: `git revert` + redeploy das 3. Cor gravada como 'Outra'/null não volta sozinha (simples reextrai no reprocesso, `process-familia:158`). Alcance: só Beleza com 1 variação.
 
 ## 8. Revisor independente (Codex) deve atacar
 
-1. Ramo `!regra.vetaTitulo` byte-idêntico nos dois arquivos; gates L215/L600 agora leem schema para mais famílias.
-2. `categoriaChecada` × veto no reprocesso (categoria checada no passo 3, cor manual no passo 6).
-3. `removerCorDoTitulo` zerando `variacao` legítima (cor "Rosa 12", camada 0, `process-familia:163`, com `variacao:'12'`).
-4. `cores: []` com `variacao` não vazia liga `semCorMasComVariacao` (`titulo-pos.ts:98`) → slot incortável → `TituloInviavelError` novo?
-5. Escrita em `variacoes` na regeneração (RLS do cliente do usuário) e ordem vs update de `familias`.
-6. Nenhum arquivo de `_shared/ai/` no diff; `titulo-grade.test.ts` passa sem alteração.
-7. Script do censo usa JSON cru da API, não a própria regra (senão o critério é circular).
-8. A tela permite regenerar copy de kit com variação em categoria sem cor?
+1. Ramo sem veto byte-idêntico nos dois arquivos; gates L215/L600.
+2. Categoria com COLOR nunca chama `lerRaizCategoria`.
+3. `categoriaChecada` × veto no reprocesso com cor manual no passo 6.
+4. `nVariacoes` = total da família (inclui excluídas da publicação), igual ao de `corSemAtributo`, nos dois call sites.
+5. `removerCorDoTitulo` zerando `variacao` legítima (cor "Rosa 12", `process-familia:163`, `variacao:'12'`).
+6. `cores: []` com `variacao` não vazia liga `semCorMasComVariacao` (`titulo-pos.ts:98`) → `TituloInviavelError` novo em Beleza?
+7. Escrita em `variacoes` na regeneração (RLS) e ordem vs update de `familias`.
+8. `regenerar-copy-familia` não recusa kit: a tela permite regenerar kit em Beleza?
+9. Censo usa JSON cru da API como oráculo, não `regraCorCategoria`.
+10. `lerRaizCategoria`: guard de formato antes da URL; timeout em toda espera.
