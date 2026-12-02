@@ -90,11 +90,17 @@ export async function emParalelo<T, R>(itens: T[], n: number, fn: (t: T) => Prom
   return out;
 }
 
+/** preco_venda: confere um preço na tarifa da cor e refaz o "até quanto" dela a partir de um mínimo (ADR-0212 E4). */
+export interface Conferidor {
+  cobre(p: number): Promise<boolean>;
+  desde(min: number): Promise<{ valor: number | null; motivo: 'qualquer' | 'nenhum' | null }>;
+}
+
 async function projetarCor(
   it: ItemPromocaoML, ml: ItemML | null,
   c: { variation_id: number | null; cor: string | null; sku: string | null; gtin: string | null; unidades: number | null },
   cad: Cadastro, aliq: Aliquotas, preco: number | null, tarifaEm: (q: QueryTarifa) => Promise<Tarifa>,
-): Promise<ProjecaoCor> {
+): Promise<[ProjecaoCor, Conferidor | null]> {
   const achado = resolverPack(cad, { item_id: it.ml_item_id, variation_id: c.variation_id, sku: c.sku, gtin: c.gtin }, c.unidades, ml?.formato_kit ?? false, [...(ml?.relacionados ?? []), ...(ml?.relacoesVariacao ?? [])]);
   const r = typeof achado === 'string' ? null : achado;
   const base: ProjecaoCor = {
@@ -113,7 +119,7 @@ async function projetarCor(
     : preco == null ? 'sem_preco'
     : !ml?.categoria || !ml.listing_type_id ? 'sem_categoria'
     : null;
-  if (motivo) return { ...base, motivo };
+  if (motivo) return [{ ...base, motivo }, null];
 
   const piso = r!.piso, custo = r!.custo!;
   const aliquotaPct = r!.origem === 'importado' ? aliq.importado : aliq.nacional;
@@ -124,19 +130,30 @@ async function projetarCor(
   } catch (e) {
     // Inclui TarifaEstimada: comissão/frete que o ML não informou NUNCA vira zero (ADR-0170 §7).
     console.warn('[promocoes] tarifa indisponível', { ml_item_id: it.ml_item_id, variation_id: c.variation_id, erro: mensagem(e) });
-    return { ...base, motivo: 'erro_tarifa' };
+    return [{ ...base, motivo: 'erro_tarifa' }, null];
   }
   const liquido = liquidoNoPreco(preco!, t, aliquotaPct);
   let ate: { valor: number | null; motivo: 'qualquer' | 'nenhum' | null } = { valor: null, motivo: null };
+  let conferidor: Conferidor | null = null;
   if ((it.status === 'candidate' || it.convite_aberto) && it.preco_min != null && it.preco_max != null && piso != null) {
+    const max = it.preco_max;
+    if (precoVenda) {
+      conferidor = {
+        cobre: async (p) => p >= piso && liquidoNoPreco(p, await tarifaNo(p), aliquotaPct) >= custo,
+        desde: (min) => ateQuantoDescer({ piso, custo, aliquotaPct, min, max, modo: cad.modo }, tarifaNo),
+      };
+    }
     try {
-      let a = await ateQuantoDescer({ piso, custo, aliquotaPct, min: it.preco_min, max: it.preco_max, modo: cad.modo }, tarifaNo);
+      let a = await ateQuantoDescer({ piso, custo, aliquotaPct, min: it.preco_min, max, modo: cad.modo }, tarifaNo);
       // Calcula na faixa real (subir o mínimo viraria um falso "qualquer preço") e só então para no piso de R$ 19.
-      if (a.valor != null && a.valor < PRECO_MIN_PROMOCAO && it.preco_max >= PRECO_MIN_PROMOCAO) {
+      // preco_venda: "qualquer" com a faixa começando abaixo de R$ 19 também para na trava (achado 1 da revisão final).
+      const abaixoDaTrava = a.valor != null ? a.valor < PRECO_MIN_PROMOCAO
+        : precoVenda && a.motivo === 'qualquer' && it.preco_min < PRECO_MIN_PROMOCAO;
+      if (abaixoDaTrava && max >= PRECO_MIN_PROMOCAO) {
         a = { valor: PRECO_MIN_PROMOCAO, motivo: null };
         // preco_venda: o líquido em R$ 19 pode ficar abaixo do custo (a tarifa muda); segue procurando dali para cima (E4).
-        if (precoVenda && liquidoNoPreco(PRECO_MIN_PROMOCAO, await tarifaNo(PRECO_MIN_PROMOCAO), aliquotaPct) < custo) {
-          a = await ateQuantoDescer({ piso: Math.max(piso, PRECO_MIN_PROMOCAO), custo, aliquotaPct, min: PRECO_MIN_PROMOCAO, max: it.preco_max, modo: cad.modo }, tarifaNo);
+        if (conferidor && !(await conferidor.cobre(PRECO_MIN_PROMOCAO))) {
+          a = await ateQuantoDescer({ piso: Math.max(piso, PRECO_MIN_PROMOCAO), custo, aliquotaPct, min: PRECO_MIN_PROMOCAO, max, modo: cad.modo }, tarifaNo);
         }
       }
       ate = a;
@@ -150,9 +167,44 @@ async function projetarCor(
     aliquota_pct: aliquotaPct, liquido, ate_quanto: ate.valor, ate_quanto_motivo: ate.motivo,
   };
   if (piso == null) { // só em preco_venda: sem PRECO não há régua, mas prejuízo continua 🔴
-    return liquido < custo ? { ...calculado, semaforo: 'vermelho' } : { ...calculado, semaforo: 'indisponivel', motivo: 'sem_preco_minimo' };
+    return [liquido < custo ? { ...calculado, semaforo: 'vermelho' } : { ...calculado, semaforo: 'indisponivel', motivo: 'sem_preco_minimo' }, null];
   }
-  return { ...calculado, semaforo: semaforo(liquido, piso, custo, precoVenda ? { modo: cad.modo, preco } : undefined) };
+  return [{ ...calculado, semaforo: semaforo(liquido, piso, custo, precoVenda ? { modo: cad.modo, preco } : undefined) }, conferidor];
+}
+
+/**
+ * preco_venda (ADR-0212 E4): o "até quanto" da linha é o maior entre as cores, e tem de servir a todas. Cada cor
+ * confere esse preço na tarifa dela; a que não cobre o custo sobe a linha para o "até quanto" dela a partir dali
+ * (máx. 3 voltas). Conferido → o mesmo valor em todas as cores; sem convergir ou com tarifa em falha → sem "até quanto".
+ */
+export async function conferirAteDaLinha(projecao: ProjecaoCor[], conf: (Conferidor | null)[]): Promise<void> {
+  if (projecao.some((c) => c.motivo?.startsWith('kit_') || c.motivo === 'sem_preco_minimo')) return; // linha travada
+  const idx = conf.flatMap((c, i) => (c ? [i] : []));
+  if (idx.some((i) => projecao[i].ate_quanto_motivo === 'nenhum')) return;
+  const valores = idx.map((i) => projecao[i].ate_quanto).filter((v): v is number => v != null);
+  if (!valores.length) return; // todas "qualquer" (ou sem cálculo): nada a subir
+  const gravar = (valor: number | null) => {
+    for (const i of idx) projecao[i] = { ...projecao[i], ate_quanto: valor, ate_quanto_motivo: null };
+  };
+  let v = Math.max(...valores);
+  try {
+    for (let volta = 0; volta < 3; volta++) {
+      let subiu = false;
+      for (const i of idx) {
+        if (await conf[i]!.cobre(v)) continue;
+        const r = await conf[i]!.desde(v);
+        if (r.motivo === 'nenhum') { projecao[i] = { ...projecao[i], ate_quanto: null, ate_quanto_motivo: 'nenhum' }; return; }
+        if (r.valor == null || r.valor <= v) return gravar(null);
+        v = r.valor;
+        subiu = true;
+      }
+      if (!subiu) return gravar(v);
+    }
+    gravar(null);
+  } catch (e) {
+    console.warn('[promocoes] até quanto da linha indisponível', { erro: mensagem(e) });
+    gravar(null);
+  }
 }
 
 export async function projetarItem(
@@ -163,7 +215,13 @@ export async function projetarItem(
     ? ml.variacoes.map((v) => ({ variation_id: v.variation_id, cor: v.cor, sku: v.sku ?? ml.sku, gtin: v.gtin ?? ml.gtin, unidades: v.unidades ?? ml.unidades }))
     : [{ variation_id: null, cor: null, sku: ml?.sku ?? null, gtin: ml?.gtin ?? null, unidades: ml?.unidades ?? null }];
   const projecao: ProjecaoCor[] = [];
-  for (const c of cores) projecao.push(await projetarCor(it, ml, c, cad, aliq, preco, tarifaEm));
+  const conferidores: (Conferidor | null)[] = [];
+  for (const c of cores) {
+    const [cor, conf] = await projetarCor(it, ml, c, cad, aliq, preco, tarifaEm);
+    projecao.push(cor);
+    conferidores.push(conf);
+  }
+  if (cad.modo === 'preco_venda') await conferirAteDaLinha(projecao, conferidores);
   return {
     ...it,
     titulo: ml?.titulo ?? null, thumbnail: ml?.thumbnail ?? null, permalink: ml?.permalink ?? null,

@@ -176,4 +176,9 @@ describe('ateQuantoDescer em preco_venda (ADR-0212)', () => {
     expect(r.valor!).toBeGreaterThanOrEqual(25);
     expect(liquidoNoPreco(r.valor!, await tarifa(r.valor!), 8)).toBeGreaterThanOrEqual(15);
   });
+  it('perna do custo "nenhum" (o máximo não cobre), mas o próprio PRECO cobre na tarifa dele → PRECO (degrau)', async () => {
+    // custo 15: em 20 o líquido é 16,4; em [25, 26] o frete 8 derruba o líquido do máximo para 13,32
+    const tarifa = async (p: number) => t(10, 0, p >= 25 ? 8 : 0);
+    expect(await ateQuantoDescer(e({ custo: 15, piso: 20, min: 10, max: 26 }), tarifa)).toEqual({ valor: 20, motivo: null });
+  });
 });

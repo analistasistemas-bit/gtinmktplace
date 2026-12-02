@@ -74,8 +74,13 @@ export async function ateQuantoDescer(
   if (entrada.modo === 'preco_venda') {
     // ADR-0212: o piso é preço pago (sem gross-up); só a perna do custo desce pelo líquido.
     const pernaCusto = (min: number) => ateQuantoDescer({ ...entrada, piso: entrada.custo, min, modo: undefined }, tarifaEm);
+    if (entrada.piso > entrada.max) return { valor: null, motivo: 'nenhum' };
     const perna = await pernaCusto(entrada.min);
-    if (perna.motivo === 'nenhum' || entrada.piso > entrada.max) return { valor: null, motivo: 'nenhum' };
+    if (perna.motivo === 'nenhum') {
+      // Degrau de tarifa: o máximo não cobre o custo, mas o próprio PRECO pode cobrir na tarifa dele.
+      const p = Math.max(entrada.piso, entrada.min);
+      return liquidoNoPreco(p, await tarifaEm(p), entrada.aliquotaPct) >= entrada.custo ? { valor: p, motivo: null } : perna;
+    }
     const valor = Math.max(entrada.piso, perna.valor ?? entrada.min);
     if (valor <= entrada.min) return { valor: null, motivo: 'qualquer' };
     if (valor === perna.valor) return { valor, motivo: null };

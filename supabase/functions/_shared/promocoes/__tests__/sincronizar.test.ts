@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  comConviteRelampago, comOfertaRelampago, descobrirPromocoes, MSG_ALIQUOTA, umaOfertaPorAnuncio, mesmaRodada, projetarItem, sincronizarLista, sincronizarPromocao,
+  comConviteRelampago, comOfertaRelampago, conferirAteDaLinha, descobrirPromocoes, MSG_ALIQUOTA, umaOfertaPorAnuncio, mesmaRodada, projetarItem, sincronizarLista, sincronizarPromocao,
   type DepsDescoberta, type DepsLeitura, type DepsLista, type MsgDescoberta, type MsgLeitura,
 } from '../sincronizar.ts';
 import { montarCadastro, type LinhaVariacao } from '../cadastro.ts';
@@ -135,6 +135,67 @@ describe('projetarItem', () => {
     it('modo liquido: mesma saída de hoje, com modo_piso liquido', async () => {
       const cad = montarCadastro([linhaVar({ id: 'a', preco: 30 })], []);
       expect(await proj(cad, item({ status: 'started', preco_promo: 45 }))).toMatchObject({ semaforo: 'verde', modo_piso: 'liquido' });
+    });
+
+    // Revisão final (achado 1): R$ 19, líquido R$ 9, custo R$ 10. Em 13 o líquido (10,66) cobre o custo → a perna do custo
+    // dava "qualquer"; em [19, 25) o frete salta para 6,58 e o líquido em 19 é 9.
+    const degrau = async (q: { preco: number }) => ({ comissao: { percentual: 10, fixa: 0 }, frete: q.preco >= 19 && q.preco < 25 ? 6.58 : 0 });
+    const liq = (p: number, frete: number) => p * 0.82 - frete;
+    it('"qualquer" abaixo de R$ 19 passa pela trava e pela conferência em 19 (nunca "qualquer" nem 19 no prejuízo)', async () => {
+      const r = await proj(pv({ custo: 10, preco: 5 }), item({ preco_min: 13, preco_max: 30, preco_sugerido: 19 }), degrau);
+      expect(r.semaforo).toBe('vermelho'); // 9 < 10 no avaliado
+      expect(r.ate_quanto_motivo).not.toBe('qualquer');
+      expect(r.ate_quanto).not.toBe(19);
+      expect(r.ate_quanto).not.toBeNull();
+      expect(liq(r.ate_quanto!, (await degrau({ preco: r.ate_quanto! })).frete)).toBeGreaterThanOrEqual(10);
+    });
+    it('"qualquer" com faixa que começa em R$ 19 ou mais segue "qualquer"', async () => {
+      const r = await proj(pv({ custo: 5, preco: 5 }), item({ preco_min: 25, preco_max: 30, preco_sugerido: 26 }), degrau);
+      expect(r).toMatchObject({ ate_quanto: null, ate_quanto_motivo: 'qualquer' });
+    });
+
+    describe('várias cores: o "até quanto" da linha é conferido em todas', () => {
+      // Azul (200 g): frete 0. Rosa (900 g): frete 8 em [20, 25). Sozinha, a Rosa desceria a 19; a Azul (PRECO 21) a 21.
+      // A linha ficaria em 21, onde a Rosa tem prejuízo (21 × 0,82 − 8 = 9,22 < 15).
+      const tarifaCor = async (q: { preco: number; dim: { peso_gramas: number } | null }) =>
+        ({ comissao: { percentual: 10, fixa: 0 }, frete: q.dim?.peso_gramas === 900 && q.preco >= 20 && q.preco < 25 ? 8 : 0 });
+      const cad = montarCadastro([
+        linhaVar({ id: 'a', ml_variation_id: '1', custo: 5, preco: 21 }),
+        linhaVar({ id: 'b', ml_variation_id: '2', custo: 15, preco: 10, peso_gramas: 900 }),
+      ], [], 'preco_venda');
+      const ml = itemMl({ variacoes: [{ variation_id: 1, cor: 'Azul', sku: null, gtin: null }, { variation_id: 2, cor: 'Rosa', sku: null, gtin: null }] });
+
+      it('sobe a linha até um preço que cobre o custo de todas e grava o mesmo valor em todas as cores', async () => {
+        const l = await projetarItem(item({ preco_min: 10, preco_max: 30, preco_sugerido: 28 }), ml, cad, aliq, tarifaCor as never);
+        const [a, b] = l.projecao;
+        expect(a.ate_quanto).not.toBeNull();
+        expect(a.ate_quanto).toBe(b.ate_quanto);
+        expect(a.ate_quanto!).toBeGreaterThanOrEqual(25);
+        for (const [c, custo, peso] of [[a, 5, 200], [b, 15, 900]] as const) {
+          const t = await tarifaCor({ preco: c.ate_quanto!, dim: { peso_gramas: peso } });
+          expect(liq(c.ate_quanto!, t.frete)).toBeGreaterThanOrEqual(custo);
+        }
+      });
+      it('sem convergir em 3 voltas → linha sem "até quanto"; cor sem saída → "nenhum"', async () => {
+        const cor = (ate: number | null, motivo: 'qualquer' | null = null) => ({ ate_quanto: ate, ate_quanto_motivo: motivo, motivo: null }) as never;
+        // cada cor nunca cobre o preço da outra: sobe 1 real a cada conferência
+        const sobe = { cobre: async () => false, desde: async (min: number) => ({ valor: min + 1, motivo: null }) };
+        const p1 = [cor(20), cor(21)];
+        await conferirAteDaLinha(p1, [sobe, sobe]);
+        expect(p1.map((c: { ate_quanto: number | null }) => c.ate_quanto)).toEqual([null, null]);
+        const p2 = [cor(20), cor(null, 'qualquer')];
+        await conferirAteDaLinha(p2, [{ cobre: async () => true, desde: sobe.desde }, { cobre: async () => false, desde: async () => ({ valor: null, motivo: 'nenhum' as const }) }]);
+        expect(p2.map((c: { ate_quanto_motivo: string | null }) => c.ate_quanto_motivo)).toEqual([null, 'nenhum']);
+      });
+      it('tarifa que falha na conferência → linha sem "até quanto"', async () => {
+        let n = 0;
+        const falha = async (q: { preco: number; dim: { peso_gramas: number } | null }) => {
+          if (q.preco === 21 && q.dim?.peso_gramas === 900 && ++n > 0) throw new Error('ML fora');
+          return tarifaCor(q);
+        };
+        const l = await projetarItem(item({ preco_min: 10, preco_max: 30, preco_sugerido: 28 }), ml, cad, aliq, falha as never);
+        expect(l.projecao.map((c) => [c.ate_quanto, c.ate_quanto_motivo])).toEqual([[null, null], [null, null]]);
+      });
     });
   });
 
