@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { coresCandidatas, decidirCorBeleza } from '../decisao-beleza';
+import { coresCandidatas, decidirCorBeleza, removerSecaoCores } from '../decisao-beleza';
 import type { AtributoSchema } from '../../categoria/schema';
 
 const v = (cor: string | null, nome: string | null = null) => ({ cor, nome });
@@ -86,5 +86,35 @@ describe('decidirCorBeleza', () => {
     const depois = decidir(null, null);
     expect(antes).toEqual({ coresVetadas: ['Rosa'], descartarCampo: true });
     expect(depois).toEqual({ coresVetadas: ['Rosa'], descartarCampo: false });
+  });
+
+  // Revisão do delta (Diego, decisão A): cor com código ("Rosa 12") não é vetada — título de hoje.
+  it('candidata com dígito ("Rosa 12") → neutra', () => {
+    expect(decidirCorBeleza({ ...base, candidatas: ['Rosa 12'], variacoes: [{ cor: 'Rosa 12', cor_origem: 'descricao' }] }))
+      .toEqual(NEUTRA);
+  });
+});
+
+describe('removerSecaoCores', () => {
+  const PROSA = [
+    'Shampoo com óleo de Rosa Mosqueta.',
+    'Mantém a cor Rosa Mosqueta dos cabelos.',
+    'Embalagem na cor Rosa.',
+    'Ingredientes: extrato de flores (Rosa), glicerina.',
+  ].join('\n');
+  const RESTO = '\n\n📦 CONTEÚDO DA EMBALAGEM\n• 1 unidade';
+  const secao = (item: string) => `\n\n🎨 CORES DISPONÍVEIS\n${item}\nA tonalidade pode variar conforme a tela do dispositivo.`;
+
+  it.each(['- Rosa', '- rosa', '✔ Rosa', '• Rosa.'])('item "%s" → seção inteira sai, prosa intacta', (item) => {
+    expect(removerSecaoCores(`${PROSA}${secao(item)}${RESTO}`, 'Rosa')).toBe(`${PROSA}${RESTO}`);
+  });
+
+  it('item que não é a cor inteira ("- Rosa Mosqueta") → nada muda', () => {
+    const d = `${PROSA}${secao('- Rosa Mosqueta')}${RESTO}`;
+    expect(removerSecaoCores(d, 'Rosa')).toBe(d);
+  });
+
+  it('sem seção → nada muda', () => {
+    expect(removerSecaoCores(`${PROSA}${RESTO}`, 'Rosa')).toBe(`${PROSA}${RESTO}`);
   });
 });

@@ -3,7 +3,7 @@ import {
 } from './titulo.ts';
 import { LOJA_NUNCA_MARCA, marcaDoFornecedor } from './titulo-marcas.ts';
 import { ORDEM_LEITURA, ORDEM_LEITURA_GRADE, TODOS_SLOTS, type SlotTitulo, type TituloSlots } from './titulo-slots.ts';
-import { ehCorIndefinida } from '../cor/indefinida.ts';
+import { COR_NAO_IDENTIFICADA, COR_VISION_INDEFINIDA, ehCorIndefinida } from '../cor/indefinida.ts';
 import { extrairCorDoTexto } from '../cor/extrair.ts';
 
 export interface DadosFonteTitulo {
@@ -299,33 +299,27 @@ function corNaoDeclarada(variacao: string, nomePai: string): boolean {
   return !/\d/.test(variacao) && !!extrairCorDoTexto([variacao]) && !jaContem(normalizar(nomePai), normalizar(variacao));
 }
 
-// Palavras e números sem a pontuação colada ("Rosa," → "Rosa"); "1.1" e "2,5" ficam inteiros.
-const pedacos = (s: string) => s.split(/[^\p{L}\p{N}.,]+/u)
-  .map((p) => p.replace(/^[.,]+|[.,]+$/g, '')).filter(Boolean);
+// Só letras e dígitos, sem acento/caixa: "Outra.", "OUTRA" e "(sem cor identificada)" comparam iguais.
+const semPontuacao = (s: string) => normalizar(s).replace(/[^A-Z0-9]/g, '');
+const SENTINELAS = new Set([COR_VISION_INDEFINIDA, COR_NAO_IDENTIFICADA].map(semPontuacao));
+const letras = (s: string) => normalizar(s).match(/\p{L}+/gu) ?? [];
 
 /**
- * Emenda ADR-0044 (2026-12-02): `variacao` sob veto, a partir do que a IA escreveu.
- * - Sentinela ('Outra', placeholder) nunca entra.
- * - Se toda palavra sem dígito é de cor vetada, ficam só os números: "Rosa 12" e "Rosa, 12" → "12".
- *   "Rosa Mosqueta" e "Tratamento Intensivo Diário 2" ficam. "Café" com vetada "Marrom Café" sai —
- *   com cor única o guard já o trocava pela cor, e mantê-lo duplicaria o "Café" de `modelo`.
+ * Emenda ADR-0044 (2026-12-02): `variacao` sob veto, a partir do que a IA escreveu. A cor vetada
+ * nunca tem dígito (decidirCorBeleza não veta cor com código — o título fica o de hoje).
+ * - Sentinela ('Outra', placeholder), em qualquer caixa/pontuação, nunca entra.
+ * - Se toda palavra é de cor vetada, ficam só os números: "Rosa 12", "Rosa,12" → "12". "Rosa
+ *   Mosqueta" e "Tratamento Intensivo Diário 2" ficam. "Café" com vetada "Marrom Café" sai — com
+ *   cor única o guard já o trocava pela cor, e mantê-lo duplicaria o "Café" de `modelo`.
  * - Cor PURA do dicionário que o nome não declara sai, como na ADR-0198 ("Preto", "Rosa Claro");
  *   ingrediente que só contém cor ("Rosa Mosqueta") fica.
- * - O código da cor vetada ("12" de "Rosa 12") discrimina famílias-irmãs: volta se não estiver
- *   em nenhum slot — sem isso "Shampoo 12 Rosa" e "Shampoo 13 Rosa" teriam o mesmo título.
  */
-function variacaoSobVeto(v: string, vetadas: string[], nomePai: string, outros: string): string {
-  if (ehCorIndefinida(v)) v = '';
-  const palavrasVetadas = new Set(vetadas.flatMap((c) => pedacos(normalizar(c))));
-  const tokens = pedacos(v);
-  if (tokens.filter((t) => !/\d/.test(t)).every((t) => palavrasVetadas.has(normalizar(t)))) {
-    v = tokens.filter((t) => /\d/.test(t)).join(' ');
-  }
+function variacaoSobVeto(v: string, vetadas: string[], nomePai: string): string {
+  if (SENTINELAS.has(semPontuacao(v)) || !semPontuacao(v)) return '';
+  const vetadasPalavras = new Set(vetadas.flatMap(letras));
+  if (letras(v).every((p) => vetadasPalavras.has(p))) return (v.match(/\d+(?:[.,]\d+)*/g) ?? []).join(' ');
   const extraida = extrairCorDoTexto([v]);
-  if (extraida && normalizar(v) === normalizar(extraida) && corNaoDeclarada(v, nomePai)) v = '';
-  const codigos = vetadas.flatMap(pedacos).filter((t) => /\d/.test(t))
-    .filter((c) => !jaContem(`${v} ${outros}`, c));
-  return [v, ...new Set(codigos)].filter(Boolean).join(' ');
+  return extraida && normalizar(v) === normalizar(extraida) && corNaoDeclarada(v, nomePai) ? '' : v;
 }
 
 /**
@@ -496,10 +490,7 @@ export function aplicarGuardsTitulo(slots: TituloSlots, fonte: DadosFonteTitulo)
     // Com número o slot leva calibre ou tamanho (CRITICAL-2) e fica.
     out.variacao = '';
   }
-  if (fonte.coresVetadas?.length) {
-    const outros = ORDEM_LEITURA.filter((s) => s !== 'variacao').map((s) => out[s]).join(' ');
-    out.variacao = variacaoSobVeto(variacaoAntesDaCor, fonte.coresVetadas, fonte.nomePai, outros);
-  }
+  if (fonte.coresVetadas?.length) out.variacao = variacaoSobVeto(variacaoAntesDaCor, fonte.coresVetadas, fonte.nomePai);
 
   // Marca: o mapa só corrige a GRAFIA — nunca troca a ENTIDADE (ADR-0101).
   //

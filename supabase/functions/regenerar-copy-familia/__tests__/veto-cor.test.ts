@@ -118,17 +118,25 @@ describe('regenerar-copy-familia — veto de cor em Beleza', () => {
     expect(f.updates.map((u) => u.tabela)).toEqual(['familias']);
   });
 
-  it('copy que ainda escreve a seção de cores → descrição final sem ela; ingrediente fica', async () => {
-    f.familia = familia();
-    f.descricao = [
-      'Shampoo Natuplant com óleo de Rosa Mosqueta.', '', '🎨 CORES DISPONÍVEIS', '- Rosa',
-      'A tonalidade pode variar conforme a tela do dispositivo.', '', '📦 CONTEÚDO DA EMBALAGEM', '• 1 unidade',
-    ].join('\n');
+  const COPY_COM_SECAO = [
+    'Shampoo Natuplant com óleo de Rosa Mosqueta, na cor Rosa.', 'Mantém a cor Rosa Mosqueta dos cabelos.',
+    'Ingredientes: extrato de flores (Rosa), glicerina.', '', '🎨 CORES DISPONÍVEIS', '- Rosa',
+    'A tonalidade pode variar conforme a tela do dispositivo.', '', '📦 CONTEÚDO DA EMBALAGEM', '• 1 unidade',
+  ].join('\n');
+
+  it.each<[string, ReturnType<typeof variacao>]>([
+    ['cor Rosa/descricao', variacao('Rosa', 'descricao')],
+    ['cor já nula no banco (descarte persistido)', variacao(null, null)],
+  ])('%s: copy que ainda escreve a seção de cores → descrição final sem ela; prosa intacta', async (_n, v) => {
+    f.familia = familia({ variacoes: [v] });
+    f.descricao = COPY_COM_SECAO;
     const r = await post();
     const { descricao } = await r.json();
     expect(descricao).not.toMatch(/CORES DISPON/);
     expect(descricao).not.toMatch(/^- Rosa$/m);
-    expect(descricao).toContain('Rosa Mosqueta');
+    expect(descricao).toContain('óleo de Rosa Mosqueta, na cor Rosa.');
+    expect(descricao).toContain('Mantém a cor Rosa Mosqueta dos cabelos.');
+    expect(descricao).toContain('extrato de flores (Rosa), glicerina.');
   });
 
   it('2 variações (Rosa/descricao + Outra "Café") → veta Rosa, copy com as cores originais', async () => {

@@ -33,7 +33,7 @@ import { buscarCategoriaPreditor, buscarDominioCategoria, buscarNomeCategoria, t
 import { calcularSugestaoCatalogo, type SugestaoCatalogoPersistir } from './sugestao-catalogo.ts';
 import { lerSchemaAtributos, type AtributoSchema } from '../_shared/categoria/schema.ts';
 import { comPrazo, lerRaizCategoria } from '../_shared/categoria/raiz.ts';
-import { coresCandidatas, decidirCorBeleza } from '../_shared/cor/decisao-beleza.ts';
+import { coresCandidatas, decidirCorBeleza, removerSecaoCores } from '../_shared/cor/decisao-beleza.ts';
 import { desempatarCategoriaLLM } from '../_shared/ai/categoria-llm.ts';
 import { preencherAtributosClosedSet, desempatarAtributosLLM } from '../_shared/ai/atributos-llm.ts';
 import { analisarMercado } from '../_shared/ml/mercado.ts';
@@ -687,10 +687,9 @@ Deno.serve(async (req) => {
       if (corBelezaErr) throw new Error(`Cor sem atributo (Beleza): ${corBelezaErr.message}`);
       if (linhas?.length === 1) {
         variacoesDescricao = variacoesFinais.map((v) => ({ ...v, cor: corDescartada }));
-        // A copy foi escrita vendo a cor: tira a seção de cores e as menções "cor X". Fonte vazia
-        // de propósito — essa cor veio do próprio nome, e a fonte real a protegeria da remoção.
-        // Ingrediente na prosa ("Rosa Mosqueta") não é tocado (revisão Codex).
-        if (alvo.cor) descricaoVeto = removerCorDaDescricao(descricaoBase, [alvo.cor], '');
+        // A copy foi escrita vendo a cor: só a seção "🎨 CORES DISPONÍVEIS" que lista essa cor
+        // sai. Prosa intacta — "óleo de Rosa Mosqueta", "(Rosa)" de ingrediente (revisão Codex).
+        if (alvo.cor) descricaoVeto = removerSecaoCores(descricaoBase, alvo.cor);
       } else console.warn('cor_beleza_nao_descartada', { familiaId: job.familia_id, variacaoId: alvo.id });
     }
     const { error: persistErr } = await admin.from('familias').update({

@@ -204,9 +204,11 @@ describe('process-familia — veto de cor em Beleza', () => {
     expect(vi.mocked(posProcessarDescricao).mock.calls.at(-1)![3].map((v) => v.cor)).toEqual([null]);
   });
 
-  it('descarte confirmado → descricao_ml final sem a seção de cores; ingrediente na prosa fica', async () => {
+  it('descarte confirmado → descricao_ml final sem a seção de cores; prosa intacta', async () => {
     f.descricao = [
       'Shampoo Natuplant com óleo de Rosa Mosqueta, na cor Rosa.',
+      'Mantém a cor Rosa Mosqueta dos cabelos.',
+      'Ingredientes: extrato de flores (Rosa), glicerina.',
       '',
       '🎨 CORES DISPONÍVEIS',
       '- Rosa',
@@ -219,8 +221,9 @@ describe('process-familia — veto de cor em Beleza', () => {
     const descricao = String(familiaFinal()!.descricao_ml);
     expect(descricao).not.toMatch(/CORES DISPON/);
     expect(descricao).not.toMatch(/^- Rosa$/m);
-    expect(descricao).not.toMatch(/cor Rosa/);
-    expect(descricao).toContain('Rosa Mosqueta');
+    expect(descricao).toContain('óleo de Rosa Mosqueta, na cor Rosa.');
+    expect(descricao).toContain('Mantém a cor Rosa Mosqueta dos cabelos.');
+    expect(descricao).toContain('extrato de flores (Rosa), glicerina.');
   });
 
   it('update com 0 linhas → não lança, descrição com a cor lida', async () => {
@@ -239,15 +242,18 @@ describe('process-familia — veto de cor em Beleza', () => {
     expect(updatesCor()).toEqual([]);
   });
 
-  it('"Shampoo 12 Rosa" com variacao "Rosa 12" → título com "12" e sem "Rosa 12"', async () => {
+  // Revisão do delta (Diego, decisão A): cor com código não é vetada — título e campo de hoje.
+  it('"Shampoo 12 Rosa" com cor "Rosa 12" → sem veto, título igual ao caminho sem a opção', async () => {
     f.claimed = claimed({ nome_pai: 'Shampoo 12 Rosa' });
     f.variacoes = [variacao({ cor: 'Rosa 12', nome: 'Shampoo 12 Rosa' })];
     f.slots = slots({ produto: 'Shampoo', variacao: 'Rosa 12' });
     await post();
-    expect(vetadas()).toEqual(['Rosa 12']);
-    const titulo = String(familiaFinal()!.titulo_ml);
-    expect(titulo).toMatch(/\b12\b/);
-    expect(titulo).not.toContain('Rosa 12');
+    expect(vetadas()).toEqual([]);
+    const { coresVetadas: _ignorada, ...semOpcao } = fonteTitulo();
+    const real = await vi.importActual<typeof import('../../_shared/ai/titulo-pos')>('../../_shared/ai/titulo-pos');
+    expect(familiaFinal()!.titulo_ml).toBe(real.diagnosticarTitulo(vi.mocked(diagnosticarTitulo).mock.calls.at(-1)![0], semOpcao).titulo);
+    expect(familiaFinal()!.titulo_ml).toBe('Shampoo Rosa 12');
+    expect(updatesCor()).toEqual([]);
     expect(vi.mocked(removerCorDosSlots).mock.calls.some((c) => (c[1] as string[]).includes('Rosa 12'))).toBe(false);
   });
 

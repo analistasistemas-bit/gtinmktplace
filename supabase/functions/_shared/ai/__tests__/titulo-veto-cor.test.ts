@@ -49,16 +49,16 @@ describe('veto de cor em `variacao`', () => {
     expect(t).not.toMatch(/branco/i);
   });
 
-  it('"12" com vetada "Rosa 12" → fica "12"', () => {
+  it('"12" com vetada "Rosa" → fica "12"', () => {
     const t = posProcessarTitulo(slots({ produto: 'Esmalte', medida: '8ml', variacao: '12' }),
-      fonte('Esmalte 12 Rosa 8ml', { cores: ['Rosa 12'], coresVetadas: ['Rosa 12'] }));
+      fonte('Esmalte 12 Rosa 8ml', { cores: ['Rosa'], coresVetadas: ['Rosa'] }));
     expect(t).toMatch(/\b12\b/);
     expect(t).not.toContain('Rosa');
   });
 
-  it('"Rosa 12" com vetada "Rosa 12" → só "12"', () => {
+  it('"Rosa 12" com vetada "Rosa" → só "12"', () => {
     const t = posProcessarTitulo(slots({ produto: 'Esmalte', medida: '8ml', variacao: 'Rosa 12' }),
-      fonte('Esmalte 12 Rosa 8ml', { cores: ['Rosa 12'], coresVetadas: ['Rosa 12'] }));
+      fonte('Esmalte 12 Rosa 8ml', { cores: ['Rosa'], coresVetadas: ['Rosa'] }));
     expect(t).toMatch(/\b12\b/);
     expect(t).not.toContain('Rosa');
   });
@@ -89,9 +89,10 @@ describe('veto de cor em `variacao`', () => {
   });
 
   // Revisão de código (Codex B2): pontuação não esconde a cor vetada; sentinela nunca entra.
-  it('"Rosa, 12" com vetada "Rosa 12" → só "12"', () => {
-    const t = posProcessarTitulo(slots({ produto: 'Shampoo', variacao: 'Rosa, 12' }),
-      fonte('Shampoo 12 Rosa', { cores: ['Rosa 12'], coresVetadas: ['Rosa 12'] }));
+  // "Rosa-12" não entra: normalizarSlots já o trata como código interno (RUIDO) e zera.
+  it.each(['Rosa, 12', 'Rosa,12'])('"%s" com vetada "Rosa" → só "12"', (variacao) => {
+    const t = posProcessarTitulo(slots({ produto: 'Shampoo', variacao }),
+      fonte('Shampoo 12 Rosa', { cores: ['Rosa'], coresVetadas: ['Rosa'] }));
     expect(t).toBe('Shampoo 12');
   });
 
@@ -101,19 +102,11 @@ describe('veto de cor em `variacao`', () => {
     expect(t).toBe('Shampoo');
   });
 
-  // Revisão de código (Codex B1): o código da cor vetada discrimina famílias-irmãs — não some.
-  it('par "Shampoo 12 Rosa" / "Shampoo 13 Rosa" com variacao vazia → títulos distintos', () => {
-    const titulo = (n: string) => posProcessarTitulo(slots({ produto: 'Shampoo', variacao: '' }),
-      fonte(`Shampoo ${n} Rosa`, { cores: [`Rosa ${n}`], coresVetadas: [`Rosa ${n}`] }));
-    expect(titulo('12')).toContain('12');
-    expect(titulo('13')).toContain('13');
-    expect(titulo('12')).not.toBe(titulo('13'));
-  });
-
-  it('código já presente em outro slot não é repetido', () => {
-    const t = posProcessarTitulo(slots({ produto: 'Shampoo', modelo: 'Tom 12', variacao: '' }),
-      fonte('Shampoo Tom 12 Rosa', { cores: ['Rosa 12'], coresVetadas: ['Rosa 12'] }));
-    expect(t.match(/\b12\b/g)).toHaveLength(1);
+  // Revisão do delta (Grok): sentinela sem caixa e sem pontuação de borda.
+  it.each(['OUTRA', 'outra', 'Outra.', '(Sem Cor Identificada).'])('sentinela "%s" com cor Rosa vetada → sai', (variacao) => {
+    const t = posProcessarTitulo(slots({ produto: 'Shampoo', variacao }),
+      fonte('Shampoo Rosa Mosqueta', { cores: ['Rosa'], coresVetadas: ['Rosa'] }));
+    expect(t).toBe('Shampoo');
   });
 
   describe('variacaoDiscrimina sob veto', () => {
@@ -131,7 +124,7 @@ describe('veto de cor em `variacao`', () => {
     it('"12" continua protegido do corte', () => {
       const t = posProcessarTitulo(
         slots({ produto: 'Esmalte Cremoso Hipoalergênico', modelo: 'Coleção Clássicos da Vovó', medida: '8ml', variacao: '12' }),
-        fonte('Esmalte Cremoso Hipoalergenico Colecao Classicos da Vovo 12 Rosa 8ml', { cores: ['Rosa 12'], coresVetadas: ['Rosa 12'] }),
+        fonte('Esmalte Cremoso Hipoalergenico Colecao Classicos da Vovo 12 Rosa 8ml', { cores: ['Rosa'], coresVetadas: ['Rosa'] }),
       );
       expect(t).toMatch(/\b12$/);
       expect(t.length).toBeLessThanOrEqual(60);
