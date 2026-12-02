@@ -106,6 +106,23 @@ E14. **Kit no resumo gerencial (substitui E7).** A venda não traz quantas unida
     Kits com SKU próprio na planilha, com `PRECO` próprio, são anúncios de uma unidade e entram. Medir kit no
     resumo fica para quando a venda trouxer o vínculo do kit.
 
+### Ajustes do plano (2026-12-02, leitura do código)
+
+- **E9 (substitui).** O padrão para configuração por org que só o super-admin muda é o do modelo da galeria
+  (`ai_model_galeria`): seção em Configurações que só aparece para super-admin em sessão de suporte, com
+  gravação direta em `configuracoes` e o trigger do E1 (`is_super_admin()`) como única porta. A chave fica
+  em Configurações → Preços, visível só para o super-admin. Não há edge nova.
+- **Ponto único de leitura do modo.** O modo viaja no `Cadastro` das promoções
+  (`carregarCadastro(admin, orgId, modo)`) e é carimbado em cada `ProjecaoCor` como `modo_piso`. Ads e
+  margens do MCP chamam `carregarCadastro` sem modo, ficam em `liquido` e não mudam.
+- **E4 (tooltip).** Não há motivo novo; no modo `preco_venda` o texto do "nenhum preço" vira "Nem o maior
+  preço da faixa atinge o preço mínimo de venda e cobre o custo."
+- **E5 (cache do `meu_dia`).** O cache de 10 minutos não leva o modo na chave. Depois de uma troca, o cartão
+  pode ficar até 10 minutos no modo antigo; isso é aceito, porque a troca é rara e feita pelo super-admin.
+- **E14 (simplifica).** Sem código de kit no resumo: venda de kit criado no PubliAI ou não acha o `PRECO`
+  pelo código (sem 🟡), ou é comparada com o `PRECO` de uma unidade, menor que o preço de um kit de N. As
+  duas formas só deixam de alertar, nunca alertam errado.
+
 ## Fora do escopo (fica no líquido mesmo com o parâmetro ligado)
 
 - Tela de revisão, preço sugerido na publicação (`process-familia`, gross-up) e semáforo da publicação.
