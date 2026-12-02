@@ -141,6 +141,14 @@ describe('sobreporSimulacao', () => {
     expect(sim({ piso: 60 }).ate_quanto).toBeNull();
     expect(sim({ aliquota_pct: 16 }).ate_quanto).toBeNull();
   });
+
+  it('modo do piso diferente (preco_venda × liquido) invalida o "até quanto"; ausente = liquido', () => {
+    const base = { custo: 20, piso: 30, aliquota_pct: 4, ate_quanto: null, ate_quanto_motivo: null };
+    const atual = item({ ml_item_id: 'A', projecao: [{ variation_id: 1, ...base, ate_quanto: 36.59 } as never] });
+    const sim = (o: object) => sobreporSimulacao(atual, item({ ml_item_id: 'A', projecao: [{ variation_id: 1, ...base, ...o } as never] })).projecao[0];
+    expect(sim({ modo_piso: 'preco_venda' }).ate_quanto).toBeNull();
+    expect(sim({ modo_piso: 'liquido' }).ate_quanto).toBe(36.59);
+  });
 });
 
 describe('filtro por produto PAI', () => {

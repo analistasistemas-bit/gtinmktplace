@@ -25,7 +25,7 @@ import { fmtBRL, fmtMarkup, fmtPct } from '@/lib/formato';
 import { formatarNomeProduto } from '@/lib/texto';
 import { ehTipoOperavel, type AcaoPromocao } from '@/lib/operacoes';
 import {
-  URL_PROMOCOES_ML, aguardandoMl, ehOfertaFixa, ehTipoSoSellerCenter, ateQuantoDaLinha, convidadoAbaixoDoPiso, corDeReferencia, descontoPct, emLeitura, filtrarItens, mlbExibido, rotuloMlb, rotuloSemLiquido, rotuloTipo,
+  URL_PROMOCOES_ML, aguardandoMl, ehOfertaFixa, ehTipoSoSellerCenter, emPrecoMinimoVenda, ateQuantoDaLinha, convidadoAbaixoDoPiso, corDeReferencia, descontoPct, emLeitura, filtrarItens, mlbExibido, rotuloMlb, rotuloSemLiquido, rotuloTipo,
   type ItemPromocao, type PaiDoItem, type Promocao, type SemaforoPromo,
 } from '@/lib/promocoes';
 import { ChipFiltro, ContagemSemaforo, SEMAFORO_UI } from '@/components/promocoes/contagem-semaforo';
@@ -100,7 +100,7 @@ function ateQuanto(r: ItemPromocao, { tooltip, precoFixo = false }: { tooltip: b
     return (
       <Tooltip>
         <TooltipTrigger className={classe}>{rotulo}</TooltipTrigger>
-        <TooltipContent>{custo ? 'Nem o maior preço da faixa cobre o custo.' : 'Nem o maior preço da faixa atinge seu líquido mínimo. Confira o lucro antes de aderir.'}</TooltipContent>
+        <TooltipContent>{custo ? 'Nem o maior preço da faixa cobre o custo.' : emPrecoMinimoVenda(r) ? 'Nem o maior preço da faixa atinge o preço mínimo de venda e cobre o custo. Confira o lucro antes de aderir.' : 'Nem o maior preço da faixa atinge seu líquido mínimo. Confira o lucro antes de aderir.'}</TooltipContent>
       </Tooltip>
     );
   }
@@ -540,7 +540,7 @@ function ListaMobile({ linhas, onAbrir, podeSelecionar, selecionados, onToggle, 
                     <>
                       <p><span className="text-muted-foreground">Até quanto descer:</span> {ateQuanto(r, { tooltip: false })}</p>
                       {a?.motivo === 'nenhum' && (
-                        <p className="text-muted-foreground">Nenhum preço da faixa atinge o líquido mínimo.</p>
+                        <p className="text-muted-foreground">{emPrecoMinimoVenda(r) ? 'Nem o maior preço da faixa atinge o preço mínimo de venda e cobre o custo.' : 'Nenhum preço da faixa atinge o líquido mínimo.'}</p>
                       )}
                     </>
                   )}

@@ -16,6 +16,7 @@ import {
   CAMPOS_HERDAVEIS, type CampoHerdavel, type LinhaGrade, type LinhaResolvida,
 } from '@/lib/cadastro-grade';
 import { cn } from '@/lib/utils';
+import { usePisoPlanilha } from '@/hooks/useConfiguracoes';
 
 // Exportado daqui a partir da Task 5 (antes vivia em `linha-grade-form.tsx`, apagado nesta mesma
 // task). Gera warning de `react-refresh/only-export-components`, aceito: o
@@ -47,6 +48,7 @@ export function DetalhesSku({
   onDestravar: (campo: CampoHerdavel) => void;
   onVoltarAHerdar: (campo: CampoHerdavel) => void;
 }) {
+  const precoVenda = usePisoPlanilha().data === 'preco_venda';
   if (!linha || !resolvida) return null;
   const nome = `${linha.cor} · ${linha.tamanho}`;
   const id = (campo: string) => `sku-${linha.clientId}-${campo}`;
@@ -64,7 +66,8 @@ export function DetalhesSku({
 
         <div className="flex flex-col gap-4 px-4 pb-4">
           {CAMPOS_HERDAVEIS.map((campo) => {
-            const { rotulo, prefixo, sufixo } = ROTULOS[campo];
+            const { rotulo: rotuloBase, prefixo, sufixo } = ROTULOS[campo];
+            const rotulo = campo === 'preco' && precoVenda ? 'Preço mínimo de venda' : rotuloBase;
             const especifico = campo in linha.overrides;
             const erro = erroCampo(campo, resolvida[campo]);
             return (

@@ -10,6 +10,7 @@ import { DialogEstenderGrade } from '../dialog-estender-grade';
 import { QK } from '@/lib/queries';
 import type { ProdutoEstoqueResumo } from '@/lib/produtos-saldo';
 
+vi.mock('@/hooks/useConfiguracoes', async (orig) => ({ ...(await orig<object>()), usePisoPlanilha: () => ({ data: 'liquido' }) }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
 
 const invokeMock = vi.fn();

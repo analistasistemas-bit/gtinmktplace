@@ -56,7 +56,7 @@ export function SheetCores({ item, simulado = false, onClose }: { item: ItemProm
                           {' · markup '}
                           <span className="font-semibold">{Math.round(d.markup * 100)}%</span>
                         </p>
-                        {c.piso != null && <p className="mt-0.5 text-[11px] text-muted-foreground">mín. líquido {fmtBRL(c.piso)}</p>}
+                        {c.piso != null && <p className="mt-0.5 text-[11px] text-muted-foreground">{c.modo_piso === 'preco_venda' ? 'preço mín. venda' : 'mín. líquido'} {fmtBRL(c.piso)}</p>}
                       </div>
                     ) : (
                       <span className="text-sm text-muted-foreground">{MOTIVO[c.motivo ?? ''] ?? 'Sem custo no PubliAI'}</span>

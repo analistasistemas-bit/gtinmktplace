@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { DialogAdicionarVariacaoRoteador } from '../dialog-adicionar-variacao-roteador';
 import type { ProdutoEstoqueResumo } from '@/lib/produtos-saldo';
 
+vi.mock('@/hooks/useConfiguracoes', async (orig) => ({ ...(await orig<object>()), usePisoPlanilha: () => ({ data: 'liquido' }) }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } }));
 
 const familiaPublicadaMock = vi.fn();

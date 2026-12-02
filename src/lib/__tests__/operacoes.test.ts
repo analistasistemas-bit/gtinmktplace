@@ -163,6 +163,11 @@ describe('paridade semáforo front × backend (operações)', () => {
     [[semCadastro], 50],     // indisponivel (sem tarifa/custo)
     [[cAzul], 8],            // amarelo (liquido entre custo e piso)
     [[cAzul, cVermelho], 85], // duas cores: pior entre elas (vermelho na 2ª)
+    // preco_venda (ADR-0212): régua = preço pago × PRECO; sem PRECO não há fallback no custo
+    [[{ ...cAzul, custo: 5, piso: 18.39, modo_piso: 'preco_venda' as const }], 18.34], // amarelo
+    [[{ ...cAzul, custo: 5, piso: 18.39, modo_piso: 'preco_venda' as const }], 18.39], // verde
+    [[{ ...cAzul, piso: null, modo_piso: 'preco_venda' as const }], 40],               // indisponivel
+    [[{ ...cAzul, piso: null, modo_piso: 'preco_venda' as const }], 5],                // vermelho (líquido < custo)
   ];
   it.each(casos)('caso %#', (projecao, preco) => {
     expect(semaforoNoPreco(projecao as unknown as CorProjetada[], preco)).toBe(semaforoNoPrecoBackend(projecao, preco));

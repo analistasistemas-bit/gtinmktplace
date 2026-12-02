@@ -25,6 +25,8 @@ export interface CorProjetada {
   comissao_pct: number | null; comissao_fixa: number | null; frete: number | null; aliquota_pct: number | null;
   liquido: number | null; ate_quanto: number | null; ate_quanto_motivo: 'qualquer' | 'nenhum' | null;
   semaforo: SemaforoPromo; motivo: string | null;
+  /** Régua do piso quando a projeção foi gravada (ausente = 'liquido'). */
+  modo_piso?: 'liquido' | 'preco_venda';
 }
 export type TipoPromocaoOperavel = 'DEAL' | 'SMART' | 'LIGHTNING' | 'SMART_LIGHTNING' | 'PRICE_MATCHING';
 export const ehTipoOperavel = (t: string | null | undefined): t is TipoPromocaoOperavel =>
@@ -153,10 +155,14 @@ export function corDeReferencia(it: ItemPromocao): CorProjetada | null {
   return comLiquido.sort((a, b) => a.liquido! - b.liquido!)[0] ?? null;
 }
 
+/** Projeção gravada na régua do preço mínimo de venda (ADR-0212): rótulos e textos mudam. */
+export const emPrecoMinimoVenda = (it: ItemPromocao): boolean => it.projecao.some((c) => c.modo_piso === 'preco_venda');
+
 /** ⚪: "Sem custo no PubliAI" só quando nenhuma cor tem cadastro/custo; senão o motivo é outro (tarifa, categoria…). */
-export function rotuloSemLiquido(it: ItemPromocao): 'Sem custo no PubliAI' | 'Sem líquido' | 'Kit a conferir' {
+export function rotuloSemLiquido(it: ItemPromocao): 'Sem custo no PubliAI' | 'Sem líquido' | 'Kit a conferir' | 'Sem preço mínimo cadastrado' {
   const motivos = it.projecao.map((c) => c.motivo);
   if (temKitAConferir(it)) return 'Kit a conferir';
+  if (motivos.length > 0 && motivos.every((m) => m === 'sem_preco_minimo')) return 'Sem preço mínimo cadastrado';
   return motivos.length > 0 && motivos.every((m) => m === 'sem_cadastro' || m === 'sem_custo') ? 'Sem custo no PubliAI' : 'Sem líquido';
 }
 
@@ -261,7 +267,7 @@ export async function fetchEstadoSyncPromocoes(): Promise<EstadoSyncPromo | null
 /** Motivo de cor sem líquido (projeção da Central e avaliação do reajuste I5) → texto da tela. */
 export const MOTIVO_COR: Record<string, string> = {
   sem_cadastro: 'Sem custo no PubliAI', sem_custo: 'Sem custo no PubliAI', sem_origem: 'Sem origem no cadastro',
-  sem_preco: 'Sem preço na promoção', sem_categoria: 'Anúncio não lido no Mercado Livre', erro_tarifa: 'Tarifa do Mercado Livre indisponível',
+  sem_preco: 'Sem preço na promoção', sem_preco_minimo: 'Sem preço mínimo cadastrado', sem_categoria: 'Anúncio não lido no Mercado Livre', erro_tarifa: 'Tarifa do Mercado Livre indisponível',
   kit_divergente: 'Kit: unidades do anúncio diferentes do cadastro', kit_ambiguo: 'Kit: GTIN e SKU apontam cadastros diferentes',
   kit_sem_dimensao: 'Kit sem medidas no cadastro (frete incerto)',
 };

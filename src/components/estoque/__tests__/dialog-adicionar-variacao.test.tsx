@@ -12,6 +12,7 @@ import { QK } from '@/lib/queries';
 import type { ProdutoEstoqueResumo } from '@/lib/produtos-saldo';
 import type { FamiliaStatusRow } from '@/lib/estoque-update-status';
 
+vi.mock('@/hooks/useConfiguracoes', async (orig) => ({ ...(await orig<object>()), usePisoPlanilha: () => ({ data: 'liquido' }) }));
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() },
 }));

@@ -9,10 +9,12 @@ import {
   fetchTelegramConfig, salvarTelegramConfig, enviarTesteTelegram, verificarModeradosAgora,
   fetchModeloTexto, upsertModeloTexto,
   fetchModeloImagem, upsertModeloImagem,
-  fetchModeloGaleria, upsertModeloGaleria,
+  fetchModeloGaleria, upsertModeloGaleria, fetchPisoPlanilha, upsertPisoPlanilha,
   fetchEmpresaFiscal, upsertEmpresaFiscal, type EmpresaFiscalRow,
 } from '@/lib/queries';
 import { useOrgEfetivaId } from '@/hooks/useOrgEfetivaId';
+import { useAtualizarPromocoes } from '@/hooks/usePromocoes';
+import type { PisoPlanilha } from '@/lib/semaforo';
 
 export function useDescontoConcorrenciaPct() {
   return useQuery({ queryKey: ['configuracoes', 'desconto_concorrencia_pct'], queryFn: fetchDescontoConcorrenciaPct });
@@ -142,5 +144,24 @@ export function useSalvarModeloGaleria() {
   return useMutation({
     mutationFn: (slug: string) => upsertModeloGaleria(slug),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['configuracoes', 'ai_model_galeria'] }),
+  });
+}
+
+/** Régua do piso da planilha: todo usuário lê (os rótulos dependem dela). */
+export function usePisoPlanilha() {
+  const orgId = useOrgEfetivaId();
+  return useQuery({ queryKey: ['configuracoes', 'piso_planilha', orgId], queryFn: fetchPisoPlanilha, enabled: orgId != null });
+}
+/** Troca a régua e ressincroniza as promoções (a projeção é gravada no modo vigente). */
+export function useSalvarPisoPlanilha() {
+  const qc = useQueryClient();
+  const atualizarPromocoes = useAtualizarPromocoes();
+  return useMutation({
+    mutationFn: (modo: PisoPlanilha) => upsertPisoPlanilha(modo),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['configuracoes', 'piso_planilha'] });
+      // 429 (atualizado há < 2 min) e demais falhas do resync não desfazem a troca: o sync agendado refaz a projeção.
+      await atualizarPromocoes.mutateAsync().catch(() => undefined);
+    },
   });
 }

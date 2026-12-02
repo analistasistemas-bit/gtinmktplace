@@ -6,6 +6,7 @@ import {
   chaveGrade, novaLinhaGrade, resolverLinha, type CamposHerdaveis, type LinhaGrade,
 } from '@/lib/cadastro-grade';
 
+vi.mock('@/hooks/useConfiguracoes', async (orig) => ({ ...(await orig<object>()), usePisoPlanilha: () => ({ data: 'liquido' }) }));
 const CABECALHO: CamposHerdaveis = {
   preco: '99,90', custo: '40', pesoGramas: '300',
   alturaCm: '5', larguraCm: '20', comprimentoCm: '30',

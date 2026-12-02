@@ -75,7 +75,8 @@ export function sobreporSimulacao(atual: ItemPromocao, simulado: ItemPromocao): 
     // Achados Codex: só a mesma cor (nunca por posição) e só com as mesmas premissas — custo/piso/alíquota
     // relidos diferentes invalidam o limite antigo (poderia levar a prejuízo).
     const o = atual.projecao.find((x) => x.variation_id === c.variation_id);
-    const valido = o != null && o.custo === c.custo && o.piso === c.piso && o.aliquota_pct === c.aliquota_pct;
+    const valido = o != null && o.custo === c.custo && o.piso === c.piso && o.aliquota_pct === c.aliquota_pct
+      && (o.modo_piso ?? 'liquido') === (c.modo_piso ?? 'liquido');
     return { ...c, ate_quanto: valido ? o.ate_quanto : null, ate_quanto_motivo: valido ? o.ate_quanto_motivo : null };
   });
   return { ...atual, preco_avaliado: simulado.preco_avaliado, projecao, pior_semaforo: simulado.pior_semaforo };

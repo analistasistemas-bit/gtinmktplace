@@ -47,7 +47,10 @@ export function semaforoNoPreco(projecao: CorProjetada[], preco: number | null):
   return piorSemaforo(projecao.map((c) => {
     if (c.comissao_pct == null || c.frete == null || c.aliquota_pct == null || c.custo == null) return 'indisponivel';
     const liquido = liquidoNoPreco(preco, c.comissao_pct, c.comissao_fixa ?? 0, c.frete, c.aliquota_pct);
-    return calcularSemaforo(liquido, c.piso ?? c.custo, c.custo);
+    if (c.modo_piso !== 'preco_venda') return calcularSemaforo(liquido, c.piso ?? c.custo, c.custo);
+    // Preço mínimo de venda: sem PRECO não há régua (sem fallback no custo); 🔴 por líquido vence.
+    if (c.piso == null) return c.custo > 0 && liquido < c.custo ? 'vermelho' : 'indisponivel';
+    return calcularSemaforo(liquido, c.piso, c.custo, { modo: 'preco_venda', preco });
   }));
 }
 
