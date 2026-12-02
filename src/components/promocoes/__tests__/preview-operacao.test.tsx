@@ -18,6 +18,9 @@ vi.mock('@/hooks/useOperacoes', async () => {
   };
 });
 
+const modoOrg = vi.hoisted(() => ({ atual: 'liquido' as 'liquido' | 'preco_venda' }));
+vi.mock('@/hooks/useConfiguracoes', async (orig) => ({ ...(await orig<object>()), usePisoPlanilha: () => ({ data: modoOrg.atual }) }));
+
 function cor(over: Partial<CorProjetada> = {}): CorProjetada {
   return {
     variation_id: 1, cor: 'Azul', sku: null, custo: 5, piso: 10, origem: 'nacional',
@@ -166,6 +169,23 @@ describe('Você recebe por venda ao aderir', () => {
     expect(screen.getByText('Calculando o que você recebe…')).toBeInTheDocument();
     expect(await screen.findByText(/R\$\s79,65/, {}, { timeout: 2000 })).toBeInTheDocument();
     expect(simularAsync).toHaveBeenLastCalledWith({ promocao_id: expect.anything(), itens: [{ ml_item_id: 'MLB1', preco: 120 }] });
+  });
+
+  // Revisão final (achado 2): simulação respondida noutro modo (troca no meio) não vale (E5/E10).
+  it('simulação gravada noutro modo da org → conta indisponível, nunca a cor simulada', async () => {
+    modoOrg.atual = 'preco_venda';
+    try {
+      simularAsync.mockReset().mockResolvedValue([{ ml_item_id: 'MLB1', status: 'ok', preco: 120, pior_semaforo: 'verde',
+        projecao: [cor({ custo: 63.4, comissao_pct: 11.5, frete: 16.95, aliquota_pct: 8, liquido: 79.65, semaforo: 'verde', modo_piso: 'liquido' })] }]);
+      renderPreview({ acao: 'aderir', tipo: 'DEAL', itens: [tarifado({ projecao: tarifado().projecao.map((c) => ({ ...c, modo_piso: 'preco_venda' as const })) })] });
+      const campo = screen.getByLabelText('Preço de MLB1');
+      await userEvent.clear(campo);
+      await userEvent.type(campo, '120,00');
+      expect(await screen.findByText('Conta indisponível para este anúncio.', {}, { timeout: 2000 })).toBeInTheDocument();
+      expect(screen.queryByText(/R\$\s79,65/)).toBeNull();
+    } finally {
+      modoOrg.atual = 'liquido';
+    }
   });
 
   it('falha no cálculo automático avisa na linha, sem ficar calculando para sempre', async () => {

@@ -15,7 +15,8 @@ import {
   montarPreview, parsePreco, precisaConfirmarRisco, semaforoNoPreco,
   type AcaoPromocao, type LinhaPreview,
 } from '@/lib/operacoes';
-import { ehOfertaFixa, emPrecoMinimoVenda, PRECO_MIN_PROMOCAO, type ItemPromocao } from '@/lib/promocoes';
+import { alinharAoModo, ehOfertaFixa, emPrecoMinimoVenda, PRECO_MIN_PROMOCAO, type ItemPromocao } from '@/lib/promocoes';
+import { usePisoPlanilha } from '@/hooks/useConfiguracoes';
 import { AVISO_DESCONTO, MAX_SIMULAR, descontoInvalido, precoAlvo, resumoLucro, type ModoAlvo, type ResumoLucro } from '@/lib/promocao-simulacao';
 import { ErroOperacao, useCriarOperacao, usePodeExecutarOperacao, useSimularPrecos, type MarcaSugestao } from '@/hooks/useOperacoes';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -171,6 +172,10 @@ export function PreviewOperacao({ acao, tipo, promocaoId, promocaoNome, itens, o
   const [modo, setModo] = useState<ModoAlvo>('preco');
   const [valorTexto, setValorTexto] = useState('');
   const simularM = useSimularPrecos();
+  // Ref: a resposta da simulação chega depois; vale o modo da org na chegada, não no pedido.
+  const modoAtual = usePisoPlanilha().data;
+  const modoPiso = useRef(modoAtual);
+  modoPiso.current = modoAtual;
   const valor = parsePreco(valorTexto);
   function aplicarATodos() {
     if (valor == null) return;
@@ -209,10 +214,12 @@ export function PreviewOperacao({ acao, tipo, promocaoId, promocaoNome, itens, o
       const porId = new Map(res.map((r) => [r.ml_item_id, r]));
       // Resposta (inclusive "ignorado") só vale para a linha que ainda está no preço pedido.
       setLinhas((prev) => prev.map((l) => {
-        const r = porId.get(l.ml_item_id);
+        const r0 = porId.get(l.ml_item_id);
         const pedidoPreco = pedido.get(l.ml_item_id);
-        if (!r || l.preco == null || pedidoPreco == null || centavos(pedidoPreco) !== centavos(l.preco)) return l;
-        if (r.status === 'ignorado') return { ...l, exato: null, avisoCalculo: r.motivo };
+        if (!r0 || l.preco == null || pedidoPreco == null || centavos(pedidoPreco) !== centavos(l.preco)) return l;
+        if (r0.status === 'ignorado') return { ...l, exato: null, avisoCalculo: r0.motivo };
+        // Simulação respondida noutro modo da org (troca no meio) vale como sem dado (ADR-0212 E10).
+        const r = alinharAoModo(r0, modoPiso.current);
         const it = itens.find((x) => x.ml_item_id === l.ml_item_id);
         const s = it ? resumoLucro(it, r) : null;
         return { ...l, semaforo: r.pior_semaforo, exato: s ? { preco: r.preco, ...s, semaforo: r.pior_semaforo } : null, avisoCalculo: s ? undefined : 'Conta indisponível para este anúncio.' };

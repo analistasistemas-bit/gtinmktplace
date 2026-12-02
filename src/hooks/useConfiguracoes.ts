@@ -13,7 +13,8 @@ import {
   fetchEmpresaFiscal, upsertEmpresaFiscal, type EmpresaFiscalRow,
 } from '@/lib/queries';
 import { useOrgEfetivaId } from '@/hooks/useOrgEfetivaId';
-import { useAtualizarPromocoes } from '@/hooks/usePromocoes';
+import { toast } from 'sonner';
+import { supabase } from '@/lib/supabase';
 import type { PisoPlanilha } from '@/lib/semaforo';
 
 export function useDescontoConcorrenciaPct() {
@@ -152,17 +153,32 @@ export function usePisoPlanilha() {
   const orgId = useOrgEfetivaId();
   return useQuery({ queryKey: ['configuracoes', 'piso_planilha', orgId], queryFn: fetchPisoPlanilha, enabled: orgId != null });
 }
+export const MSG_RESYNC_429 = 'As promoções serão recalculadas na próxima atualização (aguarde 2 min e clique em Atualizar)';
+const MSG_RESYNC_ERRO = 'O modo foi salvo, mas não foi possível recalcular as promoções agora. Clique em Atualizar na tela de Promoções.';
+
+/** Pede a ressincronização das promoções; falha não desfaz a troca do modo, mas nunca fica em silêncio. */
+async function ressincronizarPromocoes(qc: ReturnType<typeof useQueryClient>): Promise<void> {
+  try {
+    const { error } = await supabase.functions.invoke('sincronizar-promocoes', { body: {} });
+    if (!error) return;
+    if ((error as { context?: { status?: number } }).context?.status === 429) toast.warning(MSG_RESYNC_429);
+    else toast.error(MSG_RESYNC_ERRO);
+  } catch {
+    toast.error(MSG_RESYNC_ERRO);
+  } finally {
+    void qc.invalidateQueries({ queryKey: ['promocoes'] });
+  }
+}
+
 /** Troca a régua e ressincroniza as promoções (a projeção é gravada no modo vigente). */
 export function useSalvarPisoPlanilha() {
   const qc = useQueryClient();
-  const atualizarPromocoes = useAtualizarPromocoes();
   return useMutation({
     mutationFn: (modo: PisoPlanilha) => upsertPisoPlanilha(modo),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['configuracoes', 'piso_planilha'] });
-      // Sem await: o salvar termina ao gravar a chave. 429 (atualizado há < 2 min) e demais falhas do resync
-      // não desfazem a troca: o sync agendado refaz a projeção.
-      void atualizarPromocoes.mutateAsync().catch(() => undefined);
+      // Sem await: o salvar termina ao gravar a chave; o resultado do resync chega como aviso.
+      void ressincronizarPromocoes(qc);
     },
   });
 }

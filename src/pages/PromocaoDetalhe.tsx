@@ -19,13 +19,14 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { CarregandoMarca } from '@/components/ui/carregando-marca';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useItensPromocao, usePaisPorItem, usePromocoes } from '@/hooks/usePromocoes';
+import { usePisoPlanilha } from '@/hooks/useConfiguracoes';
 import { calcularMarkup } from '@/lib/markup';
 import { cn } from '@/lib/utils';
 import { fmtBRL, fmtMarkup, fmtPct } from '@/lib/formato';
 import { formatarNomeProduto } from '@/lib/texto';
 import { ehTipoOperavel, type AcaoPromocao } from '@/lib/operacoes';
 import {
-  URL_PROMOCOES_ML, aguardandoMl, ehOfertaFixa, ehTipoSoSellerCenter, emPrecoMinimoVenda, ateQuantoDaLinha, convidadoAbaixoDoPiso, corDeReferencia, descontoPct, emLeitura, filtrarItens, mlbExibido, rotuloMlb, rotuloSemLiquido, rotuloTipo,
+  URL_PROMOCOES_ML, aguardandoMl, alinharAoModo, ehOfertaFixa, ehTipoSoSellerCenter, emPrecoMinimoVenda, ateQuantoDaLinha, convidadoAbaixoDoPiso, corDeReferencia, descontoPct, emLeitura, filtrarItens, mlbExibido, rotuloMlb, rotuloSemLiquido, rotuloTipo,
   type ItemPromocao, type PaiDoItem, type Promocao, type SemaforoPromo,
 } from '@/lib/promocoes';
 import { ChipFiltro, ContagemSemaforo, SEMAFORO_UI } from '@/components/promocoes/contagem-semaforo';
@@ -128,6 +129,7 @@ export default function PromocaoDetalhe() {
   const [valorTexto, setValorTexto] = useState('');
   const [simulacao, setSimulacao] = useState<Simulacao | null>(null);
   const simularM = useSimularPrecos();
+  const modoPiso = usePisoPlanilha().data;
   // Achado 4 (Codex): cada simulação tem uma geração; resposta de geração velha (limpou, trocou aba/campanha) é descartada.
   const geracao = useRef(0);
   const limparSimulacao = () => { geracao.current++; setSimulacao(null); };
@@ -147,8 +149,9 @@ export default function PromocaoDetalhe() {
   // Piso sobre o preço do sync, antes da simulação: simular abaixo de R$ 19 avisa, não some com a linha.
   const itensVisao = useMemo(() => (itens.data ?? []).filter((i) => !convidadoAbaixoDoPiso(i)).map((i) => {
     const s = simulacao?.itens.get(i.ml_item_id);
-    return s && s.status === i.status ? sobreporSimulacao(i, s) : i;
-  }), [itens.data, simulacao]);
+    // Simulação respondida noutro modo (troca no meio) vale como sem dado (ADR-0212 E10).
+    return s && s.status === i.status ? alinharAoModo(sobreporSimulacao(i, s), modoPiso) : i;
+  }), [itens.data, simulacao, modoPiso]);
   const mapaPais = paisPorItem.data ?? SEM_PAIS;
   // Opções do filtro de produto seguem o chip de semáforo ativo (chip com 0 no PAI escolhido fica desabilitado: o PAI nunca some).
   const opcoesDePai = useMemo(() => opcoesPai(filtrarItens(itensVisao, { semaforo, participando }), mapaPais), [itensVisao, semaforo, participando, mapaPais]);

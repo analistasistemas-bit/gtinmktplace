@@ -4,9 +4,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
 import { buscarTodasPaginas } from '@/lib/paginacao-supabase';
 import { abaDa, ehCupom, ehTipoOperavel, fetchConvites } from '@/lib/promocoes';
-import { montarSugestoes, type Dispensa, type SinalAnuncio } from '@/lib/sugestoes-promocao';
+import { montarSugestoes, type ConvitePromocao, type Dispensa, type SinalAnuncio } from '@/lib/sugestoes-promocao';
 import { lerErroEdge } from '@/hooks/useOperacoes';
-import { useParticipacoes, usePromocoes } from '@/hooks/usePromocoes';
+import { useAlinharAoModo, useParticipacoes, usePromocoes } from '@/hooks/usePromocoes';
 
 const QK_DISPENSAS = ['promocoes', 'sugestoes-dispensas'] as const;
 const QK_SINAIS = ['promocoes', 'sugestoes-sinais'] as const;
@@ -42,7 +42,8 @@ export function useSugestoesPromocao() {
     void qc.invalidateQueries({ queryKey: ['promocoes', 'participacoes-todas'] });
     void qc.invalidateQueries({ queryKey: QK_SINAIS });
   }, [marcaSync, qc]);
-  const convites = useQuery({ queryKey: ['promocoes', 'convites', ids, marcaSync], queryFn: () => fetchConvites(ids), enabled: !!promocoes.data, staleTime: 60_000, placeholderData: (anterior) => anterior });
+  const alinhar = useAlinharAoModo<ConvitePromocao>();
+  const convites = useQuery({ queryKey: ['promocoes', 'convites', ids, marcaSync], queryFn: () => fetchConvites(ids), enabled: !!promocoes.data, staleTime: 60_000, placeholderData: (anterior) => anterior, select: alinhar });
   const sinais = useQuery({ queryKey: QK_SINAIS, queryFn: fetchSinais, staleTime: 60_000 });
   const dispensas = useQuery({ queryKey: QK_DISPENSAS, queryFn: fetchDispensas, staleTime: 60_000 });
 

@@ -1,7 +1,15 @@
+import { useCallback } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
-import { emLeitura, fetchEstadoSyncPromocoes, fetchItensPromocao, fetchPaisPorItem, fetchParticipacoes, fetchPromocoes, rotuloTipo } from '@/lib/promocoes';
+import { alinharAoModo, emLeitura, fetchEstadoSyncPromocoes, fetchItensPromocao, fetchPaisPorItem, fetchParticipacoes, fetchPromocoes, rotuloTipo, type ItemPromocao, type Participacao } from '@/lib/promocoes';
 import { useModulosHabilitados } from '@/hooks/useModulosHabilitados';
+import { usePisoPlanilha } from '@/hooks/useConfiguracoes';
+
+/** ADR-0212 E10: linhas da Central só com a cor do modo atual da org (outro modo ou modo não lido → ⚪). */
+export function useAlinharAoModo<T extends Pick<ItemPromocao, 'projecao' | 'pior_semaforo'>>(): (linhas: T[]) => T[] {
+  const modo = usePisoPlanilha().data;
+  return useCallback((linhas: T[]) => linhas.map((i) => alinharAoModo(i, modo)), [modo]);
+}
 
 const QK_PROMO = ['promocoes'] as const;
 
@@ -13,8 +21,9 @@ export function usePromocoes() {
   });
 }
 export function useItensPromocao(promocaoId: string, lendo = false) {
+  const select = useAlinharAoModo<ItemPromocao>();
   return useQuery({
-    queryKey: [...QK_PROMO, 'itens', promocaoId], queryFn: () => fetchItensPromocao(promocaoId), staleTime: 60_000,
+    queryKey: [...QK_PROMO, 'itens', promocaoId], queryFn: () => fetchItensPromocao(promocaoId), staleTime: 60_000, select,
     enabled: promocaoId.length > 0, // id vazio = nada aberto / operação sem campanha
     refetchInterval: lendo ? 15_000 : false,
   });
@@ -23,7 +32,8 @@ export function usePaisPorItem() {
   return useQuery({ queryKey: [...QK_PROMO, 'pais-por-item'], queryFn: fetchPaisPorItem, staleTime: 5 * 60_000 });
 }
 export function useParticipacoes() {
-  return useQuery({ queryKey: [...QK_PROMO, 'participacoes-todas'], queryFn: fetchParticipacoes, staleTime: 60_000 });
+  const select = useAlinharAoModo<Participacao>();
+  return useQuery({ queryKey: [...QK_PROMO, 'participacoes-todas'], queryFn: fetchParticipacoes, staleTime: 60_000, select });
 }
 export function useEstadoSyncPromocoes() {
   return useQuery({ queryKey: [...QK_PROMO, 'estado'], queryFn: fetchEstadoSyncPromocoes, staleTime: 30_000 });

@@ -18,6 +18,7 @@ vi.mock('@/lib/supabase', async (orig) => {
   return { ...m, supabase };
 });
 
+vi.mock('@/hooks/useConfiguracoes', async (orig) => ({ ...(await orig<object>()), usePisoPlanilha: () => ({ data: 'liquido' }) }));
 vi.mock('@/hooks/usePromocoes', () => ({
   usePromocoes: vi.fn(), useItensPromocao: vi.fn(), usePaisPorItem: vi.fn(() => ({ data: undefined })),
 }));
