@@ -3,7 +3,8 @@
 // rejeita: modo financeiro nunca defaulta em silêncio (ADR-0055).
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 
-export type PisoPlanilha = 'liquido' | 'preco_venda';
+import type { PisoPlanilha } from './tipo-piso.ts';
+export type { PisoPlanilha };
 
 export async function lerModoPiso(admin: SupabaseClient, orgId: string): Promise<PisoPlanilha> {
   const { data, error } = await admin.from('configuracoes').select('piso_planilha').eq('org_id', orgId).maybeSingle();

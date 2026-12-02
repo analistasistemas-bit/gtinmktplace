@@ -1,13 +1,23 @@
 // ADR-0170 — projeção do líquido de um anúncio numa promoção do ML. Puro: IO entra por parâmetro.
 import { liquidoClassico } from '../preco/liquido.ts';
+import type { PisoPlanilha } from '../preco/tipo-piso.ts';
 import { grossUp } from '../preco/sugerir.ts';
 import type { Contagem, LinhaItem, ProjecaoCor, Semaforo, Tarifa } from './tipos.ts';
 
 /** Mesma regra de `src/lib/semaforo.ts` (amarrada por tests/lib/paridade-semaforo-promocoes.test.ts). */
-export function semaforo(liquido: number | null, piso: number, custo: number | null): Semaforo {
+export function semaforo(
+  liquido: number | null,
+  piso: number,
+  custo: number | null,
+  regua?: { modo: PisoPlanilha; preco: number | null },
+): Semaforo {
   if (liquido == null) return 'indisponivel';
   // Prejuízo vence o piso: piso cadastrado abaixo do custo nunca pinta de verde uma venda no vermelho.
   if (custo != null && custo > 0 && liquido < custo) return 'vermelho';
+  if (regua?.modo === 'preco_venda') {
+    if (regua.preco == null) return 'indisponivel';
+    return regua.preco >= piso ? 'verde' : 'amarelo';
+  }
   if (liquido >= piso) return 'verde';
   return 'amarelo';
 }
