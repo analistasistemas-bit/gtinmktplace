@@ -83,6 +83,29 @@ E7. **Kit no resumo gerencial.** O piso de venda de um item vendido é resolvido
 E8. **Paridade.** O teste de paridade passa a cobrir as três cópias, inclusive a do resumo do Telegram,
     com resultados esperados nos dois modos.
 
+### Rodada 2 do Codex (2026-12-02)
+
+E9. **Quem grava o modo.** A única escrita é pela edge da Central de controle (`platform-admin`), que exige
+    super-admin ativo (`platform-admin/auth.ts`) antes de gravar com `service_role`. O trigger do E1 barra
+    as demais escritas autenticadas.
+E10. **Projeção de outro modo nunca é lida.** Projeção, simulação, prévia de reajuste e cache do `meu_dia`
+    gravados com modo diferente do atual são tratados como inexistentes (falham fechado) por quem os lê,
+    inclusive o worker do reajuste e suas retomadas. Isso cobre a escrita tardia de um worker antigo sem
+    trava transacional: o que ele gravar no modo velho é ignorado e sobrescrito pela ressincronização. O
+    alerta de prazo de uma rodada que já começou pode sair com a contagem anterior uma vez; isso é aceito.
+E11. **Rótulo sem `PRECO`.** No modo `preco_venda`, custo conhecido sem `PRECO` mostra "Sem preço mínimo
+    cadastrado", e não "Sem custo no PubliAI".
+E12. **Degraus de tarifa.** A perna do custo usa o mesmo ponto fixo de hoje, com a mesma limitação nos
+    degraus de tarifa (fixa e frete), já existente no modo `liquido` e fora do escopo deste ADR. A perna
+    `PRECO` não depende de tarifa.
+E13. **Reajuste: só muda a classificação.** O ADR troca apenas a regra que separa 🟢 de 🟡. O tratamento de
+    🔴 (segue com confirmação) e de indisponível (confirmação própria), no RPC e no executor, não muda.
+E14. **Kit no resumo gerencial (substitui E7).** A venda não traz quantas unidades vêm no anúncio. No modo
+    `preco_venda`, o 🟡 do resumo vale só para venda de anúncio de uma unidade, cujo SKU tem `PRECO`. Venda
+    de kit criado no PubliAI (virtual, vinculado ou pack de N) não entra como 🟡; o 🔴 pelo líquido continua.
+    Kits com SKU próprio na planilha, com `PRECO` próprio, são anúncios de uma unidade e entram. Medir kit no
+    resumo fica para quando a venda trouxer o vínculo do kit.
+
 ## Fora do escopo (fica no líquido mesmo com o parâmetro ligado)
 
 - Tela de revisão, preço sugerido na publicação (`process-familia`, gross-up) e semáforo da publicação.
@@ -99,7 +122,7 @@ E8. **Paridade.** O teste de paridade passa a cobrir as três cópias, inclusive
 - Projeções de promoção já gravadas ficam no modo antigo até a próxima sincronização. Com o modo marcado
   (6a), elas não são reaproveitadas no modo errado, mas ao trocar o parâmetro é preciso ressincronizar as
   promoções da organização.
-- Uma operação de reajuste já aberta segue com a prévia calculada no modo da abertura.
+- Uma operação de reajuste aberta antes da troca de modo não executa: exige nova prévia (E5, E10).
 - Revisão: Grok 4.7 xhigh, 2026-12-02, APROVAR COM RESSALVAS. As ressalvas foram incorporadas nos itens
   2, 3, 5, 6 e 6a.
 
