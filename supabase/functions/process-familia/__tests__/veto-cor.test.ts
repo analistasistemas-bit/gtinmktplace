@@ -18,6 +18,7 @@ const f = vi.hoisted(() => ({
   claimed: null as Record<string, unknown> | null,
   variacoes: [] as Array<Record<string, unknown>>,
   slots: {} as Record<string, string>,
+  descricao: 'Descrição do produto.',
   categoriaFinal: 'MLB1265',
   schemas: {} as Record<string, unknown[]>,
   raizes: {} as Record<string, string | null | 'pendura'>,
@@ -32,7 +33,7 @@ vi.mock('../../_shared/ai/vision.ts', () => ({ extrairCorPorVision: vi.fn() }));
 vi.mock('../../_shared/ai/modelos.ts', () => ({ resolverModeloTexto: vi.fn(async () => 'modelo') }));
 vi.mock('../../_shared/ai/copywriter.ts', () => ({
   gerarCopy: vi.fn(async () => ({
-    titulo_slots: { ...f.slots }, tipo_produto_busca: '', descricao: 'Descrição do produto.',
+    titulo_slots: { ...f.slots }, tipo_produto_busca: '', descricao: f.descricao,
     tokens_input: 1, tokens_output: 1, custo_centavos: 1,
   })),
 }));
@@ -179,9 +180,10 @@ beforeEach(() => {
   f.claimed = claimed();
   f.variacoes = [variacao()];
   f.slots = slots({ produto: 'Shampoo', marca: 'Natuplant', modelo: 'Rosa Mosqueta', medida: '300ml', variacao: 'Rosa' });
+  f.descricao = 'Descrição do produto.';
   f.categoriaFinal = 'MLB1265';
-  f.schemas = { MLB1265: [attr('BRAND')], MLB9999: [attr('BRAND'), attr('COLOR')], MLB430146: [attr('BRAND')] };
-  f.raizes = { MLB1265: 'MLB1246', MLB9999: 'MLB1246', MLB430146: 'MLB1368' };
+  f.schemas = { MLB1265: [attr('BRAND')], MLB9999: [attr('BRAND'), attr('COLOR')], MLB430146: [attr('BRAND')], MLB47592: [attr('BRAND')] };
+  f.raizes = { MLB1265: 'MLB1246', MLB9999: 'MLB1246', MLB430146: 'MLB1368', MLB47592: 'MLB1368' };
   f.linhasCor = [{ id: 'v-1' }];
 });
 
@@ -200,6 +202,25 @@ describe('process-familia — veto de cor em Beleza', () => {
     expect(up.select).toBe('id');
     expect(f.log.indexOf(up)).toBeGreaterThan(f.log.findIndex((e) => e.tipo === 'titulo'));
     expect(vi.mocked(posProcessarDescricao).mock.calls.at(-1)![3].map((v) => v.cor)).toEqual([null]);
+  });
+
+  it('descarte confirmado → descricao_ml final sem a seção de cores; ingrediente na prosa fica', async () => {
+    f.descricao = [
+      'Shampoo Natuplant com óleo de Rosa Mosqueta, na cor Rosa.',
+      '',
+      '🎨 CORES DISPONÍVEIS',
+      '- Rosa',
+      'A tonalidade pode variar conforme a tela do dispositivo.',
+      '',
+      '📦 CONTEÚDO DA EMBALAGEM',
+      '• 1 unidade',
+    ].join('\n');
+    await post();
+    const descricao = String(familiaFinal()!.descricao_ml);
+    expect(descricao).not.toMatch(/CORES DISPON/);
+    expect(descricao).not.toMatch(/^- Rosa$/m);
+    expect(descricao).not.toMatch(/cor Rosa/);
+    expect(descricao).toContain('Rosa Mosqueta');
   });
 
   it('update com 0 linhas → não lança, descrição com a cor lida', async () => {
@@ -266,6 +287,7 @@ describe('process-familia — veto de cor em Beleza', () => {
     f.claimed = claimed({ nome_pai: 'Chaton Acrílico 6mm' });
     f.variacoes = ['Azul', 'Verde', 'Rosa', 'Preto', 'Branco'].map((cor, i) => variacao({ id: `v-${i}`, codigo: `C${i}`, cor, nome: `Chaton ${cor}` }));
     f.slots = slots({ produto: 'Chaton Acrílico', medida: '6mm' });
+    f.categoriaFinal = 'MLB47592';
     await post();
     expect(vetadas()).toEqual([]);
     expect(updatesCor()).toEqual([]);

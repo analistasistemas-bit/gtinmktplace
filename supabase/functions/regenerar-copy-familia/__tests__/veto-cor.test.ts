@@ -19,6 +19,7 @@ const f = vi.hoisted(() => ({
   schema: (async () => []) as () => Promise<unknown>,
   raiz: (async () => 'MLB1246') as () => Promise<string | null>,
   token: (async () => 'tok') as () => Promise<string>,
+  descricao: 'Descrição.',
 }));
 
 vi.mock('../../_shared/auth.ts', () => ({ requireUserOrg: vi.fn(async () => ({ orgId: 'org-1', userId: 'u-1' })) }));
@@ -26,7 +27,7 @@ vi.mock('../../_shared/support-audit.ts', () => ({ auditarOperacaoSuporte: vi.fn
 vi.mock('../../_shared/ai/modelos.ts', () => ({ resolverModeloTexto: vi.fn(async () => 'modelo') }));
 vi.mock('../../_shared/ai/copywriter.ts', () => ({
   gerarCopy: vi.fn(async () => ({
-    titulo_slots: { ...SLOTS }, tipo_produto_busca: '', descricao: 'Descrição.',
+    titulo_slots: { ...SLOTS }, tipo_produto_busca: '', descricao: f.descricao,
     tokens_input: 1, tokens_output: 1, custo_centavos: 1,
   })),
 }));
@@ -96,6 +97,7 @@ const coresDescricao = () => vi.mocked(posProcessarDescricao).mock.calls.at(-1)!
 
 beforeEach(() => {
   vi.clearAllMocks();
+  f.descricao = 'Descrição.';
   f.tabelasAdmin = [];
   f.updates = [];
   f.schema = async () => [attr('BRAND')];
@@ -114,6 +116,19 @@ describe('regenerar-copy-familia — veto de cor em Beleza', () => {
     expect((await r.json()).titulo).toBe('Shampoo Natuplant Rosa Mosqueta 300ml');
     expect(f.tabelasAdmin).not.toContain('variacoes');
     expect(f.updates.map((u) => u.tabela)).toEqual(['familias']);
+  });
+
+  it('copy que ainda escreve a seção de cores → descrição final sem ela; ingrediente fica', async () => {
+    f.familia = familia();
+    f.descricao = [
+      'Shampoo Natuplant com óleo de Rosa Mosqueta.', '', '🎨 CORES DISPONÍVEIS', '- Rosa',
+      'A tonalidade pode variar conforme a tela do dispositivo.', '', '📦 CONTEÚDO DA EMBALAGEM', '• 1 unidade',
+    ].join('\n');
+    const r = await post();
+    const { descricao } = await r.json();
+    expect(descricao).not.toMatch(/CORES DISPON/);
+    expect(descricao).not.toMatch(/^- Rosa$/m);
+    expect(descricao).toContain('Rosa Mosqueta');
   });
 
   it('2 variações (Rosa/descricao + Outra "Café") → veta Rosa, copy com as cores originais', async () => {

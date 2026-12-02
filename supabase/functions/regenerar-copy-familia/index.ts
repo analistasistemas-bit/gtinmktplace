@@ -10,7 +10,7 @@ import { posProcessarDescricao, tamanhosDaGradeCopy } from '../_shared/ai/copywr
 import { resolverModeloTexto } from '../_shared/ai/modelos.ts';
 import { ehCorIndefinida } from '../_shared/cor/indefinida.ts';
 import { coresCandidatas, decidirCorBeleza } from '../_shared/cor/decisao-beleza.ts';
-import { categoriaAceitaCor } from '../_shared/cor/sem-atributo.ts';
+import { categoriaAceitaCor, removerCorDaDescricao } from '../_shared/cor/sem-atributo.ts';
 import { ehFamiliaDeKit } from '../_shared/kit-variacao/familia-kit.ts';
 import { resolverConexao } from '../_shared/canais/conexao.ts';
 import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
@@ -133,7 +133,11 @@ Deno.serve(async (req) => {
       }
       throw e;
     }
-    const descricaoFinal = posProcessarDescricao(result.descricao, familia.nome_pai, familia.descricao_pai ?? '', variacoesTexto, familia.genero as string | null);
+    // Mesmo tratamento do worker após o descarte: seção de cores e "cor X" saem, ingrediente fica.
+    // Fonte vazia de propósito — a cor veio do próprio nome e a fonte a protegeria da remoção.
+    const corOmitida = variacoesTexto !== variacoes ? origens[0].cor : null;
+    const descricaoBase = corOmitida ? removerCorDaDescricao(result.descricao, [corOmitida], '') : result.descricao;
+    const descricaoFinal = posProcessarDescricao(descricaoBase,familia.nome_pai, familia.descricao_pai ?? '', variacoesTexto, familia.genero as string | null);
 
     const { error: upErr } = await sb
       .from('familias')

@@ -676,6 +676,7 @@ Deno.serve(async (req) => {
     // 1 variação). Os 4 filtros só deixam passar a linha exatamente como foi lida: edição
     // concorrente do operador vence e nada muda.
     let variacoesDescricao = variacoesFinais;
+    let descricaoVeto = descricaoBase;
     if (decisao.descartarCampo) {
       const alvo = resolvidas[0];
       const { data: linhas, error: corBelezaErr } = await admin.from('variacoes')
@@ -684,13 +685,18 @@ Deno.serve(async (req) => {
         .eq('cor_origem', 'descricao').eq('cor', alvo.cor)
         .select('id');
       if (corBelezaErr) throw new Error(`Cor sem atributo (Beleza): ${corBelezaErr.message}`);
-      if (linhas?.length === 1) variacoesDescricao = variacoesFinais.map((v) => ({ ...v, cor: corDescartada }));
-      else console.warn('cor_beleza_nao_descartada', { familiaId: job.familia_id, variacaoId: alvo.id });
+      if (linhas?.length === 1) {
+        variacoesDescricao = variacoesFinais.map((v) => ({ ...v, cor: corDescartada }));
+        // A copy foi escrita vendo a cor: tira a seção de cores e as menções "cor X". Fonte vazia
+        // de propósito — essa cor veio do próprio nome, e a fonte real a protegeria da remoção.
+        // Ingrediente na prosa ("Rosa Mosqueta") não é tocado (revisão Codex).
+        if (alvo.cor) descricaoVeto = removerCorDaDescricao(descricaoBase, [alvo.cor], '');
+      } else console.warn('cor_beleza_nao_descartada', { familiaId: job.familia_id, variacaoId: alvo.id });
     }
     const { error: persistErr } = await admin.from('familias').update({
       titulo_ml: tituloFinal,
       titulo_descartes: tituloDescartes,
-      descricao_ml: posProcessarDescricao(descricaoBase, claimed.nome_pai, claimed.descricao_pai ?? '', variacoesDescricao, claimed.genero as string | null),
+      descricao_ml: posProcessarDescricao(descricaoVeto, claimed.nome_pai, claimed.descricao_pai ?? '', variacoesDescricao, claimed.genero as string | null),
       tokens_input: copy.tokens_input,
       tokens_output: copy.tokens_output,
       custo_centavos: copy.custo_centavos + custoDesempateLLM,
