@@ -54,7 +54,7 @@ type Fam = {
   variacoes: Var[];
 };
 
-function sql(consulta: string): any[] {
+function sql<T = Record<string, unknown>>(consulta: string): T[] {
   const arq = join(tmpdir(), `censo-cor-beleza-${process.pid}.sql`);
   writeFileSync(arq, consulta);
   const out = execFileSync('supabase', ['db', 'query', '--linked', '-f', arq], {
@@ -63,11 +63,11 @@ function sql(consulta: string): any[] {
   return JSON.parse(out).rows;
 }
 
-async function getJson(url: string, tentativas = 3): Promise<any | null> {
+async function getJson<T = unknown>(url: string, tentativas = 3): Promise<T | null> {
   for (let i = 0; i < tentativas; i++) {
     try {
       const r = await fetch(url, { signal: AbortSignal.timeout(15_000) });
-      if (r.ok) return await r.json();
+      if (r.ok) return (await r.json()) as T;
       if (r.status === 404) return null;
     } catch { /* tenta de novo */ }
     await new Promise((res) => setTimeout(res, 500 * (i + 1)));
@@ -97,10 +97,10 @@ type Cat = {
 
 async function lerCategoria(id: string): Promise<Cat> {
   const [attrs, cat] = await Promise.all([
-    getJson(`https://api.mercadolibre.com/categories/${id}/attributes`),
-    getJson(`https://api.mercadolibre.com/categories/${id}`),
+    getJson<Array<{ id?: string }>>(`https://api.mercadolibre.com/categories/${id}/attributes`),
+    getJson<{ path_from_root?: Array<{ id?: string }> }>(`https://api.mercadolibre.com/categories/${id}`),
   ]);
-  const idsCor = Array.isArray(attrs) ? IDS_COR.filter((x) => attrs.some((a: any) => a?.id === x)) : null;
+  const idsCor = Array.isArray(attrs) ? IDS_COR.filter((x) => attrs.some((a) => a?.id === x)) : null;
   const raiz: string | null = cat?.path_from_root?.[0]?.id ?? null;
   const cA = await redisGet(`attrs:v2:${id}`);
   const cR = await redisGet(`catraiz:${id}`);
@@ -133,6 +133,8 @@ function candidatas(f: Fam): string[] {
   }).filter((c): c is string => !!c));
   return ex.size === 1 ? [...ex] : [];
 }
+/** Decisão A (2026-12-02): cor com código ("Rosa 12") não é vetada — igual a decidirCorBeleza. */
+const candidataVetavel = (f: Fam) => { const c = candidatas(f); return c.length === 1 && !/\d/.test(c[0]); };
 const mudaCampo = (f: Fam) => f.operacao === 'CREATE' && f.variacoes.length === 1
   && f.variacoes[0].cor_origem === 'descricao' && efetiva(f.variacoes[0].cor);
 
@@ -190,7 +192,7 @@ function rodar(f: Fam, s: Slots, vetadas: string[]): Saida {
 
 async function main() {
   // ── Etapa A ──
-  const linhas = sql(`
+  const linhas = sql<Fam>(`
     select o.nome as org, f.id, f.codigo_pai, f.nome_pai, f.descricao_pai, f.unidade, f.fornecedor, f.genero,
            f.operacao, f.categoria_ml_id, f.ml_item_id, f.titulo_ml, f.kit_multiplicador, f.kit_variacao_pedido,
            (select count(*) from variacoes v where v.familia_id = f.id)::int as total_variacoes,
@@ -199,7 +201,7 @@ async function main() {
              from variacoes v where v.familia_id = f.id), '[]'::json) as variacoes
     from familias f join organizations o on o.id = f.org_id
     where f.categoria_ml_id is not null
-    order by o.nome, f.codigo_pai`) as Fam[];
+    order by o.nome, f.codigo_pai`);
   console.log(`Famílias com categoria: ${linhas.length}`);
 
   const catIds = [...new Set(linhas.map((f) => f.categoria_ml_id))];
@@ -212,7 +214,7 @@ async function main() {
   console.log(`Categorias distintas: ${catIds.length}; ilegíveis na API: ${catIlegiveis.length}${semRedis ? '; Redis indisponível' : ''}`);
 
   const cat = (f: Fam) => cats.get(f.categoria_ml_id)!;
-  const afetadas = linhas.filter((f) => recorte(cat(f)) && candidatas(f).length === 1);
+  const afetadas = linhas.filter((f) => recorte(cat(f)) && candidataVetavel(f));
   const controle = linhas.filter((f) => recorte(cat(f)) && f.variacoes.some((v) => v.cor === 'Outra' && v.cor_origem === 'vision'));
   // Cor única candidata que ficou fora do recorte: só interessa se a raiz é Beleza (COLOR/HAIR_TONE) ou a categoria é ilegível.
   const foraDoRecorte = linhas.filter((f) => !recorte(cat(f)) && candidatas(f).length === 1 && (cat(f).raiz === RAIZ_BELEZA || cat(f).raiz === null || cat(f).idsCor === null));
