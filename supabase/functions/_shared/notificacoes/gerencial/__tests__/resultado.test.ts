@@ -254,6 +254,22 @@ describe('contarAtencao — modo preco_venda (ADR-0212)', () => {
     const v = ri({ venda: 100, liquido: 40, imposto: 4, custo: 40, lucro: -4 });
     expect(contarAtencao([v], pisos, 'preco_venda').prejuizo).toBe(1);
   });
+  // Revisão final (achado 4): 95,05 ÷ 5 = 19,009999… < 19,01 em ponto flutuante.
+  it('compara em centavos: 5 un. por R$ 95,05 com PRECO R$ 19,01 não é abaixo do mínimo', () => {
+    const r = contarAtencao([it_({ venda: 95.05, quantidade: 5, liquido: 300, imposto: 30, custo: 200 })], new Map([['SKU1', 19.01]]), 'preco_venda');
+    expect(r.abaixoMinimo).toBe(0);
+    expect(contarAtencao([it_({ venda: 95.04, quantidade: 5, liquido: 300, imposto: 30, custo: 200 })], new Map([['SKU1', 19.01]]), 'preco_venda').abaixoMinimo).toBe(1);
+  });
+  it('venda de kit (kit_item_id) nunca conta como abaixo do mínimo no preco_venda; o vermelho continua (E14)', () => {
+    expect(contarAtencao([it_({ venda: 10, kit: true })], pisos, 'preco_venda').abaixoMinimo).toBe(0);
+    expect(contarAtencao([ri({ venda: 100, liquido: 40, imposto: 4, custo: 40, lucro: -4, kit: true })], pisos, 'preco_venda').prejuizo).toBe(1);
+  });
+  it('resultadoPorItem marca o item de venda de kit', () => {
+    const [comKit] = resultadoPorItem([venda({ kit_item_id: 'MLB9' })], ctx);
+    const [semKit] = resultadoPorItem([venda()], ctx);
+    expect(comKit.kit).toBe(true);
+    expect(semKit.kit).toBeUndefined();
+  });
 });
 
 describe('contarAtencao — prejuízos nomeados', () => {

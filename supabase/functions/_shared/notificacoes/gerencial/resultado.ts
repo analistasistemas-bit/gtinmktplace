@@ -31,6 +31,8 @@ export interface ResultadoItem {
   faturavel: boolean;
   freteNaoLido: boolean;
   lucro: number | null;
+  /** Venda de kit criado no PubliAI (`kit_item_id`); só presente quando true. No preco_venda nunca vira 🟡 (ADR-0212 E14). */
+  kit?: true;
 }
 
 /** Porta de `agruparPorPedido`, item a item. */
@@ -91,6 +93,7 @@ export function resultadoPorItem(vendas: Venda[], ctx: ContextoCalculo): Resulta
         custoEstimado: custo != null && it.custo_congelado == null, faturavel, freteNaoLido,
         // espelha cascata-pedido.ts:46 (margem = liquido − custo, com liquido já sem imposto)
         lucro: faturavel && impostoOk && custo != null && !freteNaoLido ? round2(liq - imposto - custo) : null,
+        ...(v.kit_item_id != null ? { kit: true as const } : {}),
       });
     });
   }
@@ -229,10 +232,12 @@ export function contarAtencao(
     if (it.lucro == null) continue;
     // ponytail: sem piso cadastrado, piso 0 — só o prejuízo conta (liquido ≥ 0 nunca é "abaixo").
     const piso = (it.codigo != null ? pisoPorCodigo.get(it.codigo) : undefined) ?? 0;
-    const s = calcularSemaforo((it.liquido - it.imposto) / it.quantidade, piso, it.custo / it.quantidade,
-      modo === 'preco_venda' ? { modo, preco: it.venda / it.quantidade } : undefined);
+    // preco_venda: régua em centavos do total (venda × qtd · PRECO), sem divisão — 95,05 ÷ 5 < 19,01 em ponto flutuante.
+    const pv = modo === 'preco_venda';
+    const s = calcularSemaforo((it.liquido - it.imposto) / it.quantidade, pv ? Math.round(piso * 100) * it.quantidade : piso,
+      it.custo / it.quantidade, pv ? { modo, preco: Math.round(it.venda * 100) } : undefined);
     if (s === 'vermelho') { prejuizo++; acumular(vermelhos, it, it.lucro); }
-    else if (s === 'amarelo') { abaixoMinimo++; acumular(amarelos, it, it.lucro); }
+    else if (s === 'amarelo' && !(pv && it.kit)) { abaixoMinimo++; acumular(amarelos, it, it.lucro); }
   }
   // Menor lucro primeiro (o pior); empate por código e título.
   const lista = (grupos: Map<string, Acc>): PrejuizoSku[] => [...grupos.values()]
