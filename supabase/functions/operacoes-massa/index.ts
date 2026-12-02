@@ -248,7 +248,7 @@ async function criar(admin: Admin, req: Request, body: string): Promise<Response
       if (!exato) {
         const cx = await conexaoDaOrg(admin, orgId);
         if (!cx) throw new SemConexaoML();
-        exato = criarSemaforoExato(admin, cx, async () => modoPiso); // o mesmo modo da validação (E2)
+        exato = criarSemaforoExato(admin, cx, () => Promise.resolve(modoPiso)); // o mesmo modo da validação (E2)
       }
       return exato(l, preco);
     }, modoPiso);
