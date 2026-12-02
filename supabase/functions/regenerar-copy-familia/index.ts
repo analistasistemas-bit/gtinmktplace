@@ -9,6 +9,13 @@ import { TituloInviavelError, mensagemTituloInviavel } from '../_shared/ai/titul
 import { posProcessarDescricao, tamanhosDaGradeCopy } from '../_shared/ai/copywriter-prompt.ts';
 import { resolverModeloTexto } from '../_shared/ai/modelos.ts';
 import { ehCorIndefinida } from '../_shared/cor/indefinida.ts';
+import { coresCandidatas, decidirCorBeleza } from '../_shared/cor/decisao-beleza.ts';
+import { categoriaAceitaCor } from '../_shared/cor/sem-atributo.ts';
+import { ehFamiliaDeKit } from '../_shared/kit-variacao/familia-kit.ts';
+import { resolverConexao } from '../_shared/canais/conexao.ts';
+import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
+import { ehCategoriaMlValida, lerSchemaAtributos } from '../_shared/categoria/schema.ts';
+import { comPrazo, lerRaizCategoria } from '../_shared/categoria/raiz.ts';
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return handleOptions();
@@ -43,7 +50,8 @@ Deno.serve(async (req) => {
     // lugar de "Búfalo").
     // `variacoes.nome` alimenta o eixo de variação (ADR-0115). Sem ele a regeneração cairia no
     // caminho de cor e desfaria, em silêncio, a lista de estampas que a publicação original tinha.
-    .select('id, org_id, nome_pai, descricao_pai, unidade, fornecedor, genero, variacoes(codigo, nome, cor, preco, tamanho, excluida_da_publicacao)')
+    // categoria/operação/kit e `cor_origem`: veto de cor em Beleza (emenda ADR-0044 2026-12-02).
+    .select('id, org_id, nome_pai, descricao_pai, unidade, fornecedor, genero, categoria_ml_id, operacao, kit_multiplicador, kit_variacao_pedido, variacoes(codigo, nome, cor, cor_origem, preco, tamanho, excluida_da_publicacao)')
     .eq('id', body.familia_id)
     .eq('org_id', context.orgId)
     .maybeSingle();
@@ -64,18 +72,41 @@ Deno.serve(async (req) => {
       excluida_da_publicacao: v.excluida_da_publicacao === true,
     }));
 
-    const result = await gerarCopy({
-      nome: familia.nome_pai,
-      descricao_detalhado: familia.descricao_pai ?? '',
-      unidade: (familia.unidade as string | null) ?? null,
-      variacoes,
-      genero: (familia.genero as string | null) ?? null,
-    }, modeloTexto);
-
     // Cor única → crava a cor no título (anti-duplicado do ML, ADR-0044).
     // DadosFonteTitulo.cores é documentado como "cores REAIS (sem 'Outra' nem placeholder)" —
     // filtra aqui na origem, defesa em profundidade além da trava interna do guard.
     const coresUnicas = [...new Set(variacoes.map((v) => v.cor).filter((c): c is string => !!c && !ehCorIndefinida(c)))];
+
+    // Emenda ADR-0044 (2026-12-02): Beleza sem atributo de cor → a cor não é cravada no título.
+    // Kit e família sem cor candidata não consultam conexão. Toda a leitura cabe em 4 s; falha ou
+    // atraso → sem veto (título de hoje). A regeneração nunca escreve em `variacoes`.
+    const neutra = { coresVetadas: [] as string[], descartarCampo: false };
+    const origens = (familia.variacoes ?? []).map((v: Record<string, unknown>) => ({
+      cor: typeof v.cor === 'string' ? v.cor : null,
+      cor_origem: typeof v.cor_origem === 'string' ? v.cor_origem : null,
+    }));
+    const candidatas = ehFamiliaDeKit(familia) ? [] : coresCandidatas(coresUnicas, variacoes, familia.nome_pai);
+    const categoriaId = familia.categoria_ml_id as string | null;
+    const decisao = !candidatas.length || !ehCategoriaMlValida(categoriaId) ? neutra : await comPrazo((async () => {
+      const conexao = await resolverConexao(adminClient(), context.orgId, 'mercado_livre');
+      if (!conexao) return neutra;
+      const token = await getValidAccessTokenConexao(conexao);
+      const schema = await lerSchemaAtributos(token, categoriaId!);
+      const raizId = schema.length && !categoriaAceitaCor(schema) ? await lerRaizCategoria(categoriaId!) : null;
+      return decidirCorBeleza({ schema, raizId, operacao: familia.operacao as string | null, candidatas, variacoes: origens });
+    })(), 4000, neutra);
+    // Copy e descrição sem a cor que o campo ainda guarda (só família de 1 variação, cor do texto).
+    const variacoesTexto = decisao.coresVetadas.length && origens.length === 1 && origens[0].cor_origem === 'descricao'
+      ? variacoes.map((v) => ({ ...v, cor: null }))
+      : variacoes;
+
+    const result = await gerarCopy({
+      nome: familia.nome_pai,
+      descricao_detalhado: familia.descricao_pai ?? '',
+      unidade: (familia.unidade as string | null) ?? null,
+      variacoes: variacoesTexto,
+      genero: (familia.genero as string | null) ?? null,
+    }, modeloTexto);
     // TituloInviavelError significa que produto+medida+cor obrigatórios não cabem em 60 chars.
     // Aqui há resposta HTTP direta ao operador, então devolve 422 acionável em vez de 500 cru.
     let tituloFinal: string;
@@ -89,6 +120,7 @@ Deno.serve(async (req) => {
         descricaoPai: familia.descricao_pai ?? '',
         tipoProdutoBusca: result.tipo_produto_busca,
         cores: coresUnicas,
+        coresVetadas: decisao.coresVetadas,
         fornecedor: (familia.fornecedor as string | null) ?? null,
         grade: tamanhosDaGradeCopy(variacoes) !== null,
         genero: (familia.genero as string | null) ?? null,
@@ -101,7 +133,7 @@ Deno.serve(async (req) => {
       }
       throw e;
     }
-    const descricaoFinal = posProcessarDescricao(result.descricao, familia.nome_pai, familia.descricao_pai ?? '', variacoes, familia.genero as string | null);
+    const descricaoFinal = posProcessarDescricao(result.descricao, familia.nome_pai, familia.descricao_pai ?? '', variacoesTexto, familia.genero as string | null);
 
     const { error: upErr } = await sb
       .from('familias')
