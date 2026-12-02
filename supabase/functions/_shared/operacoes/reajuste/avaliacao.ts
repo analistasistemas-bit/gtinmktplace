@@ -31,7 +31,7 @@ function mudouPorChave<T>(antes: T[], agora: T[], chave: (x: T) => string, mudou
 }
 
 export function mudouAvaliacao(antes: Avaliacao, agora: Avaliacao): boolean {
-  return mudouPorChave(antes.cores, agora.cores, chave, (a, b) => a.origem !== b.origem || CAMPOS.some((k) => !igual(a[k], b[k])));
+  return mudouPorChave(antes.cores, agora.cores, chave, (a, b) => a.origem !== b.origem || (a.modo_piso ?? 'liquido') !== (b.modo_piso ?? 'liquido') || CAMPOS.some((k) => !igual(a[k], b[k])));
 }
 
 /** ADR-0196 — só o que será escrito: alvo do base, de cada faixa e de cada oferta; a saída não tem preço. A faixa usa o

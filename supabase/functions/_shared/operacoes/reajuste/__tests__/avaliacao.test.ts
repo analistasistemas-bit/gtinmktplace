@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { avaliarPassos, mudouAvaliacao, mudouPrecos, resumir, resumirPrecos } from '../avaliacao.ts';
+import { montarCadastro } from '../../../promocoes/cadastro.ts';
+import { projetarItem } from '../../../promocoes/sincronizar.ts';
 import type { CorAvaliada, OfertaVigente, Passo, PrecoAvaliado, Semaforo } from '../tipos.ts';
 
 const cor = (semaforo: Semaforo, extra: Partial<CorAvaliada> = {}): CorAvaliada => ({
   variation_id: '1', sku: 'A', custo: 5, piso: 7, origem: 'nacional', aliquota_pct: 8, comissao_pct: 11.5,
-  comissao_fixa: 6.25, frete: 0, liquido: 3, semaforo, motivo: null, ...extra,
+  comissao_fixa: 6.25, frete: 0, liquido: 3, semaforo, motivo: null, modo_piso: 'liquido', ...extra,
 });
 
 describe('resumir', () => {
@@ -30,6 +32,12 @@ describe('mudouAvaliacao', () => {
   it('liquido/semaforo/motivo não entram', () => {
     const b = resumir([cor('vermelho', { liquido: -1, motivo: 'x' }), cor('amarelo', { variation_id: '2', sku: 'B' })]);
     expect(mudouAvaliacao(base(), b)).toBe(false);
+  });
+  it('modo_piso diferente com números iguais → true; ausente (antigo) = liquido', () => {
+    const a = resumir([cor('verde')]);
+    expect(mudouAvaliacao(a, resumir([cor('verde', { modo_piso: 'preco_venda' })]))).toBe(true);
+    const antigo = resumir([{ ...cor('verde'), modo_piso: undefined as never }]);
+    expect(mudouAvaliacao(antigo, a)).toBe(false);
   });
   it('ordem das cores não importa', () => {
     expect(mudouAvaliacao(base(), resumir([...base().cores].reverse()))).toBe(false);
@@ -144,5 +152,27 @@ describe('mudouPrecos', () => {
   it('chave repetida → true (conservador)', () => {
     const dup = [p('faixa', 'verde', { chave: '2' }), p('faixa', 'verde', { chave: '2' })];
     expect(mudouPrecos(dup, dup)).toBe(true);
+  });
+});
+
+describe('atacado no preco_venda (E6)', () => {
+  it('faixa a 17,00 com PRECO 18,39 → cor amarela', async () => {
+    const cad = montarCadastro([{
+      id: 'a', custo: 5, preco: 18.39, cor: null, codigo: null, gtin: null, ml_variation_id: null, peso_gramas: 200,
+      altura_cm: 5, largura_cm: 10, comprimento_cm: 15, atualizado_em: '2026-09-01T00:00:00Z',
+      familias: { ml_item_id: 'MLB1', origem: 'nacional' },
+    }], [], 'preco_venda');
+    const ml = { id: 'MLB1', titulo: 'T', thumbnail: null, permalink: 'https://p', listing_type_id: 'gold_special', criado_em: null,
+      categoria: 'MLB123', sku: null, gtin: null, unidades: null, formato_kit: false, variacoes: [], catalogo: false, relacionados: [] };
+    const avaliar = async (preco: number) => {
+      const r = await projetarItem({
+        ml_item_id: 'MLB1', status: 'candidate', preco_original: null, preco_promo: preco, preco_sugerido: preco,
+        preco_min: null, preco_max: null, ml_pct: null, vendedor_pct: null, estoque_min: null, estoque_max: null,
+      }, ml, cad, { nacional: 8, importado: 16 }, async () => ({ comissao: { percentual: 10, fixa: 0 }, frete: 0 }));
+      return resumir(r.projecao.map((p): CorAvaliada => ({ ...p, variation_id: null, modo_piso: p.modo_piso ?? 'liquido' })));
+    };
+    const passo: Passo = { tipo: 'faixas', anterior: [], alvo: [{ min_unidades: 3, preco: 17 }], config: null, estado: 'pendente' };
+    const [f] = await avaliarPassos([passo], avaliar);
+    expect(f.avaliacao.cores[0]).toMatchObject({ semaforo: 'amarelo', modo_piso: 'preco_venda' });
   });
 });

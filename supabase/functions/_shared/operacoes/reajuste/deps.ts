@@ -4,6 +4,7 @@ import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { pool } from '../../concorrencia/pool.ts';
 import { paginarTudo } from '../../pagina.ts';
 import { buscarItensML, criarGetJson, SemAcessoPromocoes } from '../../promocoes/ml.ts';
+import { lerModoPiso } from '../../preco/modo-piso.ts';
 import { carregarCadastro, criarTarifaEm, lerAliquotas, type Cx } from '../../promocoes/deps.ts';
 import { projetarItem } from '../../promocoes/sincronizar.ts';
 import type { Cadastro } from '../../promocoes/cadastro.ts';
@@ -127,10 +128,10 @@ export function criarAvaliador(admin: SupabaseClient, cx: Cx): (mlItemId: string
   let base: Promise<[Cadastro, Aliquotas | null]> | null = null;
   const semDado = (motivo: string) => resumir([{
     variation_id: null, sku: null, custo: null, piso: null, origem: null, aliquota_pct: null, comissao_pct: null,
-    comissao_fixa: null, frete: null, liquido: null, semaforo: 'indisponivel', motivo,
+    comissao_fixa: null, frete: null, liquido: null, semaforo: 'indisponivel', motivo, modo_piso: 'liquido',
   }]);
   return async (ml, preco) => {
-    base ??= Promise.all([carregarCadastro(admin, cx.orgId), lerAliquotas(admin, cx.orgId)])
+    base ??= Promise.all([lerModoPiso(admin, cx.orgId).then((m) => carregarCadastro(admin, cx.orgId, m)), lerAliquotas(admin, cx.orgId)])
       .catch((e) => { base = null; throw e; });
     const [cad, aliq] = await base;
     if (!aliq) return semDado('sem_aliquota');
@@ -148,7 +149,7 @@ export function criarAvaliador(admin: SupabaseClient, cx: Cx): (mlItemId: string
     return resumir(r.projecao.map((p): CorAvaliada => ({
       variation_id: p.variation_id == null ? null : String(p.variation_id), sku: p.sku, custo: p.custo, piso: p.piso,
       origem: p.origem, aliquota_pct: p.aliquota_pct, comissao_pct: p.comissao_pct, comissao_fixa: p.comissao_fixa,
-      frete: p.frete, liquido: p.liquido, semaforo: p.semaforo, motivo: p.motivo,
+      frete: p.frete, liquido: p.liquido, semaforo: p.semaforo, motivo: p.motivo, modo_piso: p.modo_piso ?? 'liquido',
     })));
   };
 }

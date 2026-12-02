@@ -17,7 +17,7 @@ const ajuste = { tipo: 'pct' as const, sentido: '+' as const, valor: 10 };
 function cor(over: Partial<CorAvaliada> = {}): CorAvaliada {
   return {
     variation_id: 'V1', sku: 'SKU1', custo: 5, piso: 6, origem: 'nacional', aliquota_pct: 8, comissao_pct: 12, comissao_fixa: 0,
-    frete: 0, liquido: 8, semaforo: 'verde', motivo: null, ...over,
+    frete: 0, liquido: 8, semaforo: 'verde', motivo: null, modo_piso: 'liquido', ...over,
   };
 }
 function avaliacao(cores: CorAvaliada[]): Avaliacao {

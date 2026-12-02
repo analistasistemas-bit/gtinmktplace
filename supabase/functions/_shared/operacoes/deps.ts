@@ -10,6 +10,8 @@ import { paginarTudo } from '../pagina.ts';
 import type { Cadastro } from '../promocoes/cadastro.ts';
 import type { Aliquotas, LinhaItem, ProjecaoCor, Semaforo } from '../promocoes/tipos.ts';
 import { criarClienteML } from './ml.ts';
+import { lerModoPiso } from '../preco/modo-piso.ts';
+import type { PisoPlanilha } from '../preco/tipo-piso.ts';
 import { semaforoReal, type LinhaCentral, type SemaforoExato } from './validar.ts';
 import type { ProjecaoExata } from './simular.ts';
 import type { DepsUnitario } from './unitario-kit.ts';
@@ -64,7 +66,8 @@ export function criarProjecaoExata(admin: SupabaseClient, cx: Cx): ProjecaoExata
   const tarifaEm = criarTarifaEm(cx);
   let base: Promise<[Cadastro, Aliquotas | null]> | null = null;
   return async (l, preco) => {
-    base ??= Promise.all([carregarCadastro(admin, cx.orgId), lerAliquotas(admin, cx.orgId)]);
+    // Modo lido 1x junto do cadastro; erro de leitura propaga como o do cadastro.
+    base ??= Promise.all([lerModoPiso(admin, cx.orgId).then((m) => carregarCadastro(admin, cx.orgId, m)), lerAliquotas(admin, cx.orgId)]);
     const [cad, aliq] = await base;
     if (!aliq) return null;
     const ml = (await buscarItensML(get, [l.ml_item_id])).get(l.ml_item_id) ?? null;
@@ -176,6 +179,7 @@ export function depsExecutar(admin: SupabaseClient, cx: Cx, op: OperacaoRow, cha
   // Uma projeção (cadastro + alíquotas carregados 1×) para a trava e para o espelho do preço.
   const projetar = criarProjecaoExata(admin, cx);
   const semaforoExato: SemaforoExato = async (l, preco) => (await projetar(l, preco))?.pior_semaforo ?? 'indisponivel';
+  let modo: Promise<PisoPlanilha> | null = null;
   const syncEmCurso = async (promocaoId: string): Promise<boolean> => {
     const { data, error } = await admin.from('ml_promocoes').select('rodada_em_curso')
       .eq('org_id', op.org_id).eq('promocao_id', promocaoId).maybeSingle();
@@ -190,7 +194,9 @@ export function depsExecutar(admin: SupabaseClient, cx: Cx, op: OperacaoRow, cha
       const { data, error } = await admin.from('ml_promocao_itens').select(COLS_CENTRAL)
         .eq('org_id', op.org_id).eq('promocao_id', promocaoId).eq('ml_item_id', mlItemId).maybeSingle();
       falhou('semaforoAtual', error);
-      return data ? semaforoReal(linhaCentral(data), preco, semaforoExato) : null;
+      if (!data) return null;
+      modo ??= lerModoPiso(admin, op.org_id);
+      return semaforoReal(linhaCentral(data), preco, semaforoExato, await modo);
     },
 
     async espelharStatusCentral(promocaoId, tipo, mlItemId, espelho) {

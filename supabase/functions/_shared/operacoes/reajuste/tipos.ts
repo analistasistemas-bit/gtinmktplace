@@ -1,5 +1,6 @@
 // I5 — reajuste de preço em massa: tipos do núcleo puro (spec 2026-10-04, C1/C3/C4/C5).
 import type { FaixaAtacado } from '../../canais/contrato.ts';
+import type { PisoPlanilha } from '../../preco/tipo-piso.ts';
 
 export type TipoAjuste = 'pct' | 'reais' | 'definir';
 /** Em `definir`, `valor` é o preço final e `sentido` é ignorado (ADR-0196). */
@@ -9,6 +10,8 @@ export interface CorAvaliada {
   variation_id: string | null; sku: string | null; custo: number | null; piso: number | null;
   origem: 'nacional' | 'importado' | null; aliquota_pct: number | null; comissao_pct: number | null; comissao_fixa: number | null;
   frete: number | null; liquido: number | null; semaforo: Semaforo; motivo: string | null;
+  /** Modo da régua da avaliação; avaliações gravadas antes do campo contam como 'liquido'. */
+  modo_piso: PisoPlanilha;
 }
 export interface Avaliacao { cores: CorAvaliada[]; pior: Semaforo; tem_vermelho: boolean; tem_sem_dado: boolean }
 /** Avaliação de um preço que será escrito. `chave`: 'base', `min_unidades` da faixa ou `chave` da oferta. */
