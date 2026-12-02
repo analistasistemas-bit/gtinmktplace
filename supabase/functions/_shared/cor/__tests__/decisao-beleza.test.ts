@@ -114,6 +114,27 @@ describe('removerSecaoCores', () => {
     expect(removerSecaoCores(d, 'Rosa')).toBe(d);
   });
 
+  // Revisão final Codex: a seção acaba na 1ª linha que não é item, branco ou o aviso de tonalidade.
+  it('prosa logo depois da seção (sem cabeçalho) → só a seção sai, a prosa fica', () => {
+    const d = 'Shampoo\n🎨 CORES DISPONÍVEIS\n- Rosa\n\nModo de uso: enxágue após 3 minutos.';
+    expect(removerSecaoCores(d, 'Rosa')).toBe('Shampoo\n\nModo de uso: enxágue após 3 minutos.');
+  });
+
+  it('segundo item com travessão ("– Azul") → é outra cor, nada muda', () => {
+    const d = 'Shampoo\n🎨 CORES DISPONÍVEIS\n- Rosa\n– Azul\n📦 EMBALAGEM';
+    expect(removerSecaoCores(d, 'Rosa')).toBe(d);
+  });
+
+  it('"cores disponíveis" no meio de uma frase não é cabeçalho → nada muda', () => {
+    const d = 'Consulte as cores disponíveis na embalagem.\n- Rosa\nModo de uso: enxágue.';
+    expect(removerSecaoCores(d, 'Rosa')).toBe(d);
+  });
+
+  it('a seção para na prosa: só cabeçalho e itens contíguos saem, o resto fica', () => {
+    const d = 'Shampoo\n🎨 CORES DISPONÍVEIS\n- Rosa\nIdeal para cabelos secos.\n📦 EMBALAGEM';
+    expect(removerSecaoCores(d, 'Rosa')).toBe('Shampoo\nIdeal para cabelos secos.\n📦 EMBALAGEM');
+  });
+
   it('sem seção → nada muda', () => {
     expect(removerSecaoCores(`${PROSA}${RESTO}`, 'Rosa')).toBe(`${PROSA}${RESTO}`);
   });

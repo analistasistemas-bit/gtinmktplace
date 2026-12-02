@@ -64,20 +64,31 @@ export function decidirCorBeleza(a: {
 
 const semAcento = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
   .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-const RE_ITEM = /^\s*[-•✔▪*]\s+/;
+const RE_ITEM = /^\s*[-–—•✔▪*]\s+/;
 
 /**
  * Tira da descrição a seção "🎨 CORES DISPONÍVEIS" quando ela só lista a cor vetada (o item
- * inteiro é a cor). Sai a seção toda até o próximo cabeçalho, com o aviso de tonalidade. Prosa
- * nunca é tocada: "óleo de Rosa Mosqueta", "na cor Rosa", "(Rosa)" de ingrediente ficam.
+ * inteiro é a cor). Prosa nunca é tocada: "óleo de Rosa Mosqueta", "na cor Rosa", "(Rosa)" de
+ * ingrediente ficam.
+ *
+ * Fronteira estrita (revisão final Codex): o cabeçalho é a linha que, sem emoji e pontuação, é só
+ * "cores disponiveis"; a seção são as linhas contíguas de item, branco ou o aviso de tonalidade
+ * (DISCLAIMER_TONALIDADE, copywriter-prompt.ts) e acaba na 1ª outra linha. Remover "até o próximo
+ * cabeçalho" apagava a prosa que viesse antes dele.
  */
 export function removerSecaoCores(descricao: string, cor: string): string {
   const linhas = descricao.split('\n');
-  const ini = linhas.findIndex((l) => /CORES DISPON[IÍ]VEIS/i.test(l));
+  const ini = linhas.findIndex((l) => semAcento(l) === 'cores disponiveis');
   if (ini === -1) return descricao;
   let fim = ini + 1;
-  while (fim < linhas.length && !(!RE_ITEM.test(linhas[fim]) && /^\p{Extended_Pictographic}/u.test(linhas[fim].trim()))) fim++;
-  const itens = linhas.slice(ini + 1, fim).filter((l) => RE_ITEM.test(l));
+  let ultimo = ini; // última linha da seção que não é branco — os brancos depois dela ficam
+  while (fim < linhas.length) {
+    const l = linhas[fim];
+    if (!l.trim()) { fim++; continue; }
+    if (!RE_ITEM.test(l) && !semAcento(l).startsWith('a tonalidade pode variar')) break;
+    ultimo = fim++;
+  }
+  const itens = linhas.slice(ini + 1, ultimo + 1).filter((l) => RE_ITEM.test(l));
   if (!itens.length || !itens.every((l) => semAcento(l.replace(RE_ITEM, '')) === semAcento(cor))) return descricao;
-  return [...linhas.slice(0, ini), ...linhas.slice(fim)].join('\n').replace(/\n{3,}/g, '\n\n');
+  return [...linhas.slice(0, ini), ...linhas.slice(ultimo + 1)].join('\n').replace(/\n{3,}/g, '\n\n');
 }
