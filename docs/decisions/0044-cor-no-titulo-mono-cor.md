@@ -116,3 +116,37 @@ em UPDATE (todos já ignoram cor indefinida).
 Hair Fly **na cor Preto**" em 📦 O QUE VOCÊ RECEBE). Além da seção de cores, saem da descrição as
 menções "na/da/de/em cor X", "cor: X" e "(X)" da cor descartada. Cor solta no meio de uma frase
 não é tocada — removê-la quebraria a frase, e o padrão observado é sempre "cor X".
+
+## Emenda (2026-12-02): Beleza sem atributo de cor — a cor do texto não vai para o título
+
+**Contexto.** A emenda de 27/10 tirou só a cor do Vision. A cor tirada do **texto** continuou
+entrando: em cosméticos ela costuma ser ingrediente ou fragrância. Exemplos: "Shampoo Natuplant
+Café … Marrom Café" e "Sérum … Rosa Mosqueta Rosa". A regra de cor única deste ADR cravava essa
+cor no título.
+
+**Decisão.** Vale para categoria da raiz Beleza (`MLB1246`) cujo schema foi lido e não tem
+`COLOR`, `MAIN_COLOR` nem `HAIR_TONE`.
+- **Título:** a cor única candidata é vetada. Vale no `process-familia` e no
+  `regenerar-copy-familia`. O pipeline de título recebe a opção `coresVetadas`, desligada por
+  padrão.
+- **Campo de cor:** só é descartado na família de 1 variação, no CREATE, com
+  `cor_origem = 'descricao'`. `manual` fica.
+- **Descrição:** perde só a seção "🎨 CORES DISPONÍVEIS", e só quando todas as linhas dela são a
+  cor vetada ou o aviso de tonalidade (`removerSecaoCores`). A prosa não é tocada.
+
+**Exceções:**
+- Cor com código ("Rosa 12": tom de esmalte ou coloração) não é vetada.
+- `HAIR_TONE` (coloração) isenta a categoria.
+- Schema ou raiz não lidos: comportamento anterior.
+- Fora de Beleza, nada muda. Armarinho e roupas têm `COLOR` ou estão em outras raízes.
+
+**Raiz da categoria.** Vem de `GET /categories/{id}` (`path_from_root[0]`), com cache Redis
+`catraiz:{id}` (`_shared/categoria/raiz.ts`).
+
+**Medição.** Censo de 02/12, só leitura, com o pipeline real: 960 famílias com categoria, 17
+afetadas (todas em cosméticos), 0 bloqueios e 0 famílias de armarinho ou roupas afetadas.
+- Não retroativo: anúncios publicados só mudam se o operador regenerar e Atualizar pelo app.
+- Regra por ramo da empresa (emoji, repetição de palavra) fica para a fase 2, com ADR própria.
+
+**Plano:** `docs/superpowers/plans/2026-12-02-cor-texto-categoria-sem-cor.md`.
+

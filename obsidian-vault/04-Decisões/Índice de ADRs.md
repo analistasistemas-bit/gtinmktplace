@@ -55,7 +55,7 @@ consequências) fica sempre no arquivo `docs/decisions/NNNN-titulo.md` linkado. 
 | 0041 | [Preço de atacado via PxQ B2B do Mercado Livre](../../docs/decisions/0041-preco-atacado-pxq-b2b.md) |
 | 0042 | [Líquido da venda é a estimativa econômica (não o net do Mercado Pago): artefato cross-docking](../../docs/decisions/0042-liquido-economico-cross-docking.md) |
 | 0043 | [Canal único para mudanças de schema (migrations)](../../docs/decisions/0043-fluxo-canonico-de-migrations.md) |
-| 0044 | [Cor no título de anúncios mono-cor (anti-duplicado do ML)](../../docs/decisions/0044-cor-no-titulo-mono-cor.md) *(ex-0035)* |
+| 0044 | [Cor no título de anúncios mono-cor (anti-duplicado do ML)](../../docs/decisions/0044-cor-no-titulo-mono-cor.md) *(ex-0035)* Emenda 2026-12-02: em Beleza (`MLB1246`) sem atributo de cor, a cor do texto sai do título e a seção de cores sai da descrição. |
 | 0045 | [Atribuição de venda por EAN (catálogo do ML)](../../docs/decisions/0045-vendas-catalogo-match-ean.md) *(ex-0037)* |
 | 0046 | [verify_jwt=false para webhook e workers de faturamento](../../docs/decisions/0046-verify-jwt-false-workers-webhook-faturamento.md) |
 | 0047 | [Operação compartilhada + controle de acesso por menu (fase pré-E7)](../../docs/decisions/0047-operacao-compartilhada-rbac-menu.md) |
