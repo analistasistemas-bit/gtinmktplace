@@ -160,8 +160,9 @@ export function useSalvarPisoPlanilha() {
     mutationFn: (modo: PisoPlanilha) => upsertPisoPlanilha(modo),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['configuracoes', 'piso_planilha'] });
-      // 429 (atualizado há < 2 min) e demais falhas do resync não desfazem a troca: o sync agendado refaz a projeção.
-      await atualizarPromocoes.mutateAsync().catch(() => undefined);
+      // Sem await: o salvar termina ao gravar a chave. 429 (atualizado há < 2 min) e demais falhas do resync
+      // não desfazem a troca: o sync agendado refaz a projeção.
+      void atualizarPromocoes.mutateAsync().catch(() => undefined);
     },
   });
 }
