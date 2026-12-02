@@ -1,0 +1,77 @@
+import { describe, it, expect } from 'vitest';
+import { posProcessarTitulo, type DadosFonteTitulo } from '../titulo-pos';
+import { SLOTS_VAZIOS, type TituloSlots } from '../titulo-slots';
+
+// Emenda ADR-0044 (2026-12-02): em Beleza sem atributo de cor, a cor vetada nunca entra no título.
+const fonte = (nomePai: string, extra: Partial<DadosFonteTitulo> = {}): DadosFonteTitulo => ({
+  nomePai, descricaoPai: '', tipoProdutoBusca: '', cores: [], fornecedor: null, ...extra,
+});
+const slots = (s: Partial<TituloSlots>): TituloSlots => ({ ...SLOTS_VAZIOS, ...s });
+
+describe('veto de cor em `variacao`', () => {
+  const rosaMosqueta = slots({ produto: 'Shampoo', marca: 'Natuplant', modelo: 'Rosa Mosqueta', medida: '300ml', variacao: 'Rosa' });
+
+  it.each([[['Rosa']], [[]]])('Rosa Mosqueta com cores %j → sem " Rosa" final', (cores) => {
+    const t = posProcessarTitulo(rosaMosqueta, fonte('Shampoo Natuplant Rosa Mosqueta 300ml', { cores, coresVetadas: ['Rosa'] }));
+    expect(t).toContain('Rosa Mosqueta');
+    expect(t).not.toMatch(/ Rosa$/);
+  });
+
+  it('variação só com a cor vetada → some', () => {
+    const t = posProcessarTitulo(slots({ produto: 'Shampoo', variacao: 'Rosa' }),
+      fonte('Shampoo Rosa Mosqueta', { cores: ['Rosa'], coresVetadas: ['Rosa'] }));
+    expect(t).toBe('Shampoo');
+  });
+
+  it('"Óleo" vetado com "Óleo de Banho" em modelo', () => {
+    const t = posProcessarTitulo(slots({ produto: 'Sabonete Líquido', modelo: 'Óleo de Banho', variacao: 'Óleo' }),
+      fonte('Sabonete Liquido Oleo de Banho', { cores: ['Óleo'], coresVetadas: ['Óleo'] }));
+    expect(t).toContain('Óleo de Banho');
+    expect(t).not.toMatch(/ Óleo$/);
+  });
+
+  it('"Marrom Café" vetada → sem "Marrom"', () => {
+    const t = posProcessarTitulo(slots({ produto: 'Shampoo', variacao: 'Marrom Café' }),
+      fonte('Shampoo Marrom Cafe', { cores: ['Marrom Café'], coresVetadas: ['Marrom Café'] }));
+    expect(t).not.toContain('Marrom');
+  });
+
+  it('"Café" em variação com vetada "Marrom Café" sai; o de modelo fica (uma vez)', () => {
+    const t = posProcessarTitulo(slots({ produto: 'Shampoo', modelo: 'Natuplant Café', variacao: 'Café' }),
+      fonte('Shampoo Natuplant Cafe', { cores: ['Marrom Café'], coresVetadas: ['Marrom Café'] }));
+    expect(t.match(/Café/g)).toHaveLength(1);
+    expect(t).not.toContain('Marrom');
+  });
+
+  it('"BCO" (normalizado BRANCO) com vetada "Branco" → sem Branco', () => {
+    const t = posProcessarTitulo(slots({ produto: 'Sabonete', variacao: 'BCO' }),
+      fonte('Sabonete BCO', { cores: ['Branco'], coresVetadas: ['Branco'] }));
+    expect(t).not.toMatch(/branco/i);
+  });
+
+  it('"12" com vetada "Rosa 12" → fica "12"', () => {
+    const t = posProcessarTitulo(slots({ produto: 'Esmalte', medida: '8ml', variacao: '12' }),
+      fonte('Esmalte 12 Rosa 8ml', { cores: ['Rosa 12'], coresVetadas: ['Rosa 12'] }));
+    expect(t).toMatch(/\b12\b/);
+    expect(t).not.toContain('Rosa');
+  });
+
+  it('"Rosa 12" com vetada "Rosa 12" → só "12"', () => {
+    const t = posProcessarTitulo(slots({ produto: 'Esmalte', medida: '8ml', variacao: 'Rosa 12' }),
+      fonte('Esmalte 12 Rosa 8ml', { cores: ['Rosa 12'], coresVetadas: ['Rosa 12'] }));
+    expect(t).toMatch(/\b12\b/);
+    expect(t).not.toContain('Rosa');
+  });
+
+  it('"Rosa Mosqueta" em variação com vetada "Rosa" fica (nem toda palavra é vetada)', () => {
+    const t = posProcessarTitulo(slots({ produto: 'Óleo Corporal', variacao: 'Rosa Mosqueta' }),
+      fonte('Oleo Corporal Rosa Mosqueta', { coresVetadas: ['Rosa'] }));
+    expect(t).toContain('Rosa Mosqueta');
+  });
+
+  it('cor em `modelo` não é tocada', () => {
+    const t = posProcessarTitulo(slots({ produto: 'Sabonete', modelo: 'Rosa' }),
+      fonte('Sabonete Rosa', { cores: ['Rosa'], coresVetadas: ['Rosa'] }));
+    expect(t).toBe('Sabonete Rosa');
+  });
+});

@@ -18,6 +18,11 @@ export interface DadosFonteTitulo {
   grade?: boolean;
   /** `familias.genero` (ADR-0182). Só usado na grade, para o slot `publico`. */
   genero?: string | null;
+  /**
+   * Emenda ADR-0044 (2026-12-02): cores que NÃO podem ser cravadas no título (Beleza sem atributo
+   * de cor). Ausente ou vazio = pipeline de sempre. Prevalece sobre a injeção de `cores`.
+   */
+  coresVetadas?: string[];
 }
 
 function normalizar(s: string): string {
@@ -290,6 +295,19 @@ function cravarTema(produto: string, textoFonte: string): string {
 }
 
 /**
+ * Emenda ADR-0044 (2026-12-02): `variacao` que só diz a cor vetada sai; o número (tom, calibre)
+ * fica — "Rosa 12" → "12". Só sai quando TODA palavra sem dígito é de uma cor vetada: "Rosa
+ * Mosqueta" e "Tratamento Intensivo Diário 2" ficam. "Café" com vetada "Marrom Café" sai — com cor
+ * única o guard já o trocava pela cor, e mantê-lo duplicaria o "Café" que a copy põe em `modelo`.
+ */
+function variacaoSobVeto(v: string, vetadas: string[]): string {
+  const palavrasVetadas = new Set(vetadas.flatMap((c) => normalizar(c).split(/\s+/)).filter(Boolean));
+  const tokens = v.split(/\s+/).filter(Boolean);
+  const soCor = tokens.filter((t) => !/\d/.test(t)).every((t) => palavrasVetadas.has(normalizar(t)));
+  return soCor ? tokens.filter((t) => /\d/.test(t)).join(' ') : v;
+}
+
+/**
  * Passo 3: crava os dados que a fonte garante e a IA costuma descartar sob o teto de 60 chars.
  * Opera sobre SLOTS, nunca sobre a string final — é o que impede injeção e corte de disputarem
  * a mesma ponta do texto.
@@ -424,6 +442,10 @@ export function aplicarGuardsTitulo(slots: TituloSlots, fonte: DadosFonteTitulo)
     out[slot] = v.replace(/\s{2,}/g, ' ').trim();
   }
 
+  // Emenda ADR-0044 (2026-12-02): o veto parte do que a IA escreveu, já higienizado, e não do
+  // que o bloco de cor abaixo injeta — o bloco fica intacto e o veto decide depois dele.
+  const variacaoAntesDaCor = out.variacao;
+
   // Cor única → discriminador da família (anti-duplicado do ML, ADR-0044). Multi-cor não entra:
   // o comprador escolhe na variação, e afirmar uma cor induziria a erro.
   // 'Outra' (veredito do Vision quando não classifica a foto) e o placeholder de cor não
@@ -453,6 +475,7 @@ export function aplicarGuardsTitulo(slots: TituloSlots, fonte: DadosFonteTitulo)
     // Com número o slot leva calibre ou tamanho (CRITICAL-2) e fica.
     out.variacao = '';
   }
+  if (fonte.coresVetadas?.length) out.variacao = variacaoSobVeto(variacaoAntesDaCor, fonte.coresVetadas);
 
   // Marca: o mapa só corrige a GRAFIA — nunca troca a ENTIDADE (ADR-0101).
   //
