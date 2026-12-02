@@ -294,22 +294,38 @@ function cravarTema(produto: string, textoFonte: string): string {
   return novo.length <= MAX_PRODUTO_COM_TEMA ? novo : produto;
 }
 
-/**
- * Emenda ADR-0044 (2026-12-02): `variacao` que só diz a cor vetada sai; o número (tom, calibre)
- * fica — "Rosa 12" → "12". Só sai quando TODA palavra sem dígito é de uma cor vetada: "Rosa
- * Mosqueta" e "Tratamento Intensivo Diário 2" ficam. "Café" com vetada "Marrom Café" sai — com cor
- * única o guard já o trocava pela cor, e mantê-lo duplicaria o "Café" que a copy põe em `modelo`.
- */
 /** ADR-0198: sem número, cor que o nome não declara veio de embalagem ou ingrediente. */
 function corNaoDeclarada(variacao: string, nomePai: string): boolean {
   return !/\d/.test(variacao) && !!extrairCorDoTexto([variacao]) && !jaContem(normalizar(nomePai), normalizar(variacao));
 }
 
-function variacaoSobVeto(v: string, vetadas: string[]): string {
-  const palavrasVetadas = new Set(vetadas.flatMap((c) => normalizar(c).split(/\s+/)).filter(Boolean));
-  const tokens = v.split(/\s+/).filter(Boolean);
-  const soCor = tokens.filter((t) => !/\d/.test(t)).every((t) => palavrasVetadas.has(normalizar(t)));
-  return soCor ? tokens.filter((t) => /\d/.test(t)).join(' ') : v;
+// Palavras e números sem a pontuação colada ("Rosa," → "Rosa"); "1.1" e "2,5" ficam inteiros.
+const pedacos = (s: string) => s.split(/[^\p{L}\p{N}.,]+/u)
+  .map((p) => p.replace(/^[.,]+|[.,]+$/g, '')).filter(Boolean);
+
+/**
+ * Emenda ADR-0044 (2026-12-02): `variacao` sob veto, a partir do que a IA escreveu.
+ * - Sentinela ('Outra', placeholder) nunca entra.
+ * - Se toda palavra sem dígito é de cor vetada, ficam só os números: "Rosa 12" e "Rosa, 12" → "12".
+ *   "Rosa Mosqueta" e "Tratamento Intensivo Diário 2" ficam. "Café" com vetada "Marrom Café" sai —
+ *   com cor única o guard já o trocava pela cor, e mantê-lo duplicaria o "Café" de `modelo`.
+ * - Cor PURA do dicionário que o nome não declara sai, como na ADR-0198 ("Preto", "Rosa Claro");
+ *   ingrediente que só contém cor ("Rosa Mosqueta") fica.
+ * - O código da cor vetada ("12" de "Rosa 12") discrimina famílias-irmãs: volta se não estiver
+ *   em nenhum slot — sem isso "Shampoo 12 Rosa" e "Shampoo 13 Rosa" teriam o mesmo título.
+ */
+function variacaoSobVeto(v: string, vetadas: string[], nomePai: string, outros: string): string {
+  if (ehCorIndefinida(v)) v = '';
+  const palavrasVetadas = new Set(vetadas.flatMap((c) => pedacos(normalizar(c))));
+  const tokens = pedacos(v);
+  if (tokens.filter((t) => !/\d/.test(t)).every((t) => palavrasVetadas.has(normalizar(t)))) {
+    v = tokens.filter((t) => /\d/.test(t)).join(' ');
+  }
+  const extraida = extrairCorDoTexto([v]);
+  if (extraida && normalizar(v) === normalizar(extraida) && corNaoDeclarada(v, nomePai)) v = '';
+  const codigos = vetadas.flatMap(pedacos).filter((t) => /\d/.test(t))
+    .filter((c) => !jaContem(`${v} ${outros}`, c));
+  return [v, ...new Set(codigos)].filter(Boolean).join(' ');
 }
 
 /**
@@ -481,10 +497,8 @@ export function aplicarGuardsTitulo(slots: TituloSlots, fonte: DadosFonteTitulo)
     out.variacao = '';
   }
   if (fonte.coresVetadas?.length) {
-    // Sob veto nada fica pior que hoje: a cor que a IA escreveu e o nome não declara sai, como
-    // na ADR-0198 ("Preto" de embalagem, "Rosa Claro" com vetada "Rosa").
-    const v = variacaoSobVeto(variacaoAntesDaCor, fonte.coresVetadas);
-    out.variacao = corNaoDeclarada(v, fonte.nomePai) ? '' : v;
+    const outros = ORDEM_LEITURA.filter((s) => s !== 'variacao').map((s) => out[s]).join(' ');
+    out.variacao = variacaoSobVeto(variacaoAntesDaCor, fonte.coresVetadas, fonte.nomePai, outros);
   }
 
   // Marca: o mapa só corrige a GRAFIA — nunca troca a ENTIDADE (ADR-0101).

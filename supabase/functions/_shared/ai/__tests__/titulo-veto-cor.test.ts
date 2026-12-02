@@ -81,6 +81,41 @@ describe('veto de cor em `variacao`', () => {
     expect(t).toBe('Shampoo');
   });
 
+  // Revisão de código (Grok): só a cor PURA não declarada sai; ingrediente em `variacao` fica.
+  it('"Rosa Mosqueta" em variação com nome sem a frase → fica', () => {
+    const t = posProcessarTitulo(slots({ produto: 'Shampoo', variacao: 'Rosa Mosqueta' }),
+      fonte('Shampoo Natuplant', { cores: ['Rosa'], coresVetadas: ['Rosa'] }));
+    expect(t).toContain('Rosa Mosqueta');
+  });
+
+  // Revisão de código (Codex B2): pontuação não esconde a cor vetada; sentinela nunca entra.
+  it('"Rosa, 12" com vetada "Rosa 12" → só "12"', () => {
+    const t = posProcessarTitulo(slots({ produto: 'Shampoo', variacao: 'Rosa, 12' }),
+      fonte('Shampoo 12 Rosa', { cores: ['Rosa 12'], coresVetadas: ['Rosa 12'] }));
+    expect(t).toBe('Shampoo 12');
+  });
+
+  it.each(['Outra', '(sem cor identificada)'])('sentinela "%s" sob veto → sai', (variacao) => {
+    const t = posProcessarTitulo(slots({ produto: 'Shampoo', variacao }),
+      fonte('Shampoo Rosa Mosqueta', { coresVetadas: ['Rosa'] }));
+    expect(t).toBe('Shampoo');
+  });
+
+  // Revisão de código (Codex B1): o código da cor vetada discrimina famílias-irmãs — não some.
+  it('par "Shampoo 12 Rosa" / "Shampoo 13 Rosa" com variacao vazia → títulos distintos', () => {
+    const titulo = (n: string) => posProcessarTitulo(slots({ produto: 'Shampoo', variacao: '' }),
+      fonte(`Shampoo ${n} Rosa`, { cores: [`Rosa ${n}`], coresVetadas: [`Rosa ${n}`] }));
+    expect(titulo('12')).toContain('12');
+    expect(titulo('13')).toContain('13');
+    expect(titulo('12')).not.toBe(titulo('13'));
+  });
+
+  it('código já presente em outro slot não é repetido', () => {
+    const t = posProcessarTitulo(slots({ produto: 'Shampoo', modelo: 'Tom 12', variacao: '' }),
+      fonte('Shampoo Tom 12 Rosa', { cores: ['Rosa 12'], coresVetadas: ['Rosa 12'] }));
+    expect(t.match(/\b12\b/g)).toHaveLength(1);
+  });
+
   describe('variacaoDiscrimina sob veto', () => {
     const condicionador = (variacao: string) => posProcessarTitulo(
       slots({ produto: 'Condicionador Hidratante Concentrado', medida: '1000ml', variacao }),

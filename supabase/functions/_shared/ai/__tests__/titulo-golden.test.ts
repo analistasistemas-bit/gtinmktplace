@@ -74,3 +74,13 @@ describe('golden do pipeline de título (sem coresVetadas)', () => {
     expect(resultado).toMatchSnapshot();
   });
 });
+
+// Os chamadores passam `coresVetadas: []` fora do recorte: tem de ser idêntico à opção ausente.
+describe('coresVetadas: [] equivale à opção ausente', () => {
+  const rodar = (s: TituloSlots, f: DadosFonteTitulo) => {
+    try { return diagnosticarTitulo(s, f); } catch (e) { return { erro: (e as Error).message }; }
+  };
+  it.each(CASOS)('%s', (_nome, s, f) => {
+    expect(rodar(s, { ...f, coresVetadas: [] })).toEqual(rodar(s, f));
+  });
+});
