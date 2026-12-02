@@ -134,8 +134,10 @@ async function projetarCor(
       // Calcula na faixa real (subir o mínimo viraria um falso "qualquer preço") e só então para no piso de R$ 19.
       if (a.valor != null && a.valor < PRECO_MIN_PROMOCAO && it.preco_max >= PRECO_MIN_PROMOCAO) {
         a = { valor: PRECO_MIN_PROMOCAO, motivo: null };
-        // preco_venda: o líquido em R$ 19 pode ficar abaixo do custo (a trava sobe o preço, mas a tarifa muda).
-        if (precoVenda && liquidoNoPreco(PRECO_MIN_PROMOCAO, await tarifaNo(PRECO_MIN_PROMOCAO), aliquotaPct) < custo) a = { valor: null, motivo: 'nenhum' };
+        // preco_venda: o líquido em R$ 19 pode ficar abaixo do custo (a tarifa muda); segue procurando dali para cima (E4).
+        if (precoVenda && liquidoNoPreco(PRECO_MIN_PROMOCAO, await tarifaNo(PRECO_MIN_PROMOCAO), aliquotaPct) < custo) {
+          a = await ateQuantoDescer({ piso: Math.max(piso, PRECO_MIN_PROMOCAO), custo, aliquotaPct, min: PRECO_MIN_PROMOCAO, max: it.preco_max, modo: cad.modo }, tarifaNo);
+        }
       }
       ate = a;
     } catch (e) {

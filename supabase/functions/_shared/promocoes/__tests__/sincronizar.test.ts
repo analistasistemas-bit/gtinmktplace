@@ -116,11 +116,13 @@ describe('projetarItem', () => {
       const r = await proj(pv(), item({ preco_min: 5, preco_max: 30, preco_sugerido: 25 }));
       expect(r).toMatchObject({ ate_quanto: 19, ate_quanto_motivo: null });
     });
-    it('líquido em R$ 19 abaixo do custo → nenhum (E4)', async () => {
+    it('líquido em R$ 19 abaixo do custo → segue procurando acima de 19 (E4)', async () => {
       // custo 15: o empate fica em ~18,3 (< 19) com tarifa 10%; em R$ 19 o frete salta e o líquido cai abaixo do custo
       const tarifa = async (q: { preco: number }) => ({ comissao: { percentual: 10, fixa: 0 }, frete: q.preco >= 19 && q.preco < 25 ? 8 : 0 });
       const r = await proj(pv({ custo: 15, preco: 10 }), item({ preco_min: 5, preco_max: 30, preco_sugerido: 25 }), tarifa);
-      expect(r).toMatchObject({ ate_quanto: null, ate_quanto_motivo: 'nenhum' });
+      expect(r.ate_quanto_motivo).toBeNull();
+      expect(r.ate_quanto!).toBeGreaterThanOrEqual(25);
+      expect(r.ate_quanto! * 0.9 - 0.08 * r.ate_quanto!).toBeGreaterThanOrEqual(15); // líquido no valor achado cobre o custo
     });
     it('kit de 3 unidades: piso 3 × PRECO comparado com o preço do pack', async () => {
       const cad = montarCadastro([linhaVar({ id: 'u', codigo: '1', custo: 10, preco: 20, familias: { ml_item_id: 'MLBU', origem: 'nacional' } })], [], 'preco_venda');

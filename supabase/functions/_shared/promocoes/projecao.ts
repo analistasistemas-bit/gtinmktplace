@@ -73,10 +73,16 @@ export async function ateQuantoDescer(
 ): Promise<{ valor: number | null; motivo: 'qualquer' | 'nenhum' | null }> {
   if (entrada.modo === 'preco_venda') {
     // ADR-0212: o piso é preço pago (sem gross-up); só a perna do custo desce pelo líquido.
-    const perna = await ateQuantoDescer({ ...entrada, piso: entrada.custo, modo: undefined }, tarifaEm);
+    const pernaCusto = (min: number) => ateQuantoDescer({ ...entrada, piso: entrada.custo, min, modo: undefined }, tarifaEm);
+    const perna = await pernaCusto(entrada.min);
     if (perna.motivo === 'nenhum' || entrada.piso > entrada.max) return { valor: null, motivo: 'nenhum' };
     const valor = Math.max(entrada.piso, perna.valor ?? entrada.min);
-    return valor <= entrada.min ? { valor: null, motivo: 'qualquer' } : { valor, motivo: null };
+    if (valor <= entrada.min) return { valor: null, motivo: 'qualquer' };
+    if (valor === perna.valor) return { valor, motivo: null };
+    // Veio do PRECO: confere na tarifa daquele preço; se não cobre o custo, procura de lá para cima (E4).
+    if (liquidoNoPreco(valor, await tarifaEm(valor), entrada.aliquotaPct) >= entrada.custo) return { valor, motivo: null };
+    const acima = await pernaCusto(valor);
+    return acima.motivo === 'nenhum' ? acima : { valor: acima.valor ?? valor, motivo: null };
   }
   const a = { ...entrada, piso: Math.max(entrada.piso, entrada.custo) };
   let t = await tarifaEm(a.max);

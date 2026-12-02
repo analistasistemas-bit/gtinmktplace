@@ -168,4 +168,12 @@ describe('ateQuantoDescer em preco_venda (ADR-0212)', () => {
   it('PRECO abaixo do mínimo da faixa e custo baixo → qualquer', async () => {
     expect(await ateQuantoDescer(e({ piso: 5, custo: 0, min: 13 }), tarifaFixa)).toEqual({ valor: null, motivo: 'qualquer' });
   });
+  it('valor vindo do PRECO é conferido na própria tarifa; se não cobre o custo, sobe até um preço que cobre', async () => {
+    // custo 15: empate ~18,3 (frete 0); em [19, 25) o frete é 8 e o líquido em 19,5 (PRECO) fica abaixo do custo
+    const tarifa = async (p: number) => t(10, 0, p >= 19 && p < 25 ? 8 : 0);
+    const r = await ateQuantoDescer(e({ custo: 15, piso: 19.5, min: 10, max: 30 }), tarifa);
+    expect(r.valor).not.toBeNull();
+    expect(r.valor!).toBeGreaterThanOrEqual(25);
+    expect(liquidoNoPreco(r.valor!, await tarifa(r.valor!), 8)).toBeGreaterThanOrEqual(15);
+  });
 });
