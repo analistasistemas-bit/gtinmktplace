@@ -304,6 +304,7 @@ export type Database = {
           monitor_frete_ativo: boolean
           mostrar_lucro_dashboard: boolean
           org_id: string
+          piso_planilha: string
           reancora_lider_ativa: boolean
           telegram_ativo: boolean
           telegram_bot_id: number | null
@@ -328,6 +329,7 @@ export type Database = {
           monitor_frete_ativo?: boolean
           mostrar_lucro_dashboard?: boolean
           org_id: string
+          piso_planilha?: string
           reancora_lider_ativa?: boolean
           telegram_ativo?: boolean
           telegram_bot_id?: number | null
@@ -352,6 +354,7 @@ export type Database = {
           monitor_frete_ativo?: boolean
           mostrar_lucro_dashboard?: boolean
           org_id?: string
+          piso_planilha?: string
           reancora_lider_ativa?: boolean
           telegram_ativo?: boolean
           telegram_bot_id?: number | null
