@@ -55,19 +55,20 @@ export function linhaCentral(r: Record<string, unknown>): LinhaCentral {
  * Semáforo com a tarifa EXATA do preço (Ajuste 5): reprojeta o anúncio pelo mesmo caminho do sync (projetarItem +
  * tarifaEm com cache `promo:`), com o preço pedido no lugar do avaliado. Cadastro e alíquotas carregados 1x.
  */
-export function criarSemaforoExato(admin: SupabaseClient, cx: Cx): SemaforoExato {
-  const projetar = criarProjecaoExata(admin, cx);
+export function criarSemaforoExato(admin: SupabaseClient, cx: Cx, modo?: () => Promise<PisoPlanilha>): SemaforoExato {
+  const projetar = criarProjecaoExata(admin, cx, modo);
   return async (l, preco) => (await projetar(l, preco))?.pior_semaforo ?? 'indisponivel';
 }
 
-/** Projeção completa no preço exato — fonte da simulação de desconto e da trava acima (mesmo número). */
-export function criarProjecaoExata(admin: SupabaseClient, cx: Cx): ProjecaoExata {
+/** Projeção completa no preço exato — fonte da simulação de desconto e da trava acima (mesmo número).
+ *  `modo`: leitura do modo já feita por quem chama (uma por execução, ADR-0212 E2); sem ela, lê aqui. */
+export function criarProjecaoExata(admin: SupabaseClient, cx: Cx, modo = () => lerModoPiso(admin, cx.orgId)): ProjecaoExata {
   const get = criarGetJson(cx.token);
   const tarifaEm = criarTarifaEm(cx);
   let base: Promise<[Cadastro, Aliquotas | null]> | null = null;
   return async (l, preco) => {
     // Modo lido 1x junto do cadastro; erro de leitura propaga como o do cadastro.
-    base ??= Promise.all([lerModoPiso(admin, cx.orgId).then((m) => carregarCadastro(admin, cx.orgId, m)), lerAliquotas(admin, cx.orgId)]);
+    base ??= Promise.all([modo().then((m) => carregarCadastro(admin, cx.orgId, m)), lerAliquotas(admin, cx.orgId)]);
     const [cad, aliq] = await base;
     if (!aliq) return null;
     const ml = (await buscarItensML(get, [l.ml_item_id])).get(l.ml_item_id) ?? null;
@@ -176,10 +177,12 @@ export function depsLaco(admin: SupabaseClient, op: { id: string; org_id: string
 }
 
 export function depsExecutar(admin: SupabaseClient, cx: Cx, op: OperacaoRow, chave: string): DepsExecutar {
-  // Uma projeção (cadastro + alíquotas carregados 1×) para a trava e para o espelho do preço.
-  const projetar = criarProjecaoExata(admin, cx);
+  // Uma projeção (cadastro + alíquotas carregados 1×) para a trava e para o espelho do preço; o modo, lido 1× e
+  // compartilhado entre a trava e a projeção exata (ADR-0212 E2).
+  let modoLido: Promise<PisoPlanilha> | null = null;
+  const modo = () => (modoLido ??= lerModoPiso(admin, op.org_id));
+  const projetar = criarProjecaoExata(admin, cx, modo);
   const semaforoExato: SemaforoExato = async (l, preco) => (await projetar(l, preco))?.pior_semaforo ?? 'indisponivel';
-  let modo: Promise<PisoPlanilha> | null = null;
   const syncEmCurso = async (promocaoId: string): Promise<boolean> => {
     const { data, error } = await admin.from('ml_promocoes').select('rodada_em_curso')
       .eq('org_id', op.org_id).eq('promocao_id', promocaoId).maybeSingle();
@@ -195,8 +198,7 @@ export function depsExecutar(admin: SupabaseClient, cx: Cx, op: OperacaoRow, cha
         .eq('org_id', op.org_id).eq('promocao_id', promocaoId).eq('ml_item_id', mlItemId).maybeSingle();
       falhou('semaforoAtual', error);
       if (!data) return null;
-      modo ??= lerModoPiso(admin, op.org_id);
-      return semaforoReal(linhaCentral(data), preco, semaforoExato, await modo);
+      return semaforoReal(linhaCentral(data), preco, semaforoExato, await modo());
     },
 
     async espelharStatusCentral(promocaoId, tipo, mlItemId, espelho) {
