@@ -5,6 +5,7 @@ import type { AtributoSchema } from '../categoria/schema.ts';
 import { ehCorIndefinida } from './indefinida.ts';
 import { extrairCorDeVariacao, extrairCorECodigo } from './extrair.ts';
 import { categoriaAceitaCor } from './sem-atributo.ts';
+import { DISCLAIMER_TONALIDADE } from '../ai/copywriter-prompt.ts';
 
 export const RAIZ_BELEZA = 'MLB1246';
 
@@ -64,7 +65,7 @@ export function decidirCorBeleza(a: {
 
 const semAcento = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
   .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-const RE_ITEM = /^\s*[-–—•✔▪*]\s+/;
+const RE_ITEM = /^\s*[-–—•✔▪*]\uFE0F?\s+/; // \uFE0F: "✔️" com seletor de emoji
 
 /**
  * Tira da descrição a seção "🎨 CORES DISPONÍVEIS" quando ela só lista a cor vetada (o item
@@ -73,7 +74,7 @@ const RE_ITEM = /^\s*[-–—•✔▪*]\s+/;
  *
  * Fronteira estrita (revisão final Codex): o cabeçalho é a linha que, sem emoji e pontuação, é só
  * "cores disponiveis"; a seção são as linhas contíguas de item, branco ou o aviso de tonalidade
- * (DISCLAIMER_TONALIDADE, copywriter-prompt.ts) e acaba na 1ª outra linha. Remover "até o próximo
+ * exato (DISCLAIMER_TONALIDADE) e acaba na 1ª outra linha. Remover "até o próximo
  * cabeçalho" apagava a prosa que viesse antes dele.
  */
 export function removerSecaoCores(descricao: string, cor: string): string {
@@ -85,10 +86,13 @@ export function removerSecaoCores(descricao: string, cor: string): string {
   while (fim < linhas.length) {
     const l = linhas[fim];
     if (!l.trim()) { fim++; continue; }
-    if (!RE_ITEM.test(l) && !semAcento(l).startsWith('a tonalidade pode variar')) break;
+    if (!RE_ITEM.test(l) && semAcento(l) !== semAcento(DISCLAIMER_TONALIDADE)) break;
     ultimo = fim++;
   }
   const itens = linhas.slice(ini + 1, ultimo + 1).filter((l) => RE_ITEM.test(l));
   if (!itens.length || !itens.every((l) => semAcento(l.replace(RE_ITEM, '')) === semAcento(cor))) return descricao;
-  return [...linhas.slice(0, ini), ...linhas.slice(ultimo + 1)].join('\n').replace(/\n{3,}/g, '\n\n');
+  const depois = linhas.slice(ultimo + 1);
+  // Seção no topo: os brancos que a separavam do resto não ficam pendurados no início.
+  while (ini === 0 && depois.length && !depois[0].trim()) depois.shift();
+  return [...linhas.slice(0, ini), ...depois].join('\n').replace(/\n{3,}/g, '\n\n');
 }

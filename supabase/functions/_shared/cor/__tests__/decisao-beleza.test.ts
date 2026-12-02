@@ -135,6 +135,22 @@ describe('removerSecaoCores', () => {
     expect(removerSecaoCores(d, 'Rosa')).toBe('Shampoo\nIdeal para cabelos secos.\n📦 EMBALAGEM');
   });
 
+  // Checagem do Codex sobre 6b521a77.
+  it('frase que só começa como o aviso ("…com o tempo de aplicação") é instrução → fica', () => {
+    const d = '🎨 CORES DISPONÍVEIS:\n- Rosa\nA tonalidade pode variar com o tempo de aplicação. Faça uma prova de mecha.';
+    expect(removerSecaoCores(d, 'Rosa')).toBe('A tonalidade pode variar com o tempo de aplicação. Faça uma prova de mecha.');
+  });
+
+  it('item com "✔️" (seletor de emoji) é item: outra cor → nada muda', () => {
+    const d = '🎨 CORES DISPONÍVEIS:\n- Rosa\n✔️ Azul';
+    expect(removerSecaoCores(d, 'Rosa')).toBe(d);
+  });
+
+  it('seção no início do texto não deixa linha em branco sobrando', () => {
+    const d = '🎨 CORES DISPONÍVEIS:\n- Rosa\n\nA tonalidade pode variar conforme a tela do dispositivo.\n\nUso';
+    expect(removerSecaoCores(d, 'Rosa')).toBe('Uso');
+  });
+
   it('sem seção → nada muda', () => {
     expect(removerSecaoCores(`${PROSA}${RESTO}`, 'Rosa')).toBe(`${PROSA}${RESTO}`);
   });
