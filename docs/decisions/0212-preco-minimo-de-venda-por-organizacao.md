@@ -60,7 +60,7 @@ E2. **Leitura do modo.** Cada edge lê o modo uma vez por execução, pelo `org_
     atalho de preço idêntico. Linha ausente = `liquido`. Erro de leitura = falha da execução, nunca
     `liquido` em silêncio.
 E3. **Sem `PRECO` no modo `preco_venda`.** Com custo e tarifa, o 🔴 pelo líquido é calculado. Sem 🔴, a cor
-    é `sem_custo` (o mesmo motivo de hoje, "cadastro a corrigir"), sem 🟢/🟡. O fallback `piso ?? custo`
+    fica sem 🟢/🟡, com o motivo `sem_preco_minimo` ("Sem preço mínimo cadastrado", E11) e sem "até onde ir". O fallback `piso ?? custo`
     fica só no modo `liquido`.
 E4. **"Até onde ir" conferido no preço final.** Depois de `max(PRECO, empate)` e da trava de R$ 19, o
     líquido é conferido de novo na tarifa do preço final. Se ficar abaixo do custo, o ponto fixo continua a
