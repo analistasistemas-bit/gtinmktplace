@@ -186,7 +186,7 @@ FK `ON DELETE SET NULL`); FK `org_id` é `ON DELETE CASCADE`. Guarda: alíquotas
 (`aliquota_nacional_pct`/`aliquota_importado_pct`, default 8/16), `aliquotas_confirmadas_em` (flag do
 LOUD — sem ela o `process-familia` bloqueia a publicação em vez de aplicar 8/16 em silêncio, ADR-0055
 refinado; "salvar as alíquotas em Configurações = confirmar"), `desconto_concorrencia_pct`,
-`ai_model_texto`/`ai_model_imagem` (ADR-0074) e `telegram_*`. `telegram_bot_id bigint unique` (ADR-0190): id do bot, gravado só pelo servidor (trigger `configuracoes_proteger_bot_id` barra cliente e zera o id ao trocar `telegram_bot_token`). `desconto_pct` ficou órfã (ADR-0162 —
+`piso_planilha text not null default 'liquido'` (ADR-0212, proposto; migration `*_configuracoes_piso_planilha`): significado da coluna `PRECO` — `'liquido'` (ADR-0020) ou `'preco_venda'` (menor preço pago pelo comprador); `CHECK (piso_planilha in ('liquido','preco_venda'))`, `GRANT SELECT` ao `authenticated`; trigger `configuracoes_proteger_piso_planilha` (`BEFORE INSERT OR UPDATE`) recusa (42501) alteração por quem não é super-admin ou `service_role`. `ai_model_texto`/`ai_model_imagem` (ADR-0074) e `telegram_*`. `telegram_bot_id bigint unique` (ADR-0190): id do bot, gravado só pelo servidor (trigger `configuracoes_proteger_bot_id` barra cliente e zera o id ao trocar `telegram_bot_token`). `desconto_pct` ficou órfã (ADR-0162 —
 desconto visual descartado).
 RLS: leitura por membro da org, escrita só admin. Leituras no backend sempre por `org_id`.
 A linha guarda a alíquota **atual**. O histórico de cada mudança está em `aliquotas_vigencia` (ADR-0208).

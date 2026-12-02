@@ -1,5 +1,11 @@
 # PubliAI — Tasks
 
+## Preço mínimo de venda por organização (ADR-0212) — 2026-12-02
+
+- [x] Implementado na branch `worktree-hairfly-preco-minimo-venda` (pendente de revisão independente, merge e deploy; ADR ainda Proposto). `configuracoes.piso_planilha` (`'liquido'` padrão | `'preco_venda'`), escrita só por super-admin (trigger `configuracoes_proteger_piso_planilha`). Com `preco_venda`, `PRECO` é o menor preço que o comprador paga: semáforo compara o preço pago (🔴 líquido < custo primeiro), "até onde ir" das promoções usa `max(PRECO, empate do custo)` com a trava de R$ 19, reajuste e operações em massa seguem a mesma régua, resumo gerencial compara o valor pago por unidade com `PRECO`; rótulos viram "preço mín. venda".
+- [ ] Revisão independente (crítica), merge, `supabase db push` da migration `*_configuracoes_piso_planilha` e redeploy das edges afetadas (`sincronizar-promocoes`, `operacoes-massa`, `resumo-diario`, `agentes`, mais as que importam `_shared/preco`, `_shared/promocoes`, `_shared/operacoes`), conferindo a versão ativa.
+- [ ] Ligar o parâmetro na organização que usa o significado preço mínimo de venda e ressincronizar as promoções dela.
+
 ## Aderir com kit: preço de hoje do avulso — 2026-12-01
 
 - [x] Bloco "Produto unitário" do Aderir mostra o preço de hoje do avulso da base ("sem promoção" ou "em promoção (de R$ X)", via `/sale_price`) e compara o kit com N avulsos: "% mais barato" em verde, ou "kit não compensa" em vermelho quando o kit ≥ N × unitário. Sai a simulação do mesmo desconto no avulso, que confundia. Design: `docs/superpowers/specs/2026-12-01-unitario-kit-preco-real-design.md`.
