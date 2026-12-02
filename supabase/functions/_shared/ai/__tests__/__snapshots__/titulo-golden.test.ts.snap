@@ -1,0 +1,118 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`golden do pipeline de título (sem coresVetadas) > alfinete N.0 PRATA 1`] = `
+{
+  "descartes": [],
+  "titulo": "Alfinete de Segurança N.0 Prata",
+}
+`;
+
+exports[`golden do pipeline de título (sem coresVetadas) > chaton 5 cores 1`] = `
+{
+  "descartes": [
+    {
+      "de": "Sortido",
+      "etapa": "guards",
+      "para": "",
+      "slot": "variacao",
+    },
+  ],
+  "titulo": "Chaton Acrílico 6mm 100un",
+}
+`;
+
+exports[`golden do pipeline de título (sem coresVetadas) > coloração Preto Azulado 1`] = `
+{
+  "descartes": [],
+  "titulo": "Coloração Creme 1.1 50g Preto Azulado",
+}
+`;
+
+exports[`golden do pipeline de título (sem coresVetadas) > família sem cor com tamanho 1`] = `
+{
+  "descartes": [],
+  "titulo": "Agulha de Crochê 2,5mm Tamanho 12",
+}
+`;
+
+exports[`golden do pipeline de título (sem coresVetadas) > grade Zaven mono-cor 1`] = `
+{
+  "descartes": [
+    {
+      "de": "",
+      "etapa": "grade",
+      "para": "Feminino",
+      "slot": "publico",
+    },
+  ],
+  "titulo": "Vestido Midi Feminino Alcinha Viscose Preto Zaven",
+}
+`;
+
+exports[`golden do pipeline de título (sem coresVetadas) > grade Zaven multi-cor 1`] = `
+{
+  "descartes": [
+    {
+      "de": "Preto",
+      "etapa": "guards",
+      "para": "",
+      "slot": "variacao",
+    },
+    {
+      "de": "100% Algodão",
+      "etapa": "grade",
+      "para": "Algodão",
+      "slot": "material",
+    },
+    {
+      "de": "",
+      "etapa": "grade",
+      "para": "Masculina",
+      "slot": "publico",
+    },
+  ],
+  "titulo": "Camiseta Básica Masculina Algodão Zaven",
+}
+`;
+
+exports[`golden do pipeline de título (sem coresVetadas) > lápis Avil mono-cor 1`] = `
+{
+  "descartes": [
+    {
+      "de": "Avil",
+      "etapa": "ancoragem",
+      "para": "",
+      "slot": "marca",
+    },
+  ],
+  "titulo": "Lápis de Cor Jumbo Preto",
+}
+`;
+
+exports[`golden do pipeline de título (sem coresVetadas) > sem cor, cor em variação não declarada no nome (ADR-0198) 1`] = `
+{
+  "descartes": [
+    {
+      "de": "Rosa",
+      "etapa": "guards",
+      "para": "",
+      "slot": "variacao",
+    },
+  ],
+  "titulo": "Óleo de Banho 200ml",
+}
+`;
+
+exports[`golden do pipeline de título (sem coresVetadas) > shampoo Rosa Mosqueta com cor Rosa 1`] = `
+{
+  "descartes": [],
+  "titulo": "Shampoo Natuplant Rosa Mosqueta 300ml Rosa",
+}
+`;
+
+exports[`golden do pipeline de título (sem coresVetadas) > variação Rosa 12 1`] = `
+{
+  "descartes": [],
+  "titulo": "Esmalte Cremoso 8ml Rosa 12",
+}
+`;
