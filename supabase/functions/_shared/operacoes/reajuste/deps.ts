@@ -4,7 +4,7 @@ import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { pool } from '../../concorrencia/pool.ts';
 import { paginarTudo } from '../../pagina.ts';
 import { buscarItensML, criarGetJson, SemAcessoPromocoes } from '../../promocoes/ml.ts';
-import { lerModoPiso } from '../../preco/modo-piso.ts';
+import { lerModoPiso, type PisoPlanilha } from '../../preco/modo-piso.ts';
 import { carregarCadastro, criarTarifaEm, lerAliquotas, type Cx } from '../../promocoes/deps.ts';
 import { projetarItem } from '../../promocoes/sincronizar.ts';
 import type { Cadastro } from '../../promocoes/cadastro.ts';
@@ -126,21 +126,22 @@ export function criarAvaliador(admin: SupabaseClient, cx: Cx): (mlItemId: string
   const get = criarGetJson(cx.token);
   const tarifaEm = criarTarifaEm(cx, { fresco: true });
   let base: Promise<[Cadastro, Aliquotas | null]> | null = null;
-  const semDado = (motivo: string) => resumir([{
+  // Carimba o modo efetivo da org também no "sem dado": a troca de modo precisa virar `mudou` (achado 3 da revisão final).
+  const semDado = (motivo: string, modo_piso: PisoPlanilha) => resumir([{
     variation_id: null, sku: null, custo: null, piso: null, origem: null, aliquota_pct: null, comissao_pct: null,
-    comissao_fixa: null, frete: null, liquido: null, semaforo: 'indisponivel', motivo, modo_piso: 'liquido',
+    comissao_fixa: null, frete: null, liquido: null, semaforo: 'indisponivel', motivo, modo_piso,
   }]);
   return async (ml, preco) => {
     base ??= Promise.all([lerModoPiso(admin, cx.orgId).then((m) => carregarCadastro(admin, cx.orgId, m)), lerAliquotas(admin, cx.orgId)])
       .catch((e) => { base = null; throw e; });
     const [cad, aliq] = await base;
-    if (!aliq) return semDado('sem_aliquota');
+    if (!aliq) return semDado('sem_aliquota', cad.modo);
     let item: ItemML | null;
     try {
       item = (await buscarItensML(get, [ml])).get(ml) ?? null;
     } catch (e) {
       if (e instanceof SemAcessoPromocoes) throw new SemAcessoStatusML(e.message);
-      return semDado('erro_leitura_ml');
+      return semDado('erro_leitura_ml', cad.modo);
     }
     const r = await projetarItem({
       ml_item_id: ml, status: 'candidate', preco_original: null, preco_promo: preco, preco_sugerido: preco,

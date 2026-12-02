@@ -7,10 +7,10 @@ vi.mock('../../../redis/client.ts', () => ({ redisGet: vi.fn(), redisSet: vi.fn(
 vi.mock('../../../promocoes/deps.ts', () => ({
   criarTarifaEm: () => m.tarifa,
   lerAliquotas: () => m.aliq(),
-  carregarCadastro: async () => (await import('../../../promocoes/cadastro.ts')).montarCadastro([{
+  carregarCadastro: async (_a: unknown, _o: unknown, modo?: 'liquido' | 'preco_venda') => (await import('../../../promocoes/cadastro.ts')).montarCadastro([{
     id: 'v1', custo: 40, preco: 60, cor: 'Azul', codigo: 'SKU1', gtin: null, ml_variation_id: '11', peso_gramas: 100,
     altura_cm: 1, largura_cm: 1, comprimento_cm: 1, atualizado_em: null, familias: { ml_item_id: 'MLB1', origem: 'nacional' },
-  }], []),
+  }], [], modo),
 }));
 vi.mock('../../../promocoes/ml.ts', async (orig) => ({
   ...(await orig<typeof import('../../../promocoes/ml.ts')>()),
@@ -516,5 +516,15 @@ describe('criarAvaliador', () => {
   it('sem alíquotas → ⚪', async () => {
     m.aliq.mockResolvedValue(null);
     expect(await criarAvaliador(fakeAdmin().admin, cx)('MLB1', 100)).toMatchObject({ pior: 'indisponivel', tem_sem_dado: true });
+  });
+
+  // Revisão final (achado 3): a avaliação "sem dado" leva o modo efetivo da org, para mudouAvaliacao pegar a troca.
+  it('sem alíquota ou sem leitura do anúncio no preco_venda → ⚪ carimbado preco_venda', async () => {
+    const pv = () => fakeAdmin((c) => (c.tabela === 'configuracoes' ? { piso_planilha: 'preco_venda' } : [])).admin;
+    m.aliq.mockResolvedValue(null);
+    expect((await criarAvaliador(pv(), cx)('MLB1', 100)).cores[0]).toMatchObject({ motivo: 'sem_aliquota', modo_piso: 'preco_venda' });
+    m.aliq.mockResolvedValue({ nacional: 8, importado: 16 });
+    m.itemML.mockImplementation(() => { throw new Error('ML fora'); });
+    expect((await criarAvaliador(pv(), cx)('MLB1', 100)).cores[0]).toMatchObject({ motivo: 'erro_leitura_ml', modo_piso: 'preco_venda' });
   });
 });
