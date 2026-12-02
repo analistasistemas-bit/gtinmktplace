@@ -65,34 +65,41 @@ export function decidirCorBeleza(a: {
 
 const semAcento = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
   .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-const RE_ITEM = /^\s*[-–—•✔▪*]\uFE0F?\s+/; // \uFE0F: "✔️" com seletor de emoji
-
 /**
- * Tira da descrição a seção "🎨 CORES DISPONÍVEIS" quando ela só lista a cor vetada (o item
- * inteiro é a cor). Prosa nunca é tocada: "óleo de Rosa Mosqueta", "na cor Rosa", "(Rosa)" de
- * ingrediente ficam.
+ * Tira da descrição a seção "🎨 CORES DISPONÍVEIS" quando ela só lista a cor vetada. Prosa nunca é
+ * tocada: "óleo de Rosa Mosqueta", "na cor Rosa", "(Rosa)" de ingrediente ficam.
  *
- * Fronteira estrita (revisão final Codex): o cabeçalho é a linha que, sem emoji e pontuação, é só
- * "cores disponiveis"; a seção são as linhas contíguas de item, branco ou o aviso de tonalidade
- * exato (DISCLAIMER_TONALIDADE) e acaba na 1ª outra linha. Remover "até o próximo
- * cabeçalho" apagava a prosa que viesse antes dele.
+ * Regra conservadora (revisões do Codex): o cabeçalho é a linha que, sem emoji e pontuação, é só
+ * "cores disponiveis"; o bloco são as linhas contíguas a ele, mais o aviso de tonalidade exato
+ * (DISCLAIMER_TONALIDADE) logo depois de um branco. Só sai se TODA linha do bloco for a cor (com
+ * qualquer marcador: "- ", "✔️", "✅"…) ou o aviso; qualquer outra linha (outra cor, prosa) deixa
+ * a descrição intacta. Quebras de linha fora do bloco não mudam.
  */
 export function removerSecaoCores(descricao: string, cor: string): string {
   const linhas = descricao.split('\n');
   const ini = linhas.findIndex((l) => semAcento(l) === 'cores disponiveis');
   if (ini === -1) return descricao;
-  let fim = ini + 1;
-  let ultimo = ini; // última linha da seção que não é branco — os brancos depois dela ficam
-  while (fim < linhas.length) {
-    const l = linhas[fim];
-    if (!l.trim()) { fim++; continue; }
-    if (!RE_ITEM.test(l) && semAcento(l) !== semAcento(DISCLAIMER_TONALIDADE)) break;
-    ultimo = fim++;
+  const alvo = semAcento(cor);
+  const aviso = (l: string) => semAcento(l) === semAcento(DISCLAIMER_TONALIDADE);
+  let ultimo = ini;
+  let itens = 0;
+  for (let i = ini + 1; i < linhas.length && linhas[i].trim(); i++) {
+    if (semAcento(linhas[i]) === alvo) itens++;
+    else if (!aviso(linhas[i])) return descricao;
+    ultimo = i;
   }
-  const itens = linhas.slice(ini + 1, ultimo + 1).filter((l) => RE_ITEM.test(l));
-  if (!itens.length || !itens.every((l) => semAcento(l.replace(RE_ITEM, '')) === semAcento(cor))) return descricao;
-  const depois = linhas.slice(ultimo + 1);
-  // Seção no topo: os brancos que a separavam do resto não ficam pendurados no início.
-  while (ini === 0 && depois.length && !depois[0].trim()) depois.shift();
-  return [...linhas.slice(0, ini), ...depois].join('\n').replace(/\n{3,}/g, '\n\n');
+  if (!itens) return descricao;
+  // Aviso separado por branco(s) logo depois do bloco também é da seção.
+  let j = ultimo + 1;
+  while (j < linhas.length && !linhas[j].trim()) j++;
+  if (j < linhas.length && aviso(linhas[j])) ultimo = j;
+  const antes = linhas.slice(0, ini);
+  let depois = linhas.slice(ultimo + 1);
+  if (!depois.some((l) => l.trim())) {
+    depois = [];
+    while (antes.length && !antes[antes.length - 1].trim()) antes.pop();
+  } else if (!antes.length || !antes[antes.length - 1].trim()) {
+    while (!depois[0].trim()) depois.shift();
+  }
+  return [...antes, ...depois].join('\n');
 }

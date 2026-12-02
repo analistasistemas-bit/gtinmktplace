@@ -130,15 +130,15 @@ describe('removerSecaoCores', () => {
     expect(removerSecaoCores(d, 'Rosa')).toBe(d);
   });
 
-  it('a seção para na prosa: só cabeçalho e itens contíguos saem, o resto fica', () => {
+  it('prosa colada na seção → conservador, nada muda', () => {
     const d = 'Shampoo\n🎨 CORES DISPONÍVEIS\n- Rosa\nIdeal para cabelos secos.\n📦 EMBALAGEM';
-    expect(removerSecaoCores(d, 'Rosa')).toBe('Shampoo\nIdeal para cabelos secos.\n📦 EMBALAGEM');
+    expect(removerSecaoCores(d, 'Rosa')).toBe(d);
   });
 
   // Checagem do Codex sobre 6b521a77.
   it('frase que só começa como o aviso ("…com o tempo de aplicação") é instrução → fica', () => {
     const d = '🎨 CORES DISPONÍVEIS:\n- Rosa\nA tonalidade pode variar com o tempo de aplicação. Faça uma prova de mecha.';
-    expect(removerSecaoCores(d, 'Rosa')).toBe('A tonalidade pode variar com o tempo de aplicação. Faça uma prova de mecha.');
+    expect(removerSecaoCores(d, 'Rosa')).toBe(d);
   });
 
   it('item com "✔️" (seletor de emoji) é item: outra cor → nada muda', () => {
@@ -149,6 +149,19 @@ describe('removerSecaoCores', () => {
   it('seção no início do texto não deixa linha em branco sobrando', () => {
     const d = '🎨 CORES DISPONÍVEIS:\n- Rosa\n\nA tonalidade pode variar conforme a tela do dispositivo.\n\nUso';
     expect(removerSecaoCores(d, 'Rosa')).toBe('Uso');
+  });
+
+  it.each(['✅ Azul', '★ Azul', '1. Azul', 'Azul'])('outra cor com marcador qualquer ("%s") → nada muda', (item) => {
+    const d = `🎨 CORES DISPONÍVEIS:\n- Rosa\n${item}`;
+    expect(removerSecaoCores(d, 'Rosa')).toBe(d);
+  });
+
+  it('seção no fim não deixa quebra residual', () => {
+    expect(removerSecaoCores('Uso\n\n🎨 CORES DISPONÍVEIS:\n- Rosa', 'Rosa')).toBe('Uso');
+  });
+
+  it('quebras de linha fora da seção não mudam', () => {
+    expect(removerSecaoCores('A\n\n\nB\n🎨 CORES DISPONÍVEIS:\n- Rosa\n\nUso', 'Rosa')).toBe('A\n\n\nB\n\nUso');
   });
 
   it('sem seção → nada muda', () => {
