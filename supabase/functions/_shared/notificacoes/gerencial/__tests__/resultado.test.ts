@@ -232,6 +232,30 @@ describe('contarAtencao — abaixo do mínimo nomeado', () => {
   });
 });
 
+describe('contarAtencao — modo preco_venda (ADR-0212)', () => {
+  // líquido unitário 54 > custo 40: nunca vermelho; o que decide é o preço pago × PRECO
+  const it_ = (patch: Partial<ResultadoItem> = {}) => ri({ liquido: 60, imposto: 6, custo: 40, lucro: 14, ...patch });
+  const pisos = new Map([['SKU1', 18.39]]);
+
+  it('preço pago 17,39 < PRECO 18,39 → abaixo do mínimo', () => {
+    expect(contarAtencao([it_({ venda: 17.39 })], pisos, 'preco_venda').abaixoMinimo).toBe(1);
+  });
+  it('qtd 2, venda 36,78 → unitário 18,39 → não conta', () => {
+    expect(contarAtencao([it_({ venda: 36.78, quantidade: 2, liquido: 120, imposto: 12, custo: 80 })], pisos, 'preco_venda').abaixoMinimo).toBe(0);
+  });
+  it('modo liquido: mesmo item (líquido 54 ≥ 18,39) não conta, como hoje', () => {
+    expect(contarAtencao([it_({ venda: 17.39 })], pisos, 'liquido').abaixoMinimo).toBe(0);
+    expect(contarAtencao([it_({ venda: 17.39 })], pisos).abaixoMinimo).toBe(0);
+  });
+  it('kit: piso de unidade 18,39 e venda unitária 55,17 → não conta (E14)', () => {
+    expect(contarAtencao([it_({ venda: 55.17 })], pisos, 'preco_venda').abaixoMinimo).toBe(0);
+  });
+  it('vermelho segue por líquido < custo nos dois modos', () => {
+    const v = ri({ venda: 100, liquido: 40, imposto: 4, custo: 40, lucro: -4 });
+    expect(contarAtencao([v], pisos, 'preco_venda').prejuizo).toBe(1);
+  });
+});
+
 describe('contarAtencao — prejuízos nomeados', () => {
   const vermelho = (patch: Partial<ResultadoItem> = {}) =>
     ri({ liquido: 40, imposto: 4, custo: 40, lucro: -4.1, ...patch });

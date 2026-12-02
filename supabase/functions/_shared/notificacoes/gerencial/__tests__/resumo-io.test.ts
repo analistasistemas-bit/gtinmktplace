@@ -24,7 +24,7 @@ vi.mock('../nome-sku.ts', async (orig) => {
 vi.mock('../resultado.ts', async (orig) => ({ ...(await orig<object>()), resultadoPorItem: m.resultadoPorItem }));
 
 import { VolumeAcimaDoLimite } from '../../../platform-admin/metrics-repository.ts';
-import { contarPromocoesDoResumo, lerCatalogoEstoque, montarDadosResumo, orgsDoResumo, processarJobResumo } from '../resumo-io.ts';
+import { contarPromocoesDoResumo, lerCatalogoEstoque, lerSecoesResumo, montarDadosResumo, orgsDoResumo, processarJobResumo } from '../resumo-io.ts';
 import { selecionarAlertas } from '../../../promocoes/alertas.ts';
 import { janela30Dias, janelaDia, janelasMesFechado } from '../janelas.ts';
 import { fakeAdmin } from './fake-postgrest.ts';
@@ -268,6 +268,22 @@ describe('estoque acabando e nomes do prejuízo (fase 1)', () => {
     const d = await montarDadosResumo(admin, ORG, dia, AGORA);
     expect(d.atencao.abaixoMinimo).toBe(2);
     expect(d.atencao.abaixos.map((p) => p.nome).sort()).toEqual(['Camisa · Azul', 'Só título']);
+  });
+
+  it('modo preco_venda: abaixo do mínimo pelo preço pago × PRECO', async () => {
+    prepara([item({ orderId: 31, codigo: 'A', venda: 17.39, liquido: 60, imposto: 6, custo: 40, lucro: 14 })], []);
+    const admin = fakeAdmin(base({ variacoes: [vari('A', 'f1', { preco: 18.39 })], configuracoes: [{ org_id: ORG, piso_planilha: 'preco_venda' }] }));
+    const d = await montarDadosResumo(admin, ORG, dia, AGORA);
+    expect(d.atencao.abaixoMinimo).toBe(1);
+  });
+
+  it('leitura do modo falha → atencao com piso vazio (só vermelho) e erro em falhas', async () => {
+    prepara([item({ orderId: 32, codigo: 'A', liquido: 60, imposto: 6, custo: 40, lucro: 14 }), prejuizo()], []);
+    const admin = quebrar(fakeAdmin(base({ variacoes: [vari('A', 'f1', { preco: 100 })] })), 'configuracoes');
+    const d = await lerSecoesResumo(admin, ORG, dia, AGORA);
+    expect(d.atencao.abaixoMinimo).toBe(0);
+    expect(d.atencao.prejuizos).toHaveLength(1);
+    expect(d.falhas.length).toBeGreaterThan(0);
   });
 
   it('nomeSku lança com catálogo lido → resolve e o nome cai para o título', async () => {

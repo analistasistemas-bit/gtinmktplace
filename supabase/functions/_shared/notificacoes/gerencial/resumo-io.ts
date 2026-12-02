@@ -16,6 +16,7 @@ import { lerCatalogoEstoque } from './catalogo-io.ts';
 export { lerCatalogoEstoque };
 import { nomeSku } from './nome-sku.ts';
 import { lerKpis } from './kpis.ts';
+import { lerModoPiso } from '../../preco/modo-piso.ts';
 import { montarResumoDiario, type DadosResumo } from './mensagens.ts';
 import { contarAtencao, lucroDoPeriodo, resultadoPorItem, topPorLucro, type PrejuizoSku } from './resultado.ts';
 
@@ -154,12 +155,13 @@ export async function lerSecoesResumo(admin: SupabaseClient, orgId: string, dia:
   const itens = resultadoPorItem(vendas, ctx);
   const codigos = [...new Set(itens.map((it) => it.codigo).filter((c): c is string => !!c))];
   const [rPisos, rPromocoes] = await Promise.allSettled([
-    lerPisos(admin, orgId, codigos),
+    // Modo ilegível = pisos ilegíveis: sem piso nem modo, só o vermelho conta (ADR-0212).
+    Promise.all([lerPisos(admin, orgId, codigos), lerModoPiso(admin, orgId)]),
     comPromocoes ? contarPromocoesDoResumo(admin, orgId, agora.getTime()) : null,
   ]);
-  const pisos = valor(rPisos, falhas);
+  const pisosModo = valor(rPisos, falhas);
   const promocoes = valor(rPromocoes, falhas);
-  const atencao = contarAtencao(itens, pisos ?? new Map());
+  const atencao = contarAtencao(itens, pisosModo?.[0] ?? new Map(), pisosModo?.[1]);
   const j30 = await dados30;
   // Um lote só de catálogo (estoque + nomes do prejuízo e do abaixo do mínimo); falha → estoque null e nomes caem no título/código.
   let catalogo: Map<string, CatalogoEstoque> | null = null;
@@ -207,7 +209,7 @@ export async function lerSecoesResumo(admin: SupabaseClient, orgId: string, dia:
     promocoes,
     frete: frete ?? { pedidos: 0, titulos: [] },
     secoes: {
-      devolucoes: estado(devs), frete: estado(frete), pisos: estado(pisos),
+      devolucoes: estado(devs), frete: estado(frete), pisos: estado(pisosModo),
       promocoes: rModulo.status === 'rejected' ? 'indisponivel' : !comPromocoes ? 'modulo_desligado'
         : rPromocoes.status === 'fulfilled' ? 'ok' : 'indisponivel',
       estoque: estado(estoque),
