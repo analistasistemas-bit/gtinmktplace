@@ -31,7 +31,9 @@ import { inputCategoriaDaFamilia, categoriaPorCatalogo, categoriaPorBuscaCatalog
 import { buscarProdutoCatalogoPorGtin, buscarCategoriaFicha, buscarFichasCatalogoPorTexto } from '../_shared/ml/catalogo.ts';
 import { buscarCategoriaPreditor, buscarDominioCategoria, buscarNomeCategoria, type CategoriaCandidata } from '../_shared/ml/domain-discovery.ts';
 import { calcularSugestaoCatalogo, type SugestaoCatalogoPersistir } from './sugestao-catalogo.ts';
-import { lerSchemaAtributos } from '../_shared/categoria/schema.ts';
+import { lerSchemaAtributos, type AtributoSchema } from '../_shared/categoria/schema.ts';
+import { comPrazo, lerRaizCategoria } from '../_shared/categoria/raiz.ts';
+import { coresCandidatas, decidirCorBeleza } from '../_shared/cor/decisao-beleza.ts';
 import { desempatarCategoriaLLM } from '../_shared/ai/categoria-llm.ts';
 import { preencherAtributosClosedSet, desempatarAtributosLLM } from '../_shared/ai/atributos-llm.ts';
 import { analisarMercado } from '../_shared/ml/mercado.ts';
@@ -331,6 +333,9 @@ Deno.serve(async (req) => {
       }
     }
 
+    // Emenda ADR-0044 (2026-12-02): schema da categoria FINAL, se já lido aqui, é reusado pela
+    // trava de cor em Beleza (passo 6) sem nova leitura.
+    let schemaFinal: AtributoSchema[] | null = null;
     let atributosMl: AtributoML[] = [];
     let faltantes: string[] = [];
     // ADR-0202: undefined = preserva a coluna (edição do operador); null = limpa; lista = pela foto.
@@ -353,6 +358,7 @@ Deno.serve(async (req) => {
       if (token && categoriaMlId) {
         try {
           const schema = await lerSchemaAtributos(token, categoriaMlId);
+          schemaFinal = schema;
           atributosMl = await preencherAtributosClosedSet(
             schema, atributosMl,
             { nome: claimed.nome_pai, descricao: claimed.descricao_pai ?? undefined },
@@ -373,7 +379,7 @@ Deno.serve(async (req) => {
         {
           lerSchema: (id) => {
             if (!token) return Promise.reject(new Error('sem token p/ ler schema da categoria'));
-            return lerSchemaAtributos(token, id);
+            return lerSchemaAtributos(token, id).then((s) => { if (id === categoriaMlId) schemaFinal = s; return s; });
           },
           llm: (input, alvos) => desempatarAtributosLLM(input, alvos, modeloTexto, acumularDesempate),
           // ADR-0202: atributo visual (ex.: Tipo de manga) pela foto da 1ª variação com imagem.
@@ -621,6 +627,18 @@ Deno.serve(async (req) => {
         `${claimed.nome_pai} ${claimed.descricao_pai ?? ''}`)
       : copy.descricao;
     const coresUnicas = [...new Set(variacoesFinais.map((v) => v.cor).filter((c): c is string => !!c && !ehCorIndefinida(c)))];
+    // Emenda ADR-0044 (2026-12-02): Beleza sem atributo de cor → a cor não é cravada no título
+    // ("Shampoo Rosa Mosqueta … Rosa"). Sem cor candidata, token ou categoria: nenhuma leitura.
+    // Schema/raiz da categoria FINAL, em até 4 s; falha ou atraso → sem veto (título de hoje).
+    const neutra = { coresVetadas: [] as string[], descartarCampo: false };
+    const candidatas = coresCandidatas(coresUnicas, variacoesFinais, claimed.nome_pai);
+    const tokenCor = token;
+    const categoriaCor = categoriaMlId;
+    const decisao = !candidatas.length || !tokenCor || !categoriaCor ? neutra : await comPrazo((async () => {
+      const schema = schemaFinal?.length ? schemaFinal : await lerSchemaAtributos(tokenCor, categoriaCor);
+      const raizId = schema.length && !categoriaAceitaCor(schema) ? await lerRaizCategoria(categoriaCor) : null;
+      return decidirCorBeleza({ schema, raizId, operacao: claimed.operacao, candidatas, variacoes: resolvidas });
+    })(), 4000, neutra);
     // TituloInviavelError significa que produto+medida+cor obrigatórios não cabem em 60 chars.
     // A família falha de propósito (nunca truncar nem fundir produtos), mas o operador precisa
     // saber O QUE encurtar na planilha — daí nomear os slots em vez de deixar subir cru.
@@ -633,6 +651,7 @@ Deno.serve(async (req) => {
         descricaoPai: claimed.descricao_pai ?? '',
         tipoProdutoBusca: copy.tipo_produto_busca,
         cores: coresUnicas,
+        coresVetadas: decisao.coresVetadas,
         fornecedor: claimed.fornecedor ?? null,
         // ADR-0184: grade → título de roupa (Peça + Público + Marca + Característica + Material).
         grade: tamanhosDaGradeCopy(variacoesFinais) !== null,
@@ -653,10 +672,25 @@ Deno.serve(async (req) => {
       }
       throw e;
     }
+    // Emenda ADR-0044 (2026-12-02): título já validado → descarta a cor do texto do campo (CREATE,
+    // 1 variação). Os 4 filtros só deixam passar a linha exatamente como foi lida: edição
+    // concorrente do operador vence e nada muda.
+    let variacoesDescricao = variacoesFinais;
+    if (decisao.descartarCampo) {
+      const alvo = resolvidas[0];
+      const { data: linhas, error: corBelezaErr } = await admin.from('variacoes')
+        .update(corDescartada ? { cor: corDescartada } : { cor: null, cor_origem: null })
+        .eq('id', alvo.id).eq('familia_id', job.familia_id)
+        .eq('cor_origem', 'descricao').eq('cor', alvo.cor)
+        .select('id');
+      if (corBelezaErr) throw new Error(`Cor sem atributo (Beleza): ${corBelezaErr.message}`);
+      if (linhas?.length === 1) variacoesDescricao = variacoesFinais.map((v) => ({ ...v, cor: corDescartada }));
+      else console.warn('cor_beleza_nao_descartada', { familiaId: job.familia_id, variacaoId: alvo.id });
+    }
     const { error: persistErr } = await admin.from('familias').update({
       titulo_ml: tituloFinal,
       titulo_descartes: tituloDescartes,
-      descricao_ml: posProcessarDescricao(descricaoBase, claimed.nome_pai, claimed.descricao_pai ?? '', variacoesFinais, claimed.genero as string | null),
+      descricao_ml: posProcessarDescricao(descricaoBase, claimed.nome_pai, claimed.descricao_pai ?? '', variacoesDescricao, claimed.genero as string | null),
       tokens_input: copy.tokens_input,
       tokens_output: copy.tokens_output,
       custo_centavos: copy.custo_centavos + custoDesempateLLM,
