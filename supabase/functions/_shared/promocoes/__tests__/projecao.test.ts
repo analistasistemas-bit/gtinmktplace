@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  semaforoDaLinha,
   ateQuantoDescer, contar, ehParticipando, liquidoNoPreco, piorSemaforo, precoAvaliado, semaforo,
 } from '../projecao.ts';
 import type { LinhaItem, Tarifa } from '../tipos.ts';
@@ -180,5 +181,12 @@ describe('ateQuantoDescer em preco_venda (ADR-0212)', () => {
     // custo 15: em 20 o líquido é 16,4; em [25, 26] o frete 8 derruba o líquido do máximo para 13,32
     const tarifa = async (p: number) => t(10, 0, p >= 25 ? 8 : 0);
     expect(await ateQuantoDescer(e({ custo: 15, piso: 20, min: 10, max: 26 }), tarifa)).toEqual({ valor: 20, motivo: null });
+  });
+});
+
+describe('semaforoDaLinha — cor sem PRECO (achado 5 da revisão final)', () => {
+  it('uma cor sem_preco_minimo trava a linha em ⚪ mesmo com outra cor verde', () => {
+    expect(semaforoDaLinha([{ motivo: 'sem_preco_minimo' }, { motivo: null }], ['indisponivel', 'verde'])).toBe('indisponivel');
+    expect(semaforoDaLinha([{ motivo: null }, { motivo: null }], ['indisponivel', 'verde'])).toBe('verde');
   });
 });

@@ -178,6 +178,11 @@ describe('paridade semáforo front × backend (operações)', () => {
     expect(semaforoNoPreco([cAzul, kit] as unknown as CorProjetada[], 85)).toBe('indisponivel');
     expect(semaforoNoPrecoBackend([cAzul, kit], 85)).toBe('indisponivel');
   });
+  it('cor sem PRECO (sem_preco_minimo) trava a linha em ⚪ nos dois lados (achado 5 da revisão final)', () => {
+    const sem = { ...cAzul, variation_id: 9, piso: null, modo_piso: 'preco_venda' as const, motivo: 'sem_preco_minimo' as const };
+    expect(semaforoNoPreco([cAzul, sem] as unknown as CorProjetada[], 85)).toBe('indisponivel');
+    expect(semaforoNoPrecoBackend([cAzul, sem] as never, 85)).toBe('indisponivel');
+  });
 });
 
 describe('operações de status (emenda 2026-10-04)', () => {

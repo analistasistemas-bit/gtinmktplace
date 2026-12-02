@@ -29,10 +29,11 @@ export function piorSemaforo(cores: Semaforo[]): Semaforo {
   return cores.reduce<Semaforo>((pior, s) => (PESO[s] > PESO[pior] ? s : pior), 'indisponivel');
 }
 
-/** Pior semáforo da linha; uma cor com kit a conferir (`kit_*`) trava a linha inteira em ⚪ — o verde
- *  das outras cores não pode levar um kit mal resolvido a adesão (ADR-0170, adendo de kit). */
+/** Pior semáforo da linha; uma cor com kit a conferir (`kit_*`) ou sem PRECO no modo preço mínimo de venda
+ *  (`sem_preco_minimo`, ADR-0212) trava a linha inteira em ⚪ — o verde das outras cores não pode levar a
+ *  adesão um anúncio com cor sem régua (ADR-0170, adendo de kit). */
 export function semaforoDaLinha(projecao: Pick<ProjecaoCor, 'motivo'>[], cores: Semaforo[]): Semaforo {
-  return projecao.some((c) => c.motivo?.startsWith('kit_')) ? 'indisponivel' : piorSemaforo(cores);
+  return projecao.some((c) => c.motivo?.startsWith('kit_') || c.motivo === 'sem_preco_minimo') ? 'indisponivel' : piorSemaforo(cores);
 }
 
 /** Convidado = `candidate`; participando = `started` (no ar) ou `pending` (inscrito, campanha ainda não começou). */
