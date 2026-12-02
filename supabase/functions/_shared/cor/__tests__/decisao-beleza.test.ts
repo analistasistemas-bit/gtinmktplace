@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { coresCandidatas } from '../decisao-beleza';
+import { coresCandidatas, decidirCorBeleza } from '../decisao-beleza';
+import type { AtributoSchema } from '../../categoria/schema';
 
 const v = (cor: string | null, nome: string | null = null) => ({ cor, nome });
 
@@ -36,5 +37,37 @@ describe('coresCandidatas', () => {
   it('idempotente', () => {
     const vs = [v(null, 'Shampoo Rosa Mosqueta')];
     expect(coresCandidatas([], vs, 'Shampoo Rosa Mosqueta')).toEqual(coresCandidatas([], vs, 'Shampoo Rosa Mosqueta'));
+  });
+});
+
+describe('decidirCorBeleza', () => {
+  const attr = (id: string): AtributoSchema => ({
+    id, nome: id, required: false, conditionalRequired: false, valueType: 'string', valores: [], allowedUnits: [], tags: [],
+  });
+  const NEUTRA = { coresVetadas: [], descartarCampo: false };
+  const base = {
+    schema: [attr('BRAND')], raizId: 'MLB1246', operacao: 'CREATE', candidatas: ['X'],
+    variacoes: [{ cor: 'X', cor_origem: 'descricao' }],
+  };
+  type Entrada = Parameters<typeof decidirCorBeleza>[0];
+
+  it.each<[string, Partial<Entrada>, { coresVetadas: string[]; descartarCampo: boolean }]>([
+    ['shampoo Beleza CREATE 1 variação descricao', {}, { coresVetadas: ['X'], descartarCampo: true }],
+    ['sabonete Daludi', { schema: [attr('BRAND'), attr('MODEL'), attr('UNITS_PER_PACK')] }, { coresVetadas: ['X'], descartarCampo: true }],
+    ['origem manual', { variacoes: [{ cor: 'X', cor_origem: 'manual' }] }, { coresVetadas: ['X'], descartarCampo: false }],
+    ['origem null', { variacoes: [{ cor: 'X', cor_origem: null }] }, { coresVetadas: ['X'], descartarCampo: false }],
+    ['UPDATE', { operacao: 'UPDATE' }, { coresVetadas: ['X'], descartarCampo: false }],
+    ['2 linhas (1 excluída)', { variacoes: [{ cor: 'X', cor_origem: 'descricao' }, { cor: 'Y', cor_origem: 'descricao' }] }, { coresVetadas: ['X'], descartarCampo: false }],
+    ['cor já Outra', { variacoes: [{ cor: 'Outra', cor_origem: 'descricao' }] }, { coresVetadas: ['X'], descartarCampo: false }],
+    ['lápis MLB1368', { raizId: 'MLB1368' }, NEUTRA],
+    ['chaton MLB1368 5 variações', { raizId: 'MLB1368', variacoes: Array(5).fill({ cor: 'X', cor_origem: 'descricao' }) }, NEUTRA],
+    ['com COLOR', { schema: [attr('BRAND'), attr('COLOR')] }, NEUTRA],
+    ['com MAIN_COLOR', { schema: [attr('MAIN_COLOR')] }, NEUTRA],
+    ['com HAIR_TONE', { schema: [attr('BRAND'), attr('HAIR_TONE')] }, NEUTRA],
+    ['schema não lido', { schema: [] }, NEUTRA],
+    ['raiz não lida', { raizId: null }, NEUTRA],
+    ['sem candidata', { candidatas: [] }, NEUTRA],
+  ])('%s', (_n, over, esperado) => {
+    expect(decidirCorBeleza({ ...base, ...over })).toEqual(esperado);
   });
 });
