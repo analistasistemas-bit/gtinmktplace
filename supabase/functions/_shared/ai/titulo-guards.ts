@@ -300,6 +300,11 @@ function cravarTema(produto: string, textoFonte: string): string {
  * Mosqueta" e "Tratamento Intensivo Diário 2" ficam. "Café" com vetada "Marrom Café" sai — com cor
  * única o guard já o trocava pela cor, e mantê-lo duplicaria o "Café" que a copy põe em `modelo`.
  */
+/** ADR-0198: sem número, cor que o nome não declara veio de embalagem ou ingrediente. */
+function corNaoDeclarada(variacao: string, nomePai: string): boolean {
+  return !/\d/.test(variacao) && !!extrairCorDoTexto([variacao]) && !jaContem(normalizar(nomePai), normalizar(variacao));
+}
+
 function variacaoSobVeto(v: string, vetadas: string[]): string {
   const palavrasVetadas = new Set(vetadas.flatMap((c) => normalizar(c).split(/\s+/)).filter(Boolean));
   const tokens = v.split(/\s+/).filter(Boolean);
@@ -470,12 +475,17 @@ export function aplicarGuardsTitulo(slots: TituloSlots, fonte: DadosFonteTitulo)
     // deletava, só substituía; devolver '' aqui funde famílias-irmãs sem cor que só diferem por
     // tamanho no mesmo título, e o ML derruba a segunda por duplicado.
     out.variacao = '';
-  } else if (!/\d/.test(out.variacao) && extrairCorDoTexto([out.variacao]) && !jaContem(normalizar(fonte.nomePai), normalizar(out.variacao))) {
+  } else if (corNaoDeclarada(out.variacao, fonte.nomePai)) {
     // ADR-0198: sem cor real, cor que o nome não declara veio de embalagem ou ingrediente.
     // Com número o slot leva calibre ou tamanho (CRITICAL-2) e fica.
     out.variacao = '';
   }
-  if (fonte.coresVetadas?.length) out.variacao = variacaoSobVeto(variacaoAntesDaCor, fonte.coresVetadas);
+  if (fonte.coresVetadas?.length) {
+    // Sob veto nada fica pior que hoje: a cor que a IA escreveu e o nome não declara sai, como
+    // na ADR-0198 ("Preto" de embalagem, "Rosa Claro" com vetada "Rosa").
+    const v = variacaoSobVeto(variacaoAntesDaCor, fonte.coresVetadas);
+    out.variacao = corNaoDeclarada(v, fonte.nomePai) ? '' : v;
+  }
 
   // Marca: o mapa só corrige a GRAFIA — nunca troca a ENTIDADE (ADR-0101).
   //

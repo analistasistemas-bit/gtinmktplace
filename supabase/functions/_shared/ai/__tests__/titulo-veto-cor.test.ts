@@ -69,6 +69,18 @@ describe('veto de cor em `variacao`', () => {
     expect(t).toContain('Rosa Mosqueta');
   });
 
+  // Sob veto nada fica pior que hoje: a limpeza ADR-0198 (cor que o nome não declara) vale também.
+  it.each<[string, string[], RegExp]>([
+    ['Preto', [], /Preto/],
+    ['Vermelho', [], /Vermelho/],
+    ['Rosa Claro', ['Rosa'], /Claro/],
+  ])('variação "%s" (cores %j) com vetada Rosa → cor da IA não entra', (variacao, cores, proibida) => {
+    const t = posProcessarTitulo(slots({ produto: 'Shampoo', variacao }),
+      fonte('Shampoo Rosa Mosqueta', { cores, coresVetadas: ['Rosa'] }));
+    expect(t).not.toMatch(proibida);
+    expect(t).toBe('Shampoo');
+  });
+
   describe('variacaoDiscrimina sob veto', () => {
     const condicionador = (variacao: string) => posProcessarTitulo(
       slots({ produto: 'Condicionador Hidratante Concentrado', medida: '1000ml', variacao }),
