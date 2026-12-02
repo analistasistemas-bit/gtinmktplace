@@ -264,6 +264,8 @@ export function aplicarRegrasGrade(slots: TituloSlots, fonte: DadosFonteTitulo):
   const corUnica = fonte.cores.length === 1 ? fonte.cores[0] : null;
   const coberta = !!corUnica && tokens(corUnica).every((t) => tokens(out.produto).includes(t));
   out.variacao = corUnica && !ehCorIndefinida(corUnica) && !coberta ? corUnica : '';
+  // Emenda ADR-0044 (2026-12-02): cor vetada não entra; na grade `variacao` só carrega cor.
+  if (fonte.coresVetadas?.length) out.variacao = '';
 
   return deduplicar(out);
 }

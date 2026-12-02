@@ -91,6 +91,15 @@ describe('veto de cor em `variacao`', () => {
     });
   });
 
+  describe('grade', () => {
+    const vestido = (extra: Partial<DadosFonteTitulo>) => posProcessarTitulo(
+      slots({ produto: 'Vestido Midi', material: 'Viscose', variacao: 'Preto' }),
+      fonte('VESTIDO MIDI VISCOSE PRETO', { cores: ['Preto'], grade: true, genero: 'feminino', ...extra }),
+    );
+    it('com vetada → sem a cor', () => expect(vestido({ coresVetadas: ['Preto'] })).not.toContain('Preto'));
+    it('sem vetada → com a cor', () => expect(vestido({})).toContain('Preto'));
+  });
+
   it('cor em `modelo` não é tocada', () => {
     const t = posProcessarTitulo(slots({ produto: 'Sabonete', modelo: 'Rosa' }),
       fonte('Sabonete Rosa', { cores: ['Rosa'], coresVetadas: ['Rosa'] }));
