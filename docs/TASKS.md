@@ -4,8 +4,8 @@
 
 - [x] Veto da cor única no título (`coresVetadas`), no `process-familia` e no `regenerar-copy-familia`, só na raiz MLB1246 sem COLOR/MAIN_COLOR/HAIR_TONE. Campo descartado só em CREATE, 1 variação, origem `descricao`. Descrição: no CREATE sai só o bloco literal de cores; a regeneração pede a copy sem cor. Cor com código fica.
 - [x] Censo só leitura: 17 famílias afetadas, 0 bloqueios, aprovado pelo Diego em 02/12.
-- [ ] Merge e deploy: `process-familia`, `regenerar-copy-familia`, `gerar-texto-kit`, `publicar-split-ml`.
-- [ ] Fumaça: regenerar as 3 famílias de cosméticos do relato; mono-cor e grade fora de Beleza mantêm a cor.
+- [x] No ar 03/12 13:59 BRT (main `0cafb553`): `process-familia` v243, `regenerar-copy-familia` v86, `gerar-texto-kit` v9, `publicar-split-ml` v153. CI verde; revisões Codex gpt-6.2-astra e Grok 4.7 xhigh (APROVAR); descrição pelo bloco literal (plano Fable 5.2).
+- [ ] Fumaça pela tela (Diego): "Regenerar copy" nas 3 famílias de cosméticos do relato — título sem a cor; conferir antes que a edição manual não se perca.
 
 ## Preço mínimo de venda por organização (ADR-0212) — 2026-12-02
 
