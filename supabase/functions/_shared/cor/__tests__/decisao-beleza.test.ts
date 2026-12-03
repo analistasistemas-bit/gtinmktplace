@@ -139,6 +139,12 @@ describe('removerBlocoCorExato', () => {
     expect(removerBlocoCorExato(d as string, 'Rosa')).toBe(d);
   });
 
+  it('cor com quebra de linha ("Rosa\\n- Azul") nunca casa uma lista de 2 itens (Codex)', () => {
+    const d = `${PROSA}\n\n🎨 CORES DISPONÍVEIS\n\n- Rosa\n- Azul\n\n${AVISO}\n\n${RECEBE}`;
+    expect(removerBlocoCorExato(d, 'Rosa\n- Azul')).toBe(d);
+    expect(removerBlocoCorExato(d, 'Rosa\r\n- Azul')).toBe(d);
+  });
+
   it('cor com código ("Rosa 12") só casa o bloco da própria cor', () => {
     const d = `${PROSA}\n\n🎨 CORES DISPONÍVEIS\n\n- Rosa 12\n\n${AVISO}\n\n${RECEBE}`;
     expect(removerBlocoCorExato(d, 'Rosa')).toBe(d);

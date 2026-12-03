@@ -73,6 +73,8 @@ export function decidirCorBeleza(a: {
  * cor) corrige. Plano Fable 2026-12-03, depois de 4 reprovações do parser por normalização.
  */
 export function removerBlocoCorExato(descricao: string, cor: string): string {
+  // Cor com quebra de linha casaria uma lista de vários itens ("Rosa\n- Azul"): nunca mexe.
+  if (/[\r\n]/.test(cor)) return descricao;
   const bloco = `🎨 ${ROTULO_COR}\n\n- ${cor}\n\n${DISCLAIMER_TONALIDADE}`;
   if (descricao.split(bloco).length !== 2) return descricao;
   const meio = `\n\n${bloco}\n\n${SECAO_CONTEUDO}`;
