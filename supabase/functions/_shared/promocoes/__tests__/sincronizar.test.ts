@@ -149,9 +149,10 @@ describe('projetarItem', () => {
       expect(r.ate_quanto).not.toBeNull();
       expect(liq(r.ate_quanto!, (await degrau({ preco: r.ate_quanto! })).frete)).toBeGreaterThanOrEqual(10);
     });
-    it('"qualquer" com faixa que começa em R$ 19 ou mais segue "qualquer"', async () => {
+    // R5: preco_venda nunca diz "qualquer" — mostra o menor preço conferido (aqui, o mínimo da faixa).
+    it('faixa que começa em R$ 19 ou mais e serve desde o mínimo → o mínimo conferido, nunca "qualquer"', async () => {
       const r = await proj(pv({ custo: 5, preco: 5 }), item({ preco_min: 25, preco_max: 30, preco_sugerido: 26 }), degrau);
-      expect(r).toMatchObject({ ate_quanto: null, ate_quanto_motivo: 'qualquer' });
+      expect(r).toMatchObject({ ate_quanto: 25, ate_quanto_motivo: null });
     });
 
     describe('várias cores: o "até quanto" da linha é conferido em todas', () => {
@@ -191,17 +192,15 @@ describe('projetarItem', () => {
           expect(await ateDaLinha(faixa, [{ ...ok, cobre }, null])).toEqual({ valor: null, motivo: null });
           expect(cobre).not.toHaveBeenCalled();
         });
-        it('"qualquer" só com o mínimo e o máximo da faixa servindo a todas; senão o valor conferido', async () => {
-          expect(await ateDaLinha(faixa, [ok, ok])).toEqual({ valor: null, motivo: 'qualquer' });
-          const topoNao = { ...ok, cobre: async (p: number) => p < 30 };
-          expect(await ateDaLinha(faixa, [ok, topoNao])).toEqual({ valor: 20, motivo: null });
+        it('R5: nunca "qualquer" — todas servem no mínimo da faixa → o próprio mínimo, conferido', async () => {
+          expect(await ateDaLinha(faixa, [ok, ok])).toEqual({ valor: 20, motivo: null });
         });
         it('a busca diz que serve, a conferência diz que não → sem "até quanto"', async () => {
           expect(await ateDaLinha(faixa, [{ cobre: async () => false, desde: ok.desde }])).toEqual({ valor: null, motivo: null });
         });
-        it('trava de R$ 19: faixa de 13 a 30 que serve a todas em 19 → 19 (nunca "qualquer"); teto < 19 segue a faixa', async () => {
+        it('trava de R$ 19: faixa de 13 a 30 que serve a todas em 19 → 19; teto < 19 parte do mínimo da faixa', async () => {
           expect(await ateDaLinha({ ...faixa, preco_min: 13 }, [ok, ok])).toEqual({ valor: 19, motivo: null });
-          expect(await ateDaLinha({ ...faixa, preco_min: 13, preco_max: 18 }, [ok])).toEqual({ valor: null, motivo: 'qualquer' });
+          expect(await ateDaLinha({ ...faixa, preco_min: 13, preco_max: 18 }, [ok])).toEqual({ valor: 13, motivo: null });
         });
         it('participando sem convite, ou sem faixa → sem "até quanto"', async () => {
           expect(await ateDaLinha({ ...faixa, status: 'started' }, [ok])).toEqual({ valor: null, motivo: null });
@@ -231,6 +230,18 @@ describe('projetarItem', () => {
         it('cor sem custo → sem "até quanto" também na cor que tem tudo', async () => {
           expect(ates(await linha({ custo: null }, 28))).toEqual([[null, null], [null, null]]);
         });
+      });
+      // R5, reprodução do revisor: faixa 30–50; na Rosa (custo 24) os extremos cobrem (24,60 e 41,00), mas o frete
+      // salta em [31, 40) e R$ 32 rende 18,24. "Qualquer preço" prometeria uma faixa com prejuízo.
+      it('degrau no meio da faixa: nunca "qualquer"; só o preço conferido em todas as cores', async () => {
+        const tarifa = async (q: { preco: number; dim: { peso_gramas: number } | null }) =>
+          ({ comissao: { percentual: 10, fixa: 0 }, frete: q.dim?.peso_gramas === 900 && q.preco >= 31 && q.preco < 40 ? 8 : 0 });
+        const cad2 = montarCadastro([
+          linhaVar({ id: 'a', ml_variation_id: '1', custo: 5, preco: 10 }),
+          linhaVar({ id: 'b', ml_variation_id: '2', custo: 24, preco: 10, peso_gramas: 900 }),
+        ], [], 'preco_venda');
+        const l = await projetarItem(item({ preco_min: 30, preco_max: 50, preco_sugerido: 45 }), ml, cad2, aliq, tarifa as never);
+        expect(l.projecao.map((c) => [c.ate_quanto, c.ate_quanto_motivo])).toEqual([[30, null], [30, null]]);
       });
       it('tarifa que falha na conferência → linha sem "até quanto"', async () => {
         let n = 0;

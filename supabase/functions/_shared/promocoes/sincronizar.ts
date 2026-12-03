@@ -166,7 +166,7 @@ async function projetarCor(
  * preco_venda (ADR-0212, rodada 2 R1): ponto único do "até quanto" — é da LINHA e só existe com custo, tarifa e PRECO
  * em TODAS as cores (`conf` sem null). Parte do mínimo da faixa já com a trava de R$ 19 e sobe até um preço que cada
  * cor confere na tarifa dela (`cobre`): nenhum valor sai daqui sem essa conferência em todas. Cor sem dado, busca que
- * não converge ou tarifa em falha → sem "até quanto". "qualquer" só com o mínimo e o máximo da faixa servindo a todas.
+ * não converge ou tarifa em falha → sem "até quanto". Nunca devolve "qualquer": só o menor preço conferido.
  */
 export async function ateDaLinha(
   it: Pick<ItemPromocaoML, 'status' | 'convite_aberto' | 'preco_min' | 'preco_max'>, conf: (Conferidor | null)[],
@@ -189,10 +189,9 @@ export async function ateDaLinha(
         v = r.valor;
         subiu = true;
       }
-      if (subiu) continue; // subiu: confere o preço novo em todas as cores de novo
-      if (v > min) return { valor: v, motivo: null };
-      for (const c of cores) if (!(await c.cobre(max))) return { valor: v, motivo: null };
-      return { valor: null, motivo: 'qualquer' };
+      // Subiu: confere o preço novo em todas as cores de novo. Senão `v` foi conferido em todas — e é só ele que
+      // sai: nunca "qualquer", que prometeria a faixa inteira (um degrau de tarifa no meio pode dar prejuízo).
+      if (!subiu) return { valor: v, motivo: null };
     }
   } catch (e) {
     console.warn('[promocoes] até quanto da linha indisponível', { erro: mensagem(e) });
