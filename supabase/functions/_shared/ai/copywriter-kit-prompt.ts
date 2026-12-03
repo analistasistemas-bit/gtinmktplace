@@ -124,6 +124,9 @@ const semTamanhoFora = (t: string, d: DadosTextoKit) =>
     .some((x) => !d.tamanhosKit.includes(x.toUpperCase())) ? ' ' : m)).replace(/\s+/g, ' ').trim();
 const RE_VENDA_UNITARIA = /\bvendid[ao]s?\s+(em|por)\s+unidade|\bvendid[ao]s?\s+(individualmente|separadamente|avulsa)/;
 const RE_PROIBIDO = /\b(frete|envio|entrega|prazo|garantia|garantido)\b/i;
+/** Cabeçalho de introdução: 🧵 (armarinho) ou 🧴 (cosmético, ADR-0213). */
+const RE_INTRO = /^[🧵🧴]/u;
+const RE_INTRO_PREFIXO = /^[🧵🧴]\s*/u;
 const RE_EMOJI_SECAO = /[🧵🧴✅📌🎯❓🎨📦🚚📏]/u;
 
 /**
@@ -221,10 +224,10 @@ export function temTemplate(descricao: string | null | undefined): boolean {
   return linhasDe(descricao ?? '').some((l) => l.startsWith('✅') || l.startsWith('📌'));
 }
 
-/** Cabeçalho 🧵, parágrafos de abertura, corpo (de ✅ até antes da frase final) e frase final. */
-export function partesDaBase(descricao: string): { cabecalho: string; paragrafos: string[]; corpo: string[]; fechamento: string } {
+/** Cabeçalho 🧵 (ou 🧴 em cosmético; `emoji` guarda qual), parágrafos de abertura, corpo (de ✅ até antes da frase final) e frase final. */
+export function partesDaBase(descricao: string): { cabecalho: string; paragrafos: string[]; corpo: string[]; fechamento: string; emoji: string } {
   const linhas = linhasDe(descricao);
-  let ini = linhas.findIndex((l) => ehCabecalho(l) && !l.startsWith('🧵'));
+  let ini = linhas.findIndex((l) => ehCabecalho(l) && !RE_INTRO.test(l));
   if (ini === -1) ini = linhas.length;
   const intro = linhas.slice(0, ini).filter(Boolean);
   const corpo = linhas.slice(ini);
@@ -233,9 +236,11 @@ export function partesDaBase(descricao: string): { cabecalho: string; paragrafos
   const anterior = corpo.slice(0, -1).reverse().find(Boolean) ?? '';
   const ehFechamento = !!ultima && !ehCabecalho(ultima) && !ehBullet(ultima) && ultima !== DISCLAIMER_TONALIDADE
     && !ultima.startsWith('Tamanhos disponíveis:') && !ultima.startsWith('Confira nas fotos') && !ehCabecalho(anterior);
+  const cab = intro.find((l) => RE_INTRO.test(l)) ?? '';
   return {
-    cabecalho: (intro.find((l) => l.startsWith('🧵')) ?? '').replace(/^🧵\s*/u, ''),
-    paragrafos: intro.filter((l) => !l.startsWith('🧵')),
+    emoji: cab.startsWith('🧴') ? '🧴' : '🧵',
+    cabecalho: cab.replace(RE_INTRO_PREFIXO, ''),
+    paragrafos: intro.filter((l) => !RE_INTRO.test(l)),
     corpo: ehFechamento ? corpo.slice(0, -1) : corpo,
     fechamento: ehFechamento ? ultima : '',
   };
@@ -364,7 +369,7 @@ export function montarTextoKit(d: DadosTextoKit, ia: AberturaKit | null): { titu
   const fonte = fonteDa(d);
   const ok = (t: string) => textoConfiavel(t, d, fonte);
 
-  const cabIa = semKit(corta(ia?.cabecalho, 200).replace(/^🧵\s*/u, ''));
+  const cabIa = semKit(corta(ia?.cabecalho, 200).replace(RE_INTRO_PREFIXO, ''));
   // Cabeçalho da base no fallback: sem cor nem tamanho fora do kit.
   const cabBase = semTamanhoFora(semCores(semKit(base.cabecalho), d.coresBase.filter((c) => !d.coresKit.includes(c))), d);
   const cab = (ok(cabIa) ? cabIa : cabBase).toLocaleUpperCase('pt-BR');
@@ -380,7 +385,7 @@ export function montarTextoKit(d: DadosTextoKit, ia: AberturaKit | null): { titu
   const fechamento = ok(fimIa) ? fimIa : semForaDoKit(base.fechamento, d);
 
   const descricao = formatarDescricao([
-    `🧵 KIT ${d.pecas} ${cab}`.trim(), ...paragrafos, editarCorpo(base.corpo, d), fechamento,
+    `${base.emoji} KIT ${d.pecas} ${cab}`.trim(), ...paragrafos, editarCorpo(base.corpo, d), fechamento,
   ].join('\n\n'));
   const titulo = posProcessarTituloKit(semCores(d.tituloBase, d.coresBase), d.pecas, semCores(d.nomeBase, d.coresBase));
   return { titulo, descricao };

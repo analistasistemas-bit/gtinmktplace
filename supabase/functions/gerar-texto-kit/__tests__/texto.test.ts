@@ -379,3 +379,32 @@ describe('ehFamiliaDeKit (trava de process-familia)', () => {
     expect(ehFamiliaDeKit({ kit_multiplicador: null, kit_variacao_pedido: null })).toBe(false);
   });
 });
+
+describe('base de cosmético com intro 🧴 (ADR-0213)', () => {
+  const baseBeleza = BASE.replace('🧵', '🧴');
+
+  it('partesDaBase reconhece o 🧴 como introdução (igual ao 🧵) e guarda o emoji', () => {
+    const b = partesDaBase(BASE);
+    const c = partesDaBase(baseBeleza);
+    expect(b.emoji).toBe('🧵');
+    expect(c.emoji).toBe('🧴');
+    expect(c.cabecalho).not.toBe('');
+    expect({ ...c, emoji: '' }).toEqual({ ...b, emoji: '' });
+  });
+
+  it('kit de base 🧴 abre com 🧴, sem duplicar a introdução; base 🧵 segue idêntica a hoje', () => {
+    const beleza = montarTextoKit(dados({ descricaoBase: baseBeleza }), IA_BOA).descricao;
+    const armarinho = montarTextoKit(dados(), IA_BOA).descricao;
+    expect(beleza.startsWith('🧴 KIT 2 ')).toBe(true);
+    expect(beleza).not.toContain('🧵');
+    expect(beleza.split('🧴').length - 1).toBe(1);
+    expect(armarinho.startsWith('🧵 KIT 2 ')).toBe(true);
+    expect(beleza.replace('🧴', '🧵')).toBe(armarinho);
+  });
+
+  it('fallback sem IA: cabeçalho da base 🧴 é aproveitado', () => {
+    const d = montarTextoKit(dados({ descricaoBase: baseBeleza }), null).descricao;
+    expect(d.startsWith('🧴 KIT 2 ')).toBe(true);
+    expect(d.split('🧴').length - 1).toBe(1);
+  });
+});
