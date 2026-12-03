@@ -9,7 +9,7 @@ import { TituloInviavelError, mensagemTituloInviavel } from '../_shared/ai/titul
 import { posProcessarDescricao, tamanhosDaGradeCopy } from '../_shared/ai/copywriter-prompt.ts';
 import { resolverModeloTexto } from '../_shared/ai/modelos.ts';
 import { ehCorIndefinida } from '../_shared/cor/indefinida.ts';
-import { coresCandidatas, decidirCorBeleza, removerSecaoCores } from '../_shared/cor/decisao-beleza.ts';
+import { coresCandidatas, decidirCorBeleza } from '../_shared/cor/decisao-beleza.ts';
 import { categoriaAceitaCor } from '../_shared/cor/sem-atributo.ts';
 import { ehFamiliaDeKit } from '../_shared/kit-variacao/familia-kit.ts';
 import { resolverConexao } from '../_shared/canais/conexao.ts';
@@ -133,13 +133,9 @@ Deno.serve(async (req) => {
       }
       throw e;
     }
-    // Mesmo tratamento do worker após o descarte: com veto e a única variação sem cor (omitida
-    // aqui ou já nula no banco), a seção "🎨 CORES DISPONÍVEIS" que lista a cor vetada sai.
-    // Prosa intacta. Variação com cor `manual` mantém a seção (o campo é do operador).
-    const semSecaoCores = decisao.coresVetadas.length === 1 && variacoesTexto.length === 1
-      && ehCorIndefinida(variacoesTexto[0].cor);
-    const descricaoBase = semSecaoCores ? removerSecaoCores(result.descricao, decisao.coresVetadas[0]) : result.descricao;
-    const descricaoFinal = posProcessarDescricao(descricaoBase, familia.nome_pai, familia.descricao_pai ?? '', variacoesTexto, familia.genero as string | null);
+    // Sem limpeza de seção aqui: a variação vetada já foi a gerarCopy com cor null, e o prompt
+    // sem cor proíbe a seção "🎨" (copywriter-prompt.ts, montarUserPrompt). Plano Fable 2026-12-03.
+    const descricaoFinal = posProcessarDescricao(result.descricao, familia.nome_pai, familia.descricao_pai ?? '', variacoesTexto, familia.genero as string | null);
 
     const { error: upErr } = await sb
       .from('familias')

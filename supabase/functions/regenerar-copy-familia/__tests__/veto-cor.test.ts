@@ -127,13 +127,14 @@ describe('regenerar-copy-familia — veto de cor em Beleza', () => {
   it.each<[string, ReturnType<typeof variacao>]>([
     ['cor Rosa/descricao', variacao('Rosa', 'descricao')],
     ['cor já nula no banco (descarte persistido)', variacao(null, null)],
-  ])('%s: copy que ainda escreve a seção de cores → descrição final sem ela; prosa intacta', async (_n, v) => {
+  ])('%s: a copy é pedida sem cor (o prompt proíbe a seção 🎨); a regeneração não limpa texto', async (_n, v) => {
     f.familia = familia({ variacoes: [v] });
     f.descricao = COPY_COM_SECAO;
     const r = await post();
     const { descricao } = await r.json();
-    expect(descricao).not.toMatch(/CORES DISPON/);
-    expect(descricao).not.toMatch(/^- Rosa$/m);
+    expect(coresCopy()).toEqual([null]);
+    // IA desobediente: a seção fica (mesmo risco de qualquer produto sem cor no main).
+    expect(descricao).toMatch(/CORES DISPON/);
     expect(descricao).toContain('óleo de Rosa Mosqueta, na cor Rosa.');
     expect(descricao).toContain('Mantém a cor Rosa Mosqueta dos cabelos.');
     expect(descricao).toContain('extrato de flores (Rosa), glicerina.');

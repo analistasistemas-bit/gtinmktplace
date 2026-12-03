@@ -287,7 +287,7 @@ export function garantirPerguntas(
   );
 }
 
-const SECAO_CONTEUDO = '📦 O QUE VOCÊ RECEBE';
+export const SECAO_CONTEUDO = '📦 O QUE VOCÊ RECEBE';
 
 // Palavra que nomeia uma opção do eixo, para o bullet "Estampa escolhida no anúncio".
 const SUBSTANTIVO_DO_EIXO: Record<string, string> = {

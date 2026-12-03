@@ -214,16 +214,25 @@ describe('process-familia — veto de cor em Beleza', () => {
       '- Rosa',
       'A tonalidade pode variar conforme a tela do dispositivo.',
       '',
-      '📦 CONTEÚDO DA EMBALAGEM',
+      '📦 O QUE VOCÊ RECEBE',
       '• 1 unidade',
     ].join('\n');
     await post();
     const descricao = String(familiaFinal()!.descricao_ml);
     expect(descricao).not.toMatch(/CORES DISPON/);
+    expect(descricao).not.toMatch(/tonalidade/);
+    expect(descricao).toContain('📦 O QUE VOCÊ RECEBE');
     expect(descricao).not.toMatch(/^- Rosa$/m);
     expect(descricao).toContain('óleo de Rosa Mosqueta, na cor Rosa.');
     expect(descricao).toContain('Mantém a cor Rosa Mosqueta dos cabelos.');
     expect(descricao).toContain('extrato de flores (Rosa), glicerina.');
+  });
+
+  it('update com 0 linhas (edição concorrente) → seção de cores fica', async () => {
+    f.linhasCor = [];
+    f.descricao = 'Shampoo com óleo de Rosa Mosqueta.\n\n🎨 CORES DISPONÍVEIS\n- Rosa\n\n📦 O QUE VOCÊ RECEBE\n• 1 unidade';
+    await post();
+    expect(String(familiaFinal()!.descricao_ml)).toMatch(/🎨 CORES DISPONÍVEIS\n\n- Rosa/);
   });
 
   it('update com 0 linhas → não lança, descrição com a cor lida', async () => {

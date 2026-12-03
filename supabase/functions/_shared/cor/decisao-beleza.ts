@@ -5,7 +5,8 @@ import type { AtributoSchema } from '../categoria/schema.ts';
 import { ehCorIndefinida } from './indefinida.ts';
 import { extrairCorDeVariacao, extrairCorECodigo } from './extrair.ts';
 import { categoriaAceitaCor } from './sem-atributo.ts';
-import { DISCLAIMER_TONALIDADE, ehCabecalho } from '../ai/copywriter-prompt.ts';
+import { DISCLAIMER_TONALIDADE, SECAO_CONTEUDO } from '../ai/copywriter-prompt.ts';
+import { ROTULO_COR } from '../ai/eixo-variacao.ts';
 
 export const RAIZ_BELEZA = 'MLB1246';
 
@@ -63,36 +64,22 @@ export function decidirCorBeleza(a: {
   };
 }
 
-const semAcento = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
-  .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 /**
- * Tira da descrição a seção "🎨 CORES DISPONÍVEIS" quando ela só lista a cor vetada. Prosa nunca é
- * tocada: "óleo de Rosa Mosqueta", "na cor Rosa", "(Rosa)" de ingrediente ficam.
- *
- * Regra conservadora (revisões Codex e Grok): o cabeçalho é a linha que, sem emoji e pontuação, é
- * só "cores disponiveis" e começa com 🎨; a seção vai até o próximo cabeçalho de seção em
- * maiúsculas depois de um branco (ehCabecalho, como em formatarDescricao) ou o fim. Brancos são da seção. Só sai se TODA
- * linha com texto for a cor (qualquer marcador) ou o aviso exato; qualquer outra linha (outra cor,
- * prosa) deixa a descrição intacta.
+ * Tira da descrição JÁ pós-processada (posProcessarDescricao) o bloco de cores que o template
+ * gera para a cor vetada — e só ele, por comparação literal: "🎨 CORES DISPONÍVEIS", "- {cor}" e
+ * o aviso exato, seguido de "📦 O QUE VOCÊ RECEBE" ou do fim. Sem regex nem normalização: qualquer
+ * desvio (outro marcador, outra cor, ":" no cabeçalho, prosa no meio) devolve a descrição idêntica.
+ * Falso negativo é aceito — a seção fica, como antes, e "Regenerar copy" (que já pede a copy sem
+ * cor) corrige. Plano Fable 2026-12-03, depois de 4 reprovações do parser por normalização.
  */
-export function removerSecaoCores(descricao: string, cor: string): string {
-  const linhas = descricao.split('\n');
-  // Cabeçalho = linha que começa com 🎨 ("▪ Cores disponíveis?" é pergunta, não cabeçalho).
-  const ini = linhas.findIndex((l) => l.trim().startsWith('🎨') && semAcento(l) === 'cores disponiveis');
-  if (ini === -1) return descricao;
-  // Fronteira: cabeçalho de seção do template (todo em maiúsculas) depois de um branco. "✅ Azul"
-  // não é fronteira: fica dentro da seção e a mantém inteira.
-  const fronteira = (i: number) => ehCabecalho(linhas[i]) && !linhas[i - 1].trim()
-    && linhas[i] === linhas[i].toUpperCase();
-  let fim = ini + 1;
-  while (fim < linhas.length && !fronteira(fim)) fim++;
-  const alvo = semAcento(cor);
-  // Aviso: só o texto exato que garantirDisclaimerTonalidade injeta.
-  const texto = linhas.slice(ini + 1, fim).map((l) => l.trim()).filter(Boolean)
-    .filter((l) => l !== DISCLAIMER_TONALIDADE).map(semAcento);
-  if (!texto.includes(alvo) || !texto.every((l) => l === alvo)) return descricao;
-  const antes = linhas.slice(0, ini);
-  while (antes.length && !antes[antes.length - 1].trim()) antes.pop();
-  const depois = linhas.slice(fim);
-  return [...antes, ...(antes.length && depois.length ? [''] : []), ...depois].join('\n');
+export function removerBlocoCorExato(descricao: string, cor: string): string {
+  const bloco = `🎨 ${ROTULO_COR}\n\n- ${cor}\n\n${DISCLAIMER_TONALIDADE}`;
+  if (descricao.split(bloco).length !== 2) return descricao;
+  const meio = `\n\n${bloco}\n\n${SECAO_CONTEUDO}`;
+  const i = descricao.indexOf(meio);
+  if (i !== -1 && [undefined, '\n'].includes(descricao[i + meio.length])) {
+    return descricao.slice(0, i) + descricao.slice(i + 2 + bloco.length);
+  }
+  if (descricao.endsWith(`\n\n${bloco}`)) return descricao.slice(0, -(bloco.length + 2));
+  return descricao;
 }

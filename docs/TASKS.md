@@ -2,7 +2,7 @@
 
 ## Cor de texto fora do título em Beleza sem atributo de cor (emenda ADR-0044) — 2026-12-02
 
-- [x] Veto da cor única no título (`coresVetadas`), no `process-familia` e no `regenerar-copy-familia`, só na raiz MLB1246 sem COLOR/MAIN_COLOR/HAIR_TONE. Campo descartado só em CREATE, 1 variação, origem `descricao`. Descrição perde só a seção de cores. Cor com código fica.
+- [x] Veto da cor única no título (`coresVetadas`), no `process-familia` e no `regenerar-copy-familia`, só na raiz MLB1246 sem COLOR/MAIN_COLOR/HAIR_TONE. Campo descartado só em CREATE, 1 variação, origem `descricao`. Descrição: no CREATE sai só o bloco literal de cores; a regeneração pede a copy sem cor. Cor com código fica.
 - [x] Censo só leitura: 17 famílias afetadas, 0 bloqueios, aprovado pelo Diego em 02/12.
 - [ ] Merge e deploy: `process-familia`, `regenerar-copy-familia`, `gerar-texto-kit`, `publicar-split-ml`.
 - [ ] Fumaça: regenerar as 3 famílias de cosméticos do relato; mono-cor e grade fora de Beleza mantêm a cor.

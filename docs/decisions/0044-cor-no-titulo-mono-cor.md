@@ -131,8 +131,11 @@ cor no título.
   padrão.
 - **Campo de cor:** só é descartado na família de 1 variação, no CREATE, com
   `cor_origem = 'descricao'`. `manual` fica.
-- **Descrição:** perde só a seção "🎨 CORES DISPONÍVEIS", e só quando todas as linhas dela são a
-  cor vetada ou o aviso de tonalidade (`removerSecaoCores`). A prosa não é tocada.
+- **Descrição:** no CREATE com o campo descartado, sai só o bloco literal que o template gera
+  ("🎨 CORES DISPONÍVEIS", "- {cor}", aviso exato), comparado depois do pós-processamento
+  (`removerBlocoCorExato`). Qualquer desvio deixa a seção; "Regenerar copy" corrige, porque pede
+  a copy sem cor e o prompt então proíbe a seção. A prosa nunca é tocada. (Um parser que
+  normalizava o texto foi reprovado 4 vezes por apagar conteúdo legítimo.)
 
 **Exceções:**
 - Cor com código ("Rosa 12": tom de esmalte ou coloração) não é vetada.

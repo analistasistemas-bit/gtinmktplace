@@ -33,7 +33,7 @@ import { buscarCategoriaPreditor, buscarDominioCategoria, buscarNomeCategoria, t
 import { calcularSugestaoCatalogo, type SugestaoCatalogoPersistir } from './sugestao-catalogo.ts';
 import { lerSchemaAtributos, type AtributoSchema } from '../_shared/categoria/schema.ts';
 import { comPrazo, lerRaizCategoria } from '../_shared/categoria/raiz.ts';
-import { coresCandidatas, decidirCorBeleza, removerSecaoCores } from '../_shared/cor/decisao-beleza.ts';
+import { coresCandidatas, decidirCorBeleza, removerBlocoCorExato } from '../_shared/cor/decisao-beleza.ts';
 import { desempatarCategoriaLLM } from '../_shared/ai/categoria-llm.ts';
 import { preencherAtributosClosedSet, desempatarAtributosLLM } from '../_shared/ai/atributos-llm.ts';
 import { analisarMercado } from '../_shared/ml/mercado.ts';
@@ -676,7 +676,7 @@ Deno.serve(async (req) => {
     // 1 variação). Os 4 filtros só deixam passar a linha exatamente como foi lida: edição
     // concorrente do operador vence e nada muda.
     let variacoesDescricao = variacoesFinais;
-    let descricaoVeto = descricaoBase;
+    let corRemovida: string | null = null;
     if (decisao.descartarCampo) {
       const alvo = resolvidas[0];
       const { data: linhas, error: corBelezaErr } = await admin.from('variacoes')
@@ -687,15 +687,16 @@ Deno.serve(async (req) => {
       if (corBelezaErr) throw new Error(`Cor sem atributo (Beleza): ${corBelezaErr.message}`);
       if (linhas?.length === 1) {
         variacoesDescricao = variacoesFinais.map((v) => ({ ...v, cor: corDescartada }));
-        // A copy foi escrita vendo a cor: só a seção "🎨 CORES DISPONÍVEIS" que lista essa cor
-        // sai. Prosa intacta — "óleo de Rosa Mosqueta", "(Rosa)" de ingrediente (revisão Codex).
-        if (alvo.cor) descricaoVeto = removerSecaoCores(descricaoBase, alvo.cor);
+        // A copy foi escrita vendo a cor: o bloco literal "🎨 CORES DISPONÍVEIS / - {cor} / aviso"
+        // sai depois do pós-processamento (removerBlocoCorExato). Prosa nunca é tocada.
+        corRemovida = alvo.cor;
       } else console.warn('cor_beleza_nao_descartada', { familiaId: job.familia_id, variacaoId: alvo.id });
     }
     const { error: persistErr } = await admin.from('familias').update({
       titulo_ml: tituloFinal,
       titulo_descartes: tituloDescartes,
-      descricao_ml: posProcessarDescricao(descricaoVeto, claimed.nome_pai, claimed.descricao_pai ?? '', variacoesDescricao, claimed.genero as string | null),
+      descricao_ml: ((d: string) => (corRemovida ? removerBlocoCorExato(d, corRemovida) : d))(
+        posProcessarDescricao(descricaoBase, claimed.nome_pai, claimed.descricao_pai ?? '', variacoesDescricao, claimed.genero as string | null)),
       tokens_input: copy.tokens_input,
       tokens_output: copy.tokens_output,
       custo_centavos: copy.custo_centavos + custoDesempateLLM,

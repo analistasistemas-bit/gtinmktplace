@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { coresCandidatas, decidirCorBeleza, removerSecaoCores } from '../decisao-beleza';
+import { coresCandidatas, decidirCorBeleza, removerBlocoCorExato } from '../decisao-beleza';
+import { posProcessarDescricao } from '../../ai/copywriter-prompt';
 import type { AtributoSchema } from '../../categoria/schema';
 
 const v = (cor: string | null, nome: string | null = null) => ({ cor, nome });
@@ -95,56 +96,51 @@ describe('decidirCorBeleza', () => {
   });
 });
 
-describe('removerSecaoCores', () => {
+// Plano Fable (2026-12-03): só o bloco literal que posProcessarDescricao produz sai; qualquer
+// desvio deixa a descrição idêntica (falso negativo aceito: "Regenerar copy" corrige).
+describe('removerBlocoCorExato', () => {
   const PROSA = [
     'Shampoo com óleo de Rosa Mosqueta.',
     'Mantém a cor Rosa Mosqueta dos cabelos.',
-    'Embalagem na cor Rosa.',
     'Ingredientes: extrato de flores (Rosa), glicerina.',
   ].join('\n');
   const AVISO = 'A tonalidade pode variar conforme a tela do dispositivo.';
-  const RESTO = '📦 O QUE VOCÊ RECEBE\n• 1 unidade';
-  // Formato real (copywriter-prompt.ts + formatarDescricao): seções separadas por branco.
-  const real = (itens: string) => `${PROSA}\n\n🎨 CORES DISPONÍVEIS\n\n${itens}\n\n${AVISO}\n\n${RESTO}`;
+  const RECEBE = '📦 O QUE VOCÊ RECEBE\n\n• 1 unidade';
+  const canonico = (copy: string) => posProcessarDescricao(copy, 'Shampoo Rosa Mosqueta', PROSA,
+    [{ codigo: '1', nome: 'Shampoo Rosa Mosqueta', cor: null, tamanho: null, excluida_da_publicacao: false }] as never, null);
 
-  it.each(['- Rosa', '- rosa', '✔ Rosa', '• Rosa.', '✔️ Rosa'])('formato real, item "%s" → seção sai, prosa e resto intactos', (item) => {
-    expect(removerSecaoCores(real(item), 'Rosa')).toBe(`${PROSA}\n\n${RESTO}`);
+  it('copy do template, já pós-processada → bloco sai, prosa e 📦 ficam', () => {
+    const d = canonico(`${PROSA}\n🎨 CORES DISPONÍVEIS\n- Rosa\n📦 O QUE VOCÊ RECEBE\n• 1 unidade`);
+    expect(d).toContain('🎨 CORES DISPONÍVEIS');
+    expect(removerBlocoCorExato(d, 'Rosa')).toBe(canonico(`${PROSA}\n📦 O QUE VOCÊ RECEBE\n• 1 unidade`));
   });
 
-  it('seção colada (sem brancos) também sai', () => {
-    const d = `${PROSA}\n\n🎨 CORES DISPONÍVEIS:\n- Rosa\n${AVISO}\n\n${RESTO}`;
-    expect(removerSecaoCores(d, 'Rosa')).toBe(`${PROSA}\n\n${RESTO}`);
+  it('bloco no fim → cortado', () => {
+    expect(removerBlocoCorExato(`${PROSA}\n\n🎨 CORES DISPONÍVEIS\n\n- Rosa\n\n${AVISO}`, 'Rosa')).toBe(PROSA);
   });
 
+  const bloco = (meio: string) => `${PROSA}\n\n🎨 CORES DISPONÍVEIS\n\n${meio}\n\n${AVISO}\n\n${RECEBE}`;
   it.each([
-    ['item que não é a cor inteira', real('- Rosa Mosqueta')],
-    ['segunda cor depois de branco', real('- Rosa\n\n- Azul')],
-    ['segunda cor com travessão', real('- Rosa\n– Azul')],
-    ['segunda cor com ✅ colada', real('- Rosa\n✅ Azul')],
-    ['segunda cor sem marcador', real('- Rosa\nAzul')],
-    ['frase parecida com o aviso', real('- Rosa\nA tonalidade pode variar com o tempo de aplicação.')],
-    ['prosa antes do próximo cabeçalho', `🎨 CORES DISPONÍVEIS\n- Rosa\n\nModo de uso: enxágue.\n\n${RESTO}`],
-    ['prosa no fim', 'Shampoo\n🎨 CORES DISPONÍVEIS\n- Rosa\n\nModo de uso: enxágue após 3 minutos.'],
-    ['"cores disponíveis" no meio de uma frase', 'Consulte as cores disponíveis na embalagem.\n- Rosa\nModo de uso: enxágue.'],
-    ['sem item', `🎨 CORES DISPONÍVEIS\n\n${AVISO}\n\n${RESTO}`],
-    ['sem seção', `${PROSA}\n\n${RESTO}`],
-    // Checagem final do Codex.
-    ['pergunta "▪ Cores disponíveis?" não é cabeçalho', '❓ PERGUNTAS SOBRE ESTE PRODUTO\n\n▪ Qual o volume? 200 ml.\n▪ Tem fragrância? Sem perfume.\n▪ Cores disponíveis?\nRosa.\n\n📦 O QUE VOCÊ RECEBE\n• 1 unidade'],
-    ['aviso com pontuação diferente não é o aviso', '🎨 CORES DISPONÍVEIS:\n- Rosa\nA tonalidade pode variar conforme a tela do dispositivo?'],
-    ['segunda cor "✅ Azul" depois de branco', '🎨 CORES DISPONÍVEIS:\n- Rosa\n\n✅ Azul'],
-  ])('%s → nada muda', (_n, d) => {
-    expect(removerSecaoCores(d, 'Rosa')).toBe(d);
+    ['segunda cor', bloco('- Rosa\n- Azul')],
+    ['segunda cor após branco', bloco('- Rosa\n\n- Azul')],
+    ['"✅ Rosa" e "✅ AZUL"', `${PROSA}\n\n🎨 CORES DISPONÍVEIS\n\n✅ Rosa\n\n✅ AZUL\n\n${RECEBE}`],
+    ['bicolor "Rosa + 🔵"', `${PROSA}\n\n🎨 CORES DISPONÍVEIS:\nRosa + 🔵`],
+    ['"✅ AZUL" antes do 📦', `${bloco('- Rosa')}`.replace(`${AVISO}\n\n`, `${AVISO}\n\n✅ AZUL\n\n`)],
+    ...['– Rosa', '✔ Rosa', '✔️ Rosa', '• Rosa.', '- rosa', '- Rosa Mosqueta'].map((m) => [`item "${m}"`, bloco(m)]),
+    ['cabeçalho com ":"', bloco('- Rosa').replace('DISPONÍVEIS', 'DISPONÍVEIS:')],
+    ['aviso com "?"', bloco('- Rosa').replace('dispositivo.', 'dispositivo?')],
+    ['frase parecida com o aviso', bloco('- Rosa').replace(AVISO, 'A tonalidade pode variar com o tempo de aplicação.')],
+    ['prosa entre o aviso e o 📦', bloco('- Rosa').replace(`${AVISO}\n\n`, `${AVISO}\n\nModo de uso: enxágue.\n\n`)],
+    ['pergunta "▪ Cores disponíveis?"', `❓ PERGUNTAS SOBRE ESTE PRODUTO\n\n▪ Qual o volume? 200 ml.\n▪ Cores disponíveis?\nRosa.\n\n${RECEBE}`],
+    ['"cores disponíveis" no meio da frase', 'Consulte as cores disponíveis na embalagem.\n- Rosa\nModo de uso: enxágue.'],
+    ['duas seções 🎨', `${bloco('- Rosa')}\n\n🎨 CORES DISPONÍVEIS\n\n- Rosa\n\n${AVISO}`],
+    ['sem seção', `${PROSA}\n\n${RECEBE}`],
+  ])('%s → idêntica', (_n, d) => {
+    expect(removerBlocoCorExato(d as string, 'Rosa')).toBe(d);
   });
 
-  it('seção no topo não deixa branco sobrando', () => {
-    expect(removerSecaoCores(`🎨 CORES DISPONÍVEIS:\n\n- Rosa\n\n${AVISO}\n\n${RESTO}`, 'Rosa')).toBe(RESTO);
-  });
-
-  it('seção no fim não deixa quebra residual', () => {
-    expect(removerSecaoCores('Uso\n\n🎨 CORES DISPONÍVEIS:\n- Rosa', 'Rosa')).toBe('Uso');
-  });
-
-  it('quebras de linha fora da seção não mudam', () => {
-    expect(removerSecaoCores(`A\n\n\nB\n\n🎨 CORES DISPONÍVEIS:\n- Rosa\n\n${RESTO}`, 'Rosa')).toBe(`A\n\n\nB\n\n${RESTO}`);
+  it('cor com código ("Rosa 12") só casa o bloco da própria cor', () => {
+    const d = `${PROSA}\n\n🎨 CORES DISPONÍVEIS\n\n- Rosa 12\n\n${AVISO}\n\n${RECEBE}`;
+    expect(removerBlocoCorExato(d, 'Rosa')).toBe(d);
   });
 });
