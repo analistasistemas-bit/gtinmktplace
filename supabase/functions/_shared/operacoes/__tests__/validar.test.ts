@@ -46,6 +46,12 @@ describe('semaforoNoPreco — preco_venda (ADR-0212)', () => {
     expect(semaforoNoPreco([pv({ piso: null })], 40)).toBe('indisponivel');
     expect(semaforoNoPreco([pv({ piso: null })], 5)).toBe('vermelho'); // 4 < custo 5
   });
+  // Rodada 2 (R2): 🔴 primeiro; sem 🔴, a cor sem PRECO trava a linha em qualquer preço (nunca verde pelas outras cores).
+  it('cor sem PRECO ao lado de cor verde: 🔴 no prejuízo, ⚪ fora dele', () => {
+    const sem = pv({ variation_id: 2, custo: 25, piso: null, motivo: 'sem_preco_minimo' });
+    expect(semaforoNoPreco([pv(), sem], 20)).toBe('vermelho');     // 16 < custo 25
+    expect(semaforoNoPreco([pv(), sem], 40)).toBe('indisponivel'); // 32 ≥ 25, mas sem régua
+  });
 });
 
 describe('semaforoReal', () => {

@@ -147,13 +147,13 @@ export function prazoUrgente(prazo: string | null, agoraMs: number): boolean {
 }
 
 /** A cor que dá o semáforo do anúncio (a pior com líquido; menor líquido no empate). */
-/** Uma cor com kit a conferir (`kit_*`) ou sem preço mínimo cadastrado (`sem_preco_minimo`, ADR-0212) trava a
- *  linha inteira: nada de líquido, markup nem "até quanto" (espelha `semaforoDaLinha` do backend). */
+/** Uma cor com kit a conferir (`kit_*`) trava a linha inteira: nada de líquido, markup nem "até quanto". */
 const temKitAConferir = (it: ItemPromocao) => it.projecao.some((c) => c.motivo?.startsWith('kit_'));
-const linhaTravada = (it: ItemPromocao) => temKitAConferir(it) || it.projecao.some((c) => c.motivo === 'sem_preco_minimo');
 
 export function corDeReferencia(it: ItemPromocao): CorProjetada | null {
-  if (linhaTravada(it)) return null;
+  if (temKitAConferir(it)) return null;
+  // Linha ⚪ por cor sem preço mínimo cadastrado (ADR-0212): essa cor tem líquido, mas não é referência de nada.
+  if (it.pior_semaforo === 'indisponivel' && it.projecao.some((c) => c.motivo === 'sem_preco_minimo')) return null;
   const comLiquido = it.projecao.filter((c) => c.liquido != null && c.semaforo === it.pior_semaforo);
   return comLiquido.sort((a, b) => a.liquido! - b.liquido!)[0] ?? null;
 }
@@ -189,7 +189,7 @@ export function rotuloSemLiquido(it: ItemPromocao): 'Sem custo no PubliAI' | 'Se
 
 /** O preço tem de servir a todas as cores: vale o maior "até quanto"; uma cor sem saída trava o anúncio. */
 export function ateQuantoDaLinha(it: ItemPromocao): { valor: number | null; motivo: 'qualquer' | 'nenhum' | null } {
-  if (linhaTravada(it)) return { valor: null, motivo: null };
+  if (temKitAConferir(it)) return { valor: null, motivo: null };
   const cores = it.projecao.filter((c) => c.liquido != null);
   if (cores.some((c) => c.ate_quanto_motivo === 'nenhum')) return { valor: null, motivo: 'nenhum' };
   const valores = cores.map((c) => c.ate_quanto).filter((v): v is number => v != null);

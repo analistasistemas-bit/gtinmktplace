@@ -43,8 +43,8 @@ function liquidoNoPreco(preco: number, pct: number, fixa: number, frete: number,
 /** Semáforo no preço com a tarifa gravada na projeção (paridade com o backend). */
 export function semaforoNoPreco(projecao: CorProjetada[], preco: number | null): Semaforo {
   if (preco == null) return 'indisponivel';
-  if (projecao.some((c) => c.motivo?.startsWith('kit_') || c.motivo === 'sem_preco_minimo')) return 'indisponivel'; // espelha semaforoDaLinha do backend
-  return piorSemaforo(projecao.map((c) => {
+  if (projecao.some((c) => c.motivo?.startsWith('kit_'))) return 'indisponivel'; // espelha semaforoDaLinha do backend
+  const pior = piorSemaforo(projecao.map((c) => {
     if (c.comissao_pct == null || c.frete == null || c.aliquota_pct == null || c.custo == null) return 'indisponivel';
     const liquido = liquidoNoPreco(preco, c.comissao_pct, c.comissao_fixa ?? 0, c.frete, c.aliquota_pct);
     if (c.modo_piso !== 'preco_venda') return calcularSemaforo(liquido, c.piso ?? c.custo, c.custo);
@@ -52,6 +52,8 @@ export function semaforoNoPreco(projecao: CorProjetada[], preco: number | null):
     if (c.piso == null) return c.custo > 0 && liquido < c.custo ? 'vermelho' : 'indisponivel';
     return calcularSemaforo(liquido, c.piso, c.custo, { modo: 'preco_venda', preco });
   }));
+  // 🔴 primeiro; sem 🔴, cor sem PRECO trava a linha em ⚪ (ADR-0212).
+  return pior !== 'vermelho' && projecao.some((c) => c.motivo === 'sem_preco_minimo') ? 'indisponivel' : pior;
 }
 
 /** Avaliado no piso: `preco_avaliado`, salvo no convite de outro horário da Relâmpago, em que ele é o preço

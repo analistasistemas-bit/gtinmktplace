@@ -189,4 +189,16 @@ describe('semaforoDaLinha — cor sem PRECO (achado 5 da revisão final)', () =>
     expect(semaforoDaLinha([{ motivo: 'sem_preco_minimo' }, { motivo: null }], ['indisponivel', 'verde'])).toBe('indisponivel');
     expect(semaforoDaLinha([{ motivo: null }, { motivo: null }], ['indisponivel', 'verde'])).toBe('verde');
   });
+  // Rodada 2 (R2): prejuízo conhecido nunca some atrás do ⚪.
+  it('🔴 primeiro: cor no prejuízo + cor sem_preco_minimo → linha 🔴, contada em participando_vermelho', () => {
+    const sem = { motivo: 'sem_preco_minimo' as const };
+    expect(semaforoDaLinha([sem, { motivo: null }], ['indisponivel', 'vermelho'])).toBe('vermelho');
+    expect(semaforoDaLinha([sem, { motivo: null }], ['vermelho', 'verde'])).toBe('vermelho'); // a própria cor sem PRECO no prejuízo
+    expect(semaforoDaLinha([sem, { motivo: null }], ['indisponivel', 'amarelo'])).toBe('indisponivel');
+    const pior = semaforoDaLinha([sem, { motivo: null }], ['indisponivel', 'vermelho']);
+    expect(contar([{ status: 'started', pior_semaforo: pior, ml_pct: null, preco_avaliado: 30 }])).toMatchObject({ participando_vermelho: 1, vermelho: 1, indisponivel: 0 });
+  });
+  it('a trava do kit não muda: kit a conferir + cor no prejuízo segue ⚪', () => {
+    expect(semaforoDaLinha([{ motivo: 'kit_divergente' }, { motivo: null }], ['indisponivel', 'vermelho'])).toBe('indisponivel');
+  });
 });

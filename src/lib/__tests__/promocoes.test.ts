@@ -69,11 +69,13 @@ describe('linha da tabela', () => {
     expect(corDeReferencia(misto)).toBeNull();
     expect(rotuloSemLiquido(misto)).toBe('Kit a conferir');
   });
-  it('uma cor sem preço mínimo cadastrado trava a linha como o kit (achado 5 da revisão final)', () => {
-    const misto = item([cor({ ate_quanto: 59 }), cor({ motivo: 'sem_preco_minimo', semaforo: 'indisponivel', modo_piso: 'preco_venda' })], 'verde');
-    expect(ateQuantoDaLinha(misto)).toEqual({ valor: null, motivo: null });
-    expect(corDeReferencia(misto)).toBeNull();
-    expect(rotuloSemLiquido(misto)).toBe('Sem preço mínimo cadastrado');
+  // Rodada 2 (R2): 🔴 primeiro; só sem prejuízo a cor sem PRECO deixa a linha ⚪.
+  it('cor sem preço mínimo cadastrado: linha ⚪ sem cor de referência; linha 🔴 mostra a cor no prejuízo', () => {
+    const branca = item([cor({ modo_piso: 'preco_venda' }), cor({ motivo: 'sem_preco_minimo', semaforo: 'indisponivel', modo_piso: 'preco_venda' })], 'indisponivel');
+    expect(corDeReferencia(branca)).toBeNull();
+    expect(rotuloSemLiquido(branca)).toBe('Sem preço mínimo cadastrado');
+    const vermelha = item([cor({ cor: 'Azul' }), cor({ cor: 'Rosa', liquido: 5, semaforo: 'vermelho', motivo: 'sem_preco_minimo', modo_piso: 'preco_venda' })], 'vermelho');
+    expect(corDeReferencia(vermelha)?.cor).toBe('Rosa');
   });
   it('rótulo sem líquido: "Sem custo" só quando falta cadastro/custo em todas as cores', () => {
     expect(rotuloSemLiquido(item([cor({ liquido: null, motivo: 'sem_cadastro' })], 'indisponivel'))).toBe('Sem custo no PubliAI');

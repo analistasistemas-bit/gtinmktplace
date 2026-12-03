@@ -108,7 +108,7 @@ describe('projetarItem', () => {
     });
     it('sem PRECO: líquido < custo → vermelho; senão indisponível / sem_preco_minimo', async () => {
       const sem = pv({ preco: null });
-      expect(await proj(sem, item({ status: 'started', preco_promo: 4 }))).toMatchObject({ semaforo: 'vermelho', motivo: null });
+      expect(await proj(sem, item({ status: 'started', preco_promo: 4 }))).toMatchObject({ semaforo: 'vermelho', motivo: 'sem_preco_minimo' });
       expect(await proj(sem, item({ status: 'started', preco_promo: 40 }))).toMatchObject({ semaforo: 'indisponivel', motivo: 'sem_preco_minimo' });
       expect(await proj(pv({ custo: null }), item({ status: 'started', preco_promo: 40 }))).toMatchObject({ motivo: 'sem_custo' });
     });
@@ -219,7 +219,8 @@ describe('projetarItem', () => {
         const ates = (l: Awaited<ReturnType<typeof linha>>) => l.projecao.map((c) => [c.ate_quanto, c.ate_quanto_motivo]);
         it('cor sem PRECO no prejuízo (🔴): sem "até quanto"', async () => {
           const l = await linha({ preco: null }, 28); // Rosa em 28: 22,96 < 25
-          expect(l.projecao[1].semaforo).toBe('vermelho');
+          expect(l.projecao[1]).toMatchObject({ semaforo: 'vermelho', motivo: 'sem_preco_minimo' });
+          expect(l.pior_semaforo).toBe('vermelho'); // R2: 🔴 primeiro, mesmo com a Azul verde
           expect(ates(l)).toEqual([[null, null], [null, null]]);
         });
         it('cor sem PRECO fora do prejuízo (⚪): linha ⚪, sem "até quanto"', async () => {

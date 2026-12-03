@@ -141,8 +141,8 @@ async function projetarCor(
     ...base, comissao_pct: t.comissao.percentual, comissao_fixa: t.comissao.fixa, frete: t.frete, aliquota_pct: aliquotaPct, liquido,
   };
   if (precoVenda) { // o "até quanto" é decidido na linha (`ateDaLinha`), nunca cor a cor
-    // Sem PRECO não há régua, mas prejuízo continua 🔴.
-    if (piso == null) return [liquido < custo ? { ...calculado, semaforo: 'vermelho' } : { ...calculado, semaforo: 'indisponivel', motivo: 'sem_preco_minimo' }, null];
+    // Sem PRECO não há régua, mas prejuízo continua 🔴. O motivo fica nas duas: a trava da linha vale em qualquer preço.
+    if (piso == null) return [{ ...calculado, semaforo: liquido < custo ? 'vermelho' : 'indisponivel', motivo: 'sem_preco_minimo' }, null];
     return [{ ...calculado, semaforo: semaforo(liquido, piso, custo, { modo: cad.modo, preco }) }, {
       cobre: async (p) => p >= piso && liquidoNoPreco(p, await tarifaNo(p), aliquotaPct) >= custo,
       desde: (min, max) => ateQuantoDescer({ piso, custo, aliquotaPct, min, max, modo: cad.modo }, tarifaNo),
