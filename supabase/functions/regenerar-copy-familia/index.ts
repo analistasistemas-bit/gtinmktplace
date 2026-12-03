@@ -5,16 +5,17 @@ import { requireUserOrg } from '../_shared/auth.ts';
 import { auditarOperacaoSuporte } from '../_shared/support-audit.ts';
 import { gerarCopy } from '../_shared/ai/copywriter.ts';
 import { diagnosticarTitulo, type DescarteTitulo } from '../_shared/ai/titulo-pos.ts';
+import { tituloBeleza } from '../_shared/ai/titulo-beleza.ts';
 import { TituloInviavelError, mensagemTituloInviavel } from '../_shared/ai/titulo-montar.ts';
 import { posProcessarDescricao, tamanhosDaGradeCopy } from '../_shared/ai/copywriter-prompt.ts';
 import { resolverModeloTexto } from '../_shared/ai/modelos.ts';
 import { ehCorIndefinida } from '../_shared/cor/indefinida.ts';
-import { coresCandidatas, decidirCorBeleza } from '../_shared/cor/decisao-beleza.ts';
+import { coresCandidatas, decidirCorBeleza, ehRamoBeleza } from '../_shared/cor/decisao-beleza.ts';
 import { categoriaAceitaCor } from '../_shared/cor/sem-atributo.ts';
 import { ehFamiliaDeKit } from '../_shared/kit-variacao/familia-kit.ts';
 import { resolverConexao } from '../_shared/canais/conexao.ts';
 import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
-import { ehCategoriaMlValida, lerSchemaAtributos } from '../_shared/categoria/schema.ts';
+import { ehCategoriaMlValida, lerSchemaAtributos, type AtributoSchema } from '../_shared/categoria/schema.ts';
 import { comPrazo, lerRaizCategoria } from '../_shared/categoria/raiz.ts';
 
 Deno.serve(async (req) => {
@@ -87,14 +88,18 @@ Deno.serve(async (req) => {
     }));
     const candidatas = ehFamiliaDeKit(familia) ? [] : coresCandidatas(coresUnicas, variacoes, familia.nome_pai);
     const categoriaId = familia.categoria_ml_id as string | null;
-    const decisao = !candidatas.length || !ehCategoriaMlValida(categoriaId) ? neutra : await comPrazo((async () => {
+    const kit = ehFamiliaDeKit(familia);
+    // Fase 2 (ADR-0213): a mesma leitura serve o título de cosmético, com ou sem cor candidata.
+    const semLeitura = { schema: [] as AtributoSchema[], raizId: null as string | null };
+    const { schema: schemaCor, raizId } = kit || !ehCategoriaMlValida(categoriaId) ? semLeitura : await comPrazo((async () => {
       const conexao = await resolverConexao(adminClient(), context.orgId, 'mercado_livre');
-      if (!conexao) return neutra;
+      if (!conexao) return semLeitura;
       const token = await getValidAccessTokenConexao(conexao);
       const schema = await lerSchemaAtributos(token, categoriaId!);
-      const raizId = schema.length && !categoriaAceitaCor(schema) ? await lerRaizCategoria(categoriaId!) : null;
-      return decidirCorBeleza({ schema, raizId, operacao: familia.operacao as string | null, candidatas, variacoes: origens });
-    })(), 4000, neutra);
+      return { schema, raizId: schema.length && !categoriaAceitaCor(schema) ? await lerRaizCategoria(categoriaId!) : null };
+    })(), 4000, semLeitura);
+    const decisao = !candidatas.length ? neutra
+      : decidirCorBeleza({ schema: schemaCor, raizId, operacao: familia.operacao as string | null, candidatas, variacoes: origens });
     // Copy e descrição sem a cor que o campo ainda guarda (só família de 1 variação, cor do texto).
     const variacoesTexto = decisao.coresVetadas.length && origens.length === 1 && origens[0].cor_origem === 'descricao'
       ? variacoes.map((v) => ({ ...v, cor: null }))
@@ -114,7 +119,15 @@ Deno.serve(async (req) => {
     // operador testa alternativas de copy, então é onde saber o que o pipeline descartou mais
     // ajuda a explicar um resultado inesperado.
     let tituloDescartes: DescarteTitulo[] = [];
+    const grade = tamanhosDaGradeCopy(variacoes) !== null;
+    const tituloRamo = ehRamoBeleza(schemaCor, raizId) && !grade
+      ? tituloBeleza(familia.nome_pai, { descricaoPai: familia.descricao_pai ?? '', produto: result.titulo_slots.produto, medida: result.titulo_slots.medida })
+      : null;
     try {
+      if (tituloRamo !== null) {
+        tituloFinal = tituloRamo;
+        tituloDescartes = [];
+      } else {
       const diagnostico = diagnosticarTitulo(result.titulo_slots, {
         nomePai: familia.nome_pai,
         descricaoPai: familia.descricao_pai ?? '',
@@ -122,11 +135,12 @@ Deno.serve(async (req) => {
         cores: coresUnicas,
         coresVetadas: decisao.coresVetadas,
         fornecedor: (familia.fornecedor as string | null) ?? null,
-        grade: tamanhosDaGradeCopy(variacoes) !== null,
+        grade,
         genero: (familia.genero as string | null) ?? null,
       });
       tituloFinal = diagnostico.titulo;
       tituloDescartes = diagnostico.descartes;
+      }
     } catch (e) {
       if (e instanceof TituloInviavelError) {
         return new Response(mensagemTituloInviavel(e), { status: 422, headers: corsHeaders });

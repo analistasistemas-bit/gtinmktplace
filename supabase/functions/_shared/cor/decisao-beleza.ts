@@ -10,6 +10,11 @@ import { ROTULO_COR } from '../ai/eixo-variacao.ts';
 
 export const RAIZ_BELEZA = 'MLB1246';
 
+/** Fase 2 (ADR-0213): categoria de cosmético sem atributo de cor → título pelo nome da planilha. */
+export function ehRamoBeleza(schema: AtributoSchema[], raizId: string | null): boolean {
+  return raizId === RAIZ_BELEZA && schema.length > 0 && !categoriaAceitaCor(schema);
+}
+
 /** Cor única que o pipeline cravaria hoje, ou a já descartada reconhecida pelo nome. [] = nada a vetar. */
 export function coresCandidatas(
   coresEfetivas: string[],

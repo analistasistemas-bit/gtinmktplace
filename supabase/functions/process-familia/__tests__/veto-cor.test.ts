@@ -47,6 +47,8 @@ vi.mock('../../_shared/ai/titulo-pos.ts', async (orig) => {
     }),
   };
 });
+// ADR-0213: aqui se testa o veto da fase 1 via diagnosticarTitulo; o título de cosmético é neutralizado.
+vi.mock('../../_shared/ai/titulo-beleza.ts', () => ({ tituloBeleza: vi.fn(() => null) }));
 vi.mock('../../_shared/ai/copywriter-prompt.ts', async (orig) => {
   const real = await orig<typeof import('../../_shared/ai/copywriter-prompt')>();
   return { ...real, posProcessarDescricao: vi.fn(real.posProcessarDescricao) };
@@ -298,7 +300,7 @@ describe('process-familia — veto de cor em Beleza', () => {
     expect(String(familiaFinal()!.titulo_ml)).toContain('Preto');
   });
 
-  it('chaton 5 cores → sem veto, sem ler raiz', async () => {
+  it('chaton 5 cores → sem veto', async () => {
     f.claimed = claimed({ nome_pai: 'Chaton Acrílico 6mm' });
     f.variacoes = ['Azul', 'Verde', 'Rosa', 'Preto', 'Branco'].map((cor, i) => variacao({ id: `v-${i}`, codigo: `C${i}`, cor, nome: `Chaton ${cor}` }));
     f.slots = slots({ produto: 'Chaton Acrílico', medida: '6mm' });
@@ -306,7 +308,6 @@ describe('process-familia — veto de cor em Beleza', () => {
     await post();
     expect(vetadas()).toEqual([]);
     expect(updatesCor()).toEqual([]);
-    expect(lerRaizCategoria).not.toHaveBeenCalled();
   });
 
   it('raiz pendurada → processa sem veto', async () => {

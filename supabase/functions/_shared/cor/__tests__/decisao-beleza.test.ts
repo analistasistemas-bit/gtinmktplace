@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { coresCandidatas, decidirCorBeleza, removerBlocoCorExato } from '../decisao-beleza';
+import { coresCandidatas, decidirCorBeleza, ehRamoBeleza, removerBlocoCorExato } from '../decisao-beleza';
 import { posProcessarDescricao } from '../../ai/copywriter-prompt';
 import type { AtributoSchema } from '../../categoria/schema';
 
@@ -148,5 +148,20 @@ describe('removerBlocoCorExato', () => {
   it('cor com código ("Rosa 12") só casa o bloco da própria cor', () => {
     const d = `${PROSA}\n\n🎨 CORES DISPONÍVEIS\n\n- Rosa 12\n\n${AVISO}\n\n${RECEBE}`;
     expect(removerBlocoCorExato(d, 'Rosa')).toBe(d);
+  });
+});
+
+describe('ehRamoBeleza', () => {
+  const a = (id: string) => ({ id, nome: id, required: false, conditionalRequired: false, valueType: 'string', valores: [], allowedUnits: [], tags: [] } as AtributoSchema);
+  it.each<[string, AtributoSchema[], string | null, boolean]>([
+    ['BRAND em Beleza', [a('BRAND')], 'MLB1246', true],
+    ['HAIR_TONE em Beleza', [a('BRAND'), a('HAIR_TONE')], 'MLB1246', true],
+    ['COLOR', [a('BRAND'), a('COLOR')], 'MLB1246', false],
+    ['MAIN_COLOR', [a('MAIN_COLOR')], 'MLB1246', false],
+    ['schema vazio', [], 'MLB1246', false],
+    ['outra raiz', [a('BRAND')], 'MLB1368', false],
+    ['raiz nula', [a('BRAND')], null, false],
+  ])('%s → %s', (_n, schema, raiz, esperado) => {
+    expect(ehRamoBeleza(schema, raiz)).toBe(esperado);
   });
 });

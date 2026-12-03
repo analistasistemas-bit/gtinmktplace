@@ -7,6 +7,7 @@ import { cacheCorGet, cacheCorSet, type OrigemCor } from '../_shared/redis/cache
 import { extrairCorPorVision } from '../_shared/ai/vision.ts';
 import { gerarCopy } from '../_shared/ai/copywriter.ts';
 import { diagnosticarTitulo, type DescarteTitulo } from '../_shared/ai/titulo-pos.ts';
+import { tituloBeleza } from '../_shared/ai/titulo-beleza.ts';
 import { TituloInviavelError, mensagemTituloInviavel } from '../_shared/ai/titulo-montar.ts';
 import { posProcessarDescricao, tamanhosDaGradeCopy } from '../_shared/ai/copywriter-prompt.ts';
 import { ehCorIndefinida } from '../_shared/cor/indefinida.ts';
@@ -33,7 +34,7 @@ import { buscarCategoriaPreditor, buscarDominioCategoria, buscarNomeCategoria, t
 import { calcularSugestaoCatalogo, type SugestaoCatalogoPersistir } from './sugestao-catalogo.ts';
 import { lerSchemaAtributos, type AtributoSchema } from '../_shared/categoria/schema.ts';
 import { comPrazo, lerRaizCategoria } from '../_shared/categoria/raiz.ts';
-import { coresCandidatas, decidirCorBeleza, removerBlocoCorExato } from '../_shared/cor/decisao-beleza.ts';
+import { coresCandidatas, decidirCorBeleza, ehRamoBeleza, removerBlocoCorExato } from '../_shared/cor/decisao-beleza.ts';
 import { desempatarCategoriaLLM } from '../_shared/ai/categoria-llm.ts';
 import { preencherAtributosClosedSet, desempatarAtributosLLM } from '../_shared/ai/atributos-llm.ts';
 import { analisarMercado } from '../_shared/ml/mercado.ts';
@@ -634,11 +635,18 @@ Deno.serve(async (req) => {
     const candidatas = coresCandidatas(coresUnicas, variacoesFinais, claimed.nome_pai);
     const tokenCor = token;
     const categoriaCor = categoriaMlId;
-    const decisao = !candidatas.length || !tokenCor || !categoriaCor ? neutra : await comPrazo((async () => {
+    // Fase 2 (ADR-0213): a mesma leitura serve o título de cosmético, com ou sem cor candidata.
+    const semLeitura = { schema: [] as AtributoSchema[], raizId: null as string | null };
+    const { schema: schemaCor, raizId } = !tokenCor || !categoriaCor ? semLeitura : await comPrazo((async () => {
       const schema = schemaFinal?.length ? schemaFinal : await lerSchemaAtributos(tokenCor, categoriaCor);
-      const raizId = schema.length && !categoriaAceitaCor(schema) ? await lerRaizCategoria(categoriaCor) : null;
-      return decidirCorBeleza({ schema, raizId, operacao: claimed.operacao, candidatas, variacoes: resolvidas });
-    })(), 4000, neutra);
+      return { schema, raizId: schema.length && !categoriaAceitaCor(schema) ? await lerRaizCategoria(categoriaCor) : null };
+    })(), 4000, semLeitura);
+    const decisao = !candidatas.length ? neutra
+      : decidirCorBeleza({ schema: schemaCor, raizId, operacao: claimed.operacao, candidatas, variacoes: resolvidas });
+    const grade = tamanhosDaGradeCopy(variacoesFinais) !== null;
+    const tituloRamo = ehRamoBeleza(schemaCor, raizId) && !grade
+      ? tituloBeleza(claimed.nome_pai, { descricaoPai: claimed.descricao_pai ?? '', produto: slotsTitulo.produto, medida: slotsTitulo.medida })
+      : null;
     // TituloInviavelError significa que produto+medida+cor obrigatórios não cabem em 60 chars.
     // A família falha de propósito (nunca truncar nem fundir produtos), mas o operador precisa
     // saber O QUE encurtar na planilha — daí nomear os slots em vez de deixar subir cru.
@@ -646,6 +654,10 @@ Deno.serve(async (req) => {
     // ADR-0116 — o que o pipeline alterou/descartou. Diagnóstico puro: só é persistido.
     let tituloDescartes: DescarteTitulo[] = [];
     try {
+      if (tituloRamo !== null) {
+        tituloFinal = tituloRamo;
+        tituloDescartes = [];
+      } else {
       const diagnostico = diagnosticarTitulo(slotsTitulo, {
         nomePai: claimed.nome_pai,
         descricaoPai: claimed.descricao_pai ?? '',
@@ -654,11 +666,12 @@ Deno.serve(async (req) => {
         coresVetadas: decisao.coresVetadas,
         fornecedor: claimed.fornecedor ?? null,
         // ADR-0184: grade → título de roupa (Peça + Público + Marca + Característica + Material).
-        grade: tamanhosDaGradeCopy(variacoesFinais) !== null,
+        grade,
         genero: (claimed.genero as string | null) ?? null,
       });
       tituloFinal = diagnostico.titulo;
       tituloDescartes = diagnostico.descartes;
+      }
     } catch (e) {
       if (e instanceof TituloInviavelError) {
         // Determinístico: a mesma família vai gerar o mesmo título curto demais toda vez.

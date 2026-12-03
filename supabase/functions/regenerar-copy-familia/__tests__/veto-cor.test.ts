@@ -35,6 +35,8 @@ vi.mock('../../_shared/ai/titulo-pos.ts', async (orig) => {
   const real = await orig<typeof import('../../_shared/ai/titulo-pos')>();
   return { ...real, diagnosticarTitulo: vi.fn(real.diagnosticarTitulo) };
 });
+// ADR-0213: aqui se testa o veto da fase 1 via diagnosticarTitulo; o título de cosmético é neutralizado.
+vi.mock('../../_shared/ai/titulo-beleza.ts', () => ({ tituloBeleza: vi.fn(() => null) }));
 vi.mock('../../_shared/ai/copywriter-prompt.ts', async (orig) => {
   const real = await orig<typeof import('../../_shared/ai/copywriter-prompt')>();
   return { ...real, posProcessarDescricao: vi.fn(real.posProcessarDescricao) };
@@ -183,10 +185,10 @@ describe('regenerar-copy-familia — veto de cor em Beleza', () => {
     expect(coresCopy()).toEqual(['Rosa']);
   });
 
-  it('família sem cor → não consulta conexão', async () => {
+  it('família sem cor → sem veto (a conexão é lida para o título de cosmético, ADR-0213)', async () => {
     f.familia = familia({ nome_pai: 'Shampoo Hidratante', variacoes: [variacao(null, null, 'Shampoo Hidratante')] });
     await post();
-    expect(resolverConexao).not.toHaveBeenCalled();
+    expect(fonteTitulo().coresVetadas ?? []).toEqual([]);
   });
 
   it('schema pendurado → 200 no prazo, sem veto', async () => {
