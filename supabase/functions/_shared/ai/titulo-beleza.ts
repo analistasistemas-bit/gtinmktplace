@@ -25,7 +25,7 @@ function caixa(tok: string, primeira: boolean): string {
   const alta = tok.toUpperCase();
   if (baixa === alta) return tok; // sem letra ("+")
   if (SIGLAS_BELEZA.includes(alta)) return alta;
-  if (!primeira && CONECTORES.has(baixa)) return baixa.length === 1 ? tok : baixa; // "Vitamina A": 1 letra mantém a caixa
+  if (!primeira && CONECTORES.has(baixa)) return baixa === 'a' || baixa === 'o' ? tok : baixa; // "Vitamina A": a/o mantêm a caixa
   if (tok !== baixa && tok !== alta) return tok; // caixa mista: "desColore", "GreenMax", "Pó"
   return maiuscula1(tok);
 }
