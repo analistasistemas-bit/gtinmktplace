@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { coresCandidatas, decidirCorBeleza, ehRamoBeleza, removerBlocoCorExato } from '../decisao-beleza';
-import { posProcessarDescricao } from '../../ai/copywriter-prompt';
+import { coresCandidatas, decidirCorBeleza, ehRamoBeleza, removerBlocoCorExato, trocarEmojiIntroBeleza } from '../decisao-beleza';
+import { ehCabecalho, formatarDescricao, posProcessarDescricao } from '../../ai/copywriter-prompt';
 import type { AtributoSchema } from '../../categoria/schema';
 
 const v = (cor: string | null, nome: string | null = null) => ({ cor, nome });
@@ -163,5 +163,24 @@ describe('ehRamoBeleza', () => {
     ['raiz nula', [a('BRAND')], null, false],
   ])('%s → %s', (_n, schema, raiz, esperado) => {
     expect(ehRamoBeleza(schema, raiz)).toBe(esperado);
+  });
+});
+
+describe('trocarEmojiIntroBeleza (ADR-0213)', () => {
+  it('troca só o 🧵 da primeira linha que começa com 🧵', () => {
+    expect(trocarEmojiIntroBeleza('🧵 HIDRATAÇÃO\n\nTexto 🧵\n\n🧵 OUTRA')).toBe('🧴 HIDRATAÇÃO\n\nTexto 🧵\n\n🧵 OUTRA');
+  });
+  it('acha a linha 🧵 mesmo depois de outras linhas', () => {
+    expect(trocarEmojiIntroBeleza('Abertura\n🧵 INTRO')).toBe('Abertura\n🧴 INTRO');
+  });
+  it('sem 🧵 no início de linha → idêntico', () => {
+    expect(trocarEmojiIntroBeleza('✅ Texto 🧵\n\nOutro')).toBe('✅ Texto 🧵\n\nOutro');
+    expect(trocarEmojiIntroBeleza('')).toBe('');
+  });
+  it('🧴 é reconhecido como cabeçalho e formatarDescricao separa a seção como a do 🧵', () => {
+    expect(ehCabecalho('🧴 HIDRATAÇÃO PROFUNDA')).toBe(true);
+    const cru = '🧴 HIDRATAÇÃO\nTexto.\n✅ BENEFÍCIOS\n- A';
+    expect(formatarDescricao(cru)).toBe(formatarDescricao(cru.replace('🧴', '🧵')).replace('🧵', '🧴'));
+    expect(formatarDescricao(cru).split('\n\n').length).toBeGreaterThan(2);
   });
 });

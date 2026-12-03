@@ -124,7 +124,7 @@ const semTamanhoFora = (t: string, d: DadosTextoKit) =>
     .some((x) => !d.tamanhosKit.includes(x.toUpperCase())) ? ' ' : m)).replace(/\s+/g, ' ').trim();
 const RE_VENDA_UNITARIA = /\bvendid[ao]s?\s+(em|por)\s+unidade|\bvendid[ao]s?\s+(individualmente|separadamente|avulsa)/;
 const RE_PROIBIDO = /\b(frete|envio|entrega|prazo|garantia|garantido)\b/i;
-const RE_EMOJI_SECAO = /[🧵✅📌🎯❓🎨📦🚚📏]/u;
+const RE_EMOJI_SECAO = /[🧵🧴✅📌🎯❓🎨📦🚚📏]/u;
 
 /**
  * Cor citada pela IA precisa ser do kit. Reconhece pelo dicionário de cores (ADR-0004) e pelas cores da base;

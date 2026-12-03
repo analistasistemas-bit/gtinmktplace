@@ -122,6 +122,17 @@ describe('regenerar-copy-familia — título de cosmético (ADR-0213)', () => {
     expect(diagnosticarTitulo).not.toHaveBeenCalled();
   });
 
+  it('ramo → descricao_ml abre com 🧴; fora do ramo o 🧵 fica', async () => {
+    f.descricao = '🧵 HIDRATAÇÃO\n\nTexto.';
+    f.familia = ramo();
+    await post();
+    expect(String((f.updates[0].valor as Record<string, unknown>).descricao_ml).startsWith('🧴 HIDRATAÇÃO')).toBe(true);
+    f.updates = [];
+    f.raiz = async () => 'MLB1368';
+    await post();
+    expect(String((f.updates[0].valor as Record<string, unknown>).descricao_ml).startsWith('🧵 HIDRATAÇÃO')).toBe(true);
+  });
+
   it('kit → caminho de hoje', async () => {
     f.familia = ramo({ kit_multiplicador: 3 });
     await post();

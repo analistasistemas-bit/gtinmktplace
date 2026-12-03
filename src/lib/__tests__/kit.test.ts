@@ -70,6 +70,13 @@ describe('precoSugeridoDoKit', () => {
 });
 
 describe('descricaoDoKit', () => {
+  it('reconhece o cabeçalho 🧴 (cosmético): mesmo resultado do 🧵, inclusive encerrando bloco de conteúdo', () => {
+    const base = (e: string) => `${e} HIDRATAÇÃO\n\nTexto.\n\n📦 O QUE VOCÊ RECEBE\n\n• 1 unidade de Shampoo X\n\n${e} FINAL\n\n• 1 unidade de outro.`;
+    const r = descricaoDoKit(base('🧴'), 2, 'Shampoo X');
+    expect(r).toContain('• 2 unidades de Shampoo X\n\n🧴 FINAL\n\n• 1 unidade de outro.');
+    expect(r.replaceAll('🧴', '🧵')).toBe(descricaoDoKit(base('🧵'), 2, 'Shampoo X'));
+  });
+
   it('toda descrição de kit abre com a chamada fixa, uma vez só', () => {
     const r = descricaoDoKit('Shampoo detox.', 2, 'Shampoo X');
     expect(r.startsWith(`${CHAMADA_KIT}\n\nKit com 2 unidades de Shampoo X.`)).toBe(true);

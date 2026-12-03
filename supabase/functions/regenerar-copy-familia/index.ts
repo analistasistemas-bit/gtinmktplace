@@ -10,7 +10,7 @@ import { TituloInviavelError, mensagemTituloInviavel } from '../_shared/ai/titul
 import { posProcessarDescricao, tamanhosDaGradeCopy } from '../_shared/ai/copywriter-prompt.ts';
 import { resolverModeloTexto } from '../_shared/ai/modelos.ts';
 import { ehCorIndefinida } from '../_shared/cor/indefinida.ts';
-import { coresCandidatas, decidirCorBeleza, ehRamoBeleza } from '../_shared/cor/decisao-beleza.ts';
+import { coresCandidatas, decidirCorBeleza, ehRamoBeleza, trocarEmojiIntroBeleza } from '../_shared/cor/decisao-beleza.ts';
 import { categoriaAceitaCor } from '../_shared/cor/sem-atributo.ts';
 import { ehFamiliaDeKit } from '../_shared/kit-variacao/familia-kit.ts';
 import { resolverConexao } from '../_shared/canais/conexao.ts';
@@ -121,7 +121,8 @@ Deno.serve(async (req) => {
     // ajuda a explicar um resultado inesperado.
     let tituloDescartes: DescarteTitulo[] = [];
     const grade = tamanhosDaGradeCopy(variacoes) !== null;
-    const tituloRamo = ehRamoBeleza(schemaCor, raizId) && !grade
+    const ramoBeleza = ehRamoBeleza(schemaCor, raizId);
+    const tituloRamo = ramoBeleza && !grade
       ? tituloBeleza(familia.nome_pai, { descricaoPai: familia.descricao_pai ?? '', produto: result.titulo_slots.produto, medida: result.titulo_slots.medida })
       : null;
     try {
@@ -150,7 +151,8 @@ Deno.serve(async (req) => {
     }
     // Sem limpeza de seção aqui: a variação vetada já foi a gerarCopy com cor null, e o prompt
     // sem cor proíbe a seção "🎨" (copywriter-prompt.ts, montarUserPrompt). Plano Fable 2026-12-03.
-    const descricaoFinal = posProcessarDescricao(result.descricao, familia.nome_pai, familia.descricao_pai ?? '', variacoesTexto, familia.genero as string | null);
+    const descricaoPos = posProcessarDescricao(result.descricao, familia.nome_pai, familia.descricao_pai ?? '', variacoesTexto, familia.genero as string | null);
+    const descricaoFinal = ramoBeleza ? trocarEmojiIntroBeleza(descricaoPos) : descricaoPos;
 
     const { error: upErr } = await sb
       .from('familias')

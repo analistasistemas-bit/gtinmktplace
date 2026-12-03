@@ -372,7 +372,7 @@ export function garantirDisclaimerTonalidade(descricao: string): string {
 }
 
 // 📏 = guia de tamanhos da grade (ADR-0183), só existe em família grade.
-const EMOJIS_CABECALHO = '[🧵✅📌🎯❓🎨📦🚚📏]';
+const EMOJIS_CABECALHO = '[🧵🧴✅📌🎯❓🎨📦🚚📏]';
 export const ehCabecalho = (linha: string) => new RegExp(`^${EMOJIS_CABECALHO}\\s*\\S`, 'u').test(linha.trim());
 export const ehBullet = (linha: string) => /^[✔•▪-]\s+/.test(linha.trim());
 

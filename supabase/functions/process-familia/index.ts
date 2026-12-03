@@ -34,7 +34,7 @@ import { buscarCategoriaPreditor, buscarDominioCategoria, buscarNomeCategoria, t
 import { calcularSugestaoCatalogo, type SugestaoCatalogoPersistir } from './sugestao-catalogo.ts';
 import { lerSchemaAtributos, type AtributoSchema } from '../_shared/categoria/schema.ts';
 import { comPrazo, lerRaizCategoria } from '../_shared/categoria/raiz.ts';
-import { coresCandidatas, decidirCorBeleza, ehRamoBeleza, removerBlocoCorExato } from '../_shared/cor/decisao-beleza.ts';
+import { coresCandidatas, decidirCorBeleza, ehRamoBeleza, removerBlocoCorExato, trocarEmojiIntroBeleza } from '../_shared/cor/decisao-beleza.ts';
 import { desempatarCategoriaLLM } from '../_shared/ai/categoria-llm.ts';
 import { preencherAtributosClosedSet, desempatarAtributosLLM } from '../_shared/ai/atributos-llm.ts';
 import { analisarMercado } from '../_shared/ml/mercado.ts';
@@ -645,7 +645,8 @@ Deno.serve(async (req) => {
     const decisao = !candidatas.length ? neutra
       : decidirCorBeleza({ schema: schemaCor, raizId, operacao: claimed.operacao, candidatas, variacoes: resolvidas });
     const grade = tamanhosDaGradeCopy(variacoesFinais) !== null;
-    const tituloRamo = ehRamoBeleza(schemaCor, raizId) && !grade
+    const ramoBeleza = ehRamoBeleza(schemaCor, raizId);
+    const tituloRamo = ramoBeleza && !grade
       ? tituloBeleza(claimed.nome_pai, { descricaoPai: claimed.descricao_pai ?? '', produto: slotsTitulo.produto, medida: slotsTitulo.medida })
       : null;
     // TituloInviavelError significa que produto+medida+cor obrigatórios não cabem em 60 chars.
@@ -709,8 +710,9 @@ Deno.serve(async (req) => {
     const { error: persistErr } = await admin.from('familias').update({
       titulo_ml: tituloFinal,
       titulo_descartes: tituloDescartes,
-      descricao_ml: ((d: string) => (corRemovida ? removerBlocoCorExato(d, corRemovida) : d))(
-        posProcessarDescricao(descricaoBase, claimed.nome_pai, claimed.descricao_pai ?? '', variacoesDescricao, claimed.genero as string | null)),
+      descricao_ml: ((d: string) => (ramoBeleza ? trocarEmojiIntroBeleza(d) : d))(
+        ((d: string) => (corRemovida ? removerBlocoCorExato(d, corRemovida) : d))(
+          posProcessarDescricao(descricaoBase, claimed.nome_pai, claimed.descricao_pai ?? '', variacoesDescricao, claimed.genero as string | null))),
       tokens_input: copy.tokens_input,
       tokens_output: copy.tokens_output,
       custo_centavos: copy.custo_centavos + custoDesempateLLM,

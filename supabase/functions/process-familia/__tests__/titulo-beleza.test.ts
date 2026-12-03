@@ -205,6 +205,17 @@ describe('process-familia — título de cosmético (ADR-0213)', () => {
     expect(diagnosticarTitulo).not.toHaveBeenCalled();
   });
 
+  it('ramo → descricao_ml abre com 🧴; fora do ramo (raiz MLB1368) o 🧵 fica', async () => {
+    f.descricao = '🧵 HIDRATAÇÃO\n\nTexto.';
+    ramo('BOX SOS ANTIQUEDA', 'Box');
+    await post();
+    expect(String(familiaFinal()?.descricao_ml).startsWith('🧴 HIDRATAÇÃO')).toBe(true);
+    ramo('Linha Fina', 'Linha');
+    f.categoriaFinal = 'MLB430146';
+    await post();
+    expect(String(familiaFinal()?.descricao_ml).startsWith('🧵 HIDRATAÇÃO')).toBe(true);
+  });
+
   it('schema com COLOR (franja) → diagnosticarTitulo', async () => {
     ramo('BOX SOS ANTIQUEDA', 'Box');
     f.categoriaFinal = 'MLB9999';

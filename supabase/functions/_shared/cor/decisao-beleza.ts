@@ -90,3 +90,8 @@ export function removerBlocoCorExato(descricao: string, cor: string): string {
   if (descricao.endsWith(`\n\n${bloco}`)) return descricao.slice(0, -(bloco.length + 2));
   return descricao;
 }
+
+/** Ramo de cosmético: o cabeçalho de introdução 🧵 (armarinho) vira 🧴. Só a 1ª linha que começa com 🧵; nada mais muda. */
+export function trocarEmojiIntroBeleza(descricao: string): string {
+  return descricao.replace(/^🧵/mu, '🧴');
+}

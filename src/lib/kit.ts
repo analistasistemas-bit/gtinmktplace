@@ -33,7 +33,7 @@ function unidadesPt(n: number): string {
 }
 
 /** Cabeçalhos de seção ADR-0115 — próximo cabeçalho encerra o bloco anterior. */
-const EMOJI_CABECALHO = /^[🧵✅📌🎯❓🎨📦🚚]\s*\S/u;
+const EMOJI_CABECALHO = /^[🧵🧴✅📌🎯❓🎨📦🚚]\s*\S/u;
 
 function ehCabecalhoSecao(linha: string): boolean {
   const t = linha.trim();
