@@ -3,7 +3,6 @@ import { supabase } from '@/lib/supabase';
 import { buscarTodasPaginas } from '@/lib/paginacao-supabase';
 import { formatarNomeProduto } from '@/lib/texto';
 import { normGtin } from '@/lib/gtin';
-import type { PisoPlanilha } from '@/lib/semaforo';
 
 export type SemaforoPromo = 'verde' | 'amarelo' | 'vermelho' | 'indisponivel';
 export interface ContagemPromo {
@@ -156,24 +155,6 @@ export function corDeReferencia(it: ItemPromocao): CorProjetada | null {
   if (it.pior_semaforo === 'indisponivel' && it.projecao.some((c) => c.motivo === 'sem_preco_minimo')) return null;
   const comLiquido = it.projecao.filter((c) => c.liquido != null && c.semaforo === it.pior_semaforo);
   return comLiquido.sort((a, b) => a.liquido! - b.liquido!)[0] ?? null;
-}
-
-/**
- * ADR-0212 E5/E10: projeção gravada noutro modo da org — ou com o modo atual ainda não lido (`undefined`) — vale
- * como sem dado: ⚪, sem líquido, tarifa nem "até quanto" (a tarifa zerada impede o espelho de recalcular uma cor e
- * pré-marcar adesão). Linha gravada antes da trava de cor sem PRECO também fica ⚪ (espelha `semaforoDaLinha`).
- */
-export function alinharAoModo<T extends Pick<ItemPromocao, 'projecao' | 'pior_semaforo'>>(it: T, modo: PisoPlanilha | undefined): T {
-  if (modo == null || it.projecao.some((c) => (c.modo_piso ?? 'liquido') !== modo)) {
-    return {
-      ...it, pior_semaforo: 'indisponivel',
-      projecao: it.projecao.map((c) => ({
-        ...c, liquido: null, comissao_pct: null, comissao_fixa: null, frete: null, ate_quanto: null, ate_quanto_motivo: null, semaforo: 'indisponivel' as const,
-      })),
-    };
-  }
-  if (it.pior_semaforo !== 'indisponivel' && it.projecao.some((c) => c.motivo === 'sem_preco_minimo')) return { ...it, pior_semaforo: 'indisponivel' };
-  return it;
 }
 
 /** Projeção gravada na régua do preço mínimo de venda (ADR-0212): rótulos e textos mudam. */

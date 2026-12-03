@@ -7,11 +7,7 @@ import { useParticipacoes, usePromocoes } from '@/hooks/usePromocoes';
 import { buscarTodasPaginas } from '@/lib/paginacao-supabase';
 import { fetchConvites } from '@/lib/promocoes';
 
-vi.mock('@/hooks/usePromocoes', async () => ({
-  usePromocoes: vi.fn(), useParticipacoes: vi.fn(),
-  useAlinharAoModo: (await vi.importActual<typeof import('@/hooks/usePromocoes')>('@/hooks/usePromocoes')).useAlinharAoModo,
-}));
-vi.mock('@/hooks/useConfiguracoes', async (orig) => ({ ...(await orig<object>()), usePisoPlanilha: () => ({ data: 'liquido' }) }));
+vi.mock('@/hooks/usePromocoes', () => ({ usePromocoes: vi.fn(), useParticipacoes: vi.fn() }));
 vi.mock('@/lib/paginacao-supabase', () => ({ buscarTodasPaginas: vi.fn() }));
 vi.mock('@/lib/promocoes', async () => ({ ...(await vi.importActual<typeof import('@/lib/promocoes')>('@/lib/promocoes')), fetchConvites: vi.fn() }));
 const from = vi.fn();

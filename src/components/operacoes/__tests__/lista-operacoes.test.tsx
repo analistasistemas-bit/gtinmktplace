@@ -26,7 +26,6 @@ vi.mock('@/hooks/usePromocoes', async () => {
   return { ...actual, useItensPromocao: vi.fn() };
 });
 vi.mock('@/hooks/useNomesUsuarios', () => ({ useNomesUsuarios: vi.fn() }));
-vi.mock('@/hooks/useConfiguracoes', async (orig) => ({ ...(await orig<object>()), usePisoPlanilha: () => ({ data: 'liquido' }) }));
 vi.mock('../preview-reajuste', () => ({
   PreviewReajuste: ({ pedido }: { pedido: unknown }) => <div data-testid="preview-reajuste">{JSON.stringify(pedido)}</div>,
 }));

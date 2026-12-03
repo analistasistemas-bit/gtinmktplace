@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   abaDa, ateQuantoDaLinha, corDeReferencia, descontoPct, ehCupom, emLeitura, filtrarItens, prazoUrgente,
   avisoAtualizacao, rotuloSemLiquido, rotuloTipo, sincronizandoAgora, type CorProjetada, type ItemPromocao,
-  agruparParticipacoes, rotuloMlb, type Participacao, type Promocao, aguardandoMl, alinharAoModo,
+  agruparParticipacoes, rotuloMlb, type Participacao, type Promocao, aguardandoMl,
 } from '../promocoes';
 
 const agora = Date.parse('2026-10-06T12:00:00Z');
@@ -187,31 +187,5 @@ describe('aguardandoMl', () => {
   });
   it('item started → não', () => {
     expect(aguardandoMl({ status: 'started' }, { status: 'started', tipo: 'DEAL' })).toBe(false);
-  });
-});
-
-// Revisão final (achado 2): projeção gravada noutro modo (ou modo da org ainda não lido) vale como sem dado (E5/E10).
-describe('alinharAoModo', () => {
-  const tarifada = (o: Partial<CorProjetada> = {}) => cor({ comissao_pct: 10, comissao_fixa: 0, frete: 5, aliquota_pct: 8, ate_quanto: 40, ...o });
-  it('mesmo modo (ausente = liquido): o item volta intacto', () => {
-    const it_ = item([tarifada()], 'verde');
-    expect(alinharAoModo(it_, 'liquido')).toBe(it_);
-    const pv = item([tarifada({ modo_piso: 'preco_venda' })], 'verde');
-    expect(alinharAoModo(pv, 'preco_venda')).toBe(pv);
-  });
-  it('modo diferente ou ainda não lido: ⚪, sem líquido, tarifa nem "até quanto"', () => {
-    for (const modo of ['preco_venda', undefined] as const) {
-      const r = alinharAoModo(item([tarifada(), tarifada({ variation_id: 2 })], 'verde'), modo);
-      expect(r.pior_semaforo).toBe('indisponivel');
-      for (const c of r.projecao) {
-        expect(c).toMatchObject({ liquido: null, comissao_pct: null, frete: null, ate_quanto: null, ate_quanto_motivo: null, semaforo: 'indisponivel' });
-      }
-      expect(ateQuantoDaLinha(r)).toEqual({ valor: null, motivo: null });
-      expect(corDeReferencia(r)).toBeNull();
-    }
-  });
-  it('linha gravada antes da trava de cor sem PRECO: ⚪ na linha', () => {
-    const r = alinharAoModo(item([tarifada({ modo_piso: 'preco_venda' }), tarifada({ modo_piso: 'preco_venda', motivo: 'sem_preco_minimo' })], 'verde'), 'preco_venda');
-    expect(r.pior_semaforo).toBe('indisponivel');
   });
 });
