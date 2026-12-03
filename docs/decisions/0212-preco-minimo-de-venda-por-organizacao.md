@@ -88,6 +88,11 @@ E8. **Paridade.** O teste de paridade passa a cobrir as três cópias, inclusive
 E9. **Quem grava o modo.** A única escrita é pela edge da Central de controle (`platform-admin`), que exige
     super-admin ativo (`platform-admin/auth.ts`) antes de gravar com `service_role`. O trigger do E1 barra
     as demais escritas autenticadas.
+E10a. **Emenda (2026-12-03, rodada de correção 2).** O front exibe a cor e o "até quanto" pela régua gravada em cada
+    cor da projeção (`modo_piso`), sem depender de o modo da org ter carregado. Projeções de outro modo são corrigidas pela
+    ressincronização. O back nunca decide por elas: `semaforoReal` recalcula pela tarifa exata, e o reajuste exige nova
+    prévia. Em `preco_venda`, o "até quanto" da linha é um só, conferido em todas as cores, ou fica vazio. 🔴 decide a cor
+    da linha antes da trava `sem_preco_minimo`. O texto abaixo vale para o back.
 E10. **Projeção de outro modo nunca é lida.** Projeção, simulação, prévia de reajuste e cache do `meu_dia`
     gravados com modo diferente do atual são tratados como inexistentes (falham fechado) por quem os lê,
     inclusive o worker do reajuste e suas retomadas. Isso cobre a escrita tardia de um worker antigo sem
