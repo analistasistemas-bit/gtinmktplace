@@ -56,6 +56,7 @@ const casos: Caso[] = [
   ['Principia Gel De Limpeza Facial 350g', s('Gel de Limpeza Facial'), null],
   ['Helioderm Facial Fps 70 Oil Free 50g 3 Em 1', s('Protetor Solar Facial'), null],
   ['FORTSKIN GHKCU SERUM REPAIR C/ 30ML (FORTL)', s('Serum'), null],
+  ['Sérum Vitamina A 30ml', s('Sérum'), 'Sérum Vitamina A 30ml'],
   ['Box SOS Cronograma Capilar Hidratação', s('Box Shampoo e Condicionador'), 'Box SOS Cronograma Capilar Hidratação'],
 ];
 
