@@ -58,6 +58,23 @@ describe('useSalvarPisoPlanilha', () => {
     expect(b.result.current.isSuccess).toBe(true);
   });
 
+  // Rodada 2 (R4): a edge responde 200 com estado 'erro' (ex.: falha na lista do ML) — não é sucesso.
+  it("resync 200 com estado 'erro' → o mesmo aviso de erro; 200 ok → sem aviso; o modo segue salvo", async () => {
+    vi.mocked(toast.error).mockClear();
+    upsert.mockResolvedValue(undefined);
+    invoke.mockResolvedValue({ data: { ok: true, estado: 'ok', enfileiradas: [] }, error: null });
+    const a = setup();
+    await act(async () => { a.result.current.mutate('preco_venda'); });
+    await waitFor(() => expect(a.spy).toHaveBeenCalledWith({ queryKey: ['promocoes'] }));
+    expect(toast.error).not.toHaveBeenCalled();
+    invoke.mockResolvedValue({ data: { ok: true, estado: 'erro', enfileiradas: [] }, error: null });
+    const b = setup();
+    await act(async () => { b.result.current.mutate('preco_venda'); });
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
+      'O modo foi salvo, mas não foi possível recalcular as promoções agora. Clique em Atualizar na tela de Promoções.'));
+    expect(b.result.current.isSuccess).toBe(true);
+  });
+
   it('falha ao gravar: erro e sem resync', async () => {
     upsert.mockRejectedValue(new Error('negado'));
     const { result } = setup();

@@ -159,9 +159,10 @@ const MSG_RESYNC_ERRO = 'O modo foi salvo, mas não foi possível recalcular as 
 /** Pede a ressincronização das promoções; falha não desfaz a troca do modo, mas nunca fica em silêncio. */
 async function ressincronizarPromocoes(qc: ReturnType<typeof useQueryClient>): Promise<void> {
   try {
-    const { error } = await supabase.functions.invoke('sincronizar-promocoes', { body: {} });
-    if (!error) return;
-    if ((error as { context?: { status?: number } }).context?.status === 429) toast.warning(MSG_RESYNC_429);
+    const { data, error } = await supabase.functions.invoke('sincronizar-promocoes', { body: {} });
+    // A edge também responde 200 com `estado: 'erro'` (a lista de promoções falhou): não é sucesso.
+    if (!error && (data as { estado?: string } | null)?.estado !== 'erro') return;
+    if ((error as { context?: { status?: number } } | null)?.context?.status === 429) toast.warning(MSG_RESYNC_429);
     else toast.error(MSG_RESYNC_ERRO);
   } catch {
     toast.error(MSG_RESYNC_ERRO);
