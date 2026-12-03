@@ -14,6 +14,7 @@ import { ProdutoJaExisteError, CadastroResultadoAmbiguoError } from '@/lib/produ
 import { supabase } from '@/lib/supabase';
 
 // ADR-0187: consulta oficial de NCM. Padrão: todo código existe e vigora, menos 75937727 (inexistente).
+vi.mock('@/hooks/useConfiguracoes', async (orig) => ({ ...(await orig<object>()), usePisoPlanilha: () => ({ data: 'liquido' }) }));
 function rpcNcmPadrao(fn: string, args: { p_codigos: string[] }) {
   if (fn !== 'ncm_consultar') return Promise.resolve({ data: null, error: null });
   return Promise.resolve({

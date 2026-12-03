@@ -90,11 +90,21 @@ export async function emParalelo<T, R>(itens: T[], n: number, fn: (t: T) => Prom
   return out;
 }
 
+type AteQuanto = { valor: number | null; motivo: 'qualquer' | 'nenhum' | null };
+
+/** preco_venda (ADR-0212): o que a linha precisa de uma cor com custo, tarifa e PRECO para decidir o "até quanto". */
+export interface Conferidor {
+  /** O preço respeita o PRECO e, na tarifa DAQUELE preço, o líquido cobre o custo. */
+  cobre(p: number): Promise<boolean>;
+  /** "Até quanto" da cor na faixa [min, max]. */
+  desde(min: number, max: number): Promise<AteQuanto>;
+}
+
 async function projetarCor(
   it: ItemPromocaoML, ml: ItemML | null,
   c: { variation_id: number | null; cor: string | null; sku: string | null; gtin: string | null; unidades: number | null },
   cad: Cadastro, aliq: Aliquotas, preco: number | null, tarifaEm: (q: QueryTarifa) => Promise<Tarifa>,
-): Promise<ProjecaoCor> {
+): Promise<[ProjecaoCor, Conferidor | null]> {
   const achado = resolverPack(cad, { item_id: it.ml_item_id, variation_id: c.variation_id, sku: c.sku, gtin: c.gtin }, c.unidades, ml?.formato_kit ?? false, [...(ml?.relacionados ?? []), ...(ml?.relacoesVariacao ?? [])]);
   const r = typeof achado === 'string' ? null : achado;
   const base: ProjecaoCor = {
@@ -102,18 +112,20 @@ async function projetarCor(
     custo: r?.custo ?? null, piso: r?.piso ?? null, origem: r?.origem ?? null,
     comissao_pct: null, comissao_fixa: null, frete: null, aliquota_pct: null,
     liquido: null, ate_quanto: null, ate_quanto_motivo: null, semaforo: 'indisponivel', motivo: null,
+    modo_piso: cad.modo,
   };
+  const precoVenda = cad.modo === 'preco_venda';
   const motivo: MotivoSemLiquido | null =
     typeof achado === 'string' ? achado
     : !r ? 'sem_cadastro'
-    : r.custo == null || r.piso == null ? 'sem_custo'
+    : r.custo == null || (r.piso == null && !precoVenda) ? 'sem_custo'
     : r.origem == null ? 'sem_origem'
     : preco == null ? 'sem_preco'
     : !ml?.categoria || !ml.listing_type_id ? 'sem_categoria'
     : null;
-  if (motivo) return { ...base, motivo };
+  if (motivo) return [{ ...base, motivo }, null];
 
-  const piso = r!.piso!, custo = r!.custo!;
+  const piso = r!.piso, custo = r!.custo!;
   const aliquotaPct = r!.origem === 'importado' ? aliq.importado : aliq.nacional;
   const tarifaNo = (p: number) => tarifaEm({ preco: p, categoria: ml!.categoria!, listingType: ml!.listing_type_id!, dim: r!.dim });
   let t: Tarifa;
@@ -122,13 +134,24 @@ async function projetarCor(
   } catch (e) {
     // Inclui TarifaEstimada: comissão/frete que o ML não informou NUNCA vira zero (ADR-0170 §7).
     console.warn('[promocoes] tarifa indisponível', { ml_item_id: it.ml_item_id, variation_id: c.variation_id, erro: mensagem(e) });
-    return { ...base, motivo: 'erro_tarifa' };
+    return [{ ...base, motivo: 'erro_tarifa' }, null];
   }
   const liquido = liquidoNoPreco(preco!, t, aliquotaPct);
-  let ate: { valor: number | null; motivo: 'qualquer' | 'nenhum' | null } = { valor: null, motivo: null };
+  const calculado = {
+    ...base, comissao_pct: t.comissao.percentual, comissao_fixa: t.comissao.fixa, frete: t.frete, aliquota_pct: aliquotaPct, liquido,
+  };
+  if (precoVenda) { // o "até quanto" é decidido na linha (`ateDaLinha`), nunca cor a cor
+    // Sem PRECO não há régua, mas prejuízo continua 🔴. O motivo fica nas duas: a trava da linha vale em qualquer preço.
+    if (piso == null) return [{ ...calculado, semaforo: liquido < custo ? 'vermelho' : 'indisponivel', motivo: 'sem_preco_minimo' }, null];
+    return [{ ...calculado, semaforo: semaforo(liquido, piso, custo, { modo: cad.modo, preco }) }, {
+      cobre: async (p) => p >= piso && liquidoNoPreco(p, await tarifaNo(p), aliquotaPct) >= custo,
+      desde: (min, max) => ateQuantoDescer({ piso, custo, aliquotaPct, min, max, modo: cad.modo }, tarifaNo),
+    }];
+  }
+  let ate: AteQuanto = { valor: null, motivo: null };
   if ((it.status === 'candidate' || it.convite_aberto) && it.preco_min != null && it.preco_max != null) {
     try {
-      ate = await ateQuantoDescer({ piso, custo, aliquotaPct, min: it.preco_min, max: it.preco_max }, tarifaNo);
+      ate = await ateQuantoDescer({ piso: piso!, custo, aliquotaPct, min: it.preco_min, max: it.preco_max }, tarifaNo);
       // Calcula na faixa real (subir o mínimo viraria um falso "qualquer preço") e só então para no piso de R$ 19.
       if (ate.valor != null && ate.valor < PRECO_MIN_PROMOCAO && it.preco_max >= PRECO_MIN_PROMOCAO) ate = { valor: PRECO_MIN_PROMOCAO, motivo: null };
     } catch (e) {
@@ -136,11 +159,44 @@ async function projetarCor(
       console.warn('[promocoes] até quanto indisponível', { ml_item_id: it.ml_item_id, variation_id: c.variation_id, erro: mensagem(e) });
     }
   }
-  return {
-    ...base, comissao_pct: t.comissao.percentual, comissao_fixa: t.comissao.fixa, frete: t.frete,
-    aliquota_pct: aliquotaPct, liquido, ate_quanto: ate.valor, ate_quanto_motivo: ate.motivo,
-    semaforo: semaforo(liquido, piso, custo),
-  };
+  return [{ ...calculado, ate_quanto: ate.valor, ate_quanto_motivo: ate.motivo, semaforo: semaforo(liquido, piso!, custo) }, null];
+}
+
+/**
+ * preco_venda (ADR-0212, rodada 2 R1): ponto único do "até quanto" — é da LINHA e só existe com custo, tarifa e PRECO
+ * em TODAS as cores (`conf` sem null). Parte do mínimo da faixa já com a trava de R$ 19 e sobe até um preço que cada
+ * cor confere na tarifa dela (`cobre`): nenhum valor sai daqui sem essa conferência em todas. Cor sem dado, busca que
+ * não converge ou tarifa em falha → sem "até quanto". Nunca devolve "qualquer": só o menor preço conferido.
+ */
+export async function ateDaLinha(
+  it: Pick<ItemPromocaoML, 'status' | 'convite_aberto' | 'preco_min' | 'preco_max'>, conf: (Conferidor | null)[],
+): Promise<AteQuanto> {
+  const SEM: AteQuanto = { valor: null, motivo: null };
+  const min = it.preco_min, max = it.preco_max;
+  if (!(it.status === 'candidate' || it.convite_aberto) || min == null || max == null || min > max) return SEM;
+  const cores = conf.filter((c): c is Conferidor => c != null);
+  if (!cores.length || cores.length < conf.length) return SEM;
+  // Teto abaixo de R$ 19: regra de hoje (a trava não se aplica).
+  let v = max >= PRECO_MIN_PROMOCAO ? Math.max(min, PRECO_MIN_PROMOCAO) : min;
+  try {
+    for (let volta = 0; volta < 4; volta++) {
+      let subiu = false;
+      for (const c of cores) {
+        if (await c.cobre(v)) continue;
+        const r = await c.desde(v, max);
+        if (r.motivo === 'nenhum') return { valor: null, motivo: 'nenhum' };
+        if (r.valor == null || r.valor <= v) return SEM; // a busca diz que serve, a conferência diz que não
+        v = r.valor;
+        subiu = true;
+      }
+      // Subiu: confere o preço novo em todas as cores de novo. Senão `v` foi conferido em todas — e é só ele que
+      // sai: nunca "qualquer", que prometeria a faixa inteira (um degrau de tarifa no meio pode dar prejuízo).
+      if (!subiu) return { valor: v, motivo: null };
+    }
+  } catch (e) {
+    console.warn('[promocoes] até quanto da linha indisponível', { erro: mensagem(e) });
+  }
+  return SEM;
 }
 
 export async function projetarItem(
@@ -151,7 +207,16 @@ export async function projetarItem(
     ? ml.variacoes.map((v) => ({ variation_id: v.variation_id, cor: v.cor, sku: v.sku ?? ml.sku, gtin: v.gtin ?? ml.gtin, unidades: v.unidades ?? ml.unidades }))
     : [{ variation_id: null, cor: null, sku: ml?.sku ?? null, gtin: ml?.gtin ?? null, unidades: ml?.unidades ?? null }];
   const projecao: ProjecaoCor[] = [];
-  for (const c of cores) projecao.push(await projetarCor(it, ml, c, cad, aliq, preco, tarifaEm));
+  const conferidores: (Conferidor | null)[] = [];
+  for (const c of cores) {
+    const [cor, conf] = await projetarCor(it, ml, c, cad, aliq, preco, tarifaEm);
+    projecao.push(cor);
+    conferidores.push(conf);
+  }
+  if (cad.modo === 'preco_venda') {
+    const ate = await ateDaLinha(it, conferidores);
+    for (const c of projecao) { c.ate_quanto = ate.valor; c.ate_quanto_motivo = ate.motivo; }
+  }
   return {
     ...it,
     titulo: ml?.titulo ?? null, thumbnail: ml?.thumbnail ?? null, permalink: ml?.permalink ?? null,

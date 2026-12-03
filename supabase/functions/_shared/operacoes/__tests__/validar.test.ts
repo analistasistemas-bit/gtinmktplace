@@ -31,6 +31,29 @@ describe('semaforoNoPreco', () => {
   });
 });
 
+describe('semaforoNoPreco — preco_venda (ADR-0212)', () => {
+  // líquido = 0,8 × preço; custo 5, PRECO (piso) 18,39
+  const pv = (o: Partial<ProjecaoCor> = {}) => cor({ custo: 5, piso: 18.39, modo_piso: 'preco_venda', ...o });
+  it('preço abaixo do PRECO → amarelo; no PRECO → verde', () => {
+    expect(semaforoNoPreco([pv()], 18.34)).toBe('amarelo');
+    expect(semaforoNoPreco([pv()], 18.39)).toBe('verde');
+  });
+  it('mesma cor sem modo_piso segue a regra do líquido', () => {
+    expect(semaforoNoPreco([cor({ custo: 5, piso: 18.39 })], 18.34)).toBe('amarelo'); // 14,67 < 18,39
+    expect(semaforoNoPreco([cor({ custo: 5, piso: 12 })], 18.34)).toBe('verde');      // 14,67 ≥ 12 (preço < PRECO não pesa)
+  });
+  it('sem PRECO: sem fallback no custo → indisponivel, salvo 🔴 por líquido', () => {
+    expect(semaforoNoPreco([pv({ piso: null })], 40)).toBe('indisponivel');
+    expect(semaforoNoPreco([pv({ piso: null })], 5)).toBe('vermelho'); // 4 < custo 5
+  });
+  // Rodada 2 (R2): 🔴 primeiro; sem 🔴, a cor sem PRECO trava a linha em qualquer preço (nunca verde pelas outras cores).
+  it('cor sem PRECO ao lado de cor verde: 🔴 no prejuízo, ⚪ fora dele', () => {
+    const sem = pv({ variation_id: 2, custo: 25, piso: null, motivo: 'sem_preco_minimo' });
+    expect(semaforoNoPreco([pv(), sem], 20)).toBe('vermelho');     // 16 < custo 25
+    expect(semaforoNoPreco([pv(), sem], 40)).toBe('indisponivel'); // 32 ≥ 25, mas sem régua
+  });
+});
+
 describe('semaforoReal', () => {
   it('preço = avaliado usa a projeção gravada; diferente pede a tarifa exata', async () => {
     const exato = vi.fn(async (): Promise<Semaforo> => 'amarelo');
@@ -247,5 +270,20 @@ describe('validarPedido — ofertas de preço fixo', () => {
   });
   it('SMART segue sem exigir preço no pedido', async () => {
     expect(await validarPedido('aderir', 'SMART', [{ ml_item_id: 'MLB1' }], central(oferta()), semExato)).toMatchObject({ ok: true, itens: [{ preco: 64 }] });
+  });
+});
+
+describe('semaforoReal — modo da projeção gravada', () => {
+  it('modo diferente do gravado → tarifa exata, mesmo com preço = avaliado', async () => {
+    const exato = vi.fn(async (): Promise<Semaforo> => 'amarelo');
+    expect(await semaforoReal(linha(), 15, exato, 'preco_venda')).toBe('amarelo');
+    expect(exato).toHaveBeenCalledTimes(1);
+  });
+  it('projeção gravada no mesmo modo → atalho; sem modo_piso = liquido', async () => {
+    const exato = vi.fn(async (): Promise<Semaforo> => 'vermelho');
+    const pv = linha({ projecao: [cor({ modo_piso: 'preco_venda', piso: 12 })] });
+    expect(await semaforoReal(pv, 15, exato, 'preco_venda')).toBe('verde');
+    expect(await semaforoReal(linha(), 15, exato, 'liquido')).toBe('verde');
+    expect(exato).not.toHaveBeenCalled();
   });
 });

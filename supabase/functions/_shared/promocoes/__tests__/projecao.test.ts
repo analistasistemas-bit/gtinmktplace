@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  semaforoDaLinha,
   ateQuantoDescer, contar, ehParticipando, liquidoNoPreco, piorSemaforo, precoAvaliado, semaforo,
 } from '../projecao.ts';
 import type { LinhaItem, Tarifa } from '../tipos.ts';
@@ -143,5 +144,61 @@ describe('contar', () => {
     const l = (status: string, ml_pct: number | null) => ({ status, pior_semaforo: 'verde', ml_pct }) as LinhaItem;
     expect(contar([l('candidate', 30), l('started', 10), l('candidate', null)]).ml_pct_max).toBe(30);
     expect(contar([l('candidate', 0)]).ml_pct_max).toBeNull();
+  });
+});
+
+describe('ateQuantoDescer em preco_venda (ADR-0212)', () => {
+  const tarifaFixa = async () => t(10, 0, 0); // líquido = 0,82·P
+  const e = (o: object) => ({ custo: 5, piso: 18.39, aliquotaPct: 8, min: 10, max: 30, modo: 'preco_venda' as const, ...o });
+
+  it('PRECO é preço pago: sem gross-up', async () => {
+    expect(await ateQuantoDescer(e({}), tarifaFixa)).toEqual({ valor: 18.39, motivo: null });
+  });
+  it('empate do custo acima do PRECO vence (mesmo valor do modo líquido com piso = custo)', async () => {
+    const r = await ateQuantoDescer(e({ custo: 20 }), tarifaFixa);
+    const liq = await ateQuantoDescer({ custo: 20, piso: 20, aliquotaPct: 8, min: 10, max: 30 }, tarifaFixa);
+    expect(r.valor).toBeGreaterThan(18.39);
+    expect(r).toEqual(liq);
+  });
+  it('PRECO acima do máximo da faixa → nenhum', async () => {
+    expect(await ateQuantoDescer(e({ piso: 35 }), tarifaFixa)).toEqual({ valor: null, motivo: 'nenhum' });
+  });
+  it('custo que nem o máximo cobre → nenhum', async () => {
+    expect(await ateQuantoDescer(e({ custo: 40 }), tarifaFixa)).toEqual({ valor: null, motivo: 'nenhum' });
+  });
+  it('PRECO abaixo do mínimo da faixa e custo baixo → qualquer', async () => {
+    expect(await ateQuantoDescer(e({ piso: 5, custo: 0, min: 13 }), tarifaFixa)).toEqual({ valor: null, motivo: 'qualquer' });
+  });
+  it('valor vindo do PRECO é conferido na própria tarifa; se não cobre o custo, sobe até um preço que cobre', async () => {
+    // custo 15: empate ~18,3 (frete 0); em [19, 25) o frete é 8 e o líquido em 19,5 (PRECO) fica abaixo do custo
+    const tarifa = async (p: number) => t(10, 0, p >= 19 && p < 25 ? 8 : 0);
+    const r = await ateQuantoDescer(e({ custo: 15, piso: 19.5, min: 10, max: 30 }), tarifa);
+    expect(r.valor).not.toBeNull();
+    expect(r.valor!).toBeGreaterThanOrEqual(25);
+    expect(liquidoNoPreco(r.valor!, await tarifa(r.valor!), 8)).toBeGreaterThanOrEqual(15);
+  });
+  it('perna do custo "nenhum" (o máximo não cobre), mas o próprio PRECO cobre na tarifa dele → PRECO (degrau)', async () => {
+    // custo 15: em 20 o líquido é 16,4; em [25, 26] o frete 8 derruba o líquido do máximo para 13,32
+    const tarifa = async (p: number) => t(10, 0, p >= 25 ? 8 : 0);
+    expect(await ateQuantoDescer(e({ custo: 15, piso: 20, min: 10, max: 26 }), tarifa)).toEqual({ valor: 20, motivo: null });
+  });
+});
+
+describe('semaforoDaLinha — cor sem PRECO (achado 5 da revisão final)', () => {
+  it('uma cor sem_preco_minimo trava a linha em ⚪ mesmo com outra cor verde', () => {
+    expect(semaforoDaLinha([{ motivo: 'sem_preco_minimo' }, { motivo: null }], ['indisponivel', 'verde'])).toBe('indisponivel');
+    expect(semaforoDaLinha([{ motivo: null }, { motivo: null }], ['indisponivel', 'verde'])).toBe('verde');
+  });
+  // Rodada 2 (R2): prejuízo conhecido nunca some atrás do ⚪.
+  it('🔴 primeiro: cor no prejuízo + cor sem_preco_minimo → linha 🔴, contada em participando_vermelho', () => {
+    const sem = { motivo: 'sem_preco_minimo' as const };
+    expect(semaforoDaLinha([sem, { motivo: null }], ['indisponivel', 'vermelho'])).toBe('vermelho');
+    expect(semaforoDaLinha([sem, { motivo: null }], ['vermelho', 'verde'])).toBe('vermelho'); // a própria cor sem PRECO no prejuízo
+    expect(semaforoDaLinha([sem, { motivo: null }], ['indisponivel', 'amarelo'])).toBe('indisponivel');
+    const pior = semaforoDaLinha([sem, { motivo: null }], ['indisponivel', 'vermelho']);
+    expect(contar([{ status: 'started', pior_semaforo: pior, ml_pct: null, preco_avaliado: 30 }])).toMatchObject({ participando_vermelho: 1, vermelho: 1, indisponivel: 0 });
+  });
+  it('a trava do kit não muda: kit a conferir + cor no prejuízo segue ⚪', () => {
+    expect(semaforoDaLinha([{ motivo: 'kit_divergente' }, { motivo: null }], ['indisponivel', 'vermelho'])).toBe('indisponivel');
   });
 });

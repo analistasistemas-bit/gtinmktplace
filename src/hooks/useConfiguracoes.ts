@@ -9,10 +9,13 @@ import {
   fetchTelegramConfig, salvarTelegramConfig, enviarTesteTelegram, verificarModeradosAgora,
   fetchModeloTexto, upsertModeloTexto,
   fetchModeloImagem, upsertModeloImagem,
-  fetchModeloGaleria, upsertModeloGaleria,
+  fetchModeloGaleria, upsertModeloGaleria, fetchPisoPlanilha, upsertPisoPlanilha,
   fetchEmpresaFiscal, upsertEmpresaFiscal, type EmpresaFiscalRow,
 } from '@/lib/queries';
 import { useOrgEfetivaId } from '@/hooks/useOrgEfetivaId';
+import { toast } from 'sonner';
+import { supabase } from '@/lib/supabase';
+import type { PisoPlanilha } from '@/lib/semaforo';
 
 export function useDescontoConcorrenciaPct() {
   return useQuery({ queryKey: ['configuracoes', 'desconto_concorrencia_pct'], queryFn: fetchDescontoConcorrenciaPct });
@@ -142,5 +145,41 @@ export function useSalvarModeloGaleria() {
   return useMutation({
     mutationFn: (slug: string) => upsertModeloGaleria(slug),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['configuracoes', 'ai_model_galeria'] }),
+  });
+}
+
+/** Régua do piso da planilha: todo usuário lê (os rótulos dependem dela). */
+export function usePisoPlanilha() {
+  const orgId = useOrgEfetivaId();
+  return useQuery({ queryKey: ['configuracoes', 'piso_planilha', orgId], queryFn: fetchPisoPlanilha, enabled: orgId != null });
+}
+export const MSG_RESYNC_429 = 'As promoções serão recalculadas na próxima atualização (aguarde 2 min e clique em Atualizar)';
+const MSG_RESYNC_ERRO = 'O modo foi salvo, mas não foi possível recalcular as promoções agora. Clique em Atualizar na tela de Promoções.';
+
+/** Pede a ressincronização das promoções; falha não desfaz a troca do modo, mas nunca fica em silêncio. */
+async function ressincronizarPromocoes(qc: ReturnType<typeof useQueryClient>): Promise<void> {
+  try {
+    const { data, error } = await supabase.functions.invoke('sincronizar-promocoes', { body: {} });
+    // A edge também responde 200 com `estado: 'erro'` (a lista de promoções falhou): não é sucesso.
+    if (!error && (data as { estado?: string } | null)?.estado !== 'erro') return;
+    if ((error as { context?: { status?: number } } | null)?.context?.status === 429) toast.warning(MSG_RESYNC_429);
+    else toast.error(MSG_RESYNC_ERRO);
+  } catch {
+    toast.error(MSG_RESYNC_ERRO);
+  } finally {
+    void qc.invalidateQueries({ queryKey: ['promocoes'] });
+  }
+}
+
+/** Troca a régua e ressincroniza as promoções (a projeção é gravada no modo vigente). */
+export function useSalvarPisoPlanilha() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (modo: PisoPlanilha) => upsertPisoPlanilha(modo),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['configuracoes', 'piso_planilha'] });
+      // Sem await: o salvar termina ao gravar a chave; o resultado do resync chega como aviso.
+      void ressincronizarPromocoes(qc);
+    },
   });
 }

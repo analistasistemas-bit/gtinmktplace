@@ -259,6 +259,16 @@ describe('PreviewOperacao', () => {
     expect(marcados()).toBe(0);
   });
 
+  // Rodada 2 (R3): nada aqui lê o modo da org (este arquivo não mocka usePisoPlanilha nem monta QueryClient): a cor
+  // e a pré-marcação vêm só da projeção. Org em 'liquido' com o modo ainda não lido abre igual à main.
+  it('org em líquido, modo ainda não lido: o verde abre pré-marcado e com a conta do servidor', () => {
+    const verde = item({ ml_item_id: 'V', preco_sugerido: 30, preco_avaliado: 30, preco_min: 10, preco_max: 50,
+      projecao: [cor({ liquido: 26.4, semaforo: 'verde' })], pior_semaforo: 'verde' });
+    renderPreview({ tipo: 'DEAL', itens: [verde] });
+    expect(screen.getByLabelText('Selecionar V')).toBeChecked();
+    expect(screen.queryByText('Conta indisponível para este anúncio.')).toBeNull();
+  });
+
   it('DEAL aderir marca só o verde por padrão', () => {
     const verde = item({ ml_item_id: 'V', preco_sugerido: 85, preco_min: 70, preco_max: 90, projecao: [cor({ custo: 5, piso: 10 })] });
     const vermelho = item({ ml_item_id: 'R', preco_sugerido: 5, preco_min: 70, preco_max: 90, projecao: [cor({ custo: 5, piso: 10 })] });
@@ -343,6 +353,22 @@ describe('PreviewOperacao', () => {
     await user.click(screen.getByLabelText('Selecionar R'));
     expect(screen.getByRole('button', { name: 'Executar' })).toBeDisabled();
 
+    await user.click(screen.getByLabelText('Aderir mesmo assim'));
+    expect(screen.getByRole('button', { name: 'Executar' })).not.toBeDisabled();
+  });
+
+  // Rodada 2 (R2): cor sem PRECO no prejuízo → linha 🔴 (não ⚪): a adesão pede a confirmação de risco do prejuízo.
+  it('preço mínimo de venda: cor sem PRECO no prejuízo ao lado de cor verde → não pré-marca e pede o risco "abaixo do custo"', async () => {
+    const user = userEvent.setup();
+    const misto = item({ ml_item_id: 'R', preco_sugerido: 20, preco_avaliado: 20, preco_min: 1, preco_max: 90, pior_semaforo: 'vermelho', projecao: [
+      cor({ modo_piso: 'preco_venda' }),
+      cor({ variation_id: 2, cor: 'Rosa', custo: 25, piso: null, semaforo: 'vermelho', motivo: 'sem_preco_minimo', modo_piso: 'preco_venda' }),
+    ] });
+    renderPreview({ itens: [misto] });
+    expect(screen.getByLabelText('Selecionar R')).not.toBeChecked();
+    await user.click(screen.getByLabelText('Selecionar R'));
+    expect(screen.getByText('1 abaixo do custo')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Executar' })).toBeDisabled();
     await user.click(screen.getByLabelText('Aderir mesmo assim'));
     expect(screen.getByRole('button', { name: 'Executar' })).not.toBeDisabled();
   });

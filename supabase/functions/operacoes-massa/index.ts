@@ -14,6 +14,7 @@ import { qstashClient, verificarAssinatura } from '../_shared/queue.ts';
 import { exigirModulo, moduloHabilitadoStrict } from '../_shared/produto/modulo.ts';
 import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
 import { MLApiError } from '../_shared/ml/erro-ml.ts';
+import { lerModoPiso } from '../_shared/preco/modo-piso.ts';
 import { conferir, executar, type OperacaoRow } from '../_shared/operacoes/executar.ts';
 import { executarStatus, type OperacaoStatusRow } from '../_shared/operacoes/executar-status.ts';
 import { MAX_ITENS, reversaoAlterarValida, validarPedido, type ItemPedido, type LinhaCentral } from '../_shared/operacoes/validar.ts';
@@ -240,16 +241,17 @@ async function criar(admin: Admin, req: Request, body: string): Promise<Response
 
   // Conexão só é aberta se algum preço editado pedir a tarifa exata.
   let exato: ReturnType<typeof criarSemaforoExato> | null = null;
+  const modoPiso = await lerModoPiso(admin, orgId);
   let v: Awaited<ReturnType<typeof validarPedido>>;
   try {
     v = await validarPedido(pedido.acao, promo.tipo, pedido.itens, central, async (l, preco) => {
       if (!exato) {
         const cx = await conexaoDaOrg(admin, orgId);
         if (!cx) throw new SemConexaoML();
-        exato = criarSemaforoExato(admin, cx);
+        exato = criarSemaforoExato(admin, cx, () => Promise.resolve(modoPiso)); // o mesmo modo da validação (E2)
       }
       return exato(l, preco);
-    });
+    }, modoPiso);
   } catch (e) {
     // Conta ausente → 400; ML recusou o token → 403; o resto é transitório (500 no catch geral).
     const r = respostaFalhaCriacao(e);

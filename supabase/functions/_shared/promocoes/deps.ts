@@ -16,6 +16,8 @@ import {
   mesmaRodada, type DepsDescoberta, type DepsLeitura, type DepsLista, type MsgDescoberta, type MsgLeitura, type QueryTarifa,
 } from './sincronizar.ts';
 import type { Comissao } from '../preco/sugerir.ts';
+import { lerModoPiso } from '../preco/modo-piso.ts';
+import type { PisoPlanilha } from '../preco/tipo-piso.ts';
 import type { Aliquotas, LinhaItem, Tarifa } from './tipos.ts';
 
 const TTL_S = 8 * 60 * 60; // > período do schedule (6 h): o run agendado seguinte ainda acha o cache quente
@@ -60,7 +62,7 @@ async function emCache<T>(chave: string, calcular: () => Promise<T>, fresco = fa
 }
 
 /** Cadastro da org (custo, piso, origem, dimensões) para resolver a cor de cada anúncio. */
-export async function carregarCadastro(admin: SupabaseClient, orgId: string): Promise<Cadastro> {
+export async function carregarCadastro(admin: SupabaseClient, orgId: string, modo: PisoPlanilha = 'liquido'): Promise<Cadastro> {
   const variacoes = await paginarTudo<LinhaVariacao>((de, ate) => admin.from('variacoes')
     .select('id, custo, preco, cor, codigo, gtin, ml_variation_id, peso_gramas, altura_cm, largura_cm, comprimento_cm, atualizado_em, familias!inner(ml_item_id, origem, kit_multiplicador)')
     .eq('org_id', orgId).order('id').range(de, ate) as never);
@@ -68,7 +70,7 @@ export async function carregarCadastro(admin: SupabaseClient, orgId: string): Pr
     .select('item_externo_id, variacao_id')
     .eq('org_id', orgId).not('item_externo_id', 'is', null).not('variacao_id', 'is', null)
     .order('id').range(de, ate) as never);
-  return montarCadastro(variacoes, itensUp);
+  return montarCadastro(variacoes, itensUp, modo);
 }
 
 /** Comissão + frete exatos num preço (cache `promo:` no Redis); estimado lança TarifaEstimada.
@@ -221,7 +223,7 @@ export function depsLeitura(admin: SupabaseClient, cx: Cx, msg: MsgLeitura): Dep
     listarItens: () => listarItensPromocao(get, { id: msg.promocao_id, tipo: msg.tipo } as never),
     buscarItensML: (ids) => buscarItensML(get, ids),
 
-    carregarCadastro: () => carregarCadastro(admin, orgId),
+    carregarCadastro: async () => carregarCadastro(admin, orgId, await lerModoPiso(admin, orgId)),
     tarifaEm: criarTarifaEm(cx),
     ofertaRelampago: (itemId) => lerOfertaRelampago(get, msg.promocao_id, itemId),
 

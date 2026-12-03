@@ -71,13 +71,19 @@ export function foraDaFaixa(it: ItemPromocao, preco: number): string | null {
 /** Simulação sobre o item ATUAL: preço, projeção e semáforo do servidor; o "até quanto descer" fica o do sync —
  *  depende da faixa e do piso, não do preço escolhido (a simulação não o recalcula). */
 export function sobreporSimulacao(atual: ItemPromocao, simulado: ItemPromocao): ItemPromocao {
-  const projecao = simulado.projecao.map((c) => {
+  const cores = simulado.projecao.map((c) => {
     // Achados Codex: só a mesma cor (nunca por posição) e só com as mesmas premissas — custo/piso/alíquota
     // relidos diferentes invalidam o limite antigo (poderia levar a prejuízo).
     const o = atual.projecao.find((x) => x.variation_id === c.variation_id);
-    const valido = o != null && o.custo === c.custo && o.piso === c.piso && o.aliquota_pct === c.aliquota_pct;
-    return { ...c, ate_quanto: valido ? o.ate_quanto : null, ate_quanto_motivo: valido ? o.ate_quanto_motivo : null };
+    const valido = o != null && o.custo === c.custo && o.piso === c.piso && o.aliquota_pct === c.aliquota_pct
+      && (o.modo_piso ?? 'liquido') === (c.modo_piso ?? 'liquido');
+    return { c, o: valido ? o : null };
   });
+  // Preço mínimo de venda (ADR-0212): o "até quanto" é da linha — uma cor inválida invalida o de todas.
+  const linhaInvalida = cores.some((x) => x.c.modo_piso === 'preco_venda') && cores.some((x) => !x.o);
+  const projecao = cores.map(({ c, o }) => ({
+    ...c, ate_quanto: o && !linhaInvalida ? o.ate_quanto : null, ate_quanto_motivo: o && !linhaInvalida ? o.ate_quanto_motivo : null,
+  }));
   return { ...atual, preco_avaliado: simulado.preco_avaliado, projecao, pior_semaforo: simulado.pior_semaforo };
 }
 

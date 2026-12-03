@@ -15,7 +15,7 @@ import {
   montarPreview, parsePreco, precisaConfirmarRisco, semaforoNoPreco,
   type AcaoPromocao, type LinhaPreview,
 } from '@/lib/operacoes';
-import { ehOfertaFixa, PRECO_MIN_PROMOCAO, type ItemPromocao } from '@/lib/promocoes';
+import { ehOfertaFixa, emPrecoMinimoVenda, PRECO_MIN_PROMOCAO, type ItemPromocao } from '@/lib/promocoes';
 import { AVISO_DESCONTO, MAX_SIMULAR, descontoInvalido, precoAlvo, resumoLucro, type ModoAlvo, type ResumoLucro } from '@/lib/promocao-simulacao';
 import { ErroOperacao, useCriarOperacao, usePodeExecutarOperacao, useSimularPrecos, type MarcaSugestao } from '@/hooks/useOperacoes';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -68,6 +68,9 @@ function textoRisco(vermelho: number, indisponivel: number): string {
   return partes.join(' e ');
 }
 
+const TEXTO_MENOR_PRECO_LIQUIDO = 'Menor preço da faixa do ML em que você ainda recebe o seu líquido mínimo cadastrado.';
+const TEXTO_MENOR_PRECO_VENDA = 'Menor preço da faixa do ML que respeita o seu preço mínimo de venda e cobre o custo.';
+
 export function PreviewOperacao({ acao, tipo, promocaoId, promocaoNome, itens, origemId, aberto, onClose, onSucesso, naoRevertiveis, simulados, sugestao, passo, aoConcluir }: {
   acao: AcaoPromocao; tipo: TipoPromocaoOperavel; promocaoId: string; promocaoNome: string; itens: ItemPromocao[];
   origemId?: string | null; aberto: boolean; onClose: () => void;
@@ -86,6 +89,7 @@ export function PreviewOperacao({ acao, tipo, promocaoId, promocaoNome, itens, o
   const podeExecutar = usePodeExecutarOperacao();
   const criar = useCriarOperacao();
   const navigate = useNavigate();
+  const precoVenda = itens.some(emPrecoMinimoVenda);
   const [linhas, setLinhas] = useState<LinhaEditavel[]>([]);
   const [confirmadoRisco, setConfirmadoRisco] = useState(false);
 
@@ -290,7 +294,7 @@ export function PreviewOperacao({ acao, tipo, promocaoId, promocaoNome, itens, o
                   Usar o menor preço viável em todos
                 </Button>
                 <span className="text-xs text-muted-foreground">
-                  Menor preço da faixa do ML em que você ainda recebe o seu líquido mínimo cadastrado.
+                  {precoVenda ? TEXTO_MENOR_PRECO_VENDA : TEXTO_MENOR_PRECO_LIQUIDO}
                 </span>
               </div>
             )}
@@ -343,7 +347,7 @@ export function PreviewOperacao({ acao, tipo, promocaoId, promocaoNome, itens, o
                       )}
                       {l.ateQuanto != null && (
                         <Button type="button" variant="outline" size="xs" onClick={() => usarAteQuanto(l.ml_item_id)}
-                          title="Menor preço da faixa do ML em que você ainda recebe o seu líquido mínimo cadastrado">
+                          title={precoVenda ? TEXTO_MENOR_PRECO_VENDA : TEXTO_MENOR_PRECO_LIQUIDO}>
                           Menor preço viável: {fmtBRL(l.ateQuanto)}
                         </Button>
                       )}

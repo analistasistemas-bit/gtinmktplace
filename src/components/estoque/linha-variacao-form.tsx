@@ -8,6 +8,7 @@ import { CampoFoto } from '@/components/estoque/campo-foto';
 import { parseNumeroPtBr } from '@/lib/formato';
 import { gtinInvalido } from '@/lib/gtin';
 import { cn } from '@/lib/utils';
+import { usePisoPlanilha } from '@/hooks/useConfiguracoes';
 
 export interface LinhaVariacao {
   /** Identidade estável da linha. `key` por índice + <input type="file"> (DOM não-controlável)
@@ -101,6 +102,7 @@ export function LinhaVariacaoForm({
   onRemover: () => void;
 }) {
   const n = indice + 1;
+  const precoVenda = usePisoPlanilha().data === 'preco_venda';
   const id = (campo: string) => `var-${linha.clientId}-${campo}`;
   const camposObrigatorios = new Set<keyof LinhaVariacao>([
     'preco',
@@ -179,15 +181,16 @@ export function LinhaVariacaoForm({
 
       <div className="grid gap-2 sm:grid-cols-3">
         {NUMERICOS.filter((c) => !(origemNota && c.campo === 'estoqueInicial'))
-          .map((c) => campoTexto(c.campo, c.rotulo, { prefixo: c.prefixo }))}
+          .map((c) => campoTexto(c.campo, c.campo === 'preco' && precoVenda ? 'Preço mínimo de venda' : c.rotulo, { prefixo: c.prefixo }))}
       </div>
       {/* Texto conferido contra `sugerir.ts:49` e `semaforo.ts:13`: o piso é comparado com o
           LÍQUIDO (após comissão, frete e imposto), não com o preço de venda, e o sistema NÃO
           bloqueia quem fica abaixo — sinaliza no semáforo ("Abaixo do mínimo"). Dizer "o
           anúncio nunca sai abaixo disso" seria promessa que o motor não cumpre. */}
       <span className="text-xs text-muted-foreground">
-        É quanto você quer receber por venda, já descontados comissão, frete e imposto. A Revisão
-        calcula o preço de venda a partir dele e avisa quando o líquido fica abaixo desse mínimo.
+        {precoVenda
+          ? 'Preço mínimo que o comprador pode pagar no Mercado Livre. Promoções, reajuste e o resumo do Telegram avisam quando o preço fica abaixo dele. A Revisão de produtos novos ainda o trata como líquido mínimo.'
+          : 'É quanto você quer receber por venda, já descontados comissão, frete e imposto. A Revisão calcula o preço de venda a partir dele e avisa quando o líquido fica abaixo desse mínimo.'}
       </span>
 
       <div className="grid gap-2 sm:grid-cols-4">

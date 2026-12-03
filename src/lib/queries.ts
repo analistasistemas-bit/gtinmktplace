@@ -4,6 +4,7 @@ import { signedUrl } from './storage';
 import { effectiveOrgId } from '@/stores/support-store';
 import { STATUS_RISCO, type FamiliaRiscoRow } from '@/lib/catalogo-risco';
 import type { Database } from './database.types';
+import type { PisoPlanilha } from './semaforo';
 import type { VigenciaAliquota } from '../../supabase/functions/_shared/platform-admin/sales-costs';
 import type {
   Lote,
@@ -1004,6 +1005,25 @@ export async function upsertModeloGaleria(slug: string): Promise<void> {
   if (!user || !orgId) throw new Error('sem sessão');
   const { error } = await supabase.from('configuracoes')
     .upsert({ org_id: orgId, user_id: user.id, ai_model_galeria: slug, atualizado_em: new Date().toISOString() }, { onConflict: 'org_id' });
+  if (error) throw error;
+}
+
+// Régua do piso da planilha (ADR-0212): escrita só do super-admin (trigger no banco). Linha ausente = 'liquido'.
+export async function fetchPisoPlanilha(): Promise<PisoPlanilha> {
+  const orgId = effectiveOrgId();
+  if (!orgId) return 'liquido';
+  const { data, error } = await supabase.from('configuracoes')
+    .select('piso_planilha').eq('org_id', orgId).maybeSingle();
+  if (error) throw error;
+  return data?.piso_planilha === 'preco_venda' ? 'preco_venda' : 'liquido';
+}
+
+export async function upsertPisoPlanilha(modo: PisoPlanilha): Promise<void> {
+  const { data: { user } } = await supabase.auth.getUser();
+  const orgId = effectiveOrgId();
+  if (!user || !orgId) throw new Error('sem sessão');
+  const { error } = await supabase.from('configuracoes')
+    .upsert({ org_id: orgId, user_id: user.id, piso_planilha: modo, atualizado_em: new Date().toISOString() }, { onConflict: 'org_id' });
   if (error) throw error;
 }
 

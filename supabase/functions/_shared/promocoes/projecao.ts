@@ -1,13 +1,23 @@
 // ADR-0170 — projeção do líquido de um anúncio numa promoção do ML. Puro: IO entra por parâmetro.
 import { liquidoClassico } from '../preco/liquido.ts';
+import type { PisoPlanilha } from '../preco/tipo-piso.ts';
 import { grossUp } from '../preco/sugerir.ts';
 import type { Contagem, LinhaItem, ProjecaoCor, Semaforo, Tarifa } from './tipos.ts';
 
 /** Mesma regra de `src/lib/semaforo.ts` (amarrada por tests/lib/paridade-semaforo-promocoes.test.ts). */
-export function semaforo(liquido: number | null, piso: number, custo: number | null): Semaforo {
+export function semaforo(
+  liquido: number | null,
+  piso: number,
+  custo: number | null,
+  regua?: { modo: PisoPlanilha; preco: number | null },
+): Semaforo {
   if (liquido == null) return 'indisponivel';
   // Prejuízo vence o piso: piso cadastrado abaixo do custo nunca pinta de verde uma venda no vermelho.
   if (custo != null && custo > 0 && liquido < custo) return 'vermelho';
+  if (regua?.modo === 'preco_venda') {
+    if (regua.preco == null) return 'indisponivel';
+    return regua.preco >= piso ? 'verde' : 'amarelo';
+  }
   if (liquido >= piso) return 'verde';
   return 'amarelo';
 }
@@ -19,10 +29,13 @@ export function piorSemaforo(cores: Semaforo[]): Semaforo {
   return cores.reduce<Semaforo>((pior, s) => (PESO[s] > PESO[pior] ? s : pior), 'indisponivel');
 }
 
-/** Pior semáforo da linha; uma cor com kit a conferir (`kit_*`) trava a linha inteira em ⚪ — o verde
- *  das outras cores não pode levar um kit mal resolvido a adesão (ADR-0170, adendo de kit). */
+/** Pior semáforo da linha; uma cor com kit a conferir (`kit_*`) trava a linha inteira em ⚪ (ADR-0170, adendo de
+ *  kit). Cor sem PRECO no modo preço mínimo de venda (`sem_preco_minimo`, ADR-0212): 🔴 primeiro — prejuízo
+ *  conhecido nunca some atrás do ⚪; sem 🔴, a linha fica ⚪ (o verde das outras cores não leva a adesão). */
 export function semaforoDaLinha(projecao: Pick<ProjecaoCor, 'motivo'>[], cores: Semaforo[]): Semaforo {
-  return projecao.some((c) => c.motivo?.startsWith('kit_')) ? 'indisponivel' : piorSemaforo(cores);
+  if (projecao.some((c) => c.motivo?.startsWith('kit_'))) return 'indisponivel';
+  const pior = piorSemaforo(cores);
+  return pior !== 'vermelho' && projecao.some((c) => c.motivo === 'sem_preco_minimo') ? 'indisponivel' : pior;
 }
 
 /** Convidado = `candidate`; participando = `started` (no ar) ou `pending` (inscrito, campanha ainda não começou). */
@@ -58,9 +71,27 @@ export function liquidoNoPreco(preco: number, t: Tarifa, aliquotaPct: number): n
  * cujo líquido fique abaixo do custo, mesmo com piso cadastrado mais baixo.
  */
 export async function ateQuantoDescer(
-  entrada: { piso: number; custo: number; aliquotaPct: number; min: number; max: number },
+  entrada: { piso: number; custo: number; aliquotaPct: number; min: number; max: number; modo?: PisoPlanilha },
   tarifaEm: (preco: number) => Promise<Tarifa>,
 ): Promise<{ valor: number | null; motivo: 'qualquer' | 'nenhum' | null }> {
+  if (entrada.modo === 'preco_venda') {
+    // ADR-0212: o piso é preço pago (sem gross-up); só a perna do custo desce pelo líquido.
+    const pernaCusto = (min: number) => ateQuantoDescer({ ...entrada, piso: entrada.custo, min, modo: undefined }, tarifaEm);
+    if (entrada.piso > entrada.max) return { valor: null, motivo: 'nenhum' };
+    const perna = await pernaCusto(entrada.min);
+    if (perna.motivo === 'nenhum') {
+      // Degrau de tarifa: o máximo não cobre o custo, mas o próprio PRECO pode cobrir na tarifa dele.
+      const p = Math.max(entrada.piso, entrada.min);
+      return liquidoNoPreco(p, await tarifaEm(p), entrada.aliquotaPct) >= entrada.custo ? { valor: p, motivo: null } : perna;
+    }
+    const valor = Math.max(entrada.piso, perna.valor ?? entrada.min);
+    if (valor <= entrada.min) return { valor: null, motivo: 'qualquer' };
+    if (valor === perna.valor) return { valor, motivo: null };
+    // Veio do PRECO: confere na tarifa daquele preço; se não cobre o custo, procura de lá para cima (E4).
+    if (liquidoNoPreco(valor, await tarifaEm(valor), entrada.aliquotaPct) >= entrada.custo) return { valor, motivo: null };
+    const acima = await pernaCusto(valor);
+    return acima.motivo === 'nenhum' ? acima : { valor: acima.valor ?? valor, motivo: null };
+  }
   const a = { ...entrada, piso: Math.max(entrada.piso, entrada.custo) };
   let t = await tarifaEm(a.max);
   if (liquidoNoPreco(a.max, t, a.aliquotaPct) < a.piso) return { valor: null, motivo: 'nenhum' };

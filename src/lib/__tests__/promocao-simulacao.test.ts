@@ -141,6 +141,27 @@ describe('sobreporSimulacao', () => {
     expect(sim({ piso: 60 }).ate_quanto).toBeNull();
     expect(sim({ aliquota_pct: 16 }).ate_quanto).toBeNull();
   });
+
+  it('modo do piso diferente (preco_venda × liquido) invalida o "até quanto"; ausente = liquido', () => {
+    const base = { custo: 20, piso: 30, aliquota_pct: 4, ate_quanto: null, ate_quanto_motivo: null };
+    const atual = item({ ml_item_id: 'A', projecao: [{ variation_id: 1, ...base, ate_quanto: 36.59 } as never] });
+    const sim = (o: object) => sobreporSimulacao(atual, item({ ml_item_id: 'A', projecao: [{ variation_id: 1, ...base, ...o } as never] })).projecao[0];
+    expect(sim({ modo_piso: 'preco_venda' }).ate_quanto).toBeNull();
+    expect(sim({ modo_piso: 'liquido' }).ate_quanto).toBe(36.59);
+  });
+
+  // Rodada 2 (R1/R3): no preço mínimo de venda o "até quanto" é da linha — uma cor com premissa relida diferente
+  // invalida o de todas (nunca sobra o limite parcial das outras cores).
+  it('preco_venda: uma cor inválida derruba o "até quanto" da linha inteira; no líquido segue cor a cor', () => {
+    const c = (id: number, o: object = {}) => ({ variation_id: id, custo: 20, piso: 30, aliquota_pct: 4, ate_quanto: 45, ate_quanto_motivo: null, modo_piso: 'preco_venda', ...o }) as never;
+    const r = sobreporSimulacao(item({ ml_item_id: 'A', projecao: [c(1), c(2)] }), item({ ml_item_id: 'A', projecao: [c(1), c(2, { custo: 25 })] }));
+    expect(r.projecao.map((x) => x.ate_quanto)).toEqual([null, null]);
+    const mesma = sobreporSimulacao(item({ ml_item_id: 'A', projecao: [c(1), c(2)] }), item({ ml_item_id: 'A', projecao: [c(1), c(2)] }));
+    expect(mesma.projecao.map((x) => x.ate_quanto)).toEqual([45, 45]);
+    const l = (id: number, o: object = {}) => c(id, { modo_piso: undefined, ...o });
+    const liq = sobreporSimulacao(item({ ml_item_id: 'A', projecao: [l(1), l(2)] }), item({ ml_item_id: 'A', projecao: [l(1), l(2, { custo: 25 })] }));
+    expect(liq.projecao.map((x) => x.ate_quanto)).toEqual([45, null]);
+  });
 });
 
 describe('filtro por produto PAI', () => {

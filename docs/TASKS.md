@@ -7,6 +7,13 @@
 - [ ] Merge e deploy: `process-familia`, `regenerar-copy-familia`, `gerar-texto-kit`, `publicar-split-ml`.
 - [ ] Fumaça: regenerar as 3 famílias de cosméticos do relato; mono-cor e grade fora de Beleza mantêm a cor.
 
+## Preço mínimo de venda por organização (ADR-0212) — 2026-12-02
+
+- [x] Implementado e revisado (Codex gpt-6.2-sol high: APROVAR após 2 rodadas de correção; ADR Aceito). `configuracoes.piso_planilha` (`'liquido'` padrão | `'preco_venda'`), escrita só por super-admin (trigger `configuracoes_proteger_piso_planilha`). Com `preco_venda`, `PRECO` é o menor preço que o comprador paga: semáforo compara o preço pago (🔴 líquido < custo primeiro), "até onde ir" das promoções usa `max(PRECO, empate do custo)` com a trava de R$ 19, reajuste e operações em massa seguem a mesma régua, resumo gerencial compara o valor pago por unidade com `PRECO`; rótulos viram "preço mín. venda".
+- [x] No ar 03/12 13:37 BRT (main `9e3ed0de`): migration `20261202162257_configuracoes_piso_planilha` aplicada (`db:check` alinhado); 47 edges que importam os módulos alterados redeployadas sem falha (`sincronizar-promocoes` v56, `operacoes-massa` v66, `resumo-diario` v29, `agentes` v19).
+- [x] Parâmetro ligado na organização que usa o significado preço mínimo de venda; promoções ressincronizadas (205 itens ativos regravados com `modo_piso = preco_venda`; demais orgs seguem `liquido`).
+- [ ] Conferir na tela de promoções da org um item conhecido ("até onde ir" ≥ PRECO e ≥ R$ 19) e o primeiro alerta do Telegram no modo novo.
+
 ## Aderir com kit: preço de hoje do avulso — 2026-12-01
 
 - [x] Bloco "Produto unitário" do Aderir mostra o preço de hoje do avulso da base ("sem promoção" ou "em promoção (de R$ X)", via `/sale_price`) e compara o kit com N avulsos: "% mais barato" em verde, ou "kit não compensa" em vermelho quando o kit ≥ N × unitário. Sai a simulação do mesmo desconto no avulso, que confundia. Design: `docs/superpowers/specs/2026-12-01-unitario-kit-preco-real-design.md`.

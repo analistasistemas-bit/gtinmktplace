@@ -28,6 +28,12 @@ describe('SheetCores', () => {
     expect(screen.getByText('Sem custo no PubliAI')).toBeTruthy();
   });
 
+  it('cor com líquido mas sem PRECO (preco_venda) mostra "Sem preço mínimo cadastrado"', () => {
+    const c = { ...item.projecao[0], piso: null, semaforo: 'indisponivel', motivo: 'sem_preco_minimo', modo_piso: 'preco_venda' };
+    render(<SheetCores item={{ ...item, pior_semaforo: 'indisponivel', projecao: [c] } as ItemPromocao} onClose={() => {}} />);
+    expect(screen.getByText('Sem preço mínimo cadastrado')).toBeTruthy();
+  });
+
   it('simulado: o cabeçalho diz que o preço é o simulado', () => {
     render(<SheetCores item={item} simulado onClose={() => {}} />);
     expect(screen.getByText(/preço simulado R\$ 49,90/)).toBeTruthy();

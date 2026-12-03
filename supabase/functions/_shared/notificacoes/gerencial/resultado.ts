@@ -8,6 +8,7 @@ import { montarAliquotaResolver, montarCustoResolver, montarPesoResolver } from 
 import type { ContextoCalculo } from '../../platform-admin/metrics-repository.ts';
 import type { Venda } from '../../platform-admin/sales-types.ts';
 import { calcularSemaforo } from '../../preco/semaforo.ts';
+import type { PisoPlanilha } from '../../preco/tipo-piso.ts';
 
 const round2 = (v: number): number => Math.round(v * 100) / 100;
 
@@ -30,6 +31,8 @@ export interface ResultadoItem {
   faturavel: boolean;
   freteNaoLido: boolean;
   lucro: number | null;
+  /** Venda de kit criado no PubliAI (`kit_item_id`); só presente quando true. No preco_venda nunca vira 🟡 (ADR-0212 E14). */
+  kit?: true;
 }
 
 /** Porta de `agruparPorPedido`, item a item. */
@@ -90,6 +93,7 @@ export function resultadoPorItem(vendas: Venda[], ctx: ContextoCalculo): Resulta
         custoEstimado: custo != null && it.custo_congelado == null, faturavel, freteNaoLido,
         // espelha cascata-pedido.ts:46 (margem = liquido − custo, com liquido já sem imposto)
         lucro: faturavel && impostoOk && custo != null && !freteNaoLido ? round2(liq - imposto - custo) : null,
+        ...(v.kit_item_id != null ? { kit: true as const } : {}),
       });
     });
   }
@@ -205,7 +209,7 @@ export interface PrejuizoSku { codigo: string | null; titulo: string | null; val
 
 /** Itens que pedem atenção: abaixo do piso, prejuízo (semáforo ADR-0020 por unidade) e sem custo. `prejuizos` nomeia os vermelhos por SKU (ou título). */
 export function contarAtencao(
-  itens: ResultadoItem[], pisoPorCodigo: Map<string, number>,
+  itens: ResultadoItem[], pisoPorCodigo: Map<string, number>, modo: PisoPlanilha = 'liquido',
 ): { abaixoMinimo: number; prejuizo: number; semCusto: number; prejuizos: PrejuizoSku[]; abaixos: PrejuizoSku[] } {
   let abaixoMinimo = 0, prejuizo = 0, semCusto = 0;
   type Acc = { codigo: string | null; titulo: string | null; valor: number; pedidos: Set<number> };
@@ -228,9 +232,12 @@ export function contarAtencao(
     if (it.lucro == null) continue;
     // ponytail: sem piso cadastrado, piso 0 — só o prejuízo conta (liquido ≥ 0 nunca é "abaixo").
     const piso = (it.codigo != null ? pisoPorCodigo.get(it.codigo) : undefined) ?? 0;
-    const s = calcularSemaforo((it.liquido - it.imposto) / it.quantidade, piso, it.custo / it.quantidade);
+    // preco_venda: régua em centavos do total (venda × qtd · PRECO), sem divisão — 95,05 ÷ 5 < 19,01 em ponto flutuante.
+    const pv = modo === 'preco_venda';
+    const s = calcularSemaforo((it.liquido - it.imposto) / it.quantidade, pv ? Math.round(piso * 100) * it.quantidade : piso,
+      it.custo / it.quantidade, pv ? { modo, preco: Math.round(it.venda * 100) } : undefined);
     if (s === 'vermelho') { prejuizo++; acumular(vermelhos, it, it.lucro); }
-    else if (s === 'amarelo') { abaixoMinimo++; acumular(amarelos, it, it.lucro); }
+    else if (s === 'amarelo' && !(pv && it.kit)) { abaixoMinimo++; acumular(amarelos, it, it.lucro); }
   }
   // Menor lucro primeiro (o pior); empate por código e título.
   const lista = (grupos: Map<string, Acc>): PrejuizoSku[] => [...grupos.values()]

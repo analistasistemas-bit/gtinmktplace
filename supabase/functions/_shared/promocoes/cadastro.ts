@@ -5,6 +5,7 @@
 // uma venda; aqui cada cor precisa do próprio custo). Puro.
 // ponytail: cópia enxuta — o custo-vigente devolve só o custo e é amarrado por paridade ao front;
 // aqui precisamos de piso/origem/dimensões/cor.
+import type { PisoPlanilha } from '../preco/tipo-piso.ts';
 import { normGtin } from '../faturamento/venda.ts';
 import type { CadastroVariacao, MotivoKit, Origem } from './tipos.ts';
 
@@ -24,6 +25,8 @@ export interface Cadastro {
   porCodigo: Map<string, CadastroVariacao>;
   porGtin: Map<string, CadastroVariacao>;
   porItem: Map<string, CadastroVariacao[]>;
+  /** Significado do PRECO da planilha na org (ADR-0212): `piso` é líquido mínimo ou preço mínimo de venda. */
+  modo: PisoPlanilha;
 }
 
 const numOuNull = (x: unknown): number | null => {
@@ -35,10 +38,10 @@ const instante = (x: unknown): number => {
   return Number.isFinite(t) ? t : -Infinity;
 };
 
-export function montarCadastro(variacoes: LinhaVariacao[], itensUp: LinhaItemUp[]): Cadastro {
+export function montarCadastro(variacoes: LinhaVariacao[], itensUp: LinhaItemUp[], modo: PisoPlanilha = 'liquido'): Cadastro {
   const c: Cadastro = {
     porId: new Map(), porItemUp: new Map(), porVariacaoMl: new Map(),
-    porCodigo: new Map(), porGtin: new Map(), porItem: new Map(),
+    porCodigo: new Map(), porGtin: new Map(), porItem: new Map(), modo,
   };
   const quando = new Map<CadastroVariacao, number>();
   // Mesmo anúncio subido em vários lotes = várias linhas do mesmo código: conta como uma cor só.

@@ -1,6 +1,7 @@
 // ADR-0174 — validação do pedido de operação em massa (criação). Puro: a tarifa exata entra por parâmetro.
 import { ehParticipando, liquidoNoPreco, MSG_PISO_PROMOCAO, PRECO_MIN_PROMOCAO, semaforo, semaforoDaLinha } from '../promocoes/projecao.ts';
 import type { ProjecaoCor, Semaforo } from '../promocoes/tipos.ts';
+import type { PisoPlanilha } from '../preco/tipo-piso.ts';
 import { type Acao, ofertaFixaNova } from './tipos.ts';
 
 /** Linha de `ml_promocao_itens` (Central) que a validação usa. */
@@ -32,14 +33,18 @@ export function semaforoNoPreco(projecao: ProjecaoCor[], preco: number | null): 
   return semaforoDaLinha(projecao, projecao.map((c) => {
     if (c.comissao_pct == null || c.frete == null || c.aliquota_pct == null || c.custo == null) return 'indisponivel';
     const liquido = liquidoNoPreco(preco, { comissao: { percentual: c.comissao_pct, fixa: c.comissao_fixa ?? 0 }, frete: c.frete }, c.aliquota_pct);
-    return semaforo(liquido, c.piso ?? c.custo, c.custo);
+    if (c.modo_piso !== 'preco_venda') return semaforo(liquido, c.piso ?? c.custo, c.custo);
+    // Preço mínimo de venda: sem PRECO não há régua (sem fallback no custo); 🔴 por líquido vence.
+    if (c.piso == null) return c.custo > 0 && liquido < c.custo ? 'vermelho' : 'indisponivel';
+    return semaforo(liquido, c.piso, c.custo, { modo: 'preco_venda', preco });
   }));
 }
 
-/** Preço = avaliado (em centavos) → projeção gravada; senão → tarifa exata daquele preço (Ajuste 5). */
-export function semaforoReal(l: LinhaCentral, preco: number | null, exato: SemaforoExato): Promise<Semaforo> {
+/** Preço = avaliado (em centavos) e projeção gravada no mesmo modo da org → projeção; senão → tarifa exata (Ajuste 5). */
+export function semaforoReal(l: LinhaCentral, preco: number | null, exato: SemaforoExato, modo: PisoPlanilha = 'liquido'): Promise<Semaforo> {
   if (preco == null) return Promise.resolve('indisponivel');
-  if (l.preco_avaliado != null && centavos(preco) === centavos(l.preco_avaliado)) {
+  if (l.preco_avaliado != null && centavos(preco) === centavos(l.preco_avaliado)
+    && l.projecao.every((c) => (c.modo_piso ?? 'liquido') === modo)) {
     return Promise.resolve(semaforoNoPreco(l.projecao, preco));
   }
   return exato(l, preco);
@@ -70,7 +75,7 @@ export function reversaoAlterarValida(
 }
 
 export async function validarPedido(
-  acao: Acao, tipo: string, itens: ItemPedido[], central: Map<string, LinhaCentral>, exato: SemaforoExato,
+  acao: Acao, tipo: string, itens: ItemPedido[], central: Map<string, LinhaCentral>, exato: SemaforoExato, modo: PisoPlanilha = 'liquido',
 ): Promise<{ ok: true; itens: PedidoValidado[] } | { ok: false; erro: string; itens?: Recusa[] }> {
   if (!TIPOS.has(tipo)) return { ok: false, erro: 'Este tipo de promoção ainda não aceita operação em massa.' };
   if (!itens.length) return { ok: false, erro: 'Selecione ao menos um anúncio.' };
@@ -100,7 +105,7 @@ export async function validarPedido(
         continue;
       }
       if (preco < PRECO_MIN_PROMOCAO) { recusar(MSG_PISO_PROMOCAO); continue; }
-      const s = await semaforoReal(l, preco, exato);
+      const s = await semaforoReal(l, preco, exato, modo);
       if ((s === 'vermelho' || s === 'indisponivel') && !confirmado) {
         recusar('Resultado vermelho ou sem cálculo: confirme o risco para incluir', s);
         continue;
@@ -141,7 +146,7 @@ export async function validarPedido(
       if (preco < PRECO_MIN_PROMOCAO) { recusar(MSG_PISO_PROMOCAO); continue; }
     }
     // Trava financeira: vermelho/indisponivel só entra com o risco confirmado (checkbox separado no preview).
-    const s = await semaforoReal(l, preco, exato);
+    const s = await semaforoReal(l, preco, exato, modo);
     if ((s === 'vermelho' || s === 'indisponivel') && !confirmado) {
       recusar('Resultado vermelho ou sem cálculo: confirme o risco para incluir', s);
       continue;

@@ -168,6 +168,18 @@ _Evitar_: preço promocional como sinônimo de preço base reduzido, desconto.
 Preço para comprador empresa a partir de uma quantidade mínima, sempre abaixo do preço base. A organização define o percentual por família; o canal guarda o valor em reais, que não acompanha sozinho o preço base.
 _Evitar_: desconto de atacado como sinônimo do valor em reais.
 
+**Líquido mínimo**:
+Menor valor que a organização aceita receber por unidade depois de comissão, frete e imposto. É o significado padrão da coluna PRECO da planilha.
+_Evitar_: preço mínimo, piso de venda.
+
+**Preço mínimo de venda**:
+Menor preço que o comprador pode pagar por unidade, seja o preço base ou o preço da oferta. Nas organizações que trabalham assim, é o significado da coluna PRECO da planilha no lugar do líquido mínimo; uma venda abaixo dele fica abaixo do mínimo mesmo com lucro.
+_Evitar_: preço de tabela, preço mínimo líquido.
+
+**Abaixo do mínimo**:
+Venda ou preço abaixo do mínimo da organização (líquido mínimo ou preço mínimo de venda) cujo líquido ainda cobre o custo. Se o líquido não cobre o custo, é prejuízo.
+_Evitar_: prejuízo como sinônimo.
+
 ## Sugestões de promoção
 
 **Quase vendendo**:

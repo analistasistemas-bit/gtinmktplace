@@ -163,6 +163,11 @@ describe('paridade semáforo front × backend (operações)', () => {
     [[semCadastro], 50],     // indisponivel (sem tarifa/custo)
     [[cAzul], 8],            // amarelo (liquido entre custo e piso)
     [[cAzul, cVermelho], 85], // duas cores: pior entre elas (vermelho na 2ª)
+    // preco_venda (ADR-0212): régua = preço pago × PRECO; sem PRECO não há fallback no custo
+    [[{ ...cAzul, custo: 5, piso: 18.39, modo_piso: 'preco_venda' as const }], 18.34], // amarelo
+    [[{ ...cAzul, custo: 5, piso: 18.39, modo_piso: 'preco_venda' as const }], 18.39], // verde
+    [[{ ...cAzul, piso: null, modo_piso: 'preco_venda' as const }], 40],               // indisponivel
+    [[{ ...cAzul, piso: null, modo_piso: 'preco_venda' as const }], 5],                // vermelho (líquido < custo)
   ];
   it.each(casos)('caso %#', (projecao, preco) => {
     expect(semaforoNoPreco(projecao as unknown as CorProjetada[], preco)).toBe(semaforoNoPrecoBackend(projecao, preco));
@@ -172,6 +177,18 @@ describe('paridade semáforo front × backend (operações)', () => {
     const kit = { ...semCadastro, motivo: 'kit_divergente' as const };
     expect(semaforoNoPreco([cAzul, kit] as unknown as CorProjetada[], 85)).toBe('indisponivel');
     expect(semaforoNoPrecoBackend([cAzul, kit], 85)).toBe('indisponivel');
+  });
+  it('cor sem PRECO (sem_preco_minimo) trava a linha em ⚪ nos dois lados (achado 5 da revisão final)', () => {
+    const sem = { ...cAzul, variation_id: 9, piso: null, modo_piso: 'preco_venda' as const, motivo: 'sem_preco_minimo' as const };
+    expect(semaforoNoPreco([cAzul, sem] as unknown as CorProjetada[], 85)).toBe('indisponivel');
+    expect(semaforoNoPrecoBackend([cAzul, sem] as never, 85)).toBe('indisponivel');
+  });
+  it('🔴 primeiro: cor sem PRECO no prejuízo deixa a linha 🔴 nos dois lados (rodada 2, R2)', () => {
+    const sem = { ...cAzul, variation_id: 9, custo: 80, piso: null, modo_piso: 'preco_venda' as const, motivo: 'sem_preco_minimo' as const };
+    expect(semaforoNoPreco([cAzul, sem] as unknown as CorProjetada[], 85)).toBe('vermelho'); // 74,80 < custo 80
+    expect(semaforoNoPrecoBackend([cAzul, sem] as never, 85)).toBe('vermelho');
+    expect(semaforoNoPreco([cAzul, sem] as unknown as CorProjetada[], 95)).toBe('indisponivel'); // 83,60 ≥ 80: sem régua
+    expect(semaforoNoPrecoBackend([cAzul, sem] as never, 95)).toBe('indisponivel');
   });
 });
 
