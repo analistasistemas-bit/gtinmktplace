@@ -191,14 +191,29 @@ async function main() {
   for (const id of ilegiveis) bloq.push(`Categoria ilegível na API (recorte indeterminado): ${id}`);
   for (const l of tabela) if (protegidas.some((o) => o.nome === l.f.org)) bloq.push(`Família de ${l.f.org} no ramo: ${l.f.codigo_pai}${muda(l) ? ' (e o título MUDA)' : ''}`);
   for (const x of falhas) bloq.push(`Falha de IA: ${x}`);
+  // Colisão em que o título novo é o atual nos dois lados já existe hoje: informativa, não bloqueia.
+  const mesmo = (l: (typeof tabela)[number]) => l.novo !== null && l.atual.titulo !== null && norm(l.novo) === norm(l.atual.titulo);
+  const pre: string[] = [];
+  const registra = (chave: string, preExistente: boolean, texto: string) => {
+    const lista = preExistente ? pre : bloq;
+    if (!lista.includes(`${texto}`) && !colisoes.has(chave)) { colisoes.add(chave); lista.push(texto); }
+  };
+  const colisoes = new Set<string>();
   for (const l of tabela) {
     if (l.novo === null) continue;
-    const dup = linhas.find((o) => o.id !== l.f.id && o.org === l.f.org && o.titulo_ml && norm(o.titulo_ml) === norm(l.novo!));
-    if (dup) bloq.push(`Colisão com titulo_ml existente (${l.f.org}): ${l.f.codigo_pai} × ${dup.codigo_pai}`);
-    const outro = tabela.find((o) => o.f.id > l.f.id && o.f.org === l.f.org && o.novo !== null && norm(o.novo) === norm(l.novo!));
-    if (outro) bloq.push(`Colisão entre títulos novos (${l.f.org}): ${l.f.codigo_pai} × ${outro.f.codigo_pai}`);
+    for (const o of linhas) {
+      if (o.id === l.f.id || o.org !== l.f.org) continue;
+      const lo = tabela.find((x) => x.f.id === o.id);
+      const chave = [l.f.id, o.id].sort().join('|');
+      if (lo && lo.novo !== null && norm(lo.novo) === norm(l.novo)) {
+        registra(`n${chave}`, mesmo(l) && mesmo(lo), `Colisão entre títulos novos (${l.f.org}): ${l.f.codigo_pai} × ${o.codigo_pai}`);
+      } else if (o.titulo_ml && norm(o.titulo_ml) === norm(l.novo)) {
+        registra(`t${chave}`, lo ? mesmo(l) && mesmo(lo) : mesmo(l), `Colisão com titulo_ml existente (${l.f.org}): ${l.f.codigo_pai} × ${o.codigo_pai}`);
+      }
+    }
   }
 
+  const marcaRemovida = (l: (typeof tabela)[number]) => /hair\s?fl(?:y|ay)/i.test(l.atual.titulo ?? '') && !/hair\s?fl(?:y|ay)/i.test(l.novo ?? '');
   const esc = (s: string | null | undefined) => (s ?? '').replace(/\|/g, '\\|');
   const orgs = [...new Set(linhas.map((f) => f.org))];
   const md: string[] = ['# Censo do título de cosmético (ADR-0213)', '', `Gerado em ${new Date().toISOString().slice(0, 10)}. Modelo de IA: ${MODELO}. Somente leitura.`,
@@ -206,7 +221,9 @@ async function main() {
   for (const org of orgs) {
     const t = tabela.filter((l) => l.f.org === org);
     const ch = t.filter(muda);
-    md.push(`## ${org}`, '', `- Famílias com categoria: ${linhas.filter((f) => f.org === org).length}`, `- No ramo: ${t.length}`, `- Título muda: ${ch.length}`, `- tituloBeleza null (cai no atual): ${t.filter((l) => l.novo === null).length}`, '');
+    md.push(`## ${org}`, '', `- Famílias com categoria: ${linhas.filter((f) => f.org === org).length}`, `- No ramo: ${t.length}`, `- Título muda: ${ch.length}`, `- tituloBeleza null (cai no atual): ${t.filter((l) => l.novo === null).length}`);
+    if (/hairfl/i.test(org)) md.push(`- marca removida do título: ${ch.filter(marcaRemovida).length}`);
+    md.push('');
     if (ch.length) {
       md.push('| Família | Categoria | Publicado? | Atual | Novo |', '|---|---|---|---|---|');
       for (const l of ch) md.push(`| ${esc(l.f.codigo_pai)} ${esc(l.f.nome_pai)} | ${l.f.categoria_ml_id} | ${l.f.ml_item_id ? 'sim' : 'não'} | ${esc(l.atual.titulo ?? l.atual.erro)} | ${esc(l.novo)} |`);
@@ -215,11 +232,12 @@ async function main() {
     const nulos = t.filter((l) => l.novo === null);
     if (nulos.length) md.push('Caíram em null:', '', ...nulos.map((l) => `- ${l.f.codigo_pai} ${l.f.nome_pai} -> atual: ${l.atual.titulo ?? l.atual.erro}`), '');
   }
+  md.push('## Colisões pré-existentes (título novo = atual nos dois lados)', '', pre.length ? pre.map((b) => `- ${b}`).join('\n') : 'Nenhuma.', '');
   md.push('## BLOQUEIO', '', bloq.length ? bloq.map((b) => `- ${b}`).join('\n') : 'Nenhum (Avil e Zaven com 0 famílias no ramo).', '');
   writeFileSync(RESULTADO_MD, md.join('\n'));
   console.log(`\nresultado.md escrito. Bloqueios: ${bloq.length}`);
   for (const b of bloq) console.log(`BLOQUEIO: ${b}`);
-  for (const org of orgs) { const t = tabela.filter((l) => l.f.org === org); console.log(`${org}: categoria=${linhas.filter((f) => f.org === org).length} ramo=${t.length} muda=${t.filter(muda).length} null=${t.filter((l) => l.novo === null).length}`); }
+  for (const org of orgs) { const t = tabela.filter((l) => l.f.org === org); console.log(`${org}: categoria=${linhas.filter((f) => f.org === org).length} ramo=${t.length} muda=${t.filter(muda).length} null=${t.filter((l) => l.novo === null).length} marcaRemovida=${t.filter(muda).filter(marcaRemovida).length}`); }
   console.log(`IA chamadas feitas: ${faltam.length - falhas.length}`);
 }
 
