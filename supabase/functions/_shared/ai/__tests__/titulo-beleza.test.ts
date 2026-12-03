@@ -33,6 +33,17 @@ const casos: Caso[] = [
   ['Natuplant 300ml', s('Shampoo'), null], // nome não descreve o produto
   // 61+ caracteres sem dispensável que resolva
   ['Shampoo Hidratante Reconstrutor Antiquebra Nutritivo Fortalecedor 300ml', s('Shampoo'), null],
+  // correções da revisão
+  ['Shampoo', { descricaoPai: 'Shampoo 1L', produto: 'Shampoo', medida: '1L' }, null], // medida não conta como palavra
+  ['Pó de Café com Leite 100g', s('Pó'), 'Pó de Café com Leite 100g'], // âncora de 2 letras
+  ['Shampoo Tanox -', s('Shampoo'), 'Shampoo Tanox'], // separador pendurado
+  ['- Shampoo Tanox –', s('Shampoo'), 'Shampoo Tanox'],
+  // teto 60 e dispensáveis
+  ['Coloração Profissional Colore Louro Extra Claro Cinza Intenso 125g', s('Coloração'), 'Coloração Colore Louro Extra Claro Cinza Intenso 125g'],
+  ['Creme Profissional Reconstrutor Antiquebra Nutritivo Fortalecedor 500ml', s('Creme'), 'Creme Reconstrutor Antiquebra Nutritivo Fortalecedor 500ml'],
+  ['Creme Hidratante Reconstrutor Antiquebra Nutritivo Fortalecedor 300ml', s('Creme'), null], // Creme não é após Coloração
+  ['Creme Reconstrutor Antiquebra Nutritivo Fortalecedor 50000ml', s('Creme'), 'Creme Reconstrutor Antiquebra Nutritivo Fortalecedor 50000ml'], // 60
+  ['Creme Reconstrutor Antiquebra Nutritivo Fortalecedor 500000ml', s('Creme'), null], // 61
 ];
 
 const norm = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();

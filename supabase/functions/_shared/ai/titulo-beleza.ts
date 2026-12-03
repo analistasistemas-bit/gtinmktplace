@@ -35,7 +35,8 @@ export function tituloBeleza(
   a: { descricaoPai: string; produto: string; medida: string },
 ): string | null {
   // 1. promoção fora; 2. parênteses desembrulhados
-  let t = nomePai.replace(RE_PROMOCAO, ' ').replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
+  let t = nomePai.replace(RE_PROMOCAO, ' ').replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim()
+    .replace(/^(?:[-–]\s+)+|(?:\s+[-–])+$/g, '').trim();
 
   // 3. separador " - " / " – "
   const partes = t.split(/\s+[-–]\s+/).map((p) => p.trim()).filter(Boolean);
@@ -56,6 +57,7 @@ export function tituloBeleza(
   }
 
   // 6. medida: só se o nome não tem e a IA acertou uma que está na fonte
+  const palavrasDoNome = tokens.length; // a medida acrescentada não conta como palavra
   const montar = () => tokens.join(' ');
   if (!montar().match(RE_MEDIDA) && a.medida.trim()) {
     const alvo = a.medida.match(RE_MEDIDA)?.[0];
@@ -76,9 +78,9 @@ export function tituloBeleza(
   if (titulo.length > TITULO_MAX) return null;
 
   // 8. sanidade
-  if (tokens.length < 2) return null;
+  if (palavrasDoNome < 2) return null;
   const palavras = new Set(norm(titulo).split(/[^\p{L}\p{N}]+/u));
-  const ancoras = norm(a.produto).split(/[^\p{L}\p{N}]+/u).filter((p) => p.length >= 3);
+  const ancoras = norm(a.produto).split(/[^\p{L}\p{N}]+/u).filter((p) => p.length >= 2 && !CONECTORES.has(p));
   if (!ancoras.some((p) => palavras.has(p))) return null;
   return titulo;
 }
