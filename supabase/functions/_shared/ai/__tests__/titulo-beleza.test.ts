@@ -24,7 +24,8 @@ const casos: Caso[] = [
   ['Shampoo + condicionador Tanox Trat Pós Química 2000ml', s('Shampoo'), 'Shampoo + Condicionador Tanox Trat Pós Química 2000ml'],
   ['Keratina líquida Tanox Trat 100ml', s('Keratina'), 'Keratina Líquida Tanox Trat 100ml'],
   // medida
-  ['BOX SOS ANTIQUEDA', { descricaoPai: 'Shampoo 300ml e condicionador 300ml', produto: 'Box', medida: '300ml' }, 'Box SOS Antiqueda 300ml'],
+  ['BOX SOS ANTIQUEDA', { descricaoPai: 'Shampoo 300ml e condicionador 300ml', produto: 'Box', medida: '300ml' }, 'Box SOS Antiqueda'], // R4: ocorre 2x → ambígua
+  ['BOX SOS ANTIQUEDA', { descricaoPai: 'Shampoo 300ml', produto: 'Box', medida: '300ml' }, 'Box SOS Antiqueda 300ml'],
   ['Shampoo Natuplant Café 300ml', s('Shampoo', '250ml'), 'Shampoo Natuplant Café 300ml'],
   ['BOX SOS ANTIQUEDA', s('Box', '300ml'), 'Box SOS Antiqueda'], // 300ml não está na fonte → não entra
   // null → caminho atual
@@ -44,6 +45,18 @@ const casos: Caso[] = [
   ['Creme Hidratante Reconstrutor Antiquebra Nutritivo Fortalecedor 300ml', s('Creme'), null], // Creme não é após Coloração
   ['Creme Reconstrutor Antiquebra Nutritivo Fortalecedor 50000ml', s('Creme'), 'Creme Reconstrutor Antiquebra Nutritivo Fortalecedor 50000ml'], // 60
   ['Creme Reconstrutor Antiquebra Nutritivo Fortalecedor 500000ml', s('Creme'), null], // 61
+  // pós-censo
+  ['Demaquilante Removedor De Maquiagem 500ml - Isis Makeup', s('Demaquilante'), 'Demaquilante Removedor de Maquiagem 500ml Isis Makeup'],
+  ['Sérum de Vitamina C Niina Skin: Eudora Para o Rosto', s('Sérum'), 'Sérum de Vitamina C Niina Skin: Eudora para o Rosto'],
+  ['Creme Para Pentear Natuplant Café 300ml', s('Creme para Pentear'), 'Creme para Pentear Natuplant Café 300ml'],
+  ['Creme 3 Em 1 Natuplant 300ml', s('Creme'), 'Creme 3 em 1 Natuplant 300ml'],
+  ['Protetor Fps 70 Natuplant 50g', s('Protetor'), 'Protetor FPS 70 Natuplant 50g'],
+  ['Mascara Btx Natuplant 300g', s('Mascara'), 'Mascara BTX Natuplant 300g'],
+  ['Box Sos Antiqueda', s('Box'), 'Box SOS Antiqueda'],
+  ['Principia Gel De Limpeza Facial 350g', s('Gel de Limpeza Facial'), null],
+  ['Helioderm Facial Fps 70 Oil Free 50g 3 Em 1', s('Protetor Solar Facial'), null],
+  ['FORTSKIN GHKCU SERUM REPAIR C/ 30ML (FORTL)', s('Serum'), null],
+  ['Box SOS Cronograma Capilar Hidratação', s('Box Shampoo e Condicionador'), 'Box SOS Cronograma Capilar Hidratação'],
 ];
 
 const norm = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();

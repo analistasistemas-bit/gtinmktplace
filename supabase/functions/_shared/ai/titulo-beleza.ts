@@ -11,7 +11,7 @@ export const DISPENSAVEIS_BELEZA: readonly { palavra: string; depoisDe?: string 
   { palavra: 'Profissional' },
 ];
 
-const CONECTORES = new Set(['de', 'da', 'do', 'dos', 'das', 'e', 'para', 'com', 'em']);
+const CONECTORES = new Set(['de', 'da', 'do', 'dos', 'das', 'e', 'para', 'com', 'em', 'o', 'a', 'os', 'as', 'no', 'na', 'ao']);
 const RE_PROMOCAO = /(?<![\p{L}\d])(?:promo[çc][aã]o|oferta|liquida(?:[çc][aã]o)?)(?![\p{L}\d])\s*[-–:]?\s*/giu;
 const RE_MEDIDA = /(?<![\d.,])\d+(?:[.,]\d+)?\s?(?:ml|l|g|kg|mg)(?![\p{L}\d])/giu;
 
@@ -24,9 +24,9 @@ function caixa(tok: string, primeira: boolean): string {
   const baixa = tok.toLowerCase();
   const alta = tok.toUpperCase();
   if (baixa === alta) return tok; // sem letra ("+")
-  if (tok !== baixa && tok !== alta) return tok; // caixa mista: "desColore", "GreenMax", "Pó"
-  if (tok === alta && SIGLAS_BELEZA.includes(tok)) return tok;
+  if (SIGLAS_BELEZA.includes(alta)) return alta;
   if (!primeira && CONECTORES.has(baixa)) return baixa;
+  if (tok !== baixa && tok !== alta) return tok; // caixa mista: "desColore", "GreenMax", "Pó"
   return maiuscula1(tok);
 }
 
@@ -62,8 +62,10 @@ export function tituloBeleza(
   if (!montar().match(RE_MEDIDA) && a.medida.trim()) {
     const alvo = a.medida.match(RE_MEDIDA)?.[0];
     if (alvo) {
-      const achada = `${nomePai} ${a.descricaoPai}`.match(RE_MEDIDA)
-        ?.find((m) => medidaChave(m) === medidaChave(alvo));
+      const iguais = `${nomePai} ${a.descricaoPai}`.match(RE_MEDIDA)
+        ?.filter((m) => medidaChave(m) === medidaChave(alvo));
+      // só se ocorre exatamente 1x: com 2+ (ex.: "shampoo 300ml e condicionador 300ml") é ambígua
+      const achada = iguais?.length === 1 ? iguais[0] : undefined;
       if (achada) tokens.push(achada.replace(/\s/g, ''));
     }
   }
@@ -79,8 +81,7 @@ export function tituloBeleza(
 
   // 8. sanidade
   if (palavrasDoNome < 2) return null;
-  const palavras = new Set(norm(titulo).split(/[^\p{L}\p{N}]+/u));
-  const ancoras = norm(a.produto).split(/[^\p{L}\p{N}]+/u).filter((p) => p.length >= 2 && !CONECTORES.has(p));
-  if (!ancoras.some((p) => palavras.has(p))) return null;
+  const produto = new Set(norm(a.produto).split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+  if (!produto.has(norm(tokens[0]))) return null; // 1ª palavra tem de ser do tipo do produto
   return titulo;
 }
