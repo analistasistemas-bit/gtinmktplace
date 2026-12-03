@@ -629,8 +629,9 @@ Deno.serve(async (req) => {
       : copy.descricao;
     const coresUnicas = [...new Set(variacoesFinais.map((v) => v.cor).filter((c): c is string => !!c && !ehCorIndefinida(c)))];
     // Emenda ADR-0044 (2026-12-02): Beleza sem atributo de cor → a cor não é cravada no título
-    // ("Shampoo Rosa Mosqueta … Rosa"). Sem cor candidata, token ou categoria: nenhuma leitura.
-    // Schema/raiz da categoria FINAL, em até 4 s; falha ou atraso → sem veto (título de hoje).
+    // ("Shampoo Rosa Mosqueta … Rosa"). Schema/raiz da categoria FINAL são lidos sempre que há token e
+    // categoria (também alimenta o título de cosmético, ADR-0213), em até 4 s; falha ou atraso →
+    // caminho de hoje, sem veto.
     const neutra = { coresVetadas: [] as string[], descartarCampo: false };
     const candidatas = coresCandidatas(coresUnicas, variacoesFinais, claimed.nome_pai);
     const tokenCor = token;

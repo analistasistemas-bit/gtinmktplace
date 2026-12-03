@@ -232,4 +232,16 @@ describe('process-familia — título de cosmético (ADR-0213)', () => {
     await post();
     expect(diagnosticarTitulo).toHaveBeenCalledTimes(1);
   });
+
+  it('com cor candidata → título pelo nome E o update que zera a cor de variacoes acontece', async () => {
+    f.claimed = claimed({ nome_pai: 'Shampoo Rosa Mosqueta 300ml' });
+    f.variacoes = [variacao({ nome: 'Shampoo Rosa Mosqueta 300ml' })];
+    f.slots = slots({ produto: 'Shampoo', medida: '300ml' });
+    const r = await post();
+    expect(r.status).toBe(200);
+    expect(familiaFinal()).toMatchObject({ titulo_ml: 'Shampoo Rosa Mosqueta 300ml' });
+    expect(diagnosticarTitulo).not.toHaveBeenCalled();
+    expect(updatesCor()).toHaveLength(1);
+    expect(updatesCor()[0].valor).toEqual({ cor: null, cor_origem: null });
+  });
 });

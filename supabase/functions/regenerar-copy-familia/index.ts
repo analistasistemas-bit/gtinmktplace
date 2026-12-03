@@ -79,16 +79,17 @@ Deno.serve(async (req) => {
     const coresUnicas = [...new Set(variacoes.map((v) => v.cor).filter((c): c is string => !!c && !ehCorIndefinida(c)))];
 
     // Emenda ADR-0044 (2026-12-02): Beleza sem atributo de cor → a cor não é cravada no título.
-    // Kit e família sem cor candidata não consultam conexão. Toda a leitura cabe em 4 s; falha ou
-    // atraso → sem veto (título de hoje). A regeneração nunca escreve em `variacoes`.
+    // Schema+raiz são lidos sempre que há categoria válida e conexão, exceto em kit (também alimenta
+    // o título de cosmético, ADR-0213). Tudo cabe em 4 s; falha ou atraso → caminho de hoje, sem veto.
+    // A regeneração nunca escreve em `variacoes`.
     const neutra = { coresVetadas: [] as string[], descartarCampo: false };
     const origens = (familia.variacoes ?? []).map((v: Record<string, unknown>) => ({
       cor: typeof v.cor === 'string' ? v.cor : null,
       cor_origem: typeof v.cor_origem === 'string' ? v.cor_origem : null,
     }));
-    const candidatas = ehFamiliaDeKit(familia) ? [] : coresCandidatas(coresUnicas, variacoes, familia.nome_pai);
-    const categoriaId = familia.categoria_ml_id as string | null;
     const kit = ehFamiliaDeKit(familia);
+    const candidatas = kit ? [] : coresCandidatas(coresUnicas, variacoes, familia.nome_pai);
+    const categoriaId = familia.categoria_ml_id as string | null;
     // Fase 2 (ADR-0213): a mesma leitura serve o título de cosmético, com ou sem cor candidata.
     const semLeitura = { schema: [] as AtributoSchema[], raizId: null as string | null };
     const { schema: schemaCor, raizId } = kit || !ehCategoriaMlValida(categoriaId) ? semLeitura : await comPrazo((async () => {
