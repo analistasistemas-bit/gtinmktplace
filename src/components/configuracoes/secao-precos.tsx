@@ -1,13 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Input } from '@/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import {
   useDescontoConcorrenciaPct, useSalvarDescontoConcorrenciaPct,
-  useReancoraLiderAtiva, useSalvarReancoraLiderAtiva, usePisoPlanilha, useSalvarPisoPlanilha,
+  useReancoraLiderAtiva, useSalvarReancoraLiderAtiva,
 } from '@/hooks/useConfiguracoes';
-import { useProfile } from '@/hooks/useProfile';
-import type { PisoPlanilha } from '@/lib/semaforo';
 import { usePermissoesConfig } from './permissoes';
 import { AvisoLeitura, EstadoSalvo, SettingsGroup, SettingsRow, estadoDeMutation } from './settings-row';
 
@@ -31,11 +28,6 @@ export function SecaoPrecos() {
 
   const { data: reancoraLiderAtiva } = useReancoraLiderAtiva();
   const salvarReancora = useSalvarReancoraLiderAtiva();
-
-  // Régua do preço mínimo: só o admin da plataforma vê e troca (o banco recusa os demais por trigger).
-  const { profile } = useProfile();
-  const { data: pisoPlanilha } = usePisoPlanilha();
-  const salvarPiso = useSalvarPisoPlanilha();
 
   return (
     <SettingsGroup
@@ -79,28 +71,6 @@ export function SecaoPrecos() {
           aria-label="Ancorar preço no piso dos MercadoLíderes quando der prejuízo"
         />
       </SettingsRow>
-
-      {profile?.is_super_admin && (
-        <SettingsRow
-          titulo="Preço mínimo de venda"
-          descricao="Como a coluna PRECO da planilha é lida: líquido mínimo por venda (padrão) ou preço mínimo que o comprador paga no Mercado Livre. Só o admin da plataforma troca."
-          estado={<EstadoSalvo estado={estadoDeMutation(salvarPiso)} />}
-        >
-          <Select
-            value={pisoPlanilha ?? 'liquido'}
-            onValueChange={(v) => salvarPiso.mutate(v as PisoPlanilha)}
-            disabled={!podeEditarConfig}
-          >
-            <SelectTrigger aria-label="Preço mínimo de venda" className="h-8 w-[300px] max-w-full text-sm">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="liquido">Líquido mínimo (padrão)</SelectItem>
-              <SelectItem value="preco_venda">Preço mínimo de venda</SelectItem>
-            </SelectContent>
-          </Select>
-        </SettingsRow>
-      )}
     </SettingsGroup>
   );
 }

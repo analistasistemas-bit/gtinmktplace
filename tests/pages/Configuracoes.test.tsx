@@ -31,7 +31,6 @@ vi.mock('@/hooks/useConfiguracoes', () => ({
   useReancoraLiderAtiva: () => ({ data: true }),
   useSalvarReancoraLiderAtiva: () => ({ mutate: salvarReancoraLiderAtiva, isPending: false, isSuccess: false, isError: false }),
   usePisoPlanilha: () => ({ data: 'liquido' }),
-  useSalvarPisoPlanilha: () => ({ mutate: vi.fn(), isPending: false, isSuccess: false, isError: false }),
   useMostrarLucroDashboard: () => ({ data: false }),
   useSalvarMostrarLucroDashboard: () => ({ mutate: salvarMostrarLucroDashboard, isPending: false, isSuccess: false, isError: false }),
 }));

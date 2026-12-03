@@ -6,6 +6,8 @@ import { pendenciasAtivacaoFiscal } from '../_shared/fiscal/ativacao.ts';
 import { sanearTiposProduto } from './tipos-produto.ts';
 import { executarArquivamento } from './arquivar-org.ts';
 import { executarMarcaOrg } from './marca-org.ts';
+import { executarPisoOrg } from './piso-org.ts';
+import { qstashClient } from '../_shared/queue.ts';
 import { MODULOS_VALIDOS, gravarModulosOrg } from './modulos-org.ts';
 import { registrarWebhookTelegram } from '../_shared/notificacoes/gerencial/registrar-webhook.ts';
 
@@ -33,7 +35,7 @@ Deno.serve(async (req) => {
   const { data: me } = await db.from('profiles')
     .select('is_admin, is_super_admin, is_active, org_id').eq('id', caller.id).single();
   if (!me || !me.is_active) return json({ error: 'forbidden' }, 403);
-  const platformAction = ['list_orgs', 'create_org', 'set_canais_org', 'set_modulos_org', 'set_tipos_produto_org', 'set_tipo_pessoa_org', 'set_marca_org', 'delete_org', 'archive_org', 'unarchive_org'].includes(action);
+  const platformAction = ['list_orgs', 'create_org', 'set_canais_org', 'set_modulos_org', 'set_tipos_produto_org', 'set_tipo_pessoa_org', 'set_marca_org', 'set_piso_planilha_org', 'delete_org', 'archive_org', 'unarchive_org'].includes(action);
   if (!(me.is_super_admin && !me.org_id && platformAction)) {
     if (!me.org_id || !me.is_admin) return json({ error: 'forbidden' }, 403);
   }
@@ -146,10 +148,13 @@ Deno.serve(async (req) => {
     // ---- Ações de super-admin (D-E7.8): gestão de organizações ---------------
     case 'list_orgs': {
       if (!me.is_super_admin) return json({ error: 'forbidden' }, 403);
-      const [{ data: orgs }, { data: profiles }] = await Promise.all([
+      const [{ data: orgs }, { data: profiles }, { data: configs }] = await Promise.all([
         db.from('organizations').select('id, nome, slug, criado_em, canais_habilitados, modulos_habilitados, tipos_produto_habilitados, is_test, tipo_pessoa, arquivada_em, marca_propria, marca_padrao').order('criado_em'),
         db.from('profiles').select('org_id'),
+        db.from('configuracoes').select('org_id, piso_planilha'),
       ]);
+      // Leitura falhou → null (o card bloqueia o salvar); sem linha → 'liquido'. Nunca apresentar o padrão no lugar de um erro.
+      const pisos = configs ? new Map(configs.map((c) => [c.org_id, c.piso_planilha])) : null;
       const counts = new Map<string, number>();
       for (const member of profiles ?? []) counts.set(member.org_id, (counts.get(member.org_id) ?? 0) + 1);
       const result = (orgs ?? []).map((o) => ({
@@ -158,6 +163,7 @@ Deno.serve(async (req) => {
           tipos_produto_habilitados: o.tipos_produto_habilitados ?? [],
           is_test: o.is_test, membros: counts.get(o.id) ?? 0, tipo_pessoa: o.tipo_pessoa, arquivada_em: o.arquivada_em ?? null,
           marca_propria: o.marca_propria === true, marca_padrao: o.marca_padrao ?? null,
+          piso_planilha: pisos ? (pisos.get(o.id) === 'preco_venda' ? 'preco_venda' : 'liquido') : null,
       }));
       return json({ orgs: result });
     }
@@ -339,6 +345,35 @@ Deno.serve(async (req) => {
           return error ? error.message : null;
         },
         auditar: (orgId, result, details) => auditPlatformAction(orgId, action, result, details),
+      });
+      return json(r.body, r.status);
+    }
+    case 'set_piso_planilha_org': {
+      // ADR-0212: régua da coluna PRECO (líquido mínimo × preço mínimo de venda), só na Central.
+      const r = await executarPisoOrg({
+        ehSuperAdmin: me.is_super_admin === true,
+        orgAlvo: String(body.org_id ?? ''),
+        modo: body.piso_planilha,
+        gravar: async (id, modo) => {
+          const { error } = await db.from('configuracoes')
+            .upsert({ org_id: id, piso_planilha: modo, atualizado_em: new Date().toISOString() }, { onConflict: 'org_id' });
+          return error ? error.message : null;
+        },
+        auditar: (orgId, result, details) => auditPlatformAction(orgId, action, result, details),
+        // E5 sem mexer no estado da sync (forçar a trava abre corrida entre a lista antiga e a nova):
+        // a mesma mensagem da fan-out agora (caso comum: nada rodando) e outra depois da trava da lista (5 min)
+        // e do vencimento das reservas (30 min), que regrava tudo no modo novo. Entre as duas, projeção de outro
+        // modo nunca decide no back (semaforoReal → exato; reajuste pede nova prévia).
+        ressincronizar: async (id) => {
+          const url = `${Deno.env.get('SUPABASE_URL')}/functions/v1/sincronizar-promocoes`;
+          const msg = { etapa: 'lista', org_id: id };
+          // Envios independentes: a falha de um não impede o outro; qualquer falha vira aviso no card.
+          const envios = await Promise.allSettled([
+            qstashClient().publishJSON({ url, body: msg, retries: 1 }),
+            qstashClient().publishJSON({ url, body: msg, retries: 1, delay: 35 * 60 }),
+          ]);
+          if (envios.some((e) => e.status === 'rejected')) throw new Error('ressincronização parcialmente enfileirada');
+        },
       });
       return json(r.body, r.status);
     }

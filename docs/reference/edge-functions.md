@@ -2500,6 +2500,11 @@ Lógica em `supabase/functions/_shared/galeria/`. Nenhuma edge desta família es
   `list_orgs` passou a devolver `canais_habilitados` de cada org. Requer o secret `APP_URL`.
   **`set_tipos_produto_org`** (ADR-0166): grava `organizations.tipos_produto_habilitados` da org alvo,
   filtrando contra `TIPOS_PRODUTO_VALIDOS` (`'roupa'`, `'calcado'`) e deduplicando.
+  **`set_piso_planilha_org`** (ADR-0212, super-admin sem org; body `{ action, org_id, piso_planilha }`, helper
+  `usuarios/piso-org.ts`): grava `configuracoes.piso_planilha` (`liquido` | `preco_venda`) da org alvo, audita em
+  `platform_audit_events` e publica a etapa `lista` de `sincronizar-promocoes` da org agora e com atraso de 35 min
+  (`ressincronizacao: false` na resposta se algum envio falhou). `list_orgs` devolve `piso_planilha` (`null` se a
+  leitura de `configuracoes` falhou).
   **`archive_org`** / **`unarchive_org`** (ADR-0175, super-admin sem org; body `{ action, org_id }`,
   helper `usuarios/arquivar-org.ts`): chamam as RPCs `arquivar_organizacao`/`desarquivar_organizacao`.
   400 `org_id` inválido ou a própria org do chamador, 404 org inexistente, 409 org com membros

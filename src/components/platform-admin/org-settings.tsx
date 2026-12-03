@@ -23,6 +23,8 @@ type OrgRow = {
   tipo_pessoa: 'pf' | 'pj' | null;
   marca_propria?: boolean;
   marca_padrao?: string | null;
+  /** null = a leitura falhou na edge: não dá para saber o modo gravado. */
+  piso_planilha?: 'liquido' | 'preco_venda' | null;
 };
 
 async function callUsuarios(body: Record<string, unknown>) {
@@ -54,6 +56,7 @@ export function OrgSettings({ orgId }: { orgId: string }) {
   const [personType, setPersonType] = useState<'pf' | 'pj'>('pf');
   const [marcaPropria, setMarcaPropria] = useState(false);
   const [marcaPadrao, setMarcaPadrao] = useState('');
+  const [pisoPlanilha, setPisoPlanilha] = useState<'liquido' | 'preco_venda'>('liquido');
   const [saving, setSaving] = useState<string | null>(null);
   const [savedKey, setSavedKey] = useState<string | null>(null);
   const [error, setError] = useState<{ key: string; message: string } | null>(null);
@@ -76,6 +79,7 @@ export function OrgSettings({ orgId }: { orgId: string }) {
     setPersonType(org.tipo_pessoa ?? 'pf');
     setMarcaPropria(!!org.marca_propria);
     setMarcaPadrao(org.marca_padrao ?? '');
+    if (org.piso_planilha) setPisoPlanilha(org.piso_planilha);
   }, [org]);
 
   useEffect(() => () => { if (savedTimer.current) clearTimeout(savedTimer.current); }, []);
@@ -281,6 +285,54 @@ export function OrgSettings({ orgId }: { orgId: string }) {
               Salvar tipo de produto
             </Button>
             {cardFooter('productTypes')}
+        </CardFooter>
+      </Card>
+
+      <Card size="sm">
+        <CardHeader><CardTitle>Preço mínimo de venda</CardTitle></CardHeader>
+        <CardContent className="space-y-4">
+          <p className="text-xs text-muted-foreground">
+            Como a coluna PRECO da planilha é lida nas promoções, no reajuste e nos alertas do Telegram (ADR-0212).
+            Revisão e publicação seguem no líquido.
+          </p>
+          <div className="space-y-1 text-sm">
+            <span id="org-piso-planilha-label" className="font-medium">Coluna PRECO</span>
+            <Select value={pisoPlanilha} onValueChange={(value) => setPisoPlanilha(value as 'liquido' | 'preco_venda')}>
+              <SelectTrigger aria-labelledby="org-piso-planilha-label" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="liquido">Líquido mínimo (padrão)</SelectItem>
+                <SelectItem value="preco_venda">Preço mínimo de venda</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          {org.piso_planilha === null && (
+            <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive" role="alert">
+              Não foi possível ler o modo gravado. Recarregue a página antes de salvar.
+            </p>
+          )}
+          {error?.key === 'piso' && (
+            <p className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive" role="alert">{error.message}</p>
+          )}
+        </CardContent>
+        <CardFooter className="gap-3">
+            <Button
+              onClick={() => run(
+                'piso',
+                async () => {
+                  const data = await callUsuarios({ action: 'set_piso_planilha_org', org_id: orgId, piso_planilha: pisoPlanilha });
+                  if (data?.ressincronizacao === false) {
+                    toast.warning('O recálculo das promoções não foi enfileirado. Clique em Salvar preço mínimo de novo.');
+                  }
+                },
+                'Preço mínimo atualizado.',
+              )}
+              disabled={saving === 'piso' || org.piso_planilha === null}
+            >
+              Salvar preço mínimo
+            </Button>
+            {cardFooter('piso')}
         </CardFooter>
       </Card>
 

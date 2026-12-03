@@ -1,5 +1,10 @@
 # PubliAI — Tasks
 
+## Preço mínimo de venda: chave na Central (emenda E9 do ADR-0212) — 2026-12-03
+
+- [x] Card "Preço mínimo de venda" na aba Configurações da Central (super-admin, sem sessão de suporte); ação `usuarios/set_piso_planilha_org` (auditada) grava o modo e ressincroniza as promoções da org agora e com 35 min de atraso. Saiu a linha de Configurações → Preços. Revisão Codex gpt-6.2-sol high (E5 e envios independentes ADDRESSED).
+- [ ] Dívida da sync de promoções (ADR-0170), anterior a esta mudança: duas listas sobrepostas (agendada + "Atualizar" ou a troca de modo) podem se atrapalhar — limpeza de ausentes de uma rodada velha encerra campanha recém-reservada pela nova; leitura dona que falha não é retentada; reserva sem leitura enfileirada prende a promoção por 30 min. Duas tentativas de remendo trocaram um caso raro por outro (revertidas); correção de verdade pede gravação condicional atômica (RPC + migration) com ADR própria.
+
 ## Cor de texto fora do título em Beleza sem atributo de cor (emenda ADR-0044) — 2026-12-02
 
 - [x] Veto da cor única no título (`coresVetadas`), no `process-familia` e no `regenerar-copy-familia`, só na raiz MLB1246 sem COLOR/MAIN_COLOR/HAIR_TONE. Campo descartado só em CREATE, 1 variação, origem `descricao`. Descrição: no CREATE sai só o bloco literal de cores; a regeneração pede a copy sem cor. Cor com código fica.
