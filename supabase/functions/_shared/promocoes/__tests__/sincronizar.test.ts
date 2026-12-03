@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  comConviteRelampago, comOfertaRelampago, conferirAteDaLinha, descobrirPromocoes, MSG_ALIQUOTA, umaOfertaPorAnuncio, mesmaRodada, projetarItem, sincronizarLista, sincronizarPromocao,
+  ateDaLinha, comConviteRelampago, comOfertaRelampago, descobrirPromocoes, MSG_ALIQUOTA, umaOfertaPorAnuncio, mesmaRodada, projetarItem, sincronizarLista, sincronizarPromocao,
   type DepsDescoberta, type DepsLeitura, type DepsLista, type MsgDescoberta, type MsgLeitura,
 } from '../sincronizar.ts';
 import { montarCadastro, type LinhaVariacao } from '../cadastro.ts';
@@ -176,16 +176,60 @@ describe('projetarItem', () => {
           expect(liq(c.ate_quanto!, t.frete)).toBeGreaterThanOrEqual(custo);
         }
       });
-      it('sem convergir em 3 voltas → linha sem "até quanto"; cor sem saída → "nenhum"', async () => {
-        const cor = (ate: number | null, motivo: 'qualquer' | null = null) => ({ ate_quanto: ate, ate_quanto_motivo: motivo, motivo: null }) as never;
-        // cada cor nunca cobre o preço da outra: sobe 1 real a cada conferência
+      // Rodada 2 (R1): a decisão é da linha, com conferidores falsos (cobre = confere o preço; desde = busca a partir dele).
+      describe('ateDaLinha', () => {
+        const faixa = { status: 'candidate', preco_min: 20, preco_max: 30 };
+        const ok = { cobre: async () => true, desde: async () => ({ valor: null, motivo: 'qualquer' as const }) };
         const sobe = { cobre: async () => false, desde: async (min: number) => ({ valor: min + 1, motivo: null }) };
-        const p1 = [cor(20), cor(21)];
-        await conferirAteDaLinha(p1, [sobe, sobe]);
-        expect(p1.map((c: { ate_quanto: number | null }) => c.ate_quanto)).toEqual([null, null]);
-        const p2 = [cor(20), cor(null, 'qualquer')];
-        await conferirAteDaLinha(p2, [{ cobre: async () => true, desde: sobe.desde }, { cobre: async () => false, desde: async () => ({ valor: null, motivo: 'nenhum' as const }) }]);
-        expect(p2.map((c: { ate_quanto_motivo: string | null }) => c.ate_quanto_motivo)).toEqual([null, 'nenhum']);
+        it('sem convergir → sem "até quanto"; cor sem saída → "nenhum"', async () => {
+          expect(await ateDaLinha(faixa, [sobe, sobe])).toEqual({ valor: null, motivo: null });
+          const semSaida = { cobre: async () => false, desde: async () => ({ valor: null, motivo: 'nenhum' as const }) };
+          expect(await ateDaLinha(faixa, [ok, semSaida])).toEqual({ valor: null, motivo: 'nenhum' });
+        });
+        it('cor sem conferidor (falta custo, tarifa ou PRECO) → sem "até quanto", sem consultar as outras', async () => {
+          const cobre = vi.fn(async () => true);
+          expect(await ateDaLinha(faixa, [{ ...ok, cobre }, null])).toEqual({ valor: null, motivo: null });
+          expect(cobre).not.toHaveBeenCalled();
+        });
+        it('"qualquer" só com o mínimo e o máximo da faixa servindo a todas; senão o valor conferido', async () => {
+          expect(await ateDaLinha(faixa, [ok, ok])).toEqual({ valor: null, motivo: 'qualquer' });
+          const topoNao = { ...ok, cobre: async (p: number) => p < 30 };
+          expect(await ateDaLinha(faixa, [ok, topoNao])).toEqual({ valor: 20, motivo: null });
+        });
+        it('a busca diz que serve, a conferência diz que não → sem "até quanto"', async () => {
+          expect(await ateDaLinha(faixa, [{ cobre: async () => false, desde: ok.desde }])).toEqual({ valor: null, motivo: null });
+        });
+        it('trava de R$ 19: faixa de 13 a 30 que serve a todas em 19 → 19 (nunca "qualquer"); teto < 19 segue a faixa', async () => {
+          expect(await ateDaLinha({ ...faixa, preco_min: 13 }, [ok, ok])).toEqual({ valor: 19, motivo: null });
+          expect(await ateDaLinha({ ...faixa, preco_min: 13, preco_max: 18 }, [ok])).toEqual({ valor: null, motivo: 'qualquer' });
+        });
+        it('participando sem convite, ou sem faixa → sem "até quanto"', async () => {
+          expect(await ateDaLinha({ ...faixa, status: 'started' }, [ok])).toEqual({ valor: null, motivo: null });
+          expect(await ateDaLinha({ ...faixa, preco_max: null }, [ok])).toEqual({ valor: null, motivo: null });
+        });
+      });
+
+      // Rodada 2 (R1), reprodução do revisor: Azul com PRECO 20; Rosa sem PRECO e custo 25. Em R$ 20 a Rosa recebe
+      // 16,40 (< 25): a linha não pode sugerir R$ 20 só porque a Rosa ficou fora da conferência.
+      describe('cor sem dado: a linha fica sem "até quanto" em todas as cores', () => {
+        const linha = (rosa: Partial<LinhaVariacao>, sugerido: number) => projetarItem(
+          item({ preco_min: 10, preco_max: 40, preco_sugerido: sugerido }), ml,
+          montarCadastro([linhaVar({ id: 'a', ml_variation_id: '1', custo: 5, preco: 20 }), linhaVar({ id: 'b', ml_variation_id: '2', custo: 25, ...rosa })], [], 'preco_venda'),
+          aliq, async () => tarifa10);
+        const ates = (l: Awaited<ReturnType<typeof linha>>) => l.projecao.map((c) => [c.ate_quanto, c.ate_quanto_motivo]);
+        it('cor sem PRECO no prejuízo (🔴): sem "até quanto"', async () => {
+          const l = await linha({ preco: null }, 28); // Rosa em 28: 22,96 < 25
+          expect(l.projecao[1].semaforo).toBe('vermelho');
+          expect(ates(l)).toEqual([[null, null], [null, null]]);
+        });
+        it('cor sem PRECO fora do prejuízo (⚪): linha ⚪, sem "até quanto"', async () => {
+          const l = await linha({ preco: null }, 35); // Rosa em 35: 28,70 ≥ 25
+          expect(ates(l)).toEqual([[null, null], [null, null]]);
+          expect(l.pior_semaforo).toBe('indisponivel');
+        });
+        it('cor sem custo → sem "até quanto" também na cor que tem tudo', async () => {
+          expect(ates(await linha({ custo: null }, 28))).toEqual([[null, null], [null, null]]);
+        });
       });
       it('tarifa que falha na conferência → linha sem "até quanto"', async () => {
         let n = 0;
