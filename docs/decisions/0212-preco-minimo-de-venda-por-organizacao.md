@@ -1,6 +1,6 @@
 # ADR-0212 — Preço mínimo de venda como significado da coluna PRECO, por organização
 
-**Status:** Proposto (2026-12-02). Decisões fechadas com Diego em sessão de grilling; implementado na branch `worktree-hairfly-preco-minimo-venda`; pendente de revisão independente, merge e deploy.
+**Status:** Aceito (2026-12-03). Decisões fechadas com Diego em sessão de grilling (2026-12-02); revisão independente Codex gpt-6.2-sol high aprovada; no ar desde 2026-12-03 (main `9e3ed0de`), ligado em uma organização.
 **Decisores:** Diego
 **Refina:** [ADR-0020](0020-estrategia-de-preco-liquido-minimo.md) (PRECO = líquido mínimo), só para as organizações com o parâmetro ligado.
 **Classificação:** CRÍTICA (migration + caminho de preço em promoção no marketplace). Revisão independente obrigatória antes do merge.

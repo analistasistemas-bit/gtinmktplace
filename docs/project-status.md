@@ -2,7 +2,13 @@
 
 > Documento vivo. Este e o retrato curto do estado atual do projeto. Historico detalhado fica em `project-history.md`.
 
-**Ultima atualizacao:** 2026-11-25
+**Ultima atualizacao:** 2026-12-03
+
+## Preço mínimo de venda por organização (ADR-0212): no ar desde 2026-12-03
+
+Parâmetro `configuracoes.piso_planilha` (só o admin da plataforma altera, em Configurações → Preços). Em `preco_venda`, a
+coluna PRECO é o menor preço que o comprador paga: promoções ("até onde ir", semáforo), reajuste/operações em massa e o
+resumo do Telegram comparam com ela; revisão e publicação seguem no líquido. Ligado em uma organização; as demais em `liquido`.
 
 ## Kit Virtual: título até 120 caracteres (emenda ADR-0154): no ar desde 2026-12-01
 

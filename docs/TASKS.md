@@ -2,9 +2,10 @@
 
 ## Preço mínimo de venda por organização (ADR-0212) — 2026-12-02
 
-- [x] Implementado na branch `worktree-hairfly-preco-minimo-venda` (pendente de revisão independente, merge e deploy; ADR ainda Proposto). `configuracoes.piso_planilha` (`'liquido'` padrão | `'preco_venda'`), escrita só por super-admin (trigger `configuracoes_proteger_piso_planilha`). Com `preco_venda`, `PRECO` é o menor preço que o comprador paga: semáforo compara o preço pago (🔴 líquido < custo primeiro), "até onde ir" das promoções usa `max(PRECO, empate do custo)` com a trava de R$ 19, reajuste e operações em massa seguem a mesma régua, resumo gerencial compara o valor pago por unidade com `PRECO`; rótulos viram "preço mín. venda".
-- [ ] Revisão independente (crítica), merge, `supabase db push` da migration `*_configuracoes_piso_planilha` e redeploy das edges afetadas (`sincronizar-promocoes`, `operacoes-massa`, `resumo-diario`, `agentes`, mais as que importam `_shared/preco`, `_shared/promocoes`, `_shared/operacoes`), conferindo a versão ativa.
-- [ ] Ligar o parâmetro na organização que usa o significado preço mínimo de venda e ressincronizar as promoções dela.
+- [x] Implementado e revisado (Codex gpt-6.2-sol high: APROVAR após 2 rodadas de correção; ADR Aceito). `configuracoes.piso_planilha` (`'liquido'` padrão | `'preco_venda'`), escrita só por super-admin (trigger `configuracoes_proteger_piso_planilha`). Com `preco_venda`, `PRECO` é o menor preço que o comprador paga: semáforo compara o preço pago (🔴 líquido < custo primeiro), "até onde ir" das promoções usa `max(PRECO, empate do custo)` com a trava de R$ 19, reajuste e operações em massa seguem a mesma régua, resumo gerencial compara o valor pago por unidade com `PRECO`; rótulos viram "preço mín. venda".
+- [x] No ar 03/12 13:37 BRT (main `9e3ed0de`): migration `20261202162257_configuracoes_piso_planilha` aplicada (`db:check` alinhado); 47 edges que importam os módulos alterados redeployadas sem falha (`sincronizar-promocoes` v56, `operacoes-massa` v66, `resumo-diario` v29, `agentes` v19).
+- [x] Parâmetro ligado na organização que usa o significado preço mínimo de venda; promoções ressincronizadas (205 itens ativos regravados com `modo_piso = preco_venda`; demais orgs seguem `liquido`).
+- [ ] Conferir na tela de promoções da org um item conhecido ("até onde ir" ≥ PRECO e ≥ R$ 19) e o primeiro alerta do Telegram no modo novo.
 
 ## Aderir com kit: preço de hoje do avulso — 2026-12-01
 
