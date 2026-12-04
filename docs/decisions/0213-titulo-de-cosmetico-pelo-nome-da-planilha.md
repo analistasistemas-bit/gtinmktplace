@@ -1,6 +1,6 @@
 # ADR-0213 — Título de cosmético ancorado no nome da planilha
 
-**Status:** Proposto (2026-12-03). Design aprovado pelo Diego em 03/12; implementação concluída na branch, censo aprovado pelo Diego em 04/12 (organizações de armarinho e roupas: 0 mudanças).
+**Status:** Aceito (2026-12-04). Design aprovado pelo Diego em 03/12; censo aprovado em 04/12 (armarinho e roupas: 0 mudanças); revisão independente Codex gpt-6.2-sol high aprovada após 2 ondas de correção; no ar desde 2026-12-04 09:56 BRT (main `f3afc5e5`; process-familia v244, regenerar-copy-familia v87, gerar-texto-kit v10).
 **Decisores:** Diego
 **Refina:** [ADR-0099](0099-titulo-padrao-mercado-livre.md) (título por slots), só para a categoria de cosmético definida abaixo. Fora dela, o ADR-0099 vale sem mudança.
 **Relacionadas:** [ADR-0044](0044-cor-no-titulo-mono-cor.md) (emenda 2026-12-02, fase 1 deste trabalho), [ADR-0198](0198-identidade-do-produto-no-titulo.md).

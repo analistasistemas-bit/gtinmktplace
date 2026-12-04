@@ -4,7 +4,8 @@
 
 - [x] `tituloBeleza` (`_shared/ai/titulo-beleza.ts`) + roteamento `ehRamoBeleza` em `process-familia` e `regenerar-copy-familia`; descrição 🧵→🧴 no ramo (não em grade); listas de cabeçalho intactas; texto de kit trata 🧴 como introdução só em base sem 🧵 (fora disso, idêntico ao anterior).
 - [x] Censo só leitura aprovado pelo Diego em 04/12 (armarinho e roupas: 0 mudanças); regras pós-censo (conectores, siglas, 1ª palavra do `produto`, medida única) documentadas no ADR.
-- [ ] Status: implementado na branch `worktree-titulo-beleza-nome-planilha`, aguardando revisão independente, merge e deploy (`process-familia`, `regenerar-copy-familia`, `gerar-texto-kit` + demais que importam os `_shared` alterados).
+- [x] No ar 04/12 09:56 BRT (main `f3afc5e5`): process-familia v244, regenerar-copy-familia v87, gerar-texto-kit v10. Não retroativo: publicados mudam só por "Regenerar copy" + "Atualizar".
+- [ ] Smoke pelo Diego: "Regenerar copy" em 2–3 famílias de cosmético (ex.: boxes SOS) e conferir título e 🧴.
 
 ## Preço mínimo de venda: chave na Central (emenda E9 do ADR-0212) — 2026-12-03
 
