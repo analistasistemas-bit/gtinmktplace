@@ -36,8 +36,9 @@ traz o que distingue o produto (linha, variante, volume).
 3. **Saída segura:** quando o nome não serve (vazio, curto demais, não descreve o produto, não cabe em 60), a
    função devolve nulo e o título sai pelo caminho do ADR-0099.
 4. **Mesma regra na geração e na regeneração** de copy.
-5. **Descrição:** em família do recorte, o cabeçalho da introdução 🧵 (linha de costura) vira 🧴; 🧴 entra nas
-   listas de cabeçalho do formatador e do kit.
+5. **Descrição:** em família do recorte, o cabeçalho da introdução 🧵 (linha de costura) vira 🧴 (não em grade), depois da formatação. As listas de cabeçalho
+   do formatador e do kit ficam como estavam (🧴 fora delas, para não mudar descrição de outro ramo); no texto de kit,
+   🧴 só é introdução quando a base não tem nenhuma linha 🧵.
 6. **Não retroativo:** publicados mudam só por "Regenerar copy" + "Atualizar", com revisão humana.
 
 ## Alternativas descartadas

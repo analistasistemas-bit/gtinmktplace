@@ -1518,7 +1518,7 @@ um smoke test contra Postgres real antes do primeiro deploy.
   12/11 do ADR-0200 e do ADR-0151): módulo `kit_variacao` **ou** `estoque` (só leitura, escopo por `org_id`), para o kit
   vinculado mostrar a promoção ativa/futura da base (`promocao-base-kit.tsx`), apenas informativa.
 - **gerar-texto-kit** — prévia de título e descrição (`copywriter-kit-prompt.ts`, modelo de texto da org, hoje `gpt-6-luna`).
-  *(2026-12-04, ADR-0213: o texto do kit mantém o emoji de introdução da base — `partesDaBase`/`montarTextoKit`; 🧴 entra nas listas de cabeçalho do prompt)*
+  *(2026-12-04, ADR-0213: o texto do kit mantém o emoji de introdução da base — `partesDaBase`/`montarTextoKit`; 🧴 só é introdução em base sem nenhuma linha 🧵 — base de armarinho sai idêntica)*
   Parte da `descricao_ml` da base canônica (base sem descrição no padrão: gera antes pelo prompt do anúncio novo). A IA
   reescreve só a abertura "KIT N …" e a frase final; o resto é determinístico (Quantidade: Kit com N unidades; pergunta
   "N unidades (kit)"; guia só com tamanhos com quantidade; CORES DISPONÍVEIS só as do kit). Guardas descartam trecho da IA

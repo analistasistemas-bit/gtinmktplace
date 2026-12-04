@@ -2,7 +2,7 @@
 
 ## Título de cosmético pelo nome da planilha (ADR-0213) — 2026-12-04
 
-- [x] `tituloBeleza` (`_shared/ai/titulo-beleza.ts`) + roteamento `ehRamoBeleza` em `process-familia` e `regenerar-copy-familia`; descrição 🧵→🧴 no ramo; 🧴 nas listas de cabeçalho (`copywriter-prompt.ts`, `src/lib/kit.ts`, `copywriter-kit-prompt.ts`); kit mantém o emoji da base.
+- [x] `tituloBeleza` (`_shared/ai/titulo-beleza.ts`) + roteamento `ehRamoBeleza` em `process-familia` e `regenerar-copy-familia`; descrição 🧵→🧴 no ramo (não em grade); listas de cabeçalho intactas; texto de kit trata 🧴 como introdução só em base sem 🧵 (fora disso, idêntico ao anterior).
 - [x] Censo só leitura aprovado pelo Diego em 04/12 (armarinho e roupas: 0 mudanças); regras pós-censo (conectores, siglas, 1ª palavra do `produto`, medida única) documentadas no ADR.
 - [ ] Status: implementado na branch `worktree-titulo-beleza-nome-planilha`, aguardando revisão independente, merge e deploy (`process-familia`, `regenerar-copy-familia`, `gerar-texto-kit` + demais que importam os `_shared` alterados).
 
