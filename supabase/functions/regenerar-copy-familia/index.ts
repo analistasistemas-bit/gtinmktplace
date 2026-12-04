@@ -121,8 +121,9 @@ Deno.serve(async (req) => {
     // ajuda a explicar um resultado inesperado.
     let tituloDescartes: DescarteTitulo[] = [];
     const grade = tamanhosDaGradeCopy(variacoes) !== null;
-    const ramoBeleza = ehRamoBeleza(schemaCor, raizId);
-    const tituloRamo = ramoBeleza && !grade
+    // Grade fica fora do ramo inteiro (título E emoji 🧴): mesmo recorte nos dois.
+    const ramoBeleza = ehRamoBeleza(schemaCor, raizId) && !grade;
+    const tituloRamo = ramoBeleza
       ? tituloBeleza(familia.nome_pai, { descricaoPai: familia.descricao_pai ?? '', produto: result.titulo_slots.produto, medida: result.titulo_slots.medida })
       : null;
     try {

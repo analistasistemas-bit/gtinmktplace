@@ -645,8 +645,9 @@ Deno.serve(async (req) => {
     const decisao = !candidatas.length ? neutra
       : decidirCorBeleza({ schema: schemaCor, raizId, operacao: claimed.operacao, candidatas, variacoes: resolvidas });
     const grade = tamanhosDaGradeCopy(variacoesFinais) !== null;
-    const ramoBeleza = ehRamoBeleza(schemaCor, raizId);
-    const tituloRamo = ramoBeleza && !grade
+    // Grade fica fora do ramo inteiro (título E emoji 🧴): mesmo recorte nos dois.
+    const ramoBeleza = ehRamoBeleza(schemaCor, raizId) && !grade;
+    const tituloRamo = ramoBeleza
       ? tituloBeleza(claimed.nome_pai, { descricaoPai: claimed.descricao_pai ?? '', produto: slotsTitulo.produto, medida: slotsTitulo.medida })
       : null;
     // TituloInviavelError significa que produto+medida+cor obrigatórios não cabem em 60 chars.

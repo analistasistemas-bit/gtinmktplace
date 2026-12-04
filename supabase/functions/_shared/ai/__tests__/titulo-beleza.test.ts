@@ -59,6 +59,15 @@ const casos: Caso[] = [
   ['Shampoo E Condicionador Natuplant 300ml', s('Shampoo'), 'Shampoo e Condicionador Natuplant 300ml'],
   ['Sérum Vitamina A 30ml', s('Sérum'), 'Sérum Vitamina A 30ml'],
   ['Box SOS Cronograma Capilar Hidratação', s('Box Shampoo e Condicionador'), 'Box SOS Cronograma Capilar Hidratação'],
+  // revisão final (Codex): medida com limite de token e contagem normalizada
+  ['Shampoo Neutro', { descricaoPai: 'Referência X500ML', produto: 'Shampoo', medida: '500ml' }, 'Shampoo Neutro'], // código de SKU não ancora
+  ['Shampoo Neutro', { descricaoPai: 'Frasco 500ml. Refil 500   ml', produto: 'Shampoo', medida: '500ml' }, 'Shampoo Neutro'], // 2x → ambígua
+  ['Shampoo Neutro', { descricaoPai: 'Frasco 500   ml', produto: 'Shampoo', medida: '500ml' }, 'Shampoo Neutro 500ml'],
+  // decisões do Diego na revisão final
+  ['Base Liquida Matte 30ml', s('Base'), 'Base Liquida Matte 30ml'], // "liquida" é termo do produto
+  ['LIQUIDAÇÃO - Shampoo Tanox 500ml', s('Shampoo'), 'Shampoo Tanox 500ml'],
+  ['Sérum Vitamina E 30ml', s('Sérum'), 'Sérum Vitamina E 30ml'],
+  ['Sérum Vit E 30ml', s('Sérum'), 'Sérum Vit E 30ml'],
 ];
 
 const norm = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();

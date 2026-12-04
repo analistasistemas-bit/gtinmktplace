@@ -408,3 +408,53 @@ describe('base de cosmético com intro 🧴 (ADR-0213)', () => {
     expect(d.split('🧴').length - 1).toBe(1);
   });
 });
+
+describe('base 🧵 com linha 🧴 interna: byte a byte igual à main (5922ea17)', () => {
+  const BASE_FIO = `🧵 FIO PARA CROCHÊ
+
+Fio macio para peças delicadas.
+
+🧴 MACIO AO TOQUE
+
+Toque suave em todas as peças.
+
+✅ POR QUE ESCOLHER
+
+✔ Fio resistente
+
+📌 ESPECIFICAÇÕES
+
+• Quantidade: 1 unidade
+
+🧴 CUIDADOS
+
+• Lavar à mão
+
+❓ PERGUNTAS SOBRE ESTE PRODUTO
+
+▪ Qual o material? Algodão
+🧴 DICA
+▪ Pode lavar? Sim
+
+Garanta já o seu fio.`;
+  const d = dados({ descricaoBase: BASE_FIO, tituloBase: 'Fio Para Croche Algodao', nomeBase: 'Fio Croche Algodao',
+    coresBase: ['Azul', 'Rosa'], coresKit: ['Azul', 'Rosa'], tamanhosKit: [] });
+  const IA_FIO = { cabecalho: 'KIT 2 FIOS PARA CROCHÊ', paragrafos: ['Este kit traz 2 fios para crochê.'], fechamento: 'Garanta o kit.' };
+  // Saídas obtidas rodando o código da main (5922ea17) com estas mesmas entradas.
+  const CORPO_MAIN = '\n\n✅ POR QUE ESCOLHER\n\n✔ Fio resistente\n\n📌 ESPECIFICAÇÕES\n\n• Quantidade: Kit com 2 unidades\n\n🧴 CUIDADOS\n\n• Lavar à mão\n\n❓ PERGUNTAS SOBRE ESTE PRODUTO\n\n▪ Qual o material? Algodão\n\n🧴 DICA\n\n▪ Pode lavar? Sim\n\n▪ Quantas unidades acompanham o produto? 2 unidades (kit).\n\n🎨 CORES DISPONÍVEIS\n\n- Azul\n- Rosa\n\nCombinação do kit: Azul e Rosa.\n\nA tonalidade pode variar conforme a tela do dispositivo.\n\n';
+
+  it('partesDaBase: 🧴 interno fica nos parágrafos, como na main', () => {
+    const p = partesDaBase(BASE_FIO);
+    expect(p.cabecalho).toBe('FIO PARA CROCHÊ');
+    expect(p.paragrafos).toEqual(['Fio macio para peças delicadas.', '🧴 MACIO AO TOQUE', 'Toque suave em todas as peças.']);
+    expect(p.fechamento).toBe('Garanta já o seu fio.');
+    expect(p.emoji).toBe('🧵');
+  });
+
+  it('montarTextoKit com IA e sem IA: idêntico à main', () => {
+    expect(montarTextoKit(d, IA_FIO).descricao).toBe(
+      `🧵 KIT 2 FIOS PARA CROCHÊ\n\nEste kit traz 2 fios para crochê.${CORPO_MAIN}Garanta o kit.`);
+    expect(montarTextoKit(d, null).descricao).toBe(
+      `🧵 KIT 2 FIO PARA CROCHÊ\n\nFio macio para peças delicadas.\n\n🧴 MACIO AO TOQUE\n\nToque suave em todas as peças.\n\nEste kit traz 2 peças em cores combinadas: Azul e Rosa.${CORPO_MAIN}Garanta já o seu fio.`);
+  });
+});

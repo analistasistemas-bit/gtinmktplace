@@ -12,19 +12,23 @@ export const DISPENSAVEIS_BELEZA: readonly { palavra: string; depoisDe?: string 
 ];
 
 const CONECTORES = new Set(['de', 'da', 'do', 'dos', 'das', 'e', 'para', 'com', 'em', 'o', 'a', 'os', 'as', 'no', 'na', 'ao']);
-const RE_PROMOCAO = /(?<![\p{L}\d])(?:promo[çc][aã]o|oferta|liquida(?:[çc][aã]o)?)(?![\p{L}\d])\s*[-–:]?\s*/giu;
-const RE_MEDIDA = /(?<![\d.,])\d+(?:[.,]\d+)?\s?(?:ml|l|g|kg|mg)(?![\p{L}\d])/giu;
+// "liquida" solto fica: é termo do produto ("Base Liquida").
+const RE_PROMOCAO = /(?<![\p{L}\d])(?:promo[çc][aã]o|oferta|liquida[çc][aã]o)(?![\p{L}\d])\s*[-–:]?\s*/giu;
+// Limite de token dos dois lados: "X500ML" (código) não é medida.
+const RE_MEDIDA = /(?<![\p{L}\d.,])\d+(?:[.,]\d+)?\s*(?:ml|l|g|kg|mg)(?![\p{L}\d])/giu;
 
 const norm = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const maiuscula1 = (t: string) => t.charAt(0).toUpperCase() + t.slice(1).toLowerCase();
 const medidaChave = (m: string) => norm(m).replace(/\s/g, '').replace(',', '.');
 
-function caixa(tok: string, primeira: boolean): string {
+function caixa(tok: string, ant: string | undefined): string {
   if (/\d/.test(tok)) return tok;
   const baixa = tok.toLowerCase();
   const alta = tok.toUpperCase();
   if (baixa === alta) return tok; // sem letra ("+")
   if (SIGLAS_BELEZA.includes(alta)) return alta;
+  if (tok.length === 1 && ant && /^vit(?:amina)?$/.test(norm(ant))) return tok; // "Vitamina E" / "Vit E"
+  const primeira = ant === undefined;
   if (!primeira && CONECTORES.has(baixa)) return baixa === 'a' || baixa === 'o' ? tok : baixa; // "Vitamina A": a/o mantêm a caixa
   if (tok !== baixa && tok !== alta) return tok; // caixa mista: "desColore", "GreenMax", "Pó"
   return maiuscula1(tok);
@@ -50,8 +54,8 @@ export function tituloBeleza(
   // 4. caixa; 5. repetição em sequência
   const tokens: string[] = [];
   for (const tok of t.split(/\s+/).filter(Boolean)) {
-    const novo = caixa(tok, tokens.length === 0);
     const ant = tokens[tokens.length - 1];
+    const novo = caixa(tok, ant);
     if (ant !== undefined && !/\d/.test(novo) && norm(ant) === norm(novo)) continue;
     tokens.push(novo);
   }

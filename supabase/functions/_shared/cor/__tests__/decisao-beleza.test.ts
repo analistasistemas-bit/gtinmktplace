@@ -177,8 +177,8 @@ describe('trocarEmojiIntroBeleza (ADR-0213)', () => {
     expect(trocarEmojiIntroBeleza('✅ Texto 🧵\n\nOutro')).toBe('✅ Texto 🧵\n\nOutro');
     expect(trocarEmojiIntroBeleza('')).toBe('');
   });
-  it('🧴 é reconhecido como cabeçalho e formatarDescricao separa a seção como a do 🧵', () => {
-    expect(ehCabecalho('🧴 HIDRATAÇÃO PROFUNDA')).toBe(true);
+  it('🧴 na 1ª linha: formatarDescricao separa como a do 🧵 (sem virar cabeçalho global — armarinho igual à main)', () => {
+    expect(ehCabecalho('🧴 HIDRATAÇÃO PROFUNDA')).toBe(false);
     const cru = '🧴 HIDRATAÇÃO\nTexto.\n✅ BENEFÍCIOS\n- A';
     expect(formatarDescricao(cru)).toBe(formatarDescricao(cru.replace('🧴', '🧵')).replace('🧵', '🧴'));
     expect(formatarDescricao(cru).split('\n\n').length).toBeGreaterThan(2);

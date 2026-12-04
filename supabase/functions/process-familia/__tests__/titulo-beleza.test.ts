@@ -216,6 +216,21 @@ describe('process-familia — título de cosmético (ADR-0213)', () => {
     expect(String(familiaFinal()?.descricao_ml).startsWith('🧵 HIDRATAÇÃO')).toBe(true);
   });
 
+  it('grade (P/M) no ramo → título por diagnosticarTitulo E descrição mantém o 🧵', async () => {
+    f.descricao = '🧵 HIDRATAÇÃO\n\nTexto.';
+    ramo('BOX SOS ANTIQUEDA', 'Box');
+    f.variacoes = [
+      variacao({ cor: null, cor_origem: null, nome: 'BOX SOS ANTIQUEDA', tamanho: 'P' }),
+      variacao({ id: 'v-2', codigo: 'C2', cor: null, cor_origem: null, nome: 'BOX SOS ANTIQUEDA', tamanho: 'M' }),
+    ];
+    const r = await post();
+    expect(r.status).toBe(200);
+    expect(diagnosticarTitulo).toHaveBeenCalledTimes(1);
+    const desc = String(familiaFinal()?.descricao_ml);
+    expect(desc.startsWith('🧵 HIDRATAÇÃO')).toBe(true);
+    expect(desc).not.toContain('🧴');
+  });
+
   it('schema com COLOR (franja) → diagnosticarTitulo', async () => {
     ramo('BOX SOS ANTIQUEDA', 'Box');
     f.categoriaFinal = 'MLB9999';

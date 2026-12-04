@@ -70,11 +70,17 @@ describe('precoSugeridoDoKit', () => {
 });
 
 describe('descricaoDoKit', () => {
-  it('reconhece o cabeçalho 🧴 (cosmético): mesmo resultado do 🧵, inclusive encerrando bloco de conteúdo', () => {
-    const base = (e: string) => `${e} HIDRATAÇÃO\n\nTexto.\n\n📦 O QUE VOCÊ RECEBE\n\n• 1 unidade de Shampoo X\n\n${e} FINAL\n\n• 1 unidade de outro.`;
+  it('intro 🧴 (cosmético, só na 1ª linha): mesmo resultado do 🧵', () => {
+    const base = (e: string) => `${e} HIDRATAÇÃO\n\nTexto.\n\n📦 O QUE VOCÊ RECEBE\n\n• 1 unidade de Shampoo X\n\n🎯 INDICAÇÃO\n\n• 1 unidade de outro.`;
     const r = descricaoDoKit(base('🧴'), 2, 'Shampoo X');
-    expect(r).toContain('• 2 unidades de Shampoo X\n\n🧴 FINAL\n\n• 1 unidade de outro.');
-    expect(r.replaceAll('🧴', '🧵')).toBe(descricaoDoKit(base('🧵'), 2, 'Shampoo X'));
+    expect(r).toContain('• 2 unidades de Shampoo X\n\n🎯 INDICAÇÃO\n\n• 1 unidade de outro.');
+    expect(r.split('🧴').join('🧵')).toBe(descricaoDoKit(base('🧵'), 2, 'Shampoo X'));
+  });
+
+  it('base 🧵 com linha 🧴 depois do 📦: igual à main (🧴 não encerra o bloco)', () => {
+    const base = '🧵 FIO PARA CROCHÊ\n\nFio macio.\n\n📦 O QUE VOCÊ RECEBE\n\n• 1 unidade de Fio X\n\n🧴 CUIDADOS\n\n• 1 unidade de brinde';
+    expect(descricaoDoKit(base, 2, 'Fio X')).toBe(
+      `${CHAMADA_KIT}\n\nKit com 2 unidades de Fio X.\n\n🧵 FIO PARA CROCHÊ\n\nFio macio.\n\n📦 O QUE VOCÊ RECEBE\n\n• 2 unidades de Fio X\n\n🧴 CUIDADOS\n\n• 2 unidades de brinde`);
   });
 
   it('toda descrição de kit abre com a chamada fixa, uma vez só', () => {

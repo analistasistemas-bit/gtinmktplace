@@ -133,6 +133,20 @@ describe('regenerar-copy-familia — título de cosmético (ADR-0213)', () => {
     expect(String((f.updates[0].valor as Record<string, unknown>).descricao_ml).startsWith('🧵 HIDRATAÇÃO')).toBe(true);
   });
 
+  it('grade (P/M) no ramo → título por diagnosticarTitulo E descrição mantém o 🧵', async () => {
+    f.descricao = '🧵 HIDRATAÇÃO\n\nTexto.';
+    f.familia = ramo({ variacoes: [
+      { ...variacao(null, null, 'BOX SOS ANTIQUEDA'), codigo: 'C-P', tamanho: 'P' },
+      { ...variacao(null, null, 'BOX SOS ANTIQUEDA'), codigo: 'C-M', tamanho: 'M' },
+    ] });
+    const r = await post();
+    expect(r.status).toBe(200);
+    expect(diagnosticarTitulo).toHaveBeenCalledTimes(1);
+    const desc = String((f.updates[0].valor as Record<string, unknown>).descricao_ml);
+    expect(desc.startsWith('🧵 HIDRATAÇÃO')).toBe(true);
+    expect(desc).not.toContain('🧴');
+  });
+
   it('kit → caminho de hoje', async () => {
     f.familia = ramo({ kit_multiplicador: 3 });
     await post();
