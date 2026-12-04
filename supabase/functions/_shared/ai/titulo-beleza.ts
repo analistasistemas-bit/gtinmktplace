@@ -14,8 +14,9 @@ export const DISPENSAVEIS_BELEZA: readonly { palavra: string; depoisDe?: string 
 const CONECTORES = new Set(['de', 'da', 'do', 'dos', 'das', 'e', 'para', 'com', 'em', 'o', 'a', 'os', 'as', 'no', 'na', 'ao']);
 // "liquida" solto fica: é termo do produto ("Base Liquida").
 const RE_PROMOCAO = /(?<![\p{L}\d])(?:promo[çc][aã]o|oferta|liquida[çc][aã]o)(?![\p{L}\d])\s*[-–:]?\s*/giu;
-// Limite de token dos dois lados: "X500ML" (código) não é medida.
-const RE_MEDIDA = /(?<![\p{L}\d.,])\d+(?:[.,]\d+)?\s*(?:ml|l|g|kg|mg)(?![\p{L}\d])/giu;
+// Limite de token dos dois lados: "X500ML"/"REF_500ML" (código) não é medida; número e unidade só
+// separados por espaço/tab na mesma linha ("Lote 500\n\nML é…" não é medida).
+const RE_MEDIDA = /(?<![\p{L}\p{N}_.,])\d+(?:[.,]\d+)?[ \t]*(?:ml|l|g|kg|mg)(?!\p{L})/giu;
 
 const norm = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 const maiuscula1 = (t: string) => t.charAt(0).toUpperCase() + t.slice(1).toLowerCase();

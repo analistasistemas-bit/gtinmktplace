@@ -229,8 +229,11 @@ export function temTemplate(descricao: string | null | undefined): boolean {
 /** Cabeçalho 🧵 (ou 🧴 em cosmético; `emoji` guarda qual), parágrafos de abertura, corpo (de ✅ até antes da frase final) e frase final. */
 export function partesDaBase(descricao: string): { cabecalho: string; paragrafos: string[]; corpo: string[]; fechamento: string; emoji: string } {
   const linhas = linhasDe(descricao);
-  // 🧴 só é introdução na 1ª linha (cosmético); em qualquer outra posição é linha comum, como na main.
-  const emoji = linhas.find(Boolean)?.startsWith('🧴') ? '🧴' : '🧵';
+  // Cosmético (ADR-0213) = base sem nenhuma linha 🧵: a 1ª linha 🧴 é a introdução e sai do texto.
+  // Com 🧵 na base, tudo como na main (🧴 é linha comum).
+  const iBeleza = linhas.some((l) => l.startsWith('🧵')) ? -1 : linhas.findIndex((l) => l.startsWith('🧴'));
+  const emoji = iBeleza >= 0 ? '🧴' : '🧵';
+  const cabBeleza = iBeleza >= 0 ? linhas.splice(iBeleza, 1)[0] : undefined;
   let ini = linhas.findIndex((l) => ehCabecalho(l) && !l.startsWith('🧵'));
   if (ini === -1) ini = linhas.length;
   const intro = linhas.slice(0, ini).filter(Boolean);
@@ -242,8 +245,8 @@ export function partesDaBase(descricao: string): { cabecalho: string; paragrafos
     && !ultima.startsWith('Tamanhos disponíveis:') && !ultima.startsWith('Confira nas fotos') && !ehCabecalho(anterior);
   return {
     emoji,
-    cabecalho: (intro.find((l) => l.startsWith(emoji)) ?? '').replace(RE_INTRO_PREFIXO, ''),
-    paragrafos: intro.filter((l) => !l.startsWith(emoji)),
+    cabecalho: (cabBeleza ?? intro.find((l) => l.startsWith('🧵')) ?? '').replace(RE_INTRO_PREFIXO, ''),
+    paragrafos: intro.filter((l) => !l.startsWith('🧵')),
     corpo: ehFechamento ? corpo.slice(0, -1) : corpo,
     fechamento: ehFechamento ? ultima : '',
   };

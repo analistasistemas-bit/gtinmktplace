@@ -63,6 +63,10 @@ const casos: Caso[] = [
   ['Shampoo Neutro', { descricaoPai: 'Referência X500ML', produto: 'Shampoo', medida: '500ml' }, 'Shampoo Neutro'], // código de SKU não ancora
   ['Shampoo Neutro', { descricaoPai: 'Frasco 500ml. Refil 500   ml', produto: 'Shampoo', medida: '500ml' }, 'Shampoo Neutro'], // 2x → ambígua
   ['Shampoo Neutro', { descricaoPai: 'Frasco 500   ml', produto: 'Shampoo', medida: '500ml' }, 'Shampoo Neutro 500ml'],
+  // revisão final, onda 2
+  ['Shampoo Neutro', { descricaoPai: 'SKU REF_500ML', produto: 'Shampoo', medida: '500ml' }, 'Shampoo Neutro'],
+  ['Shampoo Neutro', { descricaoPai: 'Lote 500\n\nML é o canal de venda', produto: 'Shampoo', medida: '500ml' }, 'Shampoo Neutro'],
+  ['Shampoo Neutro', { descricaoPai: 'Frasco 500 ml', produto: 'Shampoo', medida: '500ml' }, 'Shampoo Neutro 500ml'],
   // decisões do Diego na revisão final
   ['Base Liquida Matte 30ml', s('Base'), 'Base Liquida Matte 30ml'], // "liquida" é termo do produto
   ['LIQUIDAÇÃO - Shampoo Tanox 500ml', s('Shampoo'), 'Shampoo Tanox 500ml'],

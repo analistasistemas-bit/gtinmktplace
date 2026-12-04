@@ -451,6 +451,26 @@ Garanta já o seu fio.`;
     expect(p.emoji).toBe('🧵');
   });
 
+  it('linha "🧴 CUIDADOS" ANTES do 🧵: idêntico à main (com IA trazendo 🧴 e sem IA)', () => {
+    const base = '🧴 CUIDADOS\n\n🧵 FIO PARA CROCHÊ\n\nFio macio para peças delicadas.\n\n✅ POR QUE ESCOLHER\n\n✔ Fio resistente\n\n📌 ESPECIFICAÇÕES\n\n• Quantidade: 1 unidade\n\nGaranta já o seu fio.';
+    const dd = { ...d, descricaoBase: base };
+    const corpo = '\n\n✅ POR QUE ESCOLHER\n\n✔ Fio resistente\n\n📌 ESPECIFICAÇÕES\n\n• Quantidade: Kit com 2 unidades\n\n❓ PERGUNTAS SOBRE ESTE PRODUTO\n\n▪ Quantas unidades acompanham o produto? 2 unidades (kit).\n\n🎨 CORES DISPONÍVEIS\n\n- Azul\n- Rosa\n\nCombinação do kit: Azul e Rosa.\n\nA tonalidade pode variar conforme a tela do dispositivo.\n\n';
+    expect(montarTextoKit(dd, { ...IA_FIO, cabecalho: '🧴 KIT 2 FIOS PARA CROCHÊ' }).descricao).toBe(
+      `🧵 KIT 2 🧴 KIT 2 FIOS PARA CROCHÊ\n\nEste kit traz 2 fios para crochê.${corpo}Garanta o kit.`);
+    expect(montarTextoKit(dd, null).descricao).toBe(
+      `🧵 KIT 2 FIO PARA CROCHÊ\n\n🧴 CUIDADOS\n\nFio macio para peças delicadas.\n\nEste kit traz 2 peças em cores combinadas: Azul e Rosa.${corpo}Garanta já o seu fio.`);
+  });
+
+  it('cosmético com prosa antes do 🧴 (sem 🧵): kit abre com 🧴 e não sobra 🧴 no corpo', () => {
+    const base = 'Texto de abertura.\n\n🧴 SHAMPOO NEUTRO\n\nPara todos os cabelos.\n\n✅ POR QUE ESCOLHER\n\n✔ Limpeza suave\n\nGaranta já o seu.';
+    for (const ia of [IA_FIO, null]) {
+      const r = montarTextoKit({ ...d, descricaoBase: base }, ia).descricao;
+      expect(r.startsWith('🧴 KIT 2 ')).toBe(true);
+      expect(r.split('🧴').length - 1).toBe(1);
+    }
+    expect(montarTextoKit({ ...d, descricaoBase: base }, null).descricao.startsWith('🧴 KIT 2 SHAMPOO NEUTRO')).toBe(true);
+  });
+
   it('montarTextoKit com IA e sem IA: idêntico à main', () => {
     expect(montarTextoKit(d, IA_FIO).descricao).toBe(
       `🧵 KIT 2 FIOS PARA CROCHÊ\n\nEste kit traz 2 fios para crochê.${CORPO_MAIN}Garanta o kit.`);
