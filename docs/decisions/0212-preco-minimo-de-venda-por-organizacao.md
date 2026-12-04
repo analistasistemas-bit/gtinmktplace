@@ -117,6 +117,15 @@ E14. **Kit no resumo gerencial (substitui E7).** A venda não traz quantas unida
   (`ai_model_galeria`): seção em Configurações que só aparece para super-admin em sessão de suporte, com
   gravação direta em `configuracoes` e o trigger do E1 (`is_super_admin()`) como única porta. A chave fica
   em Configurações → Preços, visível só para o super-admin. Não há edge nova.
+- **E9 (emenda 2026-12-03, substitui o item acima).** A chave mudou para um card "Preço mínimo de venda" na aba
+  Configurações da Central da organização (super-admin, sem sessão de suporte), no padrão dos outros parâmetros
+  por org. A escrita passa pela ação `set_piso_planilha_org` da edge `usuarios` (gate de plataforma, auditoria
+  em `platform_audit_events`); o trigger do E1 segue como trava no banco. Depois de gravar, a ação publica a etapa de
+  lista da org no QStash duas vezes (E5): agora e com atraso de 35 min, depois da trava da lista (5 min) e do
+  vencimento das reservas de leitura (30 min). Uma rodada em curso no modo antigo não é interrompida (forçar a
+  trava abria corrida entre a lista antiga e a nova); a rodada atrasada regrava tudo no modo novo, e até lá a
+  projeção de outro modo nunca decide no back (`semaforoReal` → exato; reajuste exige nova prévia). `list_orgs` devolve o modo de cada org; leitura falha chega como `null` e o card
+  bloqueia o salvar. A linha em Configurações → Preços foi removida.
 - **Ponto único de leitura do modo.** O modo viaja no `Cadastro` das promoções
   (`carregarCadastro(admin, orgId, modo)`) e é carimbado em cada `ProjecaoCor` como `modo_piso`. Ads e
   margens do MCP chamam `carregarCadastro` sem modo, ficam em `liquido` e não mudam.
