@@ -443,7 +443,7 @@ mesmo por engano.
   Org sem o módulo: as 4 colunas são ignoradas — planilhas de hoje continuam válidas.
 
 ### Processamento / publicação
-- **process-familia** *(worker)* — claim atômico `pendente→processando`, resolve cor *(2026-12-02, emenda ADR-0044: em Beleza `MLB1246` sem COLOR/MAIN_COLOR/HAIR_TONE a cor única sai do título — raiz via `_shared/categoria/raiz.ts`, cache `catraiz:<id>` — e, no CREATE de 1 variação com origem `descricao`, o campo é descartado e o bloco literal da seção de cores sai da descrição; 2026-10-17, ADR-0026: o desempate de categoria por IA recebe o caminho completo de cada candidato — `GET /categories/{id}` `path_from_root`, cache Redis `catpath:<id>` 30 dias, orçamento ~3 s — e o gênero cadastrado `familias.genero`; o fallback de categoria do catálogo de concorrentes passa pelo mesmo desempate; 2026-10-18, ADR-0182: família com `grade_tamanho` só aceita candidato cujo domínio a publicação da grade aceita — `DOMINIOS_SUPORTADOS` + `dominioAceitaGrade` — e, sem nenhum, a categoria fica manual)*
+- **process-familia** *(worker)* — claim atômico `pendente→processando`, resolve cor *(2026-12-02, emenda ADR-0044: em Beleza `MLB1246` sem COLOR/MAIN_COLOR/HAIR_TONE a cor única sai do título — raiz via `_shared/categoria/raiz.ts`, cache `catraiz:<id>` — e, no CREATE de 1 variação com origem `descricao`, o campo é descartado e o bloco literal da seção de cores sai da descrição; 2026-10-17, ADR-0026: o desempate de categoria por IA recebe o caminho completo de cada candidato — `GET /categories/{id}` `path_from_root`, cache Redis `catpath:<id>` 30 dias, orçamento ~3 s — e o gênero cadastrado `familias.genero`; o fallback de categoria do catálogo de concorrentes passa pelo mesmo desempate; 2026-10-18, ADR-0182: família com `grade_tamanho` só aceita candidato cujo domínio a publicação da grade aceita — `DOMINIOS_SUPORTADOS` + `dominioAceitaGrade` — e, sem nenhum, a categoria fica manual)* *(2026-12-04, ADR-0213: família não-kit e não-grade em Beleza `MLB1246` sem COLOR/MAIN_COLOR tem o título vindo do nome da planilha — `tituloBeleza` em `_shared/ai/titulo-beleza.ts`, roteado por `ehRamoBeleza` (`_shared/cor/decisao-beleza.ts`); nulo → título por slots (ADR-0099); introdução da descrição 🧵→🧴 via `trocarEmojiIntroBeleza`)*
   (dicionário → Vision → cache Redis), gera copy (OpenRouter), detecta categoria/tipo, monta
   atributos, calcula estratégia de preço (gross-up do PRÓPRIO cobre comissão, **frete**
   grátis do vendedor e **imposto por origem**, ADR-0050/ADR-0055) e análise de mercado;
@@ -841,7 +841,7 @@ mesmo por engano.
   Idempotência: claim já ocupado (publicando/publicado) → devolve 200 sem reprocessar. Fila serial
   por `(canal, org)` garante rate limit por conta de vendedor (D-E6.4). Transitório (5xx/429) →
   mantém `publicando` e retorna 500 para o QStash retentar.
-- **regenerar-copy-familia** — regera título/descrição via IA sem republicar. *(2026-12-02, emenda ADR-0044: em Beleza `MLB1246` sem atributo de cor, veta a cor única no título e pede a copy sem cor, então sem seção de cores; nunca grava `variacoes`)*
+- **regenerar-copy-familia** — regera título/descrição via IA sem republicar. *(2026-12-02, emenda ADR-0044: em Beleza `MLB1246` sem atributo de cor, veta a cor única no título e pede a copy sem cor, então sem seção de cores; nunca grava `variacoes`)* *(2026-12-04, ADR-0213: mesmo roteamento `ehRamoBeleza`/`tituloBeleza` e troca 🧵→🧴 do process-familia)*
 - **definir-categoria-familia** — grava a categoria escolhida pelo operador (busca livre,
   ADR-0057): `{familia_id, categoria_ml_id, categoria_nome}` (substitui o contrato antigo de 4
   tipos fixos, ADR-0009/0022). Categoria conhecida (linha/fita/botao/cola/cursor, ADR-0083) → caminho curado
@@ -1518,6 +1518,7 @@ um smoke test contra Postgres real antes do primeiro deploy.
   12/11 do ADR-0200 e do ADR-0151): módulo `kit_variacao` **ou** `estoque` (só leitura, escopo por `org_id`), para o kit
   vinculado mostrar a promoção ativa/futura da base (`promocao-base-kit.tsx`), apenas informativa.
 - **gerar-texto-kit** — prévia de título e descrição (`copywriter-kit-prompt.ts`, modelo de texto da org, hoje `gpt-6-luna`).
+  *(2026-12-04, ADR-0213: o texto do kit mantém o emoji de introdução da base — `partesDaBase`/`montarTextoKit`; 🧴 entra nas listas de cabeçalho do prompt)*
   Parte da `descricao_ml` da base canônica (base sem descrição no padrão: gera antes pelo prompt do anúncio novo). A IA
   reescreve só a abertura "KIT N …" e a frase final; o resto é determinístico (Quantidade: Kit com N unidades; pergunta
   "N unidades (kit)"; guia só com tamanhos com quantidade; CORES DISPONÍVEIS só as do kit). Guardas descartam trecho da IA

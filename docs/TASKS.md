@@ -1,5 +1,11 @@
 # PubliAI — Tasks
 
+## Título de cosmético pelo nome da planilha (ADR-0213) — 2026-12-04
+
+- [x] `tituloBeleza` (`_shared/ai/titulo-beleza.ts`) + roteamento `ehRamoBeleza` em `process-familia` e `regenerar-copy-familia`; descrição 🧵→🧴 no ramo; 🧴 nas listas de cabeçalho (`copywriter-prompt.ts`, `src/lib/kit.ts`, `copywriter-kit-prompt.ts`); kit mantém o emoji da base.
+- [x] Censo só leitura aprovado pelo Diego em 04/12 (armarinho e roupas: 0 mudanças); regras pós-censo (conectores, siglas, 1ª palavra do `produto`, medida única) documentadas no ADR.
+- [ ] Status: implementado na branch `worktree-titulo-beleza-nome-planilha`, aguardando revisão independente, merge e deploy (`process-familia`, `regenerar-copy-familia`, `gerar-texto-kit` + demais que importam os `_shared` alterados).
+
 ## Cor de texto fora do título em Beleza sem atributo de cor (emenda ADR-0044) — 2026-12-02
 
 - [x] Veto da cor única no título (`coresVetadas`), no `process-familia` e no `regenerar-copy-familia`, só na raiz MLB1246 sem COLOR/MAIN_COLOR/HAIR_TONE. Campo descartado só em CREATE, 1 variação, origem `descricao`. Descrição: no CREATE sai só o bloco literal de cores; a regeneração pede a copy sem cor. Cor com código fica.

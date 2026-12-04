@@ -1,6 +1,6 @@
 # ADR-0213 — Título de cosmético ancorado no nome da planilha
 
-**Status:** Proposto (2026-12-03). Design aprovado pelo Diego em 03/12; implementação pendente.
+**Status:** Proposto (2026-12-03). Design aprovado pelo Diego em 03/12; implementação concluída na branch, censo aprovado pelo Diego em 04/12 (organizações de armarinho e roupas: 0 mudanças).
 **Decisores:** Diego
 **Refina:** [ADR-0099](0099-titulo-padrao-mercado-livre.md) (título por slots), só para a categoria de cosmético definida abaixo. Fora dela, o ADR-0099 vale sem mudança.
 **Relacionadas:** [ADR-0044](0044-cor-no-titulo-mono-cor.md) (emenda 2026-12-02, fase 1 deste trabalho), [ADR-0198](0198-identidade-do-produto-no-titulo.md).
@@ -26,7 +26,13 @@ traz o que distingue o produto (linha, variante, volume).
    acerta caixa (siglas de lista curta e palavras de caixa mista preservadas; tokens com dígito intactos);
    remove palavra repetida em sequência; acrescenta peso/volume só quando ancorado no texto da planilha; acima
    de 60 caracteres tira termos de uma lista curta de dispensáveis. Sem chamada de IA nova e sem inserir marca
-   que o nome não traz.
+   que o nome não traz. Regras finais, acrescentadas após o censo:
+   - conectores ficam sempre em minúsculas, exceto na primeira palavra; os de 1 letra ("a", "o") mantêm a caixa
+     do nome ("Vitamina A"); "e" é sempre minúsculo;
+   - siglas (SOS, BTX, FPS, UV) saem em maiúsculas em qualquer caixa de entrada;
+   - devolve nulo quando a primeira palavra do resultado não é palavra do slot `produto` da IA (nome que começa
+     pela marca segue o caminho atual);
+   - o peso/volume só é acrescentado quando aparece exatamente uma vez em nome + descrição.
 3. **Saída segura:** quando o nome não serve (vazio, curto demais, não descreve o produto, não cabe em 60), a
    função devolve nulo e o título sai pelo caminho do ADR-0099.
 4. **Mesma regra na geração e na regeneração** de copy.
@@ -52,3 +58,7 @@ traz o que distingue o produto (linha, variante, volume).
 - Título de cosmético passa a depender da qualidade do nome cadastrado; nome ruim cai no caminho atual e a
   revisão humana continua sendo a última trava.
 - Antes do merge: tabela do censo (título atual × novo) aprovada pelo Diego.
+- Schema e raiz passam a ser lidos para toda família não-kit com categoria, nos dois handlers (`process-familia` e
+  `regenerar-copy-familia`; até 4 s, falha volta ao caminho atual); latência extra só com cache frio.
+- A marca não é inserida quando ausente do nome (continua no atributo BRAND) — decidido com o censo.
+- O texto de kit (`gerar-texto-kit`) mantém o emoji de introdução da base.
