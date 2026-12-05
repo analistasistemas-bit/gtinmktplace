@@ -204,6 +204,36 @@ export function alternarBusca(valor: string, busca: string, ctx: ContextoModelo)
   return { valor: [...palavras(valor), ...uteis.filter((p) => !atuais.has(norm(p))).map(capitalizar)].join(' ') };
 }
 
+// ── process-familia ─────────────────────────────────────────────────────────────────────────────
+
+/** Marcas que não podem estar no Modelo: as informadas + o BRAND/MANUFACTURER que vai ao ML. */
+export function marcasProibidas(attrs: AtributoML[], extras: ContextoModelo['marcas']): string[] {
+  const doAnuncio = attrs.filter((a) => a.id === 'BRAND' || a.id === 'MANUFACTURER').map((a) => a.value_name);
+  return [...new Set([...extras, ...doAnuncio].filter((m): m is string => !!m?.trim()))];
+}
+
+/** Decide o Modelo no processamento (CREATE). `modeloBusca`: undefined = preservar a coluna
+ *  (schema não lido); null = categoria sem Modelo editável (limpa); objeto = gravar. */
+export async function resolverModeloDaFamilia(
+  a: {
+    schema: AtributoSchema[] | null; atributos: AtributoML[]; titulo: string; nome: string; descricao?: string;
+    marcas: ContextoModelo['marcas'];
+    anterior: { atributos: AtributoML[] | null; modeloBusca: ModeloBusca | null; mesmaCategoria: boolean };
+  },
+  deps: { buscas: () => Promise<string[]>; llm: LlmModelo },
+): Promise<{ atributos: AtributoML[]; modeloBusca: ModeloBusca | null | undefined }> {
+  if (!a.schema) return { atributos: a.atributos, modeloBusca: undefined };
+  const max = limiteModelo(a.schema);
+  if (max == null) return { atributos: a.atributos, modeloBusca: null };
+  const doOperador = a.anterior.modeloBusca?.origem === 'operador' && a.anterior.mesmaCategoria
+    ? a.anterior.atributos?.find((x) => x.id === 'MODEL')?.value_name : undefined;
+  if (doOperador) return { atributos: aplicarModelo(a.atributos, doOperador), modeloBusca: a.anterior.modeloBusca };
+  const ctx = { titulo: a.titulo, marcas: marcasProibidas(a.atributos, a.marcas), max };
+  const buscas = await deps.buscas().catch(() => []);
+  const r = await gerarModeloBusca({ nome: a.nome, descricao: a.descricao, titulo: a.titulo, buscas }, ctx, deps.llm);
+  return { atributos: aplicarModelo(a.atributos, r.valor), modeloBusca: r.modeloBusca };
+}
+
 // ── Publicação ──────────────────────────────────────────────────────────────────────────────────
 
 /** Decisão 10: revalida contra o título de agora (o operador pode ter editado o título depois).

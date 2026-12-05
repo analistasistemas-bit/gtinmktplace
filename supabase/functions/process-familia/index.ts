@@ -33,6 +33,9 @@ import { buscarProdutoCatalogoPorGtin, buscarCategoriaFicha, buscarFichasCatalog
 import { buscarCategoriaPreditor, buscarDominioCategoria, buscarNomeCategoria, type CategoriaCandidata } from '../_shared/ml/domain-discovery.ts';
 import { calcularSugestaoCatalogo, type SugestaoCatalogoPersistir } from './sugestao-catalogo.ts';
 import { lerSchemaAtributos, type AtributoSchema } from '../_shared/categoria/schema.ts';
+import { resolverModeloDaFamilia, type ModeloBusca } from '../_shared/categoria/modelo-busca.ts';
+import { lerBuscasCategoria } from '../_shared/ml/trends.ts';
+import { modeloBuscaLLM } from '../_shared/ai/modelo-busca-llm.ts';
 import { comPrazo, lerRaizCategoria } from '../_shared/categoria/raiz.ts';
 import { coresCandidatas, decidirCorBeleza, ehRamoBeleza, removerBlocoCorExato, trocarEmojiIntroBeleza } from '../_shared/cor/decisao-beleza.ts';
 import { desempatarCategoriaLLM } from '../_shared/ai/categoria-llm.ts';
@@ -74,7 +77,7 @@ Deno.serve(async (req) => {
     .update({ status: 'processando' })
     .eq('id', job.familia_id)
     .eq('status', 'pendente')
-    .select('id, user_id, org_id, nome_pai, descricao_pai, lote_id, operacao, fornecedor, marca, origem, unidade, categoria_ml_id, tipo_aviamento, atributos_ml, atributos_faltantes, atributos_editados_pelo_operador, variacao_principal_codigo, kit_multiplicador, kit_variacao_pedido, titulo_ml, genero, grade_tamanho')
+    .select('id, user_id, org_id, nome_pai, descricao_pai, lote_id, operacao, fornecedor, marca, origem, unidade, categoria_ml_id, tipo_aviamento, atributos_ml, atributos_faltantes, atributos_editados_pelo_operador, modelo_busca, variacao_principal_codigo, kit_multiplicador, kit_variacao_pedido, titulo_ml, genero, grade_tamanho')
     .maybeSingle();
   if (claimErr) {
     return new Response(`Claim: ${claimErr.message}`, { status: 500, headers: corsHeaders });
@@ -708,6 +711,29 @@ Deno.serve(async (req) => {
         corRemovida = alvo.cor;
       } else console.warn('cor_beleza_nao_descartada', { familiaId: job.familia_id, variacaoId: alvo.id });
     }
+    // ADR-0216: Modelo (MODEL) como termos de busca, decidido com o título FINAL (regra "nada do
+    // título"). Um valor por família (decisão 8); edição do operador na mesma categoria é preservada.
+    // Schema não lido aqui (ramo de atributos editados) → lê agora; sem token → não mexe.
+    const schemaModelo = schemaFinal
+      ?? (token && categoriaMlId ? await lerSchemaAtributos(token, categoriaMlId).catch(() => null) : null);
+    const tokenModelo = token;
+    const modelo = await resolverModeloDaFamilia({
+      schema: schemaModelo,
+      atributos: atributosMl,
+      titulo: tituloFinal,
+      nome: claimed.nome_pai,
+      descricao: claimed.descricao_pai ?? undefined,
+      marcas: [claimed.marca as string | null, claimed.fornecedor as string | null, marcaPadrao],
+      anterior: {
+        atributos: (claimed.atributos_ml as AtributoML[] | null) ?? null,
+        modeloBusca: (claimed.modelo_busca as ModeloBusca | null) ?? null,
+        mesmaCategoria: categoriaMlId === claimed.categoria_ml_id,
+      },
+    }, {
+      buscas: () => (tokenModelo && categoriaMlId ? lerBuscasCategoria(tokenModelo, categoriaMlId) : Promise.resolve([])),
+      llm: modeloBuscaLLM(modeloTexto, acumularDesempate),
+    });
+    atributosMl = modelo.atributos;
     const { error: persistErr } = await admin.from('familias').update({
       titulo_ml: tituloFinal,
       titulo_descartes: tituloDescartes,
@@ -735,6 +761,7 @@ Deno.serve(async (req) => {
       atributos_ml: atributosMl,
       atributos_faltantes: faltantes,
       ...(atributosPorFoto !== undefined ? { atributos_por_foto: atributosPorFoto } : {}),
+      ...(modelo.modeloBusca !== undefined ? { modelo_busca: modelo.modeloBusca } : {}),
       analise_mercado: analiseMercado,
       status: 'pronto',
     }).eq('id', job.familia_id);

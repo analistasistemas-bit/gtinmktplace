@@ -876,6 +876,7 @@ export type Database = {
           kit_multiplicador: number | null
           lote_id: string
           marca: string | null
+          modelo_busca: Json | null
           multiplo_compra: number
           ml_item_id: string | null
           ml_permalink: string | null
@@ -968,6 +969,7 @@ export type Database = {
           kit_multiplicador?: number | null
           lote_id: string
           marca?: string | null
+          modelo_busca?: Json | null
           multiplo_compra?: number
           ml_item_id?: string | null
           ml_permalink?: string | null
@@ -1060,6 +1062,7 @@ export type Database = {
           kit_multiplicador?: number | null
           lote_id?: string
           marca?: string | null
+          modelo_busca?: Json | null
           multiplo_compra?: number
           ml_item_id?: string | null
           ml_permalink?: string | null

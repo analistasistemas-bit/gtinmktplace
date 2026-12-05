@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   limiteModelo, errosModelo, limparModelo, tituloSemMarca, gerarModeloBusca, aplicarModelo,
-  alternarBusca, estadoBusca, modeloParaPublicar,
+  alternarBusca, estadoBusca, modeloParaPublicar, resolverModeloDaFamilia,
 } from '../modelo-busca';
 import type { AtributoSchema } from '../schema';
 
@@ -144,5 +144,46 @@ describe('modeloParaPublicar (decisão 10: revalida na publicação)', () => {
   it('origem título passa como está', () => {
     const t = [{ id: 'MODEL', value_name: 'Fita Natalina Aramada' }];
     expect(modeloParaPublicar(t, { origem: 'titulo', buscas: [] }, ctx)).toBe(t);
+  });
+});
+
+describe('resolverModeloDaFamilia (process-familia)', () => {
+  const schema = [A({ id: 'MODEL' }), A({ id: 'BRAND' })];
+  const atributos = [{ id: 'BRAND', value_name: 'Búfalo' }, { id: 'MODEL', value_name: 'ART P/FES FITA ARM' }];
+  const base = { schema, atributos, titulo: ctx.titulo, nome: 'ART P/FES FITA ARM', marcas: ['Avil'], anterior: { atributos: null, modeloBusca: null, mesmaCategoria: true } };
+  const deps = { buscas: async () => ['laco arvore natal'], llm: async () => JSON.stringify({ modelo: 'Laço Árvore Guirlanda', buscas_relevantes: ['laco arvore natal'] }) };
+
+  it('sem schema lido → não mexe e preserva a coluna (undefined)', async () => {
+    expect(await resolverModeloDaFamilia({ ...base, schema: null }, deps)).toEqual({ atributos, modeloBusca: undefined });
+  });
+  it('categoria sem Modelo editável → limpa a coluna (null), atributos intactos', async () => {
+    expect(await resolverModeloDaFamilia({ ...base, schema: [A({ id: 'MODEL', tags: ['hidden'] })] }, deps)).toEqual({ atributos, modeloBusca: null });
+  });
+  it('gera e usa a marca do BRAND como proibida', async () => {
+    const r = await resolverModeloDaFamilia(base, { ...deps, llm: async () => JSON.stringify({ modelo: 'Búfalo Laço Árvore Guirlanda' }) });
+    expect(r.atributos).toEqual([{ id: 'BRAND', value_name: 'Búfalo' }, { id: 'MODEL', value_name: 'Laço Árvore Guirlanda' }]);
+  });
+  it('categoria sem MODEL nos atributos (ex.: fita curada) ganha o MODEL', async () => {
+    const r = await resolverModeloDaFamilia({ ...base, atributos: [{ id: 'BRAND', value_name: 'Búfalo' }] }, deps);
+    expect(r).toEqual({
+      atributos: [{ id: 'BRAND', value_name: 'Búfalo' }, { id: 'MODEL', value_name: 'Laço Árvore Guirlanda' }],
+      modeloBusca: { origem: 'buscas_ia', buscas: ['laco arvore natal'] },
+    });
+  });
+  it('edição do operador na mesma categoria é preservada (sem IA)', async () => {
+    let chamou = false;
+    const r = await resolverModeloDaFamilia({
+      ...base,
+      anterior: { atributos: [{ id: 'MODEL', value_name: 'Meu Modelo Escolhido' }], modeloBusca: { origem: 'operador', buscas: ['x'] }, mesmaCategoria: true },
+    }, { buscas: async () => { chamou = true; return []; }, llm: async () => { chamou = true; return null; } });
+    expect(chamou).toBe(false);
+    expect(r).toEqual({ atributos: [atributos[0], { id: 'MODEL', value_name: 'Meu Modelo Escolhido' }], modeloBusca: { origem: 'operador', buscas: ['x'] } });
+  });
+  it('categoria mudou → regera mesmo com edição do operador', async () => {
+    const r = await resolverModeloDaFamilia({
+      ...base,
+      anterior: { atributos: [{ id: 'MODEL', value_name: 'Meu Modelo' }], modeloBusca: { origem: 'operador', buscas: [] }, mesmaCategoria: false },
+    }, deps);
+    expect(r.modeloBusca?.origem).toBe('buscas_ia');
   });
 });
