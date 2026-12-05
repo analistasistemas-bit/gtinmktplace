@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Semaforo } from '../../promocoes/tipos.ts';
 import { conferir, executar, proximoIntervalo, type ItemRow, type OperacaoRow } from '../executar.ts';
-import { RecusaML, SemEscritaPromocoes, type ClienteML } from '../ml.ts';
+import { MSG_ML_INSTAVEL, RecusaML, SemEscritaPromocoes, type ClienteML } from '../ml.ts';
 import type { ItemNaCampanha, OfertaNoItem } from '../tipos.ts';
 
 const RECONECTAR = 'Sem permissão de escrita em promoções — reconecte a conta do Mercado Livre em Canais';
@@ -312,6 +312,59 @@ describe('executar — LIGHTNING', () => {
     expect(ml.post).toHaveBeenCalledWith('MLB1', { promotion_id: 'LGH-1', promotion_type: 'LIGHTNING', deal_price: 24.65, stock: 5 });
     expect(itens[0]).toMatchObject({ status: 'aplicado', offer_id: 'OFFER-X-1', mensagem: 'Agendada: 06/11 00:00–11:59' });
     expect(deps.espelharStatusCentral).toHaveBeenCalledWith('LGH-1', 'LIGHTNING', 'MLB1', 'pending');
+  });
+
+  // 05/12: ML instável no POST → erro em pt-BR que manda conferir (sem retomada automática: risco de POST duplicado).
+  describe('POST instável (429/5xx/rede)', () => {
+    const lgh = () => ({ campanha: () => convite, oferta: () => ofertaConvite });
+
+    it.each([
+      ['503', new RecusaML(503, MSG_ML_INSTAVEL, 'ML 503: unavailable')],
+      ['429', new RecusaML(429, MSG_ML_INSTAVEL, 'ML 429: too many')],
+      ['falha de rede', new TypeError('fetch failed')],
+    ])('%s → erro em pt-BR dizendo que pode ter entrado e para conferir, sem texto cru', async (_n, erro) => {
+      const itens = [item('MLB1', { preco: 24.65 })];
+      const { deps, ml } = montar(itens, lgh());
+      vi.mocked(ml.post).mockRejectedValueOnce(erro);
+      await executar(LGH, deps, OPTS);
+      expect(ml.post).toHaveBeenCalledTimes(1);
+      expect(itens[0].status).toBe('erro');
+      expect(itens[0].mensagem).toMatch(/^O Mercado Livre ficou instável e não confirmou a adesão; ela pode ter entrado/);
+      expect(itens[0].mensagem).not.toMatch(/fetch|unavailable|too many/);
+    });
+
+    it('Tentar novamente com o POST anterior aceito (já participando) → Já estava, sem POST', async () => {
+      const itens = [item('MLB1', { preco: 24.65, offer_id: 'CANDIDATE-MLB1-5' })];
+      const { deps, ml } = montar(itens, { campanha: () => conv({ status: 'pending', offer_id: 'OFFER-X-1' }), oferta: () => ofertaConvite });
+      await executar(LGH, deps, OPTS);
+      expect(ml.post).not.toHaveBeenCalled();
+      expect(itens[0].status).toBe('ja_estava');
+    });
+
+    it('recusa clara 400 → erro na hora (não retoma)', async () => {
+      const itens = [item('MLB1', { preco: 24.65 })];
+      const { deps, ml } = montar(itens, lgh());
+      vi.mocked(ml.post).mockRejectedValueOnce(new RecusaML(400, 'O Mercado Livre recusou a operação neste anúncio.', 'ML 400: x'));
+      await executar(LGH, deps, OPTS);
+      expect(itens[0]).toMatchObject({ status: 'erro', mensagem: 'O Mercado Livre recusou a operação neste anúncio.' });
+    });
+
+    it('503 com o código SIBLING no corpo → adesão incerta, não bloqueado', async () => {
+      const itens = [item('MLB1', { preco: 24.65 })];
+      const { deps, ml } = montar(itens, { campanha: () => participandoComConvite, oferta: () => ofertaConvite });
+      vi.mocked(ml.post).mockRejectedValueOnce(new RecusaML(503, MSG_ML_INSTAVEL, 'ML 503: OFFER_SIBLING_CREATION_IN_PROCESS'));
+      await executar(LGH, deps, OPTS);
+      expect(itens[0].status).toBe('erro');
+      expect(itens[0].mensagem).toMatch(/faça a adesão de novo/);
+    });
+
+    it('SIBLING vindo traduzido (RecusaML com bruto) ainda é detectado', async () => {
+      const itens = [item('MLB1', { preco: 24.65 })];
+      const { deps, ml } = montar(itens, { campanha: () => participandoComConvite, oferta: () => ofertaConvite });
+      vi.mocked(ml.post).mockRejectedValueOnce(new RecusaML(400, 'O Mercado Livre recusou… (código OFFER_SIBLING_CREATION_IN_PROCESS)', SIBLING));
+      await executar(LGH, deps, OPTS);
+      expect(itens[0].status).toBe('bloqueado');
+    });
   });
 
   // Emenda 2026-11-08 (2): um horário participando e outro convidado.
@@ -1029,7 +1082,8 @@ describe('ofertas de preço fixo', () => {
       const { deps, ml } = montar(itens);
       vi.mocked(ml.post).mockRejectedValue(new Error('timeout'));
       expect(await executar(DEAL_ADERIR, deps, OPTS)).toEqual({ processados: 1, continuou: false });
-      expect(itens[0]).toMatchObject({ status: 'erro', mensagem: 'timeout' });
+      expect(itens[0].status).toBe('erro');
+      expect(itens[0].mensagem).toMatch(/^O Mercado Livre ficou instável e não confirmou a adesão/);
       expect(itens[0].etapa).toBeUndefined();
       expect(deps.adesaoRecente).not.toHaveBeenCalled();
       expect(deps.adquirirEscrita).not.toHaveBeenCalled();

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { criarClienteML, RecusaML, SemEscritaPromocoes } from '../ml.ts';
+import { criarClienteML, MSG_ML_INSTAVEL, RecusaML, SemEscritaPromocoes, statusML } from '../ml.ts';
 
 const API = 'https://api.mercadolibre.com';
 const resp = (status: number, corpo?: unknown) =>
@@ -92,15 +92,19 @@ describe('lerNaCampanha', () => {
     const f = vi.fn().mockResolvedValue(resp(500));
     const ml = criarClienteML('segredo', f, semEspera());
     const e = await ml.lerNaCampanha('P', 'DEAL', 'MLB1').catch((x) => x);
-    expect(e).toBeInstanceOf(Error);
-    expect(e.message).toBe('ML 500 em /seller-promotions/promotions');
+    expect(e).toBeInstanceOf(RecusaML);
+    expect(e.message).toBe(MSG_ML_INSTAVEL);
+    expect(statusML(e)).toBe(500);
+    expect(e.bruto).toBe('ML 500 em /seller-promotions/promotions');
     expect(f).toHaveBeenCalledTimes(3);
   });
 
   it('502 × 3 → lança com o status real', async () => {
     const f = vi.fn().mockResolvedValue(resp(502));
     const ml = criarClienteML('tok', f, semEspera());
-    await expect(ml.lerNaCampanha('P', 'DEAL', 'MLB1')).rejects.toThrow('ML 502 em /seller-promotions/promotions');
+    const e = await ml.lerNaCampanha('P', 'DEAL', 'MLB1').catch((x) => x);
+    expect(statusML(e)).toBe(502);
+    expect(e.message).toBe(MSG_ML_INSTAVEL);
     expect(f).toHaveBeenCalledTimes(3);
   });
 
@@ -212,10 +216,10 @@ describe('lerOfertaNoItem', () => {
     expect(await criarClienteML('tok', f, esperar).lerOfertaNoItem('LGH-1', 'MLB1')).not.toBeNull();
     expect(esperar.mock.calls).toEqual([[1000], [1000]]);
     const g = vi.fn().mockResolvedValue(resp(500));
-    await expect(criarClienteML('tok', g, semEspera()).lerOfertaNoItem('LGH-1', 'MLB1')).rejects.toThrow('ML 500 em /seller-promotions/items');
+    await expect(criarClienteML('tok', g, semEspera()).lerOfertaNoItem('LGH-1', 'MLB1')).rejects.toThrow(MSG_ML_INSTAVEL);
     expect(g).toHaveBeenCalledTimes(3);
     const h = vi.fn().mockResolvedValue(resp(404, { message: 'not found' }));
-    await expect(criarClienteML('tok', h, semEspera()).lerOfertaNoItem('LGH-1', 'MLB1')).rejects.toThrow('ML 404: not found');
+    await expect(criarClienteML('tok', h, semEspera()).lerOfertaNoItem('LGH-1', 'MLB1')).rejects.toThrow('O Mercado Livre recusou a operação neste anúncio');
     expect(h).toHaveBeenCalledTimes(1);
   });
 
@@ -247,15 +251,27 @@ describe('post', () => {
       .toEqual({ offer_id: 'OFFER-X', inicio: '2026-11-04T12:00:00', fim: '2026-11-04T23:59:59' });
   });
 
-  it('403 → SemEscritaPromocoes; 400 → Error com a message do ML cortada em 200', async () => {
+  it('403 → SemEscritaPromocoes; 400 → RecusaML em pt-BR, texto do ML inteiro só em bruto', async () => {
     const f = vi.fn().mockResolvedValueOnce(resp(403, {}))
       .mockResolvedValueOnce(resp(400, { message: 'x'.repeat(300) }));
     const ml = criarClienteML('segredo', f, semEspera());
     await expect(ml.post('MLB1', {})).rejects.toBeInstanceOf(SemEscritaPromocoes);
     const e = await ml.post('MLB1', {}).catch((x) => x);
     expect(e).not.toBeInstanceOf(SemEscritaPromocoes);
-    expect(e.message).toBe(`ML 400: ${'x'.repeat(200)}`);
+    expect(e).toBeInstanceOf(RecusaML);
+    expect(statusML(e)).toBe(400);
+    expect(e.message).toMatch(/^O Mercado Livre recusou a operação neste anúncio/);
+    expect(e.bruto).toBe(`ML 400: ${'x'.repeat(300)}`);
     expect(e.message).not.toContain('segredo');
+  });
+
+  it('400 com código do ML → pt-BR citando o código; bruto guarda o inglês (detecção de SIBLING)', async () => {
+    const raw = 'Errors: OFFER_SIBLING_CREATION_IN_PROCESS - Creation of sibling offer in process';
+    const f = vi.fn().mockResolvedValue(resp(400, { message: raw }));
+    const e = await criarClienteML('tok', f, semEspera()).post('MLB1', {}).catch((x) => x);
+    expect(e.message).toContain('(código OFFER_SIBLING_CREATION_IN_PROCESS)');
+    expect(e.message).not.toMatch(/Creation of sibling/);
+    expect(e.bruto).toBe(`ML 400: ${raw}`);
   });
 
   // Hairfly 05/12 (LGH-MLB1000): preço dentro da faixa, mas acima do histórico → o operador precisa saber o que fazer.
@@ -272,11 +288,16 @@ describe('post', () => {
     expect(original).not.toMatch(/credible/);
   });
 
-  it('503 com código de credibilidade não vira recusa traduzida (segue transitório)', async () => {
-    const f = vi.fn().mockResolvedValue(resp(503, { message: 'ERROR_CREDIBILITY_DISCOUNTED_PRICE' }));
-    const e = await criarClienteML('tok', f, semEspera()).post('MLB1', {}).catch((x) => x);
-    expect(e).not.toBeInstanceOf(RecusaML);
-    expect(e.message).toBe('ML 503: ERROR_CREDIBILITY_DISCOUNTED_PRICE');
+  it('503/429 (mesmo com código de credibilidade) → instabilidade em pt-BR, status preservado', async () => {
+    const f = vi.fn().mockResolvedValueOnce(resp(503, { message: 'ERROR_CREDIBILITY_DISCOUNTED_PRICE' }))
+      .mockResolvedValueOnce(resp(429, { message: 'too many requests' }));
+    const ml = criarClienteML('tok', f, semEspera());
+    const e = await ml.post('MLB1', {}).catch((x) => x);
+    expect(statusML(e)).toBe(503);
+    expect(e.message).toBe(MSG_ML_INSTAVEL);
+    const e2 = await ml.post('MLB1', {}).catch((x) => x);
+    expect(statusML(e2)).toBe(429);
+    expect(e2.message).toBe(MSG_ML_INSTAVEL);
   });
 });
 
@@ -293,7 +314,7 @@ describe('put', () => {
     const f = vi.fn().mockResolvedValueOnce(resp(403, {})).mockResolvedValueOnce(resp(400, { message: 'deal_price inválido' }));
     const ml = criarClienteML('tok', f, semEspera());
     await expect(ml.put('MLB1', {})).rejects.toBeInstanceOf(SemEscritaPromocoes);
-    await expect(ml.put('MLB1', {})).rejects.toThrow('ML 400: deal_price inválido');
+    await expect(ml.put('MLB1', {})).rejects.toThrow('O Mercado Livre recusou a operação neste anúncio');
   });
 });
 
@@ -310,7 +331,7 @@ describe('del', () => {
     const f = vi.fn().mockResolvedValueOnce(resp(401)).mockResolvedValueOnce(resp(404, { message: 'not found' }));
     const ml = criarClienteML('tok', f, semEspera());
     await expect(ml.del('MLB1', 'q')).rejects.toBeInstanceOf(SemEscritaPromocoes);
-    await expect(ml.del('MLB1', 'q')).rejects.toThrow('ML 404: not found');
+    await expect(ml.del('MLB1', 'q')).rejects.toThrow('O Mercado Livre recusou a operação neste anúncio');
   });
 });
 
