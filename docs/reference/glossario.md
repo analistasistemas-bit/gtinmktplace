@@ -193,6 +193,17 @@
 | **Envio punido** | Envio que o **ML** marcou como atrasado: é o que afeta a reputação. Só o sinal do ML conta como punição; o cálculo do PubliAI (fora do horário/dia) apenas explica o tipo de atraso. Um pedido de exclusão aceito pelo ML não é acompanhado nesta versão. |
 | **Situação do despacho** | Classificação de cada envio pelo prazo. Envio cancelado não entra em "vence hoje" nem "atrasado não despachado". Ainda com o vendedor: **no prazo**, **vence hoje**, **atrasado não despachado** (punição certa). Já entregue: **no prazo**, **fora do horário** (mesmo dia do limite, depois da hora), **fora do dia** (dia posterior ao limite). |
 
+## Publicados: filtros e views (ADR-0218)
+
+| Termo | Definição |
+|---|---|
+| **Filtro facetado** | Filtro da tela Publicados que aceita vários valores. Valores do mesmo filtro combinam em OU; filtros diferentes combinam em E. Cada filtro tem operador **é** ou **não é** ("Fornecedor não é Zaven"). |
+| **Atalho de filtro** | Botão liga/desliga acima da tabela (Incompletos, Moderados, Sem catálogo, Encalhados). Não é filtro facetado. |
+| **Exibição** | Quais colunas aparecem e em que ordem. Seleção, Título e Ações são fixas. |
+| **View (visualização)** | Combinação salva de filtros, atalhos, exibição, ordenação e itens por página. Pertence a um usuário dentro de uma org. Não guarda o texto da busca nem o período. |
+| **View padrão** | View do sistema, imutável, igual à tela original. Sempre existe; é para onde se volta. |
+| **View favorita** | A view que abre ao entrar na tela. Uma por usuário por org; sem favorita, abre a View padrão. |
+
 ## Estados (enums)
 
 | Enum | Valores | Onde |
