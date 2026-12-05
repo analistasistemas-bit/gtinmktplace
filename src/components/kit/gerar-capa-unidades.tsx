@@ -16,7 +16,8 @@ export type EstadoCapa =
   /** 3 reprovações (ou desfecho definitivo reprovado): só os motivos e "Gerar de novo". `correcaoDe` é a origem
    *  congelada deste pedido: na falha técnica (sem imagem) a repetição reusa o par texto + origem, nunca este id. */
   | { fase: 'reprovada'; motivos: string[]; url: string | null; falhaTecnica?: boolean; requestId: string; correcao: string | null; correcaoDe: string | null }
-  | { fase: 'erro'; motivo?: string; mensagem: string };
+  /** `retomar`: par texto + origem congelado do pedido que falhou (repetição leva o mesmo par). */
+  | { fase: 'erro'; motivo?: string; mensagem: string; retomar?: CorrecaoCapa };
 
 const IDLE: EstadoCapa = { fase: 'idle' };
 /** Falha definitiva: o mesmo pedido falharia de novo (mesmo critério de `foto-combinacao.tsx`). */
@@ -84,7 +85,11 @@ export function useCapasUnidades(familiaBaseId: string, open: boolean) {
       if (!r.ok) {
         // Falha definitiva: a edge repetiria o mesmo desfecho para este request_id; o próximo clique é pedido novo.
         if (r.motivo && DEFINITIVAS.has(r.motivo)) definitivo();
-        set({ fase: 'erro', motivo: r.motivo, mensagem: r.motivo === 'teto_diario' ? MSG_TETO : r.mensagem });
+        // ADR-0215: o par congelado sobrevive ao erro; definitivo abre request_id novo com o mesmo par.
+        set({
+          fase: 'erro', motivo: r.motivo, mensagem: r.motivo === 'teto_diario' ? MSG_TETO : r.mensagem,
+          ...(cf ? { retomar: { texto: cf.correcao, de: cf.correcaoDe } } : {}),
+        });
       } else if (r.aprovado === false) {
         definitivo();
         set({
@@ -153,7 +158,7 @@ export function GerarCapaUnidades({ n, temCapa, estado = IDLE, onGerar, onUsar }
         <>
           <Button
             type="button" size="sm" variant="outline" className="justify-self-start"
-            aria-label={`Gerar capa com ${n} unidades`} disabled={gerando} onClick={() => onGerar()}
+            aria-label={`Gerar capa com ${n} unidades`} disabled={gerando} onClick={() => onGerar(estado.fase === 'erro' ? estado.retomar : undefined)}
           >
             {gerando ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
             {gerando

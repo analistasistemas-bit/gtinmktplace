@@ -70,7 +70,11 @@ export function useCapaKitVirtual(componentes: ComponenteCapaKitVirtual[], open:
       }
       if (!r.ok) {
         if (r.motivo && DEFINITIVAS.has(r.motivo)) definitivo();
-        set({ fase: 'erro', motivo: r.motivo, mensagem: r.motivo === 'teto_diario' ? MSG_TETO : r.mensagem });
+        // ADR-0215: o par congelado sobrevive ao erro; definitivo abre request_id novo com o mesmo par.
+        set({
+          fase: 'erro', motivo: r.motivo, mensagem: r.motivo === 'teto_diario' ? MSG_TETO : r.mensagem,
+          ...(cf ? { retomar: { texto: cf.correcao, de: cf.correcaoDe } } : {}),
+        });
       } else if (r.aprovado === false) {
         definitivo();
         set({
@@ -146,7 +150,7 @@ export function GerarCapaKitVirtual({ estado = IDLE, itens, onGerar, onUsar, onD
         <>
           <Button
             type="button" size="sm" variant="outline" className="justify-self-start"
-            aria-label="Gerar capa do kit" disabled={gerando} onClick={() => onGerar()}
+            aria-label="Gerar capa do kit" disabled={gerando} onClick={() => onGerar(estado.fase === 'erro' ? estado.retomar : undefined)}
           >
             {gerando ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
             {gerando

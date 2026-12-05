@@ -224,5 +224,19 @@ describe('GerarCapaKitVirtual', () => {
       expect(c2.correcao).toBeUndefined();
       expect(c2.correcaoDe).toBeUndefined();
     });
+
+    it('erro definitivo (falha_storage) após "Gerar de novo" corrigido: próximo clique usa request_id novo com o mesmo par', async () => {
+      edge.mockResolvedValueOnce(aprovada).mockResolvedValueOnce({ ok: false, motivo: 'falha_storage', mensagem: 'Gere outra.' })
+        .mockResolvedValueOnce(aprovada);
+      render(<Harness />);
+      await userEvent.click(botao()!);
+      await userEvent.type(await screen.findByLabelText('O que corrigir? (opcional)'), 'texto um');
+      await userEvent.click(gerarDeNovo());
+      await userEvent.click(await screen.findByRole('button', { name: 'Gerar capa do kit' }));
+      await waitFor(() => expect(edge).toHaveBeenCalledTimes(3));
+      const [c0, c1, c2] = edge.mock.calls.map((c) => c[0]);
+      expect(c2.requestId).not.toBe(c1.requestId);
+      expect(c2).toMatchObject({ correcao: 'texto um', correcaoDe: c0.requestId });
+    });
   });
 });
