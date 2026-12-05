@@ -1134,7 +1134,7 @@ type VariacaoPub = Pick<
   VariacaoRow,
   'codigo' | 'gtin' | 'preco_publicacao' | 'excluida_da_publicacao'
   | 'catalog_status' | 'catalog_listing_id' | 'ml_variation_id'
->;
+> & Partial<Pick<VariacaoRow, 'imagem_path' | 'ml_picture_id'>>;
 
 export function publicadoFromRow(
   r: FamiliaRow & { variacoes: VariacaoPub[] },
@@ -1265,10 +1265,40 @@ async function fetchSelosAtacado(): Promise<Map<string, SeloAtacado>> {
   return selosAtacado(lotes, cores.map((c) => c.familias.codigo_pai));
 }
 
+type FamiliaFoto = Pick<FamiliaRow, 'codigo_pai' | 'criado_em' | 'capa_storage_path' | 'capa_ml_picture_id' | 'variacao_principal_codigo'>
+  & { variacoes?: { codigo: string; imagem_path?: string | null; ml_picture_id?: string | null }[] | null };
+type FotoPublicado = { capaPath: string | null; capaMlPictureId: string | null };
+
+/** Foto da família na mesma ordem do Estoque (RPC de saldo, CTE `capa`): capa → variação principal →
+ *  1ª variação com foto (por código); idem para o picture id do ML, usado quando não há foto no storage. */
+function fotoDaFamilia(f: FamiliaFoto): FotoPublicado {
+  const vs = [...(f.variacoes ?? [])].sort((a, b) => (a.codigo < b.codigo ? -1 : a.codigo > b.codigo ? 1 : 0));
+  const principal = vs.find((v) => v.codigo === f.variacao_principal_codigo);
+  const pega = (k: 'imagem_path' | 'ml_picture_id') => principal?.[k] ?? vs.find((v) => v[k])?.[k] ?? null;
+  return { capaPath: f.capa_storage_path ?? pega('imagem_path'), capaMlPictureId: f.capa_ml_picture_id ?? pega('ml_picture_id') };
+}
+
+/**
+ * Miniatura do Publicados: foto da família MAIS RECENTE (criado_em) de cada codigo_pai que tenha foto —
+ * o dedupe guarda a mais antiga, cuja capa fica velha após UPDATE. A comparação de string desempata os
+ * microssegundos que o Date.parse perde ('…00.123+' < '…00.1231', pois '+' < dígito).
+ */
+function fotoMaisRecentePorPai(rows: FamiliaFoto[]): Map<string, FotoPublicado> {
+  const melhor = new Map<string, FotoPublicado & { t: number; s: string }>();
+  for (const r of rows) {
+    const foto = fotoDaFamilia(r);
+    if (!foto.capaPath && !foto.capaMlPictureId) continue;
+    const t = Date.parse(r.criado_em), atual = melhor.get(r.codigo_pai);
+    if (!atual || t > atual.t || (t === atual.t && r.criado_em > atual.s)) melhor.set(r.codigo_pai, { ...foto, t, s: r.criado_em });
+  }
+  return new Map([...melhor].map(([pai, { capaPath, capaMlPictureId }]) => [pai, { capaPath, capaMlPictureId }]));
+}
+const SEM_FOTO: FotoPublicado = { capaPath: null, capaMlPictureId: null };
+
 export async function fetchPublicados(): Promise<PublicadoItem[]> {
   const { data, error } = await supabase
     .from('familias')
-    .select('id, codigo_pai, variacao_principal_codigo, titulo_ml, nome_pai, fornecedor, tipo_aviamento, categoria_nome, descricao_ml, ml_item_id, ml_permalink, publicado_em, can_invoice, can_invoice_causa, kit_base_codigo_pai, kit_multiplicador, variacoes(codigo, gtin, preco_publicacao, excluida_da_publicacao, catalog_status, catalog_listing_id, ml_variation_id, estoque)')
+    .select('id, codigo_pai, variacao_principal_codigo, titulo_ml, nome_pai, fornecedor, tipo_aviamento, categoria_nome, descricao_ml, ml_item_id, ml_permalink, publicado_em, can_invoice, can_invoice_causa, kit_base_codigo_pai, kit_multiplicador, criado_em, capa_storage_path, capa_ml_picture_id, variacoes(codigo, imagem_path, ml_picture_id, gtin, preco_publicacao, excluida_da_publicacao, catalog_status, catalog_listing_id, ml_variation_id, estoque)')
     .not('ml_item_id', 'is', null)
     .order('publicado_em', { ascending: false });
   if (error) throw error;
@@ -1296,6 +1326,8 @@ export async function fetchPublicados(): Promise<PublicadoItem[]> {
     for (const v of r.variacoes ?? []) if (!porSku.has(v.codigo)) porSku.set(v.codigo, v.estoque ?? 0);
     estoqueVigente.set(r.codigo_pai, porSku);
   }
+
+  const fotoPorPai = fotoMaisRecentePorPai(rows);
 
   // 1 linha por anúncio (ml_item_id) — várias famílias compartilham o mesmo após ciclos de UPDATE.
   const principais = dedupePublicados(
@@ -1330,10 +1362,12 @@ export async function fetchPublicados(): Promise<PublicadoItem[]> {
       .filter((a): a is typeof a & { item_externo_id: string } => !!a.item_externo_id)
       .map((a) => [a.item_externo_id, Object.keys((a.variacoes_externas as Record<string, unknown>) ?? {}).length]),
   );
-  const comContagem = principais.map((p) => ({ ...p, qtdVariacoes: qtdPorAnuncio.get(p.mlItemId) ?? 0 }));
+  const comContagem = principais.map((p) => ({
+    ...p, qtdVariacoes: qtdPorAnuncio.get(p.mlItemId) ?? 0, ...(fotoPorPai.get(p.codigoPai) ?? SEM_FOTO),
+  }));
 
   const jaListados = new Set(principais.map((p) => p.mlItemId));
-  const repPorCodigo = new Map(principais.map((p) => [p.codigoPai, p]));
+  const repPorCodigo = new Map(comContagem.map((p) => [p.codigoPai, p]));
   const extras: PublicadoItem[] = [];
   for (const a of anuncios ?? []) {
     if (!a.item_externo_id || jaListados.has(a.item_externo_id)) continue;
@@ -1370,7 +1404,7 @@ export async function fetchPublicados(): Promise<PublicadoItem[]> {
   // A tela reconhece a linha por `ehKitVirtual`, nunca por codigoPai/familiaId.
   const { data: kitsVirtuais } = await supabase
     .from('kits_virtuais')
-    .select('id, titulo, ml_item_id, ml_permalink, publicado_em, kits_virtuais_componentes(codigo_pai, codigo, quantidade, ordem, user_product_id, item_externo_id)')
+    .select('id, titulo, ml_item_id, ml_permalink, publicado_em, foto_storage_path, foto_ml_picture_id, kits_virtuais_componentes(codigo_pai, codigo, quantidade, ordem, user_product_id, item_externo_id)')
     .eq('status', 'publicado')
     .not('ml_item_id', 'is', null);
   // A8: semáforo fiscal do kit = pior caso dos componentes (produtos já deduplicados em repPorCodigo).
@@ -1396,6 +1430,8 @@ export async function fetchPublicados(): Promise<PublicadoItem[]> {
     publicadoEm: k.publicado_em ?? null,
     ehKitVirtual: true,
     kitVirtualId: k.id,
+    capaPath: k.foto_storage_path ?? null,
+    capaMlPictureId: k.foto_ml_picture_id ?? null,
     kitVirtualComponentes: (
       (k as { kits_virtuais_componentes?: Array<{ codigo_pai: string | null }> }).kits_virtuais_componentes ?? []
     ).map((c) => c.codigo_pai).filter((c): c is string => !!c),
@@ -1457,7 +1493,7 @@ async function fetchPublicacoesIncompletas(codigosPublicados: Set<string>): Prom
 
   const { data: familias, error: famErr } = await supabase
     .from('familias')
-    .select('id, codigo_pai, variacao_principal_codigo, titulo_ml, nome_pai, fornecedor, tipo_aviamento, categoria_nome, descricao_ml, ml_item_id, ml_permalink, publicado_em, can_invoice, kit_base_codigo_pai, kit_multiplicador, variacoes(codigo, gtin, preco_publicacao, excluida_da_publicacao, catalog_status, catalog_listing_id, ml_variation_id)')
+    .select('id, codigo_pai, variacao_principal_codigo, titulo_ml, nome_pai, fornecedor, tipo_aviamento, categoria_nome, descricao_ml, ml_item_id, ml_permalink, publicado_em, can_invoice, kit_base_codigo_pai, kit_multiplicador, criado_em, capa_storage_path, capa_ml_picture_id, variacoes(codigo, imagem_path, ml_picture_id, gtin, preco_publicacao, excluida_da_publicacao, catalog_status, catalog_listing_id, ml_variation_id)')
     .in('codigo_pai', [...remotoPorCodigo.keys()])
     .is('ml_item_id', null)
     // Publicação EM VOO não é incidente (achado da revisão do Fable): na saga UP os filhos ganham
@@ -1471,6 +1507,7 @@ async function fetchPublicacoesIncompletas(codigosPublicados: Set<string>): Prom
     if (!porCodigo.has(f.codigo_pai)) porCodigo.set(f.codigo_pai, f);
   }
 
+  const fotoPorPai = fotoMaisRecentePorPai(familias ?? []);
   return [...porCodigo.entries()].map(([codigoPai, familia]) => {
     const remoto = remotoPorCodigo.get(codigoPai)!;
     return {
@@ -1480,6 +1517,7 @@ async function fetchPublicacoesIncompletas(codigosPublicados: Set<string>): Prom
       titulo: familia.titulo_ml ?? familia.nome_pai ?? remoto.titulo ?? codigoPai,
       publicadoEm: remoto.publicadoEm,
       publicacaoIncompleta: true,
+      ...(fotoPorPai.get(codigoPai) ?? SEM_FOTO),
     };
   });
 }

@@ -9,9 +9,10 @@ export interface ItemThumb {
   imagem_path: string | null;
 }
 
-/** Miniatura quadrada da foto do produto (signed URL). Fallback: ícone de pacote. */
-export function ThumbProduto({ path, titulo, size = 36 }: { path: string | null; titulo: string | null; size?: number }) {
-  const { data: url } = useImageUrl(path);
+/** Miniatura quadrada da foto do produto (signed URL; `urlFallback` se não houver). Sem nenhuma: ícone de pacote. */
+export function ThumbProduto({ path, titulo, size = 36, urlFallback }: { path: string | null; titulo: string | null; size?: number; urlFallback?: string | null }) {
+  const { data: urlStorage } = useImageUrl(path);
+  const url = urlStorage ?? urlFallback;
   const nome = formatarNomeProduto(titulo);
   return (
     <div

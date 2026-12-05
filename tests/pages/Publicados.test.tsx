@@ -41,6 +41,7 @@ vi.mock('@/hooks/useOperacoes', async (importOriginal) => {
   return { ...actual, useAcompanharOperacao: () => undefined };
 });
 
+vi.mock('@/hooks/useImageUrl', () => ({ useImageUrl: () => ({ data: null }) }));
 vi.mock('@/hooks/usePublicados', () => ({
   usePublicados: () => usePublicadosMock(),
 }));

@@ -61,6 +61,11 @@ export interface PublicadoItem {
    *  o mesmo sinal que `criar-kit-vinculado` usa pra `base_multivariacao` (D-10). Não confundir
    *  com `qtdVariacoes` (só as publicadas no ML): o gating de "Criar kit" precisa do total. */
   qtdVariacoesFamilia?: number;
+  /** Foto da miniatura (mesma regra do Estoque): storage path da família mais recente do codigo_pai —
+   *  capa, senão foto da variação; no kit virtual, a foto própria. */
+  capaPath?: string | null;
+  /** Picture id do ML (mesma ordem): fallback da miniatura quando não há foto no storage. */
+  capaMlPictureId?: string | null;
   /** Alguma variação/item publicado sem vínculo de catálogo num estado que o botão ↻ reavalia:
    *  `erro`, `nao_elegivel`, `sem_produto` ou `pendente` (ver STATUS_CATALOGO_RETENTAVEL). */
   catalogRetentavel?: boolean;
