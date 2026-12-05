@@ -54,8 +54,9 @@ export interface DepsReajuste extends Omit<DepsLaco, 'reivindicar' | 'gravarItem
   /** Item → `conferindo` (etapa preservada), `conferencias` = n + 1, `proxima_conferencia` = agora + backoff(n)
    *  (5/10/20/40/60 min, teto 60, sem limite de tentativas), mensagem 'Aguardando confirmação do ML'. */
   agendarConferenciaItem(operacaoId: string, mlItemId: string, token: string, conferencias: number): Promise<boolean>;
-  /** Fatal: pendente/enviando SEM etapa → `erro` (mensagem); COM etapa → `conferindo` agendado (reserva mantida). */
-  encerrarSemEtapa(operacaoId: string, mensagem: string): Promise<void>;
+  /** Fatal: pendente/enviando SEM etapa → `erro` (mensagem); COM etapa → `conferindo` agendado (reserva mantida).
+   *  `status` 'mudou': portão do pedido de agente falhou (ADR-0214), nada foi escrito por causa do ML. */
+  encerrarSemEtapa(operacaoId: string, mensagem: string, status?: 'erro' | 'mudou'): Promise<void>;
 }
 
 export const TENTATIVAS_REAJUSTE = 3;

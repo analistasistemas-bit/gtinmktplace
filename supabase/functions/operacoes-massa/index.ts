@@ -4,6 +4,9 @@
 //    { etapa: 'unitario_kit' } (qualquer membro): kit vinculado → avulso da base com o mesmo desconto % (só leitura).
 //  - Usuário, reajuste: { etapa: 'preview' } (qualquer membro) grava o rascunho; { etapa: 'confirmar' } (admin/suporte full) publica;
 //    { etapa: 'retomar' } (admin/suporte full) republica a execução de um reajuste executando parado (dedup novo).
+//  - Usuário, pedido de preço de agente (ADR-0214), só administrador sem sessão de suporte: { etapa: 'listar_pedidos' },
+//    { etapa: 'preview_pedido', pedido_id } (portões + recálculo; grava o rascunho ligado ao pedido),
+//    { etapa: 'aprovar_pedido', pedido_id, operacao_id, confirmacoes } e { etapa: 'recusar_pedido', pedido_id, motivo? }.
 //  - QStash { etapa: 'executar' | 'conferir', operacao_id }: executor com continuação e conferência da saída.
 // Escrita no ML só em /seller-promotions (ml.ts); claim por item garante que reentrega não escreve duas vezes.
 import { corsHeaders, handleOptions } from '../_shared/cors.ts';
@@ -14,6 +17,8 @@ import { qstashClient, verificarAssinatura } from '../_shared/queue.ts';
 import { exigirModulo, moduloHabilitadoStrict } from '../_shared/produto/modulo.ts';
 import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
 import { MLApiError } from '../_shared/ml/erro-ml.ts';
+import { agendarOuConcluir } from '../_shared/operacoes/laco.ts';
+import { depsPortoesPedido, SemConexaoML as SemConexaoPedido } from '../_shared/agentes/pedido-preco-deps.ts';
 import { lerModoPiso } from '../_shared/preco/modo-piso.ts';
 import { conferir, executar, type OperacaoRow } from '../_shared/operacoes/executar.ts';
 import { executarStatus, type OperacaoStatusRow } from '../_shared/operacoes/executar-status.ts';
@@ -34,9 +39,10 @@ import { EMBED_MODULOS, kitLigado } from '../_shared/kit-variacao/politica.ts';
 import { SemAcessoPromocoes } from '../_shared/promocoes/ml.ts';
 import { executarReajuste, type OperacaoReajusteRow } from '../_shared/operacoes/reajuste/executar.ts';
 import { montarPreview } from '../_shared/operacoes/reajuste/preview.ts';
+import { abrirPedido, aprovarPedido, MSG_SO_ADMIN_PEDIDO, portoesDoPedido } from '../_shared/operacoes/reajuste/pedido-agente.ts';
 import { etapaReajuste } from '../_shared/operacoes/reajuste/etapa.ts';
 import {
-  decidirRetomar, idRetomada, lerConfirmar, lerPreview, lerRetomar, linhasDoRascunho, respostaConfirmar,
+  decidirRetomar, ehUuid, idRetomada, lerConfirmar, lerPreview, lerRetomar, linhasDoRascunho, respostaConfirmar,
 } from '../_shared/operacoes/reajuste/pedido.ts';
 import { depsLacoReajuste, depsPreview, depsReajuste, ForaDaOrg } from '../_shared/operacoes/reajuste/deps.ts';
 
@@ -363,6 +369,8 @@ function usuario(admin: Admin, req: Request, body: string): Promise<Response> {
   if (bruto?.etapa === 'preview') return previewReajuste(admin, req, bruto);
   if (bruto?.etapa === 'confirmar') return confirmarReajuste(admin, req, bruto);
   if (bruto?.etapa === 'retomar') return retomarReajuste(admin, req, bruto);
+  if (bruto?.etapa === 'listar_pedidos' || bruto?.etapa === 'preview_pedido' || bruto?.etapa === 'aprovar_pedido' ||
+      bruto?.etapa === 'recusar_pedido') return pedidoDeAgente(admin, req, bruto);
   if (bruto?.etapa === 'simular') return simularPrecos(admin, req, bruto);
   if (bruto?.etapa === 'unitario_kit') return unitarioKit(admin, req, bruto);
   if (bruto?.etapa === 'dispensar_sugestao' || bruto?.etapa === 'reativar_sugestao') return dispensa(admin, req, bruto);
@@ -497,9 +505,18 @@ async function previewReajuste(admin: Admin, req: Request, bruto: unknown): Prom
   if (!r.ok) return json({ erro: r.erro }, 400);
   if (r.executaveis === 0) return json({ operacao_id: null, itens: r.itens });
 
+  const g = await gravarRascunho(admin, orgId, userId, r, { origem_id: pedido.origem_id ?? null, pedido_id: null });
+  return json({ operacao_id: g.operacao_id, itens: r.itens, expira_em: g.expira_em }, 201);
+}
+
+type PreviewOk = Extract<Awaited<ReturnType<typeof montarPreview>>, { ok: true }>;
+/** Rascunho do Reajustar (cabeçalho + itens); item que falha apaga o cabeçalho. Pedido de agente: `pedido_id`. */
+async function gravarRascunho(
+  admin: Admin, orgId: string, userId: string, r: PreviewOk, ligacao: { origem_id: string | null; pedido_id: string | null },
+): Promise<{ operacao_id: string; expira_em: string }> {
   const expira_em = new Date(Date.now() + RASCUNHO_MS).toISOString();
   const { data: op, error: eOp } = await admin.from('operacoes_massa').insert({
-    org_id: orgId, acao: 'reajustar', status: 'rascunho', expira_em, origem_id: pedido.origem_id ?? null, criado_por: userId,
+    org_id: orgId, acao: 'reajustar', status: 'rascunho', expira_em, ...ligacao, criado_por: userId,
     atacado_familias: r.atacado_familias.length ? r.atacado_familias : null,
   }).select('id').single();
   if (eOp || !op) throw new Error(`criar rascunho: ${eOp?.message}`);
@@ -510,7 +527,7 @@ async function previewReajuste(admin: Admin, req: Request, bruto: unknown): Prom
     await admin.from('operacoes_massa').delete().eq('org_id', orgId).eq('id', op.id);
     throw new Error(`itens do rascunho: ${eItens.message}`);
   }
-  return json({ operacao_id: op.id, itens: r.itens, expira_em }, 201);
+  return { operacao_id: op.id as string, expira_em };
 }
 
 /** Confirma o rascunho (RPC transacional) e publica a execução. Repetir é seguro: 'ja_confirmada' republica (dedup). */
@@ -533,21 +550,25 @@ async function confirmarReajuste(admin: Admin, req: Request, bruto: unknown): Pr
   }
   const r = respostaConfirmar(error ? error.message : String(data));
   if (!r.publicar) return json(r.corpo, r.status);
+  return publicarReajuste(admin, ctx, pedido.operacao_id, 'Não foi possível iniciar a execução. Tente confirmar de novo.');
+}
 
-  const alvo = { type: 'operacao_massa', id: pedido.operacao_id } as const;
+/** Publica a 1ª etapa do reajuste confirmado. Dedup estável: confirmar ou aprovar de novo republica igual. */
+async function publicarReajuste(admin: Admin, ctx: Ctx, operacaoId: string, falha: string): Promise<Response> {
+  const alvo = { type: 'operacao_massa', id: operacaoId } as const;
   try {
     await qstashClient().publishJSON({
-      url: urlOperacoes(), body: { etapa: 'executar', operacao_id: pedido.operacao_id }, retries: 3,
-      deduplicationId: dedup(`executar_${pedido.operacao_id}_0`),
+      url: urlOperacoes(), body: { etapa: 'executar', operacao_id: operacaoId }, retries: 3,
+      deduplicationId: dedup(`executar_${operacaoId}_0`),
     });
   } catch (e) {
-    // Sem encerrarComErro: a operação já está `executando`; o retry recebe 'ja_confirmada' e republica.
-    console.error('[operacoes-massa] publicar reajuste', { operacao_id: pedido.operacao_id, erro: e instanceof Error ? e.message : String(e) });
+    // Sem encerrarComErro: a operação já está `executando`; o retry recebe 'ja_confirmada'/'ja_aprovado' e republica.
+    console.error('[operacoes-massa] publicar reajuste', { operacao_id: operacaoId, erro: e instanceof Error ? e.message : String(e) });
     await auditarOperacaoSuporte(admin, ctx, alvo, 'failed');
-    return json({ erro: 'Não foi possível iniciar a execução. Tente confirmar de novo.' }, 500);
+    return json({ erro: falha }, 500);
   }
   await auditarOperacaoSuporte(admin, ctx, alvo, 'succeeded');
-  return json({ operacao_id: pedido.operacao_id });
+  return json({ operacao_id: operacaoId });
 }
 
 /** Retomada manual (C3): a mensagem QStash de conferência esgotou os retries e há item `conferindo` vencido ou
@@ -562,11 +583,23 @@ async function retomarReajuste(admin: Admin, req: Request, bruto: unknown): Prom
   }
   const pedido = lerRetomar(bruto);
   if (!pedido) return json({ erro: 'Pedido inválido.' }, 400);
-  const { data, error } = await admin.from('operacoes_massa').select('acao, status, atacado_familias')
+  const { data, error } = await admin.from('operacoes_massa').select('acao, status, atacado_familias, pedido_id')
     .eq('org_id', orgId).eq('id', pedido.operacao_id).maybeSingle();
   if (error) throw new Error(`operacoes_massa: ${error.message}`);
   const d = decidirRetomar(data);
   if (!d.ok) return json({ erro: d.erro }, d.status);
+  if (data?.pedido_id) {
+    // ADR-0214: pedido de agente só retoma com administrador (sem suporte) e portões ok; senão encerra sem escrita.
+    if (!adminDePedido(ctx)) {
+      await auditarOperacaoSuporte(admin, ctx, { type: 'org', id: orgId }, 'denied');
+      return json({ erro: MSG_SO_ADMIN_PEDIDO }, 403);
+    }
+    const motivo = await portoesOuMotivo(admin, orgId, data.pedido_id as string);
+    if (motivo) {
+      await encerrarPedidoSemEscrita(admin, orgId, pedido.operacao_id, data.pedido_id as string, motivo);
+      return json({ operacao_id: pedido.operacao_id, encerrada: true, motivo });
+    }
+  }
   // Solta a família que já terminou, sem esperar os itens de outro produto que seguem em conferência.
   const atacado = await admin.rpc('reajuste_atacado_concluir', { p_org: orgId, p_operacao: pedido.operacao_id });
   if (atacado.error) throw new Error(`reajuste_atacado_concluir: ${atacado.error.message}`);
@@ -588,6 +621,130 @@ async function retomarReajuste(admin: Admin, req: Request, bruto: unknown): Prom
   }
   await auditarOperacaoSuporte(admin, ctx, alvo, 'succeeded');
   return json({ operacao_id: pedido.operacao_id });
+}
+
+// ── Pedido de preço por agente (ADR-0214 §5) ──
+
+const adminDePedido = (ctx: Ctx) => ctx.isAdmin === true && !ctx.support;
+const PEDIDO_NAO_PENDENTE = 'Este pedido não está mais pendente.';
+const PEDIDO_NAO_ENCONTRADO = 'Pedido não encontrado.';
+
+/** Portões do pedido; conta ML ausente ou sem acesso também fecha (não dá para conferir o vendedor do MLB). */
+async function portoesOuMotivo(admin: Admin, orgId: string, pedidoId: string): Promise<string | null> {
+  try {
+    return await portoesDoPedido(pedidoId, orgId, depsPortoesPedido(admin, orgId));
+  } catch (e) {
+    if (e instanceof SemConexaoPedido) return MSG_SEM_CONEXAO;
+    if (semAcesso(e)) return MSG_RECONECTAR;
+    throw e;
+  }
+}
+
+/** Portão falhou no `retomar`: pedido ainda pendente → cancelado; itens sem etapa → `mudou` (reserva liberada); item com
+ *  escrita pedida segue `conferindo` (só leitura no ML) até o desfecho — o caminho do encerramento por conta sem acesso. */
+async function encerrarPedidoSemEscrita(admin: Admin, orgId: string, operacaoId: string, pedidoId: string, motivo: string) {
+  await depsPortoesPedido(admin, orgId).fechar(orgId, pedidoId, 'cancelado', motivo);
+  const banco = depsLacoReajuste(admin, { id: operacaoId, org_id: orgId }, crypto.randomUUID());
+  await banco.encerrarSemEtapa(operacaoId, motivo, 'mudou');
+  await agendarOuConcluir(banco, await banco.itensAConferir(operacaoId));
+}
+
+/** As quatro etapas do pedido: só administrador ativo da loja, nenhuma sessão de suporte (nem `full`). */
+async function pedidoDeAgente(admin: Admin, req: Request, bruto: Record<string, unknown>): Promise<Response> {
+  const ctx = await autenticar(req);
+  if (ctx instanceof Response) return ctx;
+  const { orgId, userId } = ctx;
+  if (!adminDePedido(ctx)) {
+    await auditarOperacaoSuporte(admin, ctx, { type: 'org', id: orgId }, 'denied');
+    return json({ erro: MSG_SO_ADMIN_PEDIDO }, 403);
+  }
+  if (bruto.etapa === 'listar_pedidos') return listarPedidos(admin, orgId);
+  if (!ehUuid(bruto.pedido_id)) return json({ erro: 'Pedido inválido.' }, 400);
+  const pedidoId = bruto.pedido_id;
+
+  if (bruto.etapa === 'recusar_pedido') {
+    const motivo = bruto.motivo ?? null;
+    if (motivo !== null && (typeof motivo !== 'string' || motivo.length > 500)) return json({ erro: 'Motivo inválido.' }, 400);
+    const { data, error } = await admin.rpc('reajuste_recusar_pedido', { p_org: orgId, p_pedido: pedidoId, p_user: userId, p_motivo: motivo });
+    if (error) throw new Error(`reajuste_recusar_pedido: ${error.message}`);
+    if (data === 'ok' || data === 'ja_recusado') return json({ ok: true });
+    if (data === 'nao_encontrado') return json({ erro: PEDIDO_NAO_ENCONTRADO }, 404);
+    return json({ erro: PEDIDO_NAO_PENDENTE, estado: data }, 409);
+  }
+
+  try {
+    if (bruto.etapa === 'preview_pedido') {
+      const cx = await conexaoDaOrg(admin, orgId);
+      if (!cx) return json({ erro: MSG_SEM_CONEXAO }, 400);
+      const r = await abrirPedido(pedidoId, orgId, {
+        ...depsPortoesPedido(admin, orgId),
+        async montarPreview(mlb, preco) {
+          try {
+            return await montarPreview(
+              { familias: [], ml_item_ids: [mlb], ajuste: { tipo: 'definir', sentido: '+', valor: preco }, origem_id: null },
+              depsPreview(admin, cx, { reverter: false }),
+            );
+          } catch (e) {
+            if (e instanceof ForaDaOrg) return { ok: false, erro: 'Anúncio não encontrado nesta organização' };
+            throw e;
+          }
+        },
+        gravarRascunho: (pv, id) => gravarRascunho(admin, orgId, userId, pv, { origem_id: null, pedido_id: id }),
+      });
+      if (r.tipo === 'nao_encontrado') return json({ erro: PEDIDO_NAO_ENCONTRADO }, 404);
+      if (r.tipo === 'fechado') return json({ erro: r.motivo ?? PEDIDO_NAO_PENDENTE, estado: r.estado }, 409);
+      return json({ operacao_id: r.operacao_id, itens: r.itens, expira_em: r.expira_em, pedido: r.pedido }, 201);
+    }
+
+    // aprovar_pedido
+    const conf = lerConfirmar(bruto);
+    if (!conf) return json({ erro: 'Pedido inválido.' }, 400);
+    const r = await aprovarPedido({ pedidoId, operacaoId: conf.operacao_id, userId, confirmacoes: conf.confirmacoes }, orgId, {
+      ...depsPortoesPedido(admin, orgId),
+      async aprovar(org, pedido, operacao, user, confirmacoes) {
+        const { data, error } = await admin.rpc('reajuste_aprovar_pedido', {
+          p_org: org, p_pedido: pedido, p_operacao: operacao, p_user: user, p_confirmacoes: confirmacoes,
+        });
+        if (error && !(error.code === 'P0001' && /^(ocupado|sem_produto):/.test(error.message))) {
+          throw new Error(`reajuste_aprovar_pedido: ${error.message}`);
+        }
+        return error ? error.message : String(data);
+      },
+    });
+    if (!('publicar' in r)) return json(r.corpo, r.status);
+    return publicarReajuste(admin, ctx, r.publicar, 'Não foi possível iniciar a execução. Tente aprovar de novo.');
+  } catch (e) {
+    if (e instanceof SemConexaoPedido) return json({ erro: MSG_SEM_CONEXAO }, 400);
+    if (semAcesso(e)) return json({ erro: MSG_RECONECTAR }, 403);
+    throw e;
+  }
+}
+
+const SETE_DIAS_MS = 7 * 24 * 60 * 60_000;
+
+/** Pendentes da loja e os decididos dos últimos 7 dias (contexto), com a foto. Pendente vencido vira `expirado` aqui. */
+async function listarPedidos(admin: Admin, orgId: string): Promise<Response> {
+  const agora = new Date();
+  const venc = await admin.from('agente_pedidos_preco').update({ estado: 'expirado', motivo: 'Pedido vencido (24 h)' })
+    .eq('org_id', orgId).eq('estado', 'pendente').lte('expira_em', agora.toISOString());
+  if (venc.error) throw new Error(`pedidos vencidos: ${venc.error.message}`);
+  const desde = new Date(agora.getTime() - SETE_DIAS_MS).toISOString();
+  const { data, error } = await admin.from('agente_pedidos_preco')
+    .select('id, conexao_id, ml_item_id, preco_pedido, foto, estado, motivo, criado_em, expira_em, decidido_em, operacao_id')
+    .eq('org_id', orgId).or(`estado.eq.pendente,criado_em.gte.${desde}`)
+    .order('criado_em', { ascending: false }).limit(100);
+  if (error) throw new Error(`agente_pedidos_preco: ${error.message}`);
+  const linhas = data ?? [];
+  const ids = [...new Set(linhas.map((l) => String(l.conexao_id)))];
+  const nomes = new Map<string, string>();
+  if (ids.length) {
+    const cx = await admin.from('agente_conexoes').select('id, nome').eq('org_id', orgId).in('id', ids);
+    if (cx.error) throw new Error(`agente_conexoes: ${cx.error.message}`);
+    for (const c of cx.data ?? []) nomes.set(String(c.id), String(c.nome));
+  }
+  return json({
+    pedidos: linhas.map((l) => ({ ...l, preco_pedido: Number(l.preco_pedido), conexao_nome: nomes.get(String(l.conexao_id)) ?? null })),
+  });
 }
 
 Deno.serve(async (req) => {

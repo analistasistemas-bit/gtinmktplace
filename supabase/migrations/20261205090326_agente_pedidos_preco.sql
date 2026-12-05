@@ -205,7 +205,7 @@ declare
 begin
   -- Fecha: a edge nunca chama com conexão revogada, vencida ou de outra org.
   if not exists (select 1 from public.agente_conexoes c
-                 where c.id = p_conexao and c.org_id = p_org and c.revogada_em is null and c.expira_em > now()) then
+                 where c.id = p_conexao and c.org_id = p_org and c.revogada_em is null and (c.expira_em is null or c.expira_em > now())) then
     raise exception 'conexao_invalida';
   end if;
 
@@ -262,7 +262,7 @@ begin
   if v_p.estado <> 'pendente' then return v_p.estado; end if;
 
   if not exists (select 1 from public.agente_conexoes c
-                 where c.org_id = p_org and c.id = v_p.conexao_id and c.revogada_em is null and c.expira_em > now()) then
+                 where c.org_id = p_org and c.id = v_p.conexao_id and c.revogada_em is null and (c.expira_em is null or c.expira_em > now())) then
     update public.agente_pedidos_preco p set estado = 'cancelado', motivo = 'Conexão do agente revogada ou vencida',
       decidido_em = now()
     where p.id = p_pedido;

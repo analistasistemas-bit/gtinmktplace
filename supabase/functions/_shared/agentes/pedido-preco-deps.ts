@@ -11,6 +11,7 @@ import { configAtacado, flagsDe, ofertasBanco } from '../operacoes/reajuste/deps
 import { motivoInelegivel } from '../operacoes/reajuste/elegibilidade.ts';
 import { criarClienteReajusteML } from '../operacoes/reajuste/ml.ts';
 import { unirOfertas } from '../operacoes/reajuste/ofertas.ts';
+import type { DepsAbrir, DepsPortoes, PedidoAgente } from '../operacoes/reajuste/pedido-agente.ts';
 import type { VivoItem } from '../operacoes/reajuste/tipos.ts';
 import type { Cadastro } from '../promocoes/cadastro.ts';
 import { carregarCadastro, criarTarifaEm, lerAliquotas } from '../promocoes/deps.ts';
@@ -18,7 +19,7 @@ import { buscarItensML, criarGetJson } from '../promocoes/ml.ts';
 import type { QueryTarifa } from '../promocoes/sincronizar.ts';
 import type { Aliquotas, ItemML, Tarifa } from '../promocoes/tipos.ts';
 import type { LinhaConexao } from './credencial.ts';
-import { mlbsDoCadastro } from './deps-banco.ts';
+import { criadorAdminAtivo, mlbsDoCadastro, orgAtivaComModulo } from './deps-banco.ts';
 import { comDiagnostico } from './diagnostico-tarifa.ts';
 import { aliquotasValidas, tarifaValida } from './margens.ts';
 import type { DepsPedido, FotoPedido } from './pedido-preco.ts';
@@ -190,6 +191,55 @@ export function criarDepsPedido(admin: SupabaseClient, orgId: string, conexao: C
         }],
       };
       return { foto, margem_pct: det.acosPct, roas_minimo: det.acosPct > 0 ? 100 / det.acosPct : null };
+    },
+  };
+}
+
+/** Portões e recálculo do pedido no app (`operacoes-massa`) e no executor (ADR-0214 §5): banco fechado na org, ML da
+ *  conexão do pedido sem cota (§6). Uma instância por requisição: as leituras no ML são memorizadas nela. */
+export function depsPortoesPedido(admin: SupabaseClient, orgId: string): DepsPortoes & Pick<DepsAbrir, 'fechar'> {
+  const conexoes = memo<LinhaConexao | null>();
+  const lerConexao = (org: string, id: string) => conexoes(`${org}:${id}`, async () => {
+    const { data, error } = await admin.from('agente_conexoes').select('id, org_id, expira_em, revogada_em, permissoes, criada_por')
+      .eq('org_id', org).eq('id', id).maybeSingle();
+    if (error) throw new Error('agentes.pedido.conexao');
+    return (data as LinhaConexao | null) ?? null;
+  });
+  const mls = new Map<string, DepsPedidoML>();
+  return {
+    agora: () => new Date(),
+    async lerPedido(org, id) {
+      const { data, error } = await admin.from('agente_pedidos_preco')
+        .select('id, conexao_id, ml_item_id, preco_pedido, foto, estado, motivo, expira_em, operacao_id')
+        .eq('org_id', org).eq('id', id).maybeSingle();
+      if (error) throw new Error('agentes.pedido.ler');
+      return data ? { ...(data as unknown as PedidoAgente), preco_pedido: Number(data.preco_pedido) } : null;
+    },
+    lerConexao,
+    criadorAdminAtivo: (org, criadaPor) => criadorAdminAtivo(admin, org, criadaPor),
+    orgAtivaComModulo: (org) => orgAtivaComModulo(admin, org),
+    ml(conexaoId) {
+      let d = mls.get(conexaoId);
+      if (!d) {
+        const inner = lerConexao(orgId, conexaoId).then((c) => {
+          if (!c) throw new Error('agentes.pedido.conexao_ausente');
+          return criarDepsPedido(admin, orgId, c);
+        });
+        d = {
+          doVendedor: async (mlb) => (await inner).doVendedor(mlb),
+          elegibilidade: async (mlb) => (await inner).elegibilidade(mlb),
+          ofertasAoVivo: async (mlb) => (await inner).ofertasAoVivo(mlb),
+          margemNoPreco: async (mlb, preco, opts) => (await inner).margemNoPreco(mlb, preco, opts),
+        };
+        mls.set(conexaoId, d);
+      }
+      return d;
+    },
+    async fechar(org, id, estado, motivo) {
+      const { error } = await admin.from('agente_pedidos_preco')
+        .update({ estado, motivo, ...(estado === 'expirado' ? {} : { decidido_em: new Date().toISOString() }) })
+        .eq('org_id', org).eq('id', id).eq('estado', 'pendente');
+      if (error) throw new Error('agentes.pedido.fechar');
     },
   };
 }

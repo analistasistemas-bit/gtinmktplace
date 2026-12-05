@@ -106,8 +106,8 @@ export function depsLacoReajuste(admin: SupabaseClient, op: { id: string; org_id
       });
     },
 
-    async encerrarSemEtapa(_operacaoId, mensagem) {
-      const semEtapa = await itens().update({ status: 'erro', mensagem, proxima_conferencia: null, atualizado_em: agoraIso() })
+    async encerrarSemEtapa(_operacaoId, mensagem, status = 'erro') {
+      const semEtapa = await itens().update({ status, mensagem, proxima_conferencia: null, atualizado_em: agoraIso() })
         .eq('org_id', op.org_id).eq('operacao_id', op.id).in('status', ['pendente', 'enviando', 'conferindo']).is('etapa', null);
       falhou('encerrarSemEtapa', semEtapa.error);
       // Com etapa (escrita possível): conferindo com a reserva. Conferindo já vencido também é adiado — senão o

@@ -29,7 +29,10 @@ insert into public.agente_conexoes (id, org_id, nome, prefixo, hash, criada_por,
   ('98000000-0000-0000-0000-000000000303', '98000000-0000-0000-0000-000000000001', 'Revogada', 'pai_r', 'hash-pp-r',
    '98000000-0000-0000-0000-000000000101', now() + interval '30 days', now() - interval '1 hour'),
   ('98000000-0000-0000-0000-000000000304', '98000000-0000-0000-0000-000000000002', 'Outra', 'pai_o', 'hash-pp-o',
-   '98000000-0000-0000-0000-000000000101', now() + interval '30 days', null);
+   '98000000-0000-0000-0000-000000000101', now() + interval '30 days', null),
+  -- Sem validade (ADR-0210, Emenda 1): vale até ser revogada.
+  ('98000000-0000-0000-0000-000000000305', '98000000-0000-0000-0000-000000000001', 'Sem validade', 'pai_n', 'hash-pp-n',
+   '98000000-0000-0000-0000-000000000101', null, null);
 -- Pedido de outra org: o membro da primeira não pode lê-lo.
 insert into public.agente_pedidos_preco (org_id, conexao_id, ml_item_id, preco_pedido, foto, expira_em) values
   ('98000000-0000-0000-0000-000000000002', '98000000-0000-0000-0000-000000000304', 'MLBQ1', 50, '{}', now() + interval '1 day');
@@ -53,6 +56,9 @@ declare
   v_op1 uuid := '98000000-0000-0000-0000-000000000501';
   v_op2 uuid := '98000000-0000-0000-0000-000000000502';
   v_op3 uuid := '98000000-0000-0000-0000-000000000503';
+  v_op4 uuid := '98000000-0000-0000-0000-000000000505';
+  v_n uuid := '98000000-0000-0000-0000-000000000305';
+  v_rn jsonb;
   v_comum uuid := '98000000-0000-0000-0000-000000000504';
   v_r1 jsonb; v_r2 jsonb; v_r3 jsonb; v_rb jsonb; v_venc uuid; v_erro boolean;
 begin
@@ -131,6 +137,13 @@ begin
   perform pg_temp.ok(public.reajuste_aprovar_pedido(v_org, (v_r1->>'pedido_id')::uuid, v_op3, v_user, '[]') = 'cancelado', 'revogada → cancelado');
   perform pg_temp.ok((select estado = 'cancelado' and motivo = 'Conexão do agente revogada ou vencida'
                       from public.agente_pedidos_preco where id = (v_r1->>'pedido_id')::uuid), 'gravado cancelado');
+
+  -- Conexão sem validade (expira_em nulo) prepara e aprova.
+  v_rn := public.agente_pedido_preparar(v_org, v_n, 'MLBQ1', 140, '{}', '24 hours');
+  perform pg_temp.ok(v_rn->>'estado' = 'criado', 'sem validade → criado');
+  perform pg_temp.rascunho(v_op4, (v_rn->>'pedido_id')::uuid);
+  perform pg_temp.ok(public.reajuste_aprovar_pedido(v_org, (v_rn->>'pedido_id')::uuid, v_op4, v_user, '[]') = 'ok', 'sem validade → aprova');
+  update public.operacoes_massa_itens set status = 'aplicado' where operacao_id = v_op4;
 
   -- Recusar.
   perform pg_temp.ok(public.reajuste_recusar_pedido(v_org, (v_r2->>'pedido_id')::uuid, v_user, ' caro ') = 'ok', 'recusar ok');
