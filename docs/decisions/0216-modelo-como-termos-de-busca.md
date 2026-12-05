@@ -1,6 +1,6 @@
 # ADR-0216 — Modelo (MODEL) do anúncio como termos de busca
 
-**Status:** Proposto (2026-12-05). Design decidido pelo Diego em sessão de grilling (6 decisões abaixo); revisado pelo Codex gpt-6.2-sol high em 05/12 (seção "Revisão Codex"); implementação pendente.
+**Status:** Aceito (2026-12-05), implementado na branch `worktree-modelo-termos-busca`. Design decidido pelo Diego em sessão de grilling (6 decisões abaixo); revisado pelo Codex gpt-6.2-sol high em 05/12 (seção "Revisão Codex"); implementação pendente.
 **Decisores:** Diego
 **Relacionadas:** [ADR-0099](0099-titulo-padrao-mercado-livre.md) (título), [ADR-0186](0186-marca-propria-por-organizacao.md) e [ADR-0188](0188-marca-por-produto.md) (marca — sem mudança), [ADR-0088](0088-publicacao-user-products-multi-item.md) (desagrupamento de família User Products no UPDATE), [ADR-0026](0026-generalizacao-categorizacao-atributos-por-ia.md) (IA para atributos).
 **Classificação:** CRÍTICA (muda o que é enviado ao ML na publicação, caminho crítico do PubliAI). Revisão independente antes do merge.
@@ -94,6 +94,24 @@ Codex gpt-6.2-sol (high, só leitura) recomendou devolver o ADR. Resumo e destin
   título/descrição. **Mantido** como fonte do Modelo; disponibilidade por categoria segue como primeiro passo.
 - **Médio — cascata e revisão:** "título sem marca" contradiz a regra de não repetir o título; edição humana sem
   revalidação. **Aceito:** decisões 6 (emenda) e 10.
+
+## Implementação (2026-12-05)
+
+- `/trends` confirmado (HTTP 200) nas categorias de fitas, máscara capilar e linhas; até ~50 termos por
+  semana, com nome de produto de concorrente no meio: o filtro de marca é obrigatório. Cache de 1 dia.
+- Censo do schema: `MODEL` é texto livre (255), `PARENT_PK` em todas as categorias lidas; nas de cosmético
+  (MLB32130, MLB1265) é `hidden`, então **Hair Fly não recebe** o Modelo de busca nessas categorias (decisão 7).
+- Coluna `familias.modelo_busca` (`{origem, buscas, max}`); o valor fica no `MODEL` de `atributos_ml`.
+  Família sem a coluna (antes do ADR, kit, categoria sem Modelo livre) segue exatamente como antes, e o campo
+  não aparece na Revisão.
+- Travas da revisão Codex: UPDATE nunca manda `MODEL` no delta; cor nova numa família pós-ADR usa só o `MODEL`
+  vivo do irmão (ficha não lida → 503, retenta); edição só com `pronto`/`erro`, sem item no ML, com UPDATE
+  condicional ao status e à categoria; reprocesso e troca de categoria de CREATE parcial mantêm o Modelo;
+  troca de categoria recalcula o Modelo; cache do schema `v3` (`maxLength`).
+- Kit com variação mantém o fallback para o título quando tirar a cor esvazia o Modelo (o kit é família nova,
+  todos os membros recebem o mesmo valor).
+- Limitação conhecida (decisão 10): o valor aceito pelo ML não é gravado; só o ajuste feito na publicação vai
+  ao log (`modelo_busca_ajustado_na_publicacao`).
 
 ## Alternativas descartadas
 

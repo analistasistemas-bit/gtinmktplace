@@ -1,5 +1,13 @@
 # PubliAI — Tasks
 
+## Modelo do anúncio como termos de busca (ADR-0216) — 2026-12-05
+
+- [x] Módulo `_shared/categoria/modelo-busca.ts` (regras, cascata, chips, revalidação), `_shared/ml/trends.ts`, porta de IA, coluna `familias.modelo_busca`.
+- [x] `process-familia` (CREATE), `atributos-familia` (salvar/sugerir), `definir-categoria-familia`, `publish-familia-ml` (revalida), travas de UPDATE UP (delta sem MODEL, cor nova com o MODEL do irmão).
+- [x] Campo "Modelo · termos de busca" na Revisão (chips clicáveis, origem, erros).
+- [ ] Aceite: um lote novo da Avil e um da Zaven com o Modelo gerado e publicado.
+- [ ] Botão "Atualizar modelo" em anúncio publicado, depois do teste controlado em 1 anúncio (decisão 3).
+
 ## Correção do operador na imagem por IA (ADR-0215) — 2026-12-05
 
 - [x] Fatia 1, kits (plano `docs/superpowers/plans/2026-12-05-correcao-operador-kits.md`): coluna `correcao_operador`, RPCs `_v2`, `DATA.sugestao_operador` nos 3 montadores, edges `gerar-foto-kit`, `gerar-capa-kit-virtual`, `gerar-capa-kit-unidades`, campo "O que corrigir? (opcional)" no "Gerar de novo" das 3 telas.

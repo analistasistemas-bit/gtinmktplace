@@ -851,6 +851,10 @@ mesmo por engano.
   ADR-0071 o trocaria por Unidade/1. Depois da IA, dois preenchimentos determinísticos fecham
   obrigatórios que ela não cobre: `preencherUnitsPerPack` (kit) e `preencherNomeObrigatorio`
   (`NAME` = nome do produto quando a categoria o exige — adendo ADR-0052, lote #11).
+- **atributos-familia** *(JWT)* — ADR-0216: `action:'salvar-modelo'` (revalida com `errosModelo`, 422 `{erros}`;
+  grava `MODEL` + `modelo_busca` origem `operador`) e `action:'sugerir-modelo'` (cascata `gerarModeloBusca` com
+  `/trends` da categoria). Só família `pronto`/`erro`, CREATE, sem item no ML e não-kit (409); o UPDATE é
+  condicional ao status, `ml_item_id` nulo e à mesma categoria.
 - **atributos-familia** *(JWT)* — fallback da Camada 2B (ADR-0052): `action:'faltantes'` lista os
   obrigatórios não preenchidos COM schema (tipo/valores; `faltantesEditaveis` não pede `SIZE` quando `classificarFamilia === 'grade'` nem `GENDER` quando `familias.genero` está preenchido, 2026-10-17; o gate de publicação não muda) e `action:'salvar'` valida um valor
   server-side, faz merge em `atributos_ml`, marca `atributos_editados_pelo_operador` e recalcula

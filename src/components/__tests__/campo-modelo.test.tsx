@@ -85,10 +85,11 @@ describe('CampoModelo', () => {
     fireEvent.change(input, { target: { value: 'Laço Guirlanda Enfeite' } });
     fireEvent.blur(input);
     fireEvent.click(screen.getByText('Sugerir de novo'));
+    fireEvent.click(screen.getByText('Sugerir de novo')); // clique duplo: uma sugestão só
     await waitFor(() => expect(salvarMock).toHaveBeenCalled());
     expect(sugerirMock).not.toHaveBeenCalled();
     soltar();
-    await waitFor(() => expect(sugerirMock).toHaveBeenCalled());
+    await waitFor(() => expect(sugerirMock).toHaveBeenCalledTimes(1));
   });
 
   it('Sugerir de novo troca o valor pelo da IA', async () => {

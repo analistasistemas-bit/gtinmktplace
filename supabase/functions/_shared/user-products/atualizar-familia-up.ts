@@ -320,12 +320,20 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
     const chart = v.tamanho ? await resolverChart() : null;
     const grid = chart && 'chartId' in chart ? chart : null;
     const linha = v.tamanho ? grid?.linhaPorTamanho.get(v.tamanho) ?? null : null;
-    const atributosMesclados = mesclarAtributos(atributosFamiliaMl, await lerFichaDoIrmao());
-    // ADR-0216 (revisão Codex): sem a ficha viva do irmão, o MODEL local (PARENT_PK) poderia abrir
-    // família nova. Família pós-ADR retenta (503) em vez de seguir com o fallback local.
+    const fichaIrmao = await lerFichaDoIrmao();
+    // ADR-0216 (revisão Codex): o MODEL (PARENT_PK) da cor nova é o VIVO do irmão, nunca o local.
+    // Ficha não lida → retenta (503). Ficha lida sem MODEL → a cor nova também vai sem.
+    // Só família pós-ADR (`modelo_busca`): as antigas seguem byte a byte como antes (INV-1).
     if (fichaIrmaoFalhou && familia.modelo_busca) {
       throw Object.assign(new Error('Ficha do anúncio irmão indisponível no ML: a cor nova será criada na próxima tentativa.'), { status: 503 });
     }
+    const semModeloLocal = familia.modelo_busca && Array.isArray(fichaCrua) && !fichaIrmao.some((a) => a.id === 'MODEL');
+    const atributosMesclados = mesclarAtributos(
+      semModeloLocal && Array.isArray(atributosFamiliaMl)
+        ? (atributosFamiliaMl as { id?: string }[]).filter((a) => a.id !== 'MODEL')
+        : atributosFamiliaMl,
+      fichaIrmao,
+    );
     // SIZE* vão por SKU em montarPayloadItem; se a família também os tiver em atributos_ml
     // (IA/Revisão) ou herdar do irmão, duplicariam — mesma limpeza de publicar-familia-up.ts
     // (IDS_SUBSTITUIDOS). GENDER: mesma regra do CREATE (publicar-familia-up.ts) —

@@ -352,6 +352,9 @@ Grupos de colunas:
   cada etapa do pipeline de título alterou ou removeu; `para=""` é descarte, outro valor é
   reescrita; `NULL` = família anterior ao diagnóstico, `[]` = nada descartado. Nenhum código de
   produção decide com base nela).
+  `modelo_busca jsonb` (ADR-0216): `{origem: buscas_ia|ia|titulo|operador, buscas: text[], max}` do Modelo
+  (`MODEL` em `atributos_ml`) como termos de busca; `NULL` = família sem esse campo (antes do ADR, kit,
+  categoria sem `MODEL` livre). CHECK garante `origem` válida e `buscas` array.
 - **Concorrência/mercado:** `analise_mercado jsonb`, `concorrencia_*`.
 - **Preço:** `estrategia_preco`, `estrategia_motivo`, `custo_centavos` (ADR-0020/0042),
   `preco_reancorado_lider` (bool, default false, migration `20260708144126`, ADR-0065 — flag

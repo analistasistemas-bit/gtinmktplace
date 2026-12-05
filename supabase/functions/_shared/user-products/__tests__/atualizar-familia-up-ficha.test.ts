@@ -138,6 +138,29 @@ describe('atualizarFamiliaUP — cor nova herda a ficha do irmão (incidente do 
     expect(atributosEnviados()).toContainEqual({ id: 'BRAND', value_name: 'BUFALO' });
   });
 
+  it('irmão sem MODEL no ML: cor nova de família pós-ADR não manda o MODEL local (PARENT_PK)', async () => {
+    const base = args();
+    await atualizarFamiliaUP(args({
+      familia: {
+        ...(base.familia as object), modelo_busca: { origem: 'buscas_ia', buscas: [] },
+        atributos_ml: [{ id: 'BRAND', value_name: 'BUFALO' }, { id: 'MODEL', value_name: 'Laço Árvore Guirlanda' }],
+      } as never,
+    }));
+    expect(atributosEnviados().find((a) => a.id === 'MODEL')).toBeUndefined();
+  });
+
+  it('irmão com MODEL no ML: cor nova usa o MODEL vivo, não o local', async () => {
+    globalThis.fetch = (async () => new Response(JSON.stringify({ attributes: [...ATRIBUTOS_DO_IRMAO, { id: 'MODEL', value_name: 'Vivo No ML' }] }), { status: 200 })) as typeof fetch;
+    const base = args();
+    await atualizarFamiliaUP(args({
+      familia: {
+        ...(base.familia as object), modelo_busca: { origem: 'buscas_ia', buscas: [] },
+        atributos_ml: [{ id: 'MODEL', value_name: 'Local Diferente' }],
+      } as never,
+    }));
+    expect(atributosEnviados().filter((a) => a.id === 'MODEL')).toEqual([{ id: 'MODEL', value_name: 'Vivo No ML' }]);
+  });
+
   it('GET do irmão falhou em família com Modelo de busca (ADR-0216) → 503, nada criado', async () => {
     globalThis.fetch = (async () => new Response('erro', { status: 500 })) as typeof fetch;
     const base = args();

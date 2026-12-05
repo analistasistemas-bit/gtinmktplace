@@ -199,6 +199,18 @@ describe('resolverModeloDaFamilia (process-familia)', () => {
     expect(chamou).toBe(false);
     expect(r).toEqual({ atributos: [atributos[0], { id: 'MODEL', value_name: 'Meu Modelo Escolhido' }], modeloBusca: { origem: 'operador', buscas: ['x'], max: 60 } });
   });
+  it('CREATE parcial (travado) mantém o Modelo já enviado, sem IA', async () => {
+    let chamou = false;
+    const r = await resolverModeloDaFamilia({
+      ...base,
+      anterior: { atributos: [{ id: 'MODEL', value_name: 'Já No ML' }], modeloBusca: { origem: 'ia', buscas: [] }, mesmaCategoria: true, travado: true },
+    }, { buscas: async () => { chamou = true; return []; }, llm: async () => { chamou = true; return null; } });
+    expect(chamou).toBe(false);
+    expect(r).toEqual({ atributos: [atributos[0], { id: 'MODEL', value_name: 'Já No ML' }], modeloBusca: undefined });
+  });
+  it('schema vazio (erro HTTP) conta como não lido', async () => {
+    expect((await resolverModeloDaFamilia({ ...base, schema: [] }, deps)).modeloBusca).toBeUndefined();
+  });
   it('categoria mudou → regera mesmo com edição do operador', async () => {
     const r = await resolverModeloDaFamilia({
       ...base,

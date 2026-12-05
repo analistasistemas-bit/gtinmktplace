@@ -171,11 +171,17 @@ Deno.serve(async (req) => {
         ctx, llm,
       ));
     }
-    const { error: upErr } = await sb.from('familias').update({
+    // Condicional (revisão Codex): se a publicação reservou a família ou a categoria mudou entre a leitura
+    // e aqui, nada é gravado — evita repor o Modelo/limite velho depois da reserva.
+    const { data: gravadas, error: upErr } = await sb.from('familias').update({
       atributos_ml: aplicarModelo(atuais, valor),
       modelo_busca: { ...modeloBusca, max },
       ...(custo > 0 ? { custo_centavos: Number(familia.custo_centavos ?? 0) + custo } : {}),
-    }).eq('id', familia.id);
+    }).eq('id', familia.id).in('status', ['pronto', 'erro']).is('ml_item_id', null)
+      .eq('categoria_ml_id', familia.categoria_ml_id).select('id');
+    if (!upErr && (gravadas ?? []).length === 0) {
+      return new Response('A família mudou enquanto o Modelo era salvo (publicação ou categoria). Recarregue.', { status: 409, headers: corsHeaders });
+    }
     if (upErr) {
       await auditarOperacaoSuporte(adminClient(), context, { type: 'familia', id: familia.id }, 'failed');
       return new Response(`Erro ao salvar: ${upErr.message}`, { status: 500, headers: corsHeaders });

@@ -232,11 +232,17 @@ export async function resolverModeloDaFamilia(
   a: {
     schema: AtributoSchema[] | null; atributos: AtributoML[]; titulo: string; nome: string; descricao?: string;
     marcas: ContextoModelo['marcas'];
-    anterior: { atributos: AtributoML[] | null; modeloBusca: ModeloBusca | null; mesmaCategoria: boolean };
+    /** `travado`: algum item já foi ao ML (CREATE parcial) — o Modelo não pode mudar (PARENT_PK). */
+    anterior: { atributos: AtributoML[] | null; modeloBusca: ModeloBusca | null; mesmaCategoria: boolean; travado?: boolean };
   },
   deps: { buscas: () => Promise<string[]>; llm: LlmModelo },
 ): Promise<{ atributos: AtributoML[]; modeloBusca: ModeloBusca | null | undefined }> {
-  if (!a.schema) {
+  if (a.anterior.travado) {
+    const vivo = a.anterior.atributos?.find((x) => x.id === 'MODEL')?.value_name;
+    return { atributos: vivo ? aplicarModelo(a.atributos, vivo) : a.atributos, modeloBusca: undefined };
+  }
+  // Schema vazio = leitura falhou (lerSchemaAtributos devolve [] em erro HTTP): conta como não lido.
+  if (!a.schema || a.schema.length === 0) {
     // Sem schema não dá para decidir; mantém o Modelo já gravado (senão o reprocessamento voltaria ao nome
     // do ERP que montarAtributos* põe no MODEL) e preserva a coluna (revisão Codex).
     const anterior = a.anterior.modeloBusca && a.anterior.mesmaCategoria

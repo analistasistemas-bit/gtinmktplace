@@ -44,6 +44,7 @@ export function CampoModelo({ familia, titulo }: { familia: Familia; titulo: str
   const timer = useRef<ReturnType<typeof setTimeout>>();
   // Serializa salvar e sugerir: o blur que salva o digitado e o clique em Sugerir de novo não correm em paralelo.
   const fila = useRef<Promise<unknown>>(Promise.resolve());
+  const aguardando = useRef(false);
 
   useEffect(() => { if (!dirty.current) setValor(salvo); }, [salvo]);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -98,6 +99,8 @@ export function CampoModelo({ familia, titulo }: { familia: Familia; titulo: str
   }
 
   async function sugerirDeNovo() {
+    if (aguardando.current) return; // clique duplo enquanto o salvamento do blur termina
+    aguardando.current = true;
     setErrosServidor([]);
     await fila.current;
     try {
@@ -109,6 +112,8 @@ export function CampoModelo({ familia, titulo }: { familia: Familia; titulo: str
       timer.current = setTimeout(() => setStatus(undefined), FLASH_MS);
     } catch {
       setStatus('erro');
+    } finally {
+      aguardando.current = false;
     }
   }
 
