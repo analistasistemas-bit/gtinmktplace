@@ -1,0 +1,148 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { BotaoPedidosAgentes } from '../pedidos-agente';
+import { useProfile } from '@/hooks/useProfile';
+import { useSupportStore } from '@/stores/support-store';
+import {
+  ErroPedido, useAprovarPedido, usePedidosAgente, usePreviewPedido, useRecusarPedido,
+} from '@/hooks/usePedidosAgente';
+
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/hooks/useProfile', () => ({ useProfile: vi.fn() }));
+vi.mock('@/hooks/usePedidosAgente', async () => {
+  const actual = await vi.importActual<typeof import('@/hooks/usePedidosAgente')>('@/hooks/usePedidosAgente');
+  return { ...actual, usePedidosAgente: vi.fn(), usePreviewPedido: vi.fn(), useAprovarPedido: vi.fn(), useRecusarPedido: vi.fn() };
+});
+
+const AVISO = 'O cupom do vendedor não entra nesta conta: uma venda com cupom rende menos e pode dar prejuízo.';
+const linha = (id: string, estado = 'pendente') => ({
+  id, ml_item_id: 'MLB123', preco_pedido: 49.9, estado, motivo: null, criado_em: '2026-12-05T10:00:00Z',
+  expira_em: '2026-12-06T10:00:00Z', conexao_nome: 'Agente da Zaven',
+});
+function resposta(semaforo: 'verde' | 'vermelho' | 'indisponivel' = 'verde') {
+  return {
+    operacao_id: 'OP1', expira_em: new Date(Date.now() + 30 * 60_000).toISOString(),
+    itens: [{
+      ml_item_id: 'MLB123', titulo: 'Camiseta', situacao: 'elegivel', preco: 49.9, preco_anterior: 59.9,
+      avaliacao: { pior: semaforo, tem_vermelho: semaforo === 'vermelho', tem_sem_dado: semaforo === 'indisponivel', cores: [] },
+    }],
+    pedido: {
+      id: 'P1', mlb: 'MLB123', preco_pedido: 49.9, aviso_cupom: AVISO,
+      antes: { preco_brl: 59.9, margem_pct: 30, roas_minimo: 3.3 }, depois: { preco_brl: 49.9, margem_pct: 18.5, roas_minimo: 5.4 },
+    },
+  };
+}
+
+const abrir = vi.fn(); const aprovar = vi.fn(); const recusar = vi.fn(); const onAprovado = vi.fn();
+function montar(pedidos: ReturnType<typeof linha>[], admin = true) {
+  vi.mocked(useProfile).mockReturnValue({ isAdmin: admin } as never);
+  vi.mocked(usePedidosAgente).mockReturnValue({ data: pedidos } as never);
+  render(<BotaoPedidosAgentes onAprovado={onAprovado} />);
+}
+beforeEach(() => {
+  abrir.mockReset().mockResolvedValue(resposta());
+  aprovar.mockReset().mockResolvedValue({ operacao_id: 'OP1' });
+  recusar.mockReset().mockResolvedValue({ ok: true });
+  onAprovado.mockReset();
+  useSupportStore.setState({ context: null } as never);
+  vi.mocked(usePreviewPedido).mockReturnValue({ mutateAsync: abrir, isPending: false } as never);
+  vi.mocked(useAprovarPedido).mockReturnValue({ mutateAsync: aprovar, isPending: false } as never);
+  vi.mocked(useRecusarPedido).mockReturnValue({ mutateAsync: recusar, isPending: false } as never);
+});
+
+async function abrirPedido() {
+  await userEvent.click(screen.getByRole('button', { name: /Pedidos de agentes \(1\)/ }));
+  await userEvent.click(screen.getByRole('button', { name: /Abrir/ }));
+}
+
+describe('BotaoPedidosAgentes', () => {
+  it('só aparece para administrador e só com pedido pendente', () => {
+    montar([linha('P1')], false);
+    expect(screen.queryByRole('button', { name: /Pedidos de agentes/ })).toBeNull();
+  });
+  it('não chama a edge para quem não é administrador', () => {
+    montar([linha('P1')], false);
+    expect(usePedidosAgente).toHaveBeenCalledWith(false);
+  });
+  it('sem pendente não mostra o botão (decidido não conta)', () => {
+    montar([linha('P1', 'recusado')]);
+    expect(screen.queryByRole('button', { name: /Pedidos de agentes/ })).toBeNull();
+  });
+  it('sessão de suporte não vê o botão, mesmo administrador', () => {
+    useSupportStore.setState({ context: { scope: 'full' } } as never);
+    montar([linha('P1')]);
+    expect(screen.queryByRole('button', { name: /Pedidos de agentes/ })).toBeNull();
+  });
+
+  it('abrir chama preview_pedido e mostra antes → depois, margem, agente e o aviso do cupom', async () => {
+    montar([linha('P1')]);
+    await abrirPedido();
+    await screen.findByText(AVISO);
+    expect(abrir).toHaveBeenCalledWith('P1');
+    expect(screen.getByText(/Agente da Zaven/)).toBeTruthy();
+    expect(screen.getByText(/R\$\s59,90/)).toBeTruthy();
+    expect(screen.getAllByText(/R\$\s49,90/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/30%/)).toBeTruthy();
+    expect(screen.getByText(/18,5%/)).toBeTruthy();
+    expect(screen.getAllByText(/margem do pedido/i)).toHaveLength(2);
+  });
+
+  it('desatualizado mostra o motivo e não mostra Aprovar', async () => {
+    abrir.mockRejectedValue(new ErroPedido('Entrou em promoção', undefined, 'desatualizado'));
+    montar([linha('P1')]);
+    await abrirPedido();
+    await screen.findByText(/Entrou em promoção/);
+    expect(screen.queryByRole('button', { name: /^Aprovar/ })).toBeNull();
+  });
+
+  it('Aprovar chama aprovar_pedido com operacao_id e as confirmações e acompanha a operação', async () => {
+    montar([linha('P1')]);
+    await abrirPedido();
+    await userEvent.click(await screen.findByRole('button', { name: /^Aprovar/ }));
+    await waitFor(() => expect(aprovar).toHaveBeenCalledWith({
+      pedido_id: 'P1', operacao_id: 'OP1', confirmacoes: [{ ml_item_id: 'MLB123', incluir: true, risco: false, sem_dado: false }],
+    }));
+    expect(onAprovado).toHaveBeenCalledWith('OP1');
+  });
+
+  it('🔴 exige a confirmação de risco antes de aprovar e a envia', async () => {
+    abrir.mockResolvedValue(resposta('vermelho'));
+    montar([linha('P1')]);
+    await abrirPedido();
+    const botao = await screen.findByRole('button', { name: /^Aprovar/ });
+    expect((botao as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.click(screen.getByLabelText(/Assumo o prejuízo/));
+    await userEvent.click(botao);
+    await waitFor(() => expect(aprovar).toHaveBeenCalledWith(expect.objectContaining({
+      confirmacoes: [{ ml_item_id: 'MLB123', incluir: true, risco: true, sem_dado: false }],
+    })));
+  });
+
+  it('⚪ explica "sem piso da planilha" e exige a confirmação sem_dado', async () => {
+    abrir.mockResolvedValue(resposta('indisponivel'));
+    montar([linha('P1')]);
+    await abrirPedido();
+    await screen.findByText(/sem piso da planilha/i);
+    await userEvent.click(screen.getByLabelText(/Assumo os itens ⚪/));
+    await userEvent.click(screen.getByRole('button', { name: /^Aprovar/ }));
+    await waitFor(() => expect(aprovar).toHaveBeenCalledWith(expect.objectContaining({
+      confirmacoes: [{ ml_item_id: 'MLB123', incluir: true, risco: false, sem_dado: true }],
+    })));
+  });
+
+  it('Recusar com motivo opcional chama recusar_pedido', async () => {
+    montar([linha('P1')]);
+    await abrirPedido();
+    await userEvent.type(await screen.findByLabelText(/Motivo/), 'Preço baixo demais');
+    await userEvent.click(screen.getByRole('button', { name: /^Recusar/ }));
+    await waitFor(() => expect(recusar).toHaveBeenCalledWith({ pedido_id: 'P1', motivo: 'Preço baixo demais' }));
+  });
+
+  it('Recusar sem motivo vai sem motivo', async () => {
+    montar([linha('P1')]);
+    await abrirPedido();
+    await userEvent.click(await screen.findByRole('button', { name: /^Recusar/ }));
+    await waitFor(() => expect(recusar).toHaveBeenCalledWith({ pedido_id: 'P1', motivo: undefined }));
+  });
+});
