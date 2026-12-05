@@ -24,7 +24,7 @@ import { emAndamento } from '@/lib/galeria/exibicao';
 import {
   adicionarAConfirmar, apagarPedidoIncerto, apagarPedidosListados, guardarPedidoIncerto, lerAConfirmar, lerPedidosIncertos, removerAConfirmar,
 } from '@/lib/galeria/pendencias';
-import { pararRetomada, retomarConfirmacoes } from '@/lib/galeria/retomada';
+import { confirmarUma, pararRetomada, retomarConfirmacoes, transitoria } from '@/lib/galeria/retomada';
 import { CartaoImagem } from './cartao-imagem';
 
 const POLLING_MS = 5000;
@@ -126,7 +126,7 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
   useEffect(() => {
     pararRetomada(mlItemId);
     aConfirmar.current = new Set(lerAConfirmar(mlItemId));
-    return () => { if (aConfirmar.current.size > 0) retomarConfirmacoes(mlItemId); };
+    return () => { if (aConfirmar.current.size > 0) retomarConfirmacoes(mlItemId, aConfirmar.current); };
   }, [mlItemId]);
   // Confirmadas ok nesta aba: um `listar` que saiu antes do ok e chega depois não desfaz o `exibida` local.
   const confirmadasOk = useRef(new Set<string>());
@@ -144,10 +144,16 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
   const confirmar = useCallback((id: string) => {
     if (emVoo.current.has(id)) return;
     emVoo.current.add(id);
-    // Rede/5xx: o listar seguinte repete (a imagem segue `validada` e não `exibida`). Ok: marca `exibida` na lista
-    // local, senão com o polling já parado o "Aprovar todas" só aparece ao recarregar a página.
-    void confirmarExibicao(mlItemId, [id]).then((r) => {
-      if (!r.ok) { agendarRodada(); return; }
+    // Rede/5xx: o listar seguinte repete (nunca depois de desmontar: a retomada assume). Recusa definitiva (4xx): sai
+    // da memória e não rearma o poll; fica no storage para a próxima abertura. Ok: marca `exibida` na lista local,
+    // senão com o polling já parado o "Aprovar todas" só aparece ao recarregar a página.
+    // `confirmarUma`: a chamada em voo é a mesma do painel anterior ou da retomada (sem duplicar).
+    void confirmarUma(mlItemId, id).then((r) => {
+      if (!r.ok) {
+        if (!transitoria(r)) aConfirmar.current.delete(id);
+        else if (montado.current) agendarRodada();
+        return;
+      }
       aConfirmar.current.delete(id); removerAConfirmar(mlItemId, id); confirmadasOk.current.add(id);
       setLista((l) => l && { ...l, imagens: l.imagens.map((i) => (i.id === id ? { ...i, exibida: true } : i)) });
     }).finally(() => emVoo.current.delete(id));
@@ -312,6 +318,7 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
       }
       const correcao = textoCongelado.current?.texto ?? null;
       const pedidoId = ids.current[0];
+      const repeticao = idRepetido.current;
       // Guardado antes do envio: se a resposta se perder (rede, recarga), reabrir o cartão repete este id e este texto.
       guardarPedidoIncerto(mlItemId, {
         pedido_id: pedidoId, cores: ped.cores, missoes: ped.missoes, correcao, correcao_de: correcao ? ped.correcao?.de ?? null : null, em: Date.now(),
@@ -320,8 +327,9 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
         pedidoId, cores: ped.cores, missoes: ped.missoes, unitCentsExibido: unit, confirmarTroca: trocaConfirmada.current,
         ...(correcao ? { correcao, correcaoDe: ped.correcao?.de } : {}),
       });
-      // Resposta definitiva encerra o registro (plano_desatualizado prova que não reservou; a troca guarda de novo).
-      idRepetido.current = !r.ok && INCERTO.has(r.erro);
+      // Resposta definitiva encerra o registro. plano_desatualizado de pedido novo prova que não reservou (a troca guarda
+      // de novo); numa repetição, o envio anterior (talvez com a troca confirmada) ainda pode reservar: mantém.
+      idRepetido.current = !r.ok && (INCERTO.has(r.erro) || (r.erro === 'plano_desatualizado' && repeticao));
       if (!idRepetido.current) apagarPedidoIncerto(mlItemId, pedidoId);
       if (r.ok) { restantes = restantes.slice(1); ids.current.shift(); textoCongelado.current = null; continue; }
 

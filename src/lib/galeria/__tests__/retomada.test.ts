@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({ confirmarExibicao: vi.fn() }));
 vi.mock('../api', () => api);
-import { pararRetomada, retomadaAtiva, retomarConfirmacoes } from '../retomada';
+import { confirmarUma, pararRetomada, retomadaAtiva, retomarConfirmacoes } from '../retomada';
 
 const CHAVE = 'galeria:exibir:MLB1';
 beforeEach(() => { sessionStorage.clear(); vi.clearAllMocks(); vi.useFakeTimers(); });
@@ -50,5 +50,37 @@ describe('retomada das confirmações', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(api.confirmarExibicao).not.toHaveBeenCalled();
     expect(retomadaAtiva('MLB1')).toBe(false);
+  });
+
+  it('une os ids da memória com o storage (storage sem gravar)', async () => {
+    api.confirmarExibicao.mockResolvedValue({ ok: true, dados: { cobradas: 1 } });
+    retomarConfirmacoes('MLB1', ['m']);
+    expect(retomadaAtiva('MLB1')).toBe(true);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(api.confirmarExibicao).toHaveBeenCalledWith('MLB1', ['m']);
+    expect(retomadaAtiva('MLB1')).toBe(false);
+  });
+
+  it('recusa definitiva (4xx) para a retomada e mantém a pendência no storage', async () => {
+    sessionStorage.setItem(CHAVE, JSON.stringify(['a']));
+    api.confirmarExibicao.mockResolvedValue({ ok: false, status: 403, erro: 'modulo_desligado', corpo: {} });
+    retomarConfirmacoes('MLB1');
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(retomadaAtiva('MLB1')).toBe(false);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(api.confirmarExibicao).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(sessionStorage.getItem(CHAVE)!)).toEqual(['a']);
+  });
+
+  it('confirmarUma compartilha a chamada em voo por anúncio e imagem', async () => {
+    let liberar!: (r: unknown) => void;
+    api.confirmarExibicao.mockReturnValueOnce(new Promise((r) => { liberar = r; }));
+    const a = confirmarUma('MLB1', 'x'); const b = confirmarUma('MLB1', 'x');
+    expect(api.confirmarExibicao).toHaveBeenCalledTimes(1);
+    liberar({ ok: true, dados: { cobradas: 1 } });
+    expect(await a).toEqual(await b);
+    api.confirmarExibicao.mockResolvedValue({ ok: true, dados: { cobradas: 0 } });
+    await confirmarUma('MLB1', 'x');
+    expect(api.confirmarExibicao).toHaveBeenCalledTimes(2);
   });
 });
