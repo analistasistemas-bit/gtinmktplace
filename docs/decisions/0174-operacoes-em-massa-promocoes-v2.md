@@ -409,6 +409,20 @@ Pedido do Diego: ver convidados e participantes na mesma tela e saber, de quem p
    ou "Preço do ML" (SMART, SMART_LIGHTNING, PRICE_MATCHING: o ML fixa o preço). Vai no cabeçalho da campanha e no
    cabeçalho de cada bloco da aba "Em promoção". Quanto o ML banca segue por anúncio (coluna "ML banca").
 5. Só frontend: nenhum dado novo, sem migration nem edge.
+6. **Revisão do desenho (Codex gpt-6.2-sol, 04/12):**
+   - **Intenção gravada na marcação:** cada anúncio marcado guarda aderir ou sair no momento do clique (generaliza
+     `convitesMarcados`), e a linha mostra a ação. Se um sync mudar o status e a intenção deixar de valer, a marcação
+     cai — a ação nunca troca sozinha.
+   - **Seleção restante:** confirmar "Aderir N" limpa só os marcados para aderir; os marcados para sair continuam.
+     Simular no Todos age só sobre a intenção aderir e avisa quantos participantes ficaram de fora. "Alterar preço" só
+     aparece na aba Participando.
+   - **Chips:** cada anúncio conta uma vez (Relâmpago com dois horários conta como participante), e a cor é a do preço
+     mostrado na linha: o da oferta para quem participa, o avaliado para convidado.
+   - **Selo de preço por mapa explícito:** só os 5 tipos operáveis levam selo ("Preço livre na adesão" em DEAL e
+     LIGHTNING; "Preço do ML" em SMART, SMART_LIGHTNING, PRICE_MATCHING). Os demais (Campanha do ML, Desconto
+     próprio, Volume, Cupom, desconhecidos) ficam só com o rótulo do tipo, nunca com "Preço do ML" por exclusão.
+   - **Testes:** os dois testes do detalhe que supõem abrir em Convidados passam a escolher a aba; teste novo cobre o
+     Todos como padrão e a seleção mista.
 
 Descartado: visão entre campanhas com os convites (lista enorme, simulação sem sentido); filtro de multisseleção
 (mesmo resultado do Todos com mais cliques); selo de preço por linha (repetiria o mesmo valor em toda a campanha);
