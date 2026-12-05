@@ -1,6 +1,7 @@
 // Pedido de preço por agente (ADR-0214, seção 2): núcleo puro. Todo IO chega pelas deps, já fechadas na organização
 // e na conexão (edge `agentes`); a permissão é checada antes, em `mcp.ts`.
 import type { OfertaVigente } from '../operacoes/reajuste/tipos.ts';
+import { MSG_PEDIDO_ILEGIVEL } from '../operacoes/reajuste/executar.ts';
 import { precoValido } from './margens.ts';
 
 export const AVISO_CUPOM = 'O cupom do vendedor não entra nesta conta: uma venda com cupom rende menos e pode dar prejuízo.';
@@ -114,6 +115,8 @@ const GENERICO: Record<string, string> = {
   cancelado: 'O pedido foi cancelado.',
   substituido: 'Um pedido mais novo para o mesmo anúncio substituiu este.',
 };
+/** Item em `erro` com MSG_PEDIDO_ILEGIVEL: releituras esgotadas antes do PUT, nada escrito. Texto fixo, sem valor. */
+const NADA_MUDOU = 'Não foi possível conferir o anúncio antes de alterar; nada foi mudado.';
 
 /** Estado que o agente vê. Só campos listados (nunca `foto` nem `decidido_por`); sem `margens`, o motivo é sempre o
  *  texto fixo do estado (texto livre pode trazer valor por extenso). `aprovado` se desdobra pelo item do Reajustar
@@ -123,14 +126,18 @@ export function estadoParaAgente(
 ): PedidoParaAgente {
   let estado = linha.estado;
   let motivo = linha.motivo;
+  let fixo: string | null = null;
   if (estado === 'pendente' && Date.parse(linha.expira_em) <= agora.getTime()) {
     estado = 'expirado';
     motivo = GENERICO.expirado;
+  } else if (estado === 'aprovado' && itemOperacao?.status === 'erro' && itemOperacao.mensagem === MSG_PEDIDO_ILEGIVEL) {
+    estado = 'nao_executado';
+    fixo = NADA_MUDOU;
   } else if (estado === 'aprovado' && itemOperacao && DO_ITEM[itemOperacao.status]) {
     estado = DO_ITEM[itemOperacao.status];
     motivo = itemOperacao.mensagem;
   }
-  motivo = temMargens ? motivo ?? GENERICO[estado] ?? null : GENERICO[estado] ?? null;
+  motivo = fixo ?? (temMargens ? motivo ?? GENERICO[estado] ?? null : GENERICO[estado] ?? null);
   return {
     pedido_id: linha.id, mlb: linha.ml_item_id, preco_pedido: linha.preco_pedido, estado,
     criado_em: linha.criado_em, expira_em: linha.expira_em, decidido_em: linha.decidido_em, motivo,
@@ -154,7 +161,8 @@ export async function consultarPedidos(
   const pedidos = await Promise.all(linhas.map(async (l) => {
     const item = l.estado === 'aprovado' && l.operacao_id ? await d.itemDaOperacao(l.operacao_id, l.ml_item_id) : null;
     // `erro` pode guardar a `message` crua do ML (executor do Reajustar): ao agente vai só o texto genérico.
-    return estadoParaAgente(l, item?.status === 'erro' ? { ...item, mensagem: null } : item, temMargens, d.agora);
+    const cru = item?.status === 'erro' && item.mensagem !== MSG_PEDIDO_ILEGIVEL;
+    return estadoParaAgente(l, cru ? { ...item, mensagem: null } : item, temMargens, d.agora);
   }));
   return { estado: 'ok', pedidos };
 }

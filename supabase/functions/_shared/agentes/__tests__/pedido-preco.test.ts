@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { OfertaVigente } from '../../operacoes/reajuste/tipos.ts';
+import { MSG_PEDIDO_ILEGIVEL } from '../../operacoes/reajuste/executar.ts';
 import {
   AVISO_CUPOM, consultarPedidos, type DepsPedido, estadoParaAgente, type FotoPedido, type LinhaPedidoLida, ONDE_APROVAR,
   prepararPedido,
@@ -302,6 +303,11 @@ describe('consultarPedidos', () => {
     expect(dep.itemDaOperacao).toHaveBeenCalledWith('op1', 'MLB123');
     expect(JSON.stringify(r)).not.toContain('invalid');
     expect(r).toMatchObject({ pedidos: [{ estado: 'erro_no_ml', motivo: 'O Mercado Livre recusou a alteração.' }, { pedido_id: 'ped-2' }] });
+  });
+
+  it.each([true, false])('aprovado, item em erro por releitura esgotada (sem PUT) → nao_executado, nada mudou (margens %s)', async (m) => {
+    const r = await consultarPedidos(null, m, d([linha({ estado: 'aprovado', operacao_id: 'op1' })], { status: 'erro', mensagem: MSG_PEDIDO_ILEGIVEL }));
+    expect(r).toMatchObject({ pedidos: [{ estado: 'nao_executado', motivo: 'Não foi possível conferir o anúncio antes de alterar; nada foi mudado.' }] });
   });
 
   it('aprovado e mudou: motivo do app segue (com margens)', async () => {
