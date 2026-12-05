@@ -106,6 +106,7 @@ describe('SecaoAgentes', () => {
   const CATALOGO = 'Catálogo inteiro (consome a cota diária da loja)';
   const VENDAS = 'Vendas e lucro (faturamento, lucro e o resumo do dia)';
   const ADS = 'Ads (gasto, retorno e ROAS mínimo)';
+  const PEDIR = 'Pedir mudança de preço (o agente prepara; um administrador aprova no app)';
 
   it('criação: margens e catálogo marcados, vendas desmarcada com a nota; desmarcar as duas desabilita Criar; envia só o marcado', async () => {
     criar.mockResolvedValue({ id: 'c2', chave: CHAVE, prefixo: 'ab12cd34', expira_em: null });
@@ -176,6 +177,24 @@ describe('SecaoAgentes', () => {
     await waitFor(() => expect(screen.queryByDisplayValue(CHAVE)).not.toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'Nova conexão' }));
     expect(screen.getByRole('checkbox', { name: ADS })).not.toBeChecked();
+  });
+
+  it('Nova conexão abre com pedir_preco desmarcada (quinta caixa); marcar envia margens, catalogo e pedir_preco', async () => {
+    criar.mockResolvedValue({ id: 'c4', chave: CHAVE, prefixo: 'ab12cd34', expira_em: null });
+    render(<SecaoAgentes />);
+    fireEvent.click(screen.getByRole('button', { name: 'Nova conexão' }));
+    expect(screen.getAllByRole('checkbox')).toHaveLength(5);
+    expect(screen.getByRole('checkbox', { name: PEDIR })).not.toBeChecked();
+    fireEvent.change(screen.getByLabelText('Nome'), { target: { value: 'Com pedido' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: PEDIR }));
+    fireEvent.click(screen.getByRole('button', { name: 'Criar' }));
+    await waitFor(() => expect(criar).toHaveBeenCalledWith('Com pedido', null, ['margens', 'catalogo', 'pedir_preco']));
+  });
+
+  it('lista mostra pedir_preco pelo rótulo', () => {
+    lista = [{ ...CONEXAO, permissoes: ['margens', 'pedir_preco'] }];
+    render(<SecaoAgentes />);
+    expect(screen.getByText(/Permissões: Margens e Pedir preço/)).toBeInTheDocument();
   });
 
   it('lista mostra as três permissões pelo rótulo', () => {

@@ -245,8 +245,9 @@ export function ListaOperacoes({ filtro }: { filtro?: 'promocao' | 'publicados' 
   async function retomarOperacao() {
     if (!opAberta) return;
     try {
-      await retomar.mutateAsync(opAberta.id);
-      toast.success('Operação retomada');
+      const r = await retomar.mutateAsync(opAberta.id);
+      if (r?.encerrada) toast.error(`Operação encerrada sem alterar o preço: ${r.motivo ?? 'o pedido do agente não passou nas conferências.'}`);
+      else toast.success('Operação retomada');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Não foi possível retomar a operação.');
     }

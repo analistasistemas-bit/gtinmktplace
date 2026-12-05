@@ -103,6 +103,25 @@ function renderCard(produtoFixture = produto, onDarEntrada = vi.fn()) {
 const BOTAO_ENTRADA = /Dar entrada em Protetor Solar/;
 
 describe('ProdutoCard', () => {
+  it('foto da capa amplia sem abrir o card (nem ao fechar) e fica fora do botão do card', async () => {
+    const user = userEvent.setup();
+    renderCard({ ...produto, capaMlPictureId: '123-MLB9' });
+    const card = screen.getByRole('button', { name: /^Protetor Solar/ });
+    const lupa = screen.getByRole('button', { name: /ampliar foto de protetor solar/i });
+    expect(card.contains(lupa)).toBe(false);
+
+    await user.click(lupa);
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect([...document.querySelectorAll('img')].map((i) => i.getAttribute('src'))).toContain('https://http2.mlstatic.com/D_123-MLB9-O.jpg');
+    await user.click(screen.getByRole('button', { name: /close|fechar/i }));
+    expect(card).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('sem foto: sem botão de ampliar', () => {
+    renderCard();
+    expect(screen.queryByRole('button', { name: /ampliar foto/i })).toBeNull();
+  });
+
   it('expande por teclado e expõe aria-expanded', async () => {
     const user = userEvent.setup();
     renderCard();

@@ -85,6 +85,12 @@ describe('respostaConfirmar', () => {
     expect(respostaConfirmar('ok')).toEqual({ publicar: true });
     expect(respostaConfirmar('ja_confirmada')).toEqual({ publicar: true });
   });
+
+  it('rascunho de pedido de agente (ADR-0214) → 400, só se confirma pela aprovação', () => {
+    expect(respostaConfirmar('pedido:abc')).toEqual({
+      publicar: false, status: 400, corpo: { erro: 'Este preço veio de um pedido de agente: aprove-o em Publicados › Pedidos de agentes.' },
+    });
+  });
   it('mapeia recusas', () => {
     expect(respostaConfirmar('expirado')).toMatchObject({ status: 400, corpo: { erro: MSG_EXPIRADO } });
     expect(respostaConfirmar('confirmacao_faltando:MLB9')).toMatchObject({

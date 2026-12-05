@@ -139,7 +139,7 @@ describe('depsLacoReajuste', () => {
 
 describe('depsReajuste', () => {
   const cxT = { orgId: 'org', mlUserId: 'u', token: 't' };
-  const opRow = { id: 'op', org_id: 'org', origem_id: null };
+  const opRow = { id: 'op', org_id: 'org', origem_id: null, pedido_id: null };
 
   it('marcarPasso: RPC com token e índice', async () => {
     const f = fakeAdmin(() => [], () => true);

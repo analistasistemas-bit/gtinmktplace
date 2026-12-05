@@ -1,6 +1,8 @@
 import { Package } from 'lucide-react';
+import { FotoAmpliavel } from '@/components/foto-ampliavel';
 import { useImageUrl } from '@/hooks/useImageUrl';
 import { formatarNomeProduto } from '@/lib/texto';
+import { urlFotoMl } from '@/lib/produtos-saldo';
 
 /** Item mínimo p/ a miniatura: foto (storage path) + título (alt/hover). */
 export interface ItemThumb {
@@ -27,14 +29,30 @@ export function ThumbProduto({ path, titulo, size = 36, urlFallback }: { path: s
   );
 }
 
-/** Pilha de até 3 miniaturas dos produtos do pedido/venda + contador "+N". */
+/** ThumbProduto ampliável (lupa + foto grande; ver FotoAmpliavel). Foto: storage; sem ela, a do ML pelo
+ *  picture id (grande = variante original 'O'). Sem nenhuma: o ícone, sem ação. */
+export function ThumbAmpliavel({ path, mlPictureId, titulo, size = 40 }: { path: string | null | undefined; mlPictureId?: string | null; titulo: string | null; size?: number }) {
+  const { data: urlStorage } = useImageUrl(path ?? null);
+  return (
+    <FotoAmpliavel
+      temFoto={!!path || !!mlPictureId}
+      urlGrande={urlStorage ?? urlFotoMl(mlPictureId, 'O')}
+      urlReserva={urlFotoMl(mlPictureId)}
+      nome={formatarNomeProduto(titulo)}
+    >
+      <ThumbProduto path={path ?? null} urlFallback={urlFotoMl(mlPictureId)} titulo={titulo} size={size} />
+    </FotoAmpliavel>
+  );
+}
+
+/** Pilha de até 3 miniaturas dos produtos do pedido/venda + contador "+N"; cada uma amplia a própria foto. */
 export function PilhaThumbs({ itens }: { itens: ItemThumb[] }) {
   const MAX = 3;
   const visiveis = itens.slice(0, MAX);
   const resto = itens.length - visiveis.length;
   return (
     <div className="flex items-center gap-1">
-      {visiveis.map((it) => <ThumbProduto key={it.id} path={it.imagem_path} titulo={it.titulo} />)}
+      {visiveis.map((it) => <ThumbAmpliavel key={it.id} path={it.imagem_path} titulo={it.titulo} size={36} />)}
       {resto > 0 && <span className="text-xs font-medium tabular-nums text-muted-foreground">+{resto}</span>}
     </div>
   );

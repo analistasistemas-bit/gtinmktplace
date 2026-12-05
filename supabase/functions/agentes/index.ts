@@ -15,7 +15,7 @@ import type { QueryTarifa } from '../_shared/promocoes/sincronizar.ts';
 import type { Tarifa } from '../_shared/promocoes/tipos.ts';
 import { autenticarAgente } from '../_shared/agentes/auth-agente.ts';
 import { comDiagnostico } from '../_shared/agentes/diagnostico-tarifa.ts';
-import { reservarLeituras, reservarRecalculoVendas, reservarTarifas } from '../_shared/agentes/limite.ts';
+import { reservarLeituras, reservarPedidoPreco, reservarRecalculoVendas, reservarTarifas } from '../_shared/agentes/limite.ts';
 import { permissoesEfetivas } from '../_shared/agentes/credencial.ts';
 import { cacheVendas, type DepsVendas, diaDeOntem, GRAVAR, LIBERAR, meuDia, vendas } from '../_shared/agentes/vendas.ts';
 import { adsAbaixoDoMinimo, adsAnuncio, adsPeriodo, type DepsAds, PRAZO_ADS_MS } from '../_shared/agentes/ads.ts';
@@ -26,17 +26,17 @@ import { avisarDono, registrarRecusa } from '../_shared/agentes/recusas.ts';
 import { soDoVendedor } from '../_shared/agentes/so-do-vendedor.ts';
 import { compararPrecos, type DepsMargens, margemDoAlvo, margensDoCatalogo, simularMargem } from '../_shared/agentes/margens.ts';
 import { type Ferramentas, ipDoCliente, tratarMcp } from '../_shared/agentes/mcp.ts';
+import { consultarPedidos, prepararPedido } from '../_shared/agentes/pedido-preco.ts';
+import { comPedido, criarDepsPedido, SemConexaoML } from '../_shared/agentes/pedido-preco-deps.ts';
 import { tratarRequisicao } from '../_shared/agentes/http.ts';
 import {
-  buscarConexaoPorHash, buscarPorTitulo, criadorAdminAtivo, gravarChamada, lerContaAds, lerGruposAds, lerLoja, lerSyncAds,
-  listarMlbs, marcarUso, mlbsDoCadastro, nomesDasFamilias, orgAtivaComModulo, vinculos,
+  buscarConexaoPorHash, buscarPorTitulo, chamarPreparar, criadorAdminAtivo, gravarChamada, itemDaOperacao, lerContaAds,
+  lerGruposAds, lerLoja, lerPedidos, lerSyncAds, listarMlbs, marcarUso, mlbsDoCadastro, nomesDasFamilias, orgAtivaComModulo,
+  vinculos,
 } from '../_shared/agentes/deps-banco.ts';
 
 // Global do runtime do Supabase: mantém a tarefa viva depois de a resposta sair.
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
-
-/** A org não tem conta ML conectada: vira `estado: 'sem_conexao_ml'` na ferramenta. */
-class SemConexaoML extends Error {}
 
 /** Status por MLB, em blocos de 20, pelo `get` que confere o vendedor. Bloco que falha só fica sem status. */
 async function lerStatus(get: GetJson, ids: string[]): Promise<Map<string, string>> {
@@ -145,6 +145,7 @@ async function comAds<T>(admin: SupabaseClient, orgId: string, agora: Date, fn: 
   }
 }
 
+
 Deno.serve((req) => {
   let cliente: SupabaseClient | null = null;
   const admin = () => cliente ??= adminClient();
@@ -180,6 +181,20 @@ Deno.serve((req) => {
         adsPeriodo: (periodo) => comAds(db, orgId, agora, (d) => adsPeriodo(periodo, d)),
         adsAbaixo: (periodo) => comAds(db, orgId, agora, (d) => adsAbaixoDoMinimo(periodo, d)),
         adsAnuncio: (id, periodo) => comAds(db, orgId, agora, (d) => adsAnuncio(id, periodo, d)),
+        pedirPreco: (mlb, preco) => comPedido(() => prepararPedido({ mlb, preco_brl: preco }, {
+          ...criarDepsPedido(db, orgId, { id: conexaoId, org_id: orgId, criada_por: criadaPor, permissoes }, {
+            leituras: (n) => reservarLeituras(orgId, n, agora),
+            tarifas: (n) => reservarTarifas(orgId, n, agora),
+          }),
+          reservar: () => reservarPedidoPreco(orgId, agora),
+          preparar: (m, p, foto) => chamarPreparar(db, orgId, conexaoId, m, p, foto),
+        })),
+        // `temMargens` vem das permissões efetivas desta chamada (mcp.ts).
+        pedidoPreco: (id, temMargens) => consultarPedidos(id, temMargens, {
+          lerPedidos: (i) => lerPedidos(db, orgId, conexaoId, i),
+          itemDaOperacao: (op, mlb) => itemDaOperacao(db, orgId, op, mlb),
+          agora,
+        }),
       };
       return await tratarMcp(corpo, ferramentas, (ferramenta, alvo, resultado) =>
         gravarChamada(db, { orgId, conexaoId, ferramenta, alvo, resultado }), efetivas);

@@ -18,6 +18,9 @@ export interface Ferramentas {
   adsPeriodo(periodo: string): Promise<unknown>;
   adsAbaixo(periodo: string): Promise<unknown>;
   adsAnuncio(identificador: string, periodo: string): Promise<unknown>;
+  /** ADR-0214: prepara o pedido (nunca escreve no ML); lê os pedidos da própria conexão. */
+  pedirPreco(mlb: string, preco: number): Promise<unknown>;
+  pedidoPreco(id: string | null, temMargens: boolean): Promise<unknown>;
 }
 export type Auditar = (ferramenta: string, alvo: string | null, resultado: string) => Promise<void>;
 type Resposta = { status: number; corpo: unknown | null };
@@ -34,7 +37,7 @@ const INSTRUCOES = [
     'retorno de Ads → publiai_ads_periodo; onde o Ads está abaixo do mínimo → publiai_ads_abaixo_do_minimo; Ads de um ' +
     'anúncio → publiai_ads_anuncio; margem de um produto → publiai_margem_anuncio; lista ou loja inteira → ' +
     'publiai_margens_catalogo.',
-  'PubliAI, somente leitura: margem de contribuição e ROAS mínimo dos anúncios do Mercado Livre de uma única loja.',
+  'PubliAI: margem de contribuição e ROAS mínimo dos anúncios do Mercado Livre de uma única loja. As ferramentas só leem; a única exceção é publiai_pedir_preco, que apenas prepara um pedido de preço que um administrador aprova no app.',
   'Pergunta sobre um produto: use publiai_margem_anuncio (aceita MLB, MLBU, número da família do painel de Ads, SKU ' +
     'ou palavras do nome, cor, estampa ou tamanho; texto devolve candidatos para o usuário escolher, nunca escolha ' +
     'sozinho, nem com um só). Depois consulte com o MLB escolhido. Com lista_cortada verdadeiro, há mais resultados: ' +
@@ -52,7 +55,7 @@ const INSTRUCOES = [
   '"Entre A, B e C, qual deixa X%": use publiai_comparar_precos e escolha o menor preço cuja referencia.margem_pct seja maior ou igual a X, comparando o número sem arredondar; com referencia.motivo anuncio_sem_numero, não escolha preço. alvo_grande: peça um MLB só.',
   'Ao listar, separe anúncios active dos paused ou closed.',
   'sem_permissao: a chave não pode usar essa ferramenta; avise o usuário, sem tentar outra ferramenta para obter o mesmo dado.',
-  'ROAS mínimo = 100 ÷ margem de agora: abaixo dele, no preço de agora, o Ads não se paga. Nada aqui altera preço, anúncio ou campanha.',
+  'ROAS mínimo = 100 ÷ margem de agora: abaixo dele, no preço de agora, o Ads não se paga. Nenhuma ferramenta altera preço, anúncio ou campanha direto.',
   '"O que merece minha atenção hoje" ou "como foi ontem": use publiai_meu_dia. Mostre os cartões com estado ok e quantidade maior que zero, na ordem recebida, sem criar seção; cartão indisponivel: diga que aquela parte não pôde ser lida.',
   '"Como estão as vendas hoje / no mês": use publiai_vendas e diga com o que está comparando (rotulo da comparacao).',
   'Lucro null: falta confirmar a alíquota da loja. Cobertura com valores: diga quanto ficou de fora e por quê; nunca estime.',
@@ -65,6 +68,8 @@ const INSTRUCOES = [
     'cadastro a corrigir ou fora do PubliAI) e os nao_avaliado (não couberam no teto, no prazo ou na cota do dia; a ' +
     'resposta não diz qual); cite cada um pela ' +
     'classe, sem misturar.',
+  "'Deixe este anúncio a R$ X' ou 'prepare o preço': `publiai_pedir_preco` com o MLB escolhido. Nada muda no Mercado " +
+    'Livre até um administrador aprovar no app; diga isso. Estado depois: `publiai_pedido_preco`.',
   AVISO,
 ].join('\n');
 
@@ -77,6 +82,9 @@ const PERIODOS_ADS = ['mes', '7d', '30d'];
 const periodoAds = { type: 'string', enum: PERIODOS_ADS } as const;
 const periodoOk = (a: Args) => typeof a.periodo === 'string' && PERIODOS_ADS.includes(a.periodo);
 const FILTRO_CANONICO = /^(abaixo_de:-?\d+(\.\d+)?)?(\+?sem_numero)?$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** MLB exato ou `texto_livre`: o agente pode colar qualquer coisa no campo. */
+const alvoMlb = (x: unknown) => (typeof x === 'string' && /^MLB\d{1,20}$/.test(x) ? x : 'texto_livre');
 
 type Ferramenta = {
   descricao: string;
@@ -87,8 +95,11 @@ type Ferramenta = {
   comIdentificador?: true;
   /** Alvo da auditoria a partir dos argumentos JÁ validados (só roda se `preparar` aceitou) e do resultado; sem ele, alvo nulo. */
   alvo?(a: Args, resultado: unknown, f: Ferramentas): string | null;
-  /** Argumentos válidos → execução; inválidos → null. Só lê os argumentos declarados no esquema. */
-  preparar(a: Args, f: Ferramentas): (() => Promise<unknown>) | null;
+  /** Argumentos válidos → execução; inválidos → null. Só lê os argumentos declarados no esquema. `permissoes`: as
+   *  efetivas da chamada. */
+  preparar(a: Args, f: Ferramentas, permissoes: readonly Permissao[]): (() => Promise<unknown>) | null;
+  /** Estados de sucesso (ADR-0214): com a lista, qualquer outro estado sai com isError. Sem ela, só falha é erro. */
+  sucesso?: readonly string[];
 };
 
 export const FERRAMENTAS: Record<string, Ferramenta> = {
@@ -205,6 +216,35 @@ export const FERRAMENTAS: Record<string, Ferramenta> = {
     preparar: (a, f) => (typeof a.identificador === 'string' && periodoOk(a)
       ? () => f.adsAnuncio(a.identificador as string, a.periodo as string) : null),
   },
+  publiai_pedir_preco: {
+    descricao: 'Prepara, não publica. Só MLB escolhido pelo usuário; anúncio em promoção é recusado. Pede que o anúncio ' +
+      'passe a `preco_brl` (em reais); um administrador aprova ou recusa no app. Requer permissões de pedir preço e margens.',
+    permissao: ['pedir_preco', 'margens'],
+    schema: { type: 'object', properties: { mlb: str, preco_brl: { type: 'number' } }, required: ['mlb', 'preco_brl'] },
+    sucesso: ['pendente'],
+    // Nunca o preço: só o MLB canônico.
+    alvo: (a) => alvoMlb(a.mlb),
+    // Formato do MLB e do preço é validado no núcleo (`alvo_nao_mlb`, `preco_invalido`).
+    preparar: (a, f) => (typeof a.mlb === 'string' && typeof a.preco_brl === 'number'
+      ? () => f.pedirPreco(a.mlb as string, a.preco_brl as number) : null),
+  },
+  publiai_pedido_preco: {
+    descricao: 'Estado dos pedidos de preço que esta chave preparou: sem pedido_id, os 10 mais recentes. Só lê. ' +
+      'Requer permissão de pedir preço.',
+    permissao: ['pedir_preco'],
+    schema: { type: 'object', properties: { pedido_id: { type: 'string', format: 'uuid' } } },
+    sucesso: ['ok'],
+    // Com id, o MLB do pedido achado; a lista audita null.
+    alvo: (a, r) => {
+      const p = a.pedido_id != null && obj(r) && r.estado === 'ok' && Array.isArray(r.pedidos) ? r.pedidos[0] : null;
+      return obj(p) && typeof p.mlb === 'string' ? alvoMlb(p.mlb) : null;
+    },
+    preparar: (a, f, permissoes) => {
+      if (a.pedido_id != null && !(typeof a.pedido_id === 'string' && UUID.test(a.pedido_id))) return null;
+      const id = (a.pedido_id as string | undefined) ?? null;
+      return () => f.pedidoPreco(id, permissoes.includes('margens'));
+    },
+  },
 };
 
 const ok = (id: unknown, result: unknown): Resposta => ({ status: 200, corpo: { jsonrpc: '2.0', id, result } });
@@ -242,7 +282,7 @@ async function chamarFerramenta(
     return conteudo(id, { estado: 'sem_permissao' }, true);
   }
   const args = obj(params) ? (params.arguments ?? {}) : {};
-  const executar = obj(args) ? def.preparar(args, f) : null;
+  const executar = obj(args) ? def.preparar(args, f, permissoes) : null;
 
   let resultado: unknown;
   let estado: string;
@@ -271,8 +311,10 @@ async function chamarFerramenta(
     console.error('[agentes] auditoria falhou', nome);
     return conteudo(id, { erro: 'indisponivel' }, true);
   }
-  // `indisponivel` do serviço é falha; limites e demais estados são resultado de negócio.
-  return conteudo(id, resultado, estado === 'erro' || estado === 'indisponivel');
+  // `indisponivel` do serviço é falha; limites e demais estados são resultado de negócio, salvo onde a ferramenta
+  // declara `sucesso` (pedido de preço: toda recusa é erro, ADR-0214 §2).
+  const falhou = estado === 'erro' || estado === 'indisponivel' || (def.sucesso != null && !def.sucesso.includes(estado));
+  return conteudo(id, resultado, falhou);
 }
 
 export async function tratarMcp(

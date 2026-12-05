@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ThumbAmpliavel } from '../thumb-ampliavel';
+import { PilhaThumbs, ThumbAmpliavel } from '@/components/faturamento/pilha-thumbs';
 
 vi.mock('@/hooks/useImageUrl', () => ({
   // 'carregando.jpg' simula a URL assinada ainda em voo (data undefined).
@@ -54,6 +54,32 @@ describe('ThumbAmpliavel', () => {
     await userEvent.click(botao);
     expect(onLinha).not.toHaveBeenCalled();
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('PilhaThumbs na linha clicável: cada miniatura amplia a própria foto, sem abrir a linha', async () => {
+    const onLinha = vi.fn();
+    render(
+      // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
+      <div onClick={onLinha}>
+        <PilhaThumbs itens={[
+          { id: '1', titulo: 'TOALHA', imagem_path: 'a.jpg' },
+          { id: '2', titulo: 'LENCOL', imagem_path: 'b.jpg' },
+          { id: '3', titulo: 'FRONHA', imagem_path: null },
+        ]} />
+      </div>,
+    );
+    expect(screen.getAllByRole('button', { name: /ampliar foto/i })).toHaveLength(2);
+    await userEvent.click(screen.getByRole('button', { name: /ampliar foto de lencol/i }));
+    const srcs = [...document.querySelectorAll('[role="dialog"] img')].map((i) => i.getAttribute('src'));
+    expect(srcs).toEqual(['https://cdn.test/b.jpg']);
+    await userEvent.click(screen.getByRole('button', { name: /close|fechar/i }));
+    expect(onLinha).not.toHaveBeenCalled();
+  });
+
+  it('respeita o tamanho de cada tela', () => {
+    render(<ThumbAmpliavel path="capa.jpg" titulo="X" size={32} />);
+    const mini = screen.getByRole('button', { name: /ampliar foto/i }).firstElementChild as HTMLElement;
+    expect(mini.style.width).toBe('32px');
   });
 
   it('sem foto: ícone, sem botão de ampliar', () => {

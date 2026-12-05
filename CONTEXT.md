@@ -368,6 +368,6 @@ _Evitar_: token (já designa o acesso ao Mercado Livre), chave de API.
 Recurso ligado por organização na Central de controle, desligado por padrão, que permite ao administrador da loja criar conexões de agente.
 _Evitar_: módulo Ads como pré-requisito.
 
-**Pedido de publicação**:
-Solicitação feita por um agente para publicar ou alterar um anúncio no marketplace (inclusive preço, pausa e promoção). Nunca chega ao canal sozinho: espera aprovação de um humano na fila de revisão do app.
-_Evitar_: publicação (que só existe após a aprovação).
+**Pedido de preço** (antes "Pedido de publicação", ADR-0214):
+Solicitação feita por um agente (`publiai_pedir_preco`) para mudar o preço de um anúncio do Mercado Livre fora de promoção. Nunca chega ao canal sozinho: vale 24 h e espera aprovação de um administrador em Publicados › Pedidos de agentes, que o executa como Reajustar. Pausa, promoção e publicação ainda não existem como pedido.
+_Evitar_: publicação (que só existe após a aprovação), pedido de publicação.

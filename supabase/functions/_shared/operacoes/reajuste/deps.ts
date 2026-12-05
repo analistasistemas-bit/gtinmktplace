@@ -106,8 +106,8 @@ export function depsLacoReajuste(admin: SupabaseClient, op: { id: string; org_id
       });
     },
 
-    async encerrarSemEtapa(_operacaoId, mensagem) {
-      const semEtapa = await itens().update({ status: 'erro', mensagem, proxima_conferencia: null, atualizado_em: agoraIso() })
+    async encerrarSemEtapa(_operacaoId, mensagem, status = 'erro') {
+      const semEtapa = await itens().update({ status, mensagem, proxima_conferencia: null, atualizado_em: agoraIso() })
         .eq('org_id', op.org_id).eq('operacao_id', op.id).in('status', ['pendente', 'enviando', 'conferindo']).is('etapa', null);
       falhou('encerrarSemEtapa', semEtapa.error);
       // Com etapa (escrita possível): conferindo com a reserva. Conferindo já vencido também é adiado — senão o
@@ -158,7 +158,7 @@ export function criarAvaliador(admin: SupabaseClient, cx: Cx): (mlItemId: string
 type Flags = Pick<AlvoExpandido, 'ehKit' | 'familiaPublicando' | 'migracaoPxv' | 'titulo'>;
 
 /** Fatos de bloqueio por MLB, em lote. */
-async function flagsDe(admin: SupabaseClient, orgId: string, alvos: { ml: string; pai: string }[]): Promise<Map<string, Flags>> {
+export async function flagsDe(admin: SupabaseClient, orgId: string, alvos: { ml: string; pai: string }[]): Promise<Map<string, Flags>> {
   const mls = [...new Set(alvos.map((a) => a.ml))];
   const pais = [...new Set(alvos.map((a) => a.pai).filter(Boolean))];
   const kits = new Set<string>(), pxv = new Set<string>();
@@ -336,7 +336,7 @@ async function linhasDoProduto(admin: SupabaseClient, orgId: string, pais: strin
 }
 
 /** Cor sem configuração própria herda a do produto. */
-async function configAtacado(admin: SupabaseClient, orgId: string, variacaoIds: string[]): Promise<ConfigMlb> {
+export async function configAtacado(admin: SupabaseClient, orgId: string, variacaoIds: string[]): Promise<ConfigMlb> {
   const cores: { atacado: unknown; familias: { codigo_pai: string } }[] = [];
   for (const b of blocos(variacaoIds)) {
     const { data, error } = await admin.from('variacoes').select('atacado, familias!inner(codigo_pai)').eq('org_id', orgId).in('id', b);
@@ -470,7 +470,8 @@ async function parDoItem(admin: SupabaseClient, orgId: string, op: OperacaoReaju
   return { par_de: null, par_irmao: confiavel?.ml_item_id ?? linhas[0]?.ml_item_id ?? null, par_normal_preco: null, par_irmao_precos: precos };
 }
 
-export function depsReajuste(admin: SupabaseClient, cx: Cx, op: OperacaoReajusteRow, chave: string): DepsReajuste {
+/** Sem `regraPedido`: a edge liga a regra do pedido de agente (pedido-preco-deps importa este arquivo — sem ciclo). */
+export function depsReajuste(admin: SupabaseClient, cx: Cx, op: OperacaoReajusteRow, chave: string): Omit<DepsReajuste, 'regraPedido'> {
   const orgId = op.org_id;
   return {
     ...depsLacoReajuste(admin, op, chave),

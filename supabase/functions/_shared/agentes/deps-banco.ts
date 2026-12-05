@@ -355,7 +355,7 @@ export async function buscarConexaoPorHash(admin: SupabaseClient, hash: string):
 export async function criadorAdminAtivo(admin: SupabaseClient, orgId: string, criadaPor: string | null): Promise<boolean> {
   if (!criadaPor) return false;
   const { data, error } = await admin.from('profiles').select('org_id, is_active, is_admin')
-    .eq('id', criadaPor).maybeSingle() as Res<{ org_id: string | null; is_active: boolean | null; is_admin: boolean | null }>;
+    .eq('id', criadaPor).eq('org_id', orgId).maybeSingle() as Res<{ org_id: string | null; is_active: boolean | null; is_admin: boolean | null }>;
   if (error) console.warn('[agentes] criador: verificacao_falhou');
   return !error && !!data && data.org_id === orgId && data.is_active === true && data.is_admin === true;
 }
@@ -378,6 +378,63 @@ export async function gravarChamada(admin: SupabaseClient, c: {
   dado('gravarChamada', await admin.from('agente_chamadas').insert({
     org_id: c.orgId, conexao_id: c.conexaoId, ferramenta: c.ferramenta, alvo: c.alvo, resultado: c.resultado,
   }) as Res<unknown>);
+}
+
+// ── Pedido de preço (ADR-0214): sempre pela org E pela conexão autenticadas. ──
+
+type Preparado =
+  | { pedido_id: string; estado: 'criado' | 'existente' | 'substituiu'; expira_em: string }
+  | { estado: 'sem_permissao' }; // a RPC viu, depois da trava, a chave revogada, vencida ou sem a permissão
+const reais = (x: number) => x.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Grava (ou devolve/substitui) o pedido pela RPC, com validade de 24 h. Pedido novo avisa no sino cada admin ativo da
+ *  loja (categoria `integracao`); `existente` não avisa de novo. Aviso que falha só loga: o pedido já está gravado. */
+export async function chamarPreparar(
+  admin: SupabaseClient, orgId: string, conexaoId: string, mlb: string, preco: number, foto: unknown,
+): Promise<Preparado> {
+  const p = dado('pedido.preparar', await admin.rpc('agente_pedido_preparar', {
+    p_org: orgId, p_conexao: conexaoId, p_mlb: mlb, p_preco: preco, p_foto: foto, p_validade: '24 hours',
+  }) as Res<Preparado>);
+  if (!p) throw new Error('agentes.pedido.preparar');
+  if (p.estado === 'criado' || p.estado === 'substituiu') {
+    try {
+      const admins = dado('pedido.admins', await admin.from('profiles').select('id')
+        .eq('org_id', orgId).eq('is_active', true).eq('is_admin', true) as Res<{ id: string }[]>) ?? [];
+      const texto = `Pedido de preço de um agente: ${mlb} → R$ ${reais(preco)}. Aprove ou recuse em Publicados.`;
+      if (admins.length) {
+        dado('pedido.notificar', await admin.from('notificacoes').insert(
+          admins.map((a) => ({ user_id: a.id, org_id: orgId, categoria: 'integracao', texto })),
+        ) as Res<unknown>);
+      }
+    } catch {
+      console.warn('[agentes] pedido: aviso aos administradores falhou');
+    }
+  }
+  return p;
+}
+
+type LinhaPedido = {
+  id: string; ml_item_id: string; preco_pedido: number; estado: string; criado_em: string; expira_em: string;
+  decidido_em: string | null; motivo: string | null; operacao_id: string | null;
+};
+
+/** Pedidos da conexão, mais novos primeiro, até 10 (com `id`, só ele). Nunca `foto` nem `decidido_por`. */
+export async function lerPedidos(admin: SupabaseClient, orgId: string, conexaoId: string, id: string | null): Promise<LinhaPedido[]> {
+  let q = admin.from('agente_pedidos_preco')
+    .select('id, ml_item_id, preco_pedido, estado, criado_em, expira_em, decidido_em, motivo, operacao_id')
+    .eq('org_id', orgId).eq('conexao_id', conexaoId);
+  if (id != null) q = q.eq('id', id);
+  const linhas = dado('pedido.ler', await q.order('criado_em', { ascending: false }).limit(10) as Res<LinhaPedido[]>) ?? [];
+  return linhas.map((l) => ({ ...l, preco_pedido: Number(l.preco_pedido) }));
+}
+
+/** Item do Reajustar gerado na aprovação: o desfecho no ML mora aqui, não no pedido. */
+export async function itemDaOperacao(
+  admin: SupabaseClient, orgId: string, operacaoId: string, mlb: string,
+): Promise<{ status: string; mensagem: string | null } | null> {
+  const r = dado('pedido.item', await admin.from('operacoes_massa_itens').select('status, mensagem')
+    .eq('org_id', orgId).eq('operacao_id', operacaoId).eq('ml_item_id', mlb).maybeSingle() as Res<{ status: string; mensagem: string | null }>);
+  return r ? { status: r.status, mensagem: r.mensagem } : null;
 }
 
 /** Nome da org, apelido (`conta_label`) e id da conta ML (id do vendedor, público no ML). O apelido nunca é trocado

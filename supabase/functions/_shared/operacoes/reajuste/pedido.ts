@@ -7,7 +7,7 @@ import { MAX_MLBS, type ItemPreview, type PedidoPreview } from './preview.ts';
 export interface Confirmacao { ml_item_id: string; risco: boolean; sem_dado: boolean; incluir?: boolean }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ehUuid = (x: unknown): x is string => typeof x === 'string' && UUID.test(x);
+export const ehUuid = (x: unknown): x is string => typeof x === 'string' && UUID.test(x);
 const textos = (x: unknown, ok: (s: string) => boolean): string[] | null =>
   x == null ? [] : Array.isArray(x) && x.length <= MAX_MLBS && x.every((s) => typeof s === 'string' && ok(s)) ? [...new Set(x as string[])] : null;
 const numero = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
@@ -78,6 +78,7 @@ export const MSG_CONFIRMAR_RISCO = 'Confirme o risco deste anúncio';
 export const MSG_OCUPADO = 'Algum destes anúncios já está numa operação em andamento.';
 export const MSG_FAMILIA_PARCIAL = 'O atacado vale para a família inteira: inclua todos os anúncios dela ou refaça o preview';
 const MSG_SEM_PRODUTO = 'Anúncio não encontrado nesta organização';
+const MSG_DE_PEDIDO = 'Este preço veio de um pedido de agente: aprove-o em Publicados › Pedidos de agentes.';
 
 /** Retorno de `reajuste_confirmar` ou mensagem do P0001 que ela levanta → publicar, ou a resposta de erro. */
 export function respostaConfirmar(r: string):
@@ -97,6 +98,8 @@ export function respostaConfirmar(r: string):
   }
   if ((ml = item('familia_parcial:')) !== null) return { publicar: false, status: 400, corpo: { erro: MSG_FAMILIA_PARCIAL, familia_id: ml } };
   if (r === 'expirado') return { publicar: false, status: 400, corpo: { erro: MSG_EXPIRADO } };
+  // ADR-0214: rascunho ligado a pedido de agente só se confirma por `aprovar_pedido` (só administrador, sem suporte).
+  if (r.startsWith('pedido:')) return { publicar: false, status: 400, corpo: { erro: MSG_DE_PEDIDO } };
   return { publicar: false, status: 400, corpo: { erro: 'Nada a executar neste preview — gere de novo.' } };
 }
 

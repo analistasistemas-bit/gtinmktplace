@@ -34,7 +34,7 @@ function op(over: Partial<OperacaoRow> = {}): OperacaoRow {
   return {
     id: 'OP1', org_id: 'ORG1', acao: 'aderir', promocao_id: 'P1', promocao_nome: 'Campanha X', promocao_tipo: 'DEAL',
     status: 'concluida', criado_em: '2026-09-01T10:00:00Z', criado_por: 'U1', concluido_em: '2026-09-01T10:05:00Z',
-    origem_id: null, expira_em: null, sugestao: null, atacado_familias: null, itens: [], ...over,
+    origem_id: null, expira_em: null, sugestao: null, atacado_familias: null, pedido_id: null, itens: [], ...over,
   };
 }
 function itemLog(over: Partial<ItemOperacaoRow> = {}): ItemOperacaoRow {
@@ -508,6 +508,20 @@ describe('ListaOperacoes', () => {
       await user.click(screen.getByRole('button', { name: 'Retomar' }));
       expect(retomarMut).toHaveBeenCalledWith('OP1');
       await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Operação retomada'));
+    });
+
+    it('Retomar: pedido de agente encerrado pelo servidor mostra o motivo como erro, não sucesso', async () => {
+      const user = userEvent.setup();
+      const vencido = new Date(Date.now() - 5 * 60_000).toISOString();
+      vi.mocked(toast.success).mockClear();
+      retomarMut.mockResolvedValue({ encerrada: true, motivo: 'Entrou em promoção' });
+      vi.mocked(useOperacoes).mockReturnValue({ data: [reaj()], isLoading: false } as never);
+      vi.mocked(useItensOperacao).mockReturnValue({ data: [itemLog({ status: 'conferindo', proxima_conferencia: vencido })] } as never);
+      renderLista();
+      await user.click(screen.getByText('Alterar preço de 2 anúncios'));
+      await user.click(screen.getByRole('button', { name: 'Retomar' }));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Entrou em promoção')));
+      expect(toast.success).not.toHaveBeenCalledWith('Operação retomada');
     });
 
     it('Retomar: agendado no futuro, operação concluída ou sem permissão → sem botão', async () => {

@@ -1,5 +1,22 @@
 # PubliAI — Tasks
 
+## Pedido de preço por agente (ADR-0214) — 2026-12-05
+
+- [x] Tasks 1 a 7 na branch `worktree-adr-pedido-de-preco`: migration `agente_pedidos_preco`, permissão `pedir_preco`, ferramentas `publiai_pedir_preco` e `publiai_pedido_preco`, etapas de aprovação em `operacoes-massa`, regra do pedido no executor, tela "Pedidos de agentes" em Publicados.
+- [x] Task 8, Step 1 (docs): guias `acesso-de-agentes.md` e `api-agentes.md`, `edge-functions.md`, `CONTEXT.md`; instruções do `initialize` e descrição da seção de conexões deixam de dizer "somente leitura".
+- [x] Task 8, Step 2: revisão Codex gpt-6.2-sol high (5 rodadas, até sem achado alto) e revisão final da branch inteira; `pnpm preflight` verde.
+- [x] Task 8, Step 3: roteiro SQL em transação desfeita (passou; sem a migration falha), migration aplicada, deploy de `agentes`, `operacoes-massa`, `agente-conexoes`, `publicar-familias`, `reconciliar-convergencia-up`, `update-familia-ml`, `preco-avulso-kit` (arquivos = commit, `verify_jwt` conferido), merge.
+- [ ] Task 8, Step 4: aceite pela edge real (chave temporária) e aprovação real num anúncio escolhido pelo Diego.
+
+## Miniatura com lupa no Faturamento, Estoque e Promoções — 2026-12-05
+
+- [x] Envoltório `FotoAmpliavel` (`src/components/foto-ampliavel.tsx`): a tela mantém a miniatura dela (tamanho, ícone, autocura) e ganha lupa + foto grande em Dialog, sem disparar a linha/card. `ThumbAmpliavel` (ThumbProduto ampliável, com `size`) mora em `faturamento/pilha-thumbs.tsx`.
+- [x] Faturamento: vendas (`PilhaThumbs`, cada miniatura amplia a sua), `DetalheFinanceiro`, ranking por SKU, itens do pedido, pós-venda (lista e detalhe) e cabeçalho do dossiê do SKU. Estoque: capa do produto (saiu de dentro do botão do card: `[foto] [▸ nome]`) e fotos de variação (card e linha). Promoções: lista "Em promoção" e card de sugestão, foto grande = variante original do ML (`-I` → `-O`, volta à miniatura se falhar).
+- [x] Sem foto: ícone atual, sem lupa e sem ação. Fora do escopo: Reposição e Importar nota. Só front, sem migration nem edge.
+- [x] Revisão Codex gpt-6.2-sol high: 4 achados. Corrigidos: toque no fundo não fechava a foto no celular (valia também para o Publicados), reserva da foto do ML, área de clique esticada. Em parte: lupa sobre o ícone de falha do Estoque abre "Foto indisponível".
+- [x] No ar 05/12 (main `ecc7ca7c`, CI verde). Conferido com Playwright em 1280 e 375px (Promoções com participação simulada por route mock: conta de validação sem itens em promoção).
+- [ ] Conferir na conta real: foto de variação com imagem no Estoque e card de sugestão das Promoções (não havia dado na conta de validação).
+
 ## Miniatura da foto no Publicados — 2026-12-05
 
 - [x] Miniatura 40px entre a seta e o título nas 3 linhas (normal, incompleta, kit virtual), clicável para a foto grande em Dialog (padrão da Revisão), sem abrir/fechar a linha. Foto pela regra do Estoque: família mais recente do `codigo_pai` (`criado_em`), capa → variação principal → 1ª variação; sem storage, a do ML pelo picture id. Kit virtual: foto própria. Só front, sem migration nem edge.

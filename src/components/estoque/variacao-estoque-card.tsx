@@ -1,6 +1,7 @@
 // Card de variação da tela Estoque. Substitui a linha de 7 colunas: nada aqui pode ter largura
 // dirigida por conteúdo, senão volta o estouro de largura que motivou o redesenho.
 import { FotoCapaFamilia } from '@/components/foto-capa-familia';
+import { FotoAmpliavel } from '@/components/foto-ampliavel';
 import { StatusPill } from '@/components/ui/status-pill';
 import { useImageUrl } from '@/hooks/useImageUrl';
 import { fmtBRL } from '@/lib/formato';
@@ -28,7 +29,9 @@ export function VariacaoEstoqueCard({ variacao: v }: { variacao: VariacaoComSald
 
   return (
     <div className="flex min-w-0 gap-3 rounded-lg border bg-background p-3">
-      <FotoCapaFamilia capaUrl={url ?? null} tamanho="small" />
+      <FotoAmpliavel temFoto={!!v.imagemPath} urlGrande={url} nome={v.codigo}>
+        <FotoCapaFamilia capaUrl={url ?? null} tamanho="small" />
+      </FotoAmpliavel>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-xs">
         <div className="flex items-baseline justify-between gap-2">
           <span className="truncate font-mono font-medium">{v.codigo}</span>

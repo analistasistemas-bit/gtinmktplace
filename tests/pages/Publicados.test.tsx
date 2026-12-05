@@ -176,6 +176,14 @@ vi.mock('@/hooks/useGaleriaPendentes', () => ({
 vi.mock('@/hooks/useModulosHabilitados', () => ({
   useModulosHabilitados: () => useModulosHabilitadosMock(),
 }));
+// ADR-0214 — "Pedidos de agentes" tem teste próprio; aqui só não pode exigir QueryClient.
+vi.mock('@/hooks/usePedidosAgente', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/usePedidosAgente')>()),
+  usePedidosAgente: () => ({ data: [] }),
+  usePreviewPedido: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useAprovarPedido: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useRecusarPedido: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}));
 // Base do kit com variação: a família canônica do PAI (a mais recente), não a da linha (dedupe mantém a mais antiga).
 const fetchBaseCanonicaIdMock = vi.fn(async (_codigoPai: string) => 'f-canonica');
 vi.mock('@/lib/kit-variacao-edge', async (importOriginal) => ({

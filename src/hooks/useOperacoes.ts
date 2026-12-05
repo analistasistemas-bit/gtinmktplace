@@ -250,8 +250,10 @@ export function useRetomarOperacao() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async (operacao_id: string) => {
-      const { error } = await supabase.functions.invoke('operacoes-massa', { body: { etapa: 'retomar', operacao_id } });
+      const { data, error } = await supabase.functions.invoke('operacoes-massa', { body: { etapa: 'retomar', operacao_id } });
       if (error) throw await lerErroEdge(error, 'Não foi possível retomar a operação.');
+      // Pedido de agente (ADR-0214): portão falhou, a operação foi encerrada sem escrita (200 com o motivo).
+      return data as { encerrada?: boolean; motivo?: string } | null;
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: QK_OPERACOES }); },
   });

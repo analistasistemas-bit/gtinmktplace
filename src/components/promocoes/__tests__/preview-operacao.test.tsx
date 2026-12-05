@@ -576,6 +576,14 @@ describe('PreviewOperacao', () => {
       expect(screen.getByRole('button', { name: /Menor preço viável: R\$\s41,45/ })).toBeInTheDocument();
     });
 
+    it('ⓘ da faixa do ML explica a faixa e o menor preço viável', async () => {
+      const user = userEvent.setup();
+      renderPreview({ itens: [item({ ...variacao('A'), projecao: [cor({ ...tarifa, custo: 18.5, piso: 28.5, liquido: 44.3, ate_quanto: 41.45 })] })] });
+      await user.click(screen.getByRole('button', { name: 'Como ler: Faixa de preço do ML' }));
+      expect(await screen.findByText(/o ML recusa a adesão/)).toBeInTheDocument();
+      expect(screen.getByText(/Menor preço viável/, { selector: 'li' })).toBeInTheDocument();
+    });
+
     it('editar o preço à mão esconde o lucro antigo e oferece recalcular', async () => {
       const user = userEvent.setup();
       renderPreview({ itens: [variacao('A')] });

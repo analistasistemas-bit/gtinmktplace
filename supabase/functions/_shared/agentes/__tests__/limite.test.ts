@@ -21,7 +21,10 @@ vi.mock('../../redis/client.ts', () => ({
   }),
 }));
 
-const { LIMITES, reservarChamada, reservarFalhaIp, reservarLeituras, reservarRecalculoVendas, reservarTarifas } = await import('../limite.ts');
+const {
+  LIMITES, reservarChamada, reservarFalhaIp, reservarLeituras, reservarPedidoPreco, reservarRecalculoVendas, reservarTarifas,
+  TETO_PEDIDOS_PRECO,
+} = await import('../limite.ts');
 const { redisEvalInteiro } = await import('../../redis/client.ts');
 const evalMock = vi.mocked(redisEvalInteiro);
 
@@ -174,5 +177,23 @@ describe('reservarRecalculoVendas (Emenda 7)', () => {
   it('Redis falhando → falha', async () => {
     falhar = true;
     expect(await reservarRecalculoVendas('o1', agora)).toBe('falha');
+  });
+});
+
+describe('reservarPedidoPreco (ADR-0214)', () => {
+  it('teto 20 por dia por loja na chave agt:ped do dia em BRT, TTL 2 dias; 21ª limite', async () => {
+    expect(TETO_PEDIDOS_PRECO).toBe(20);
+    const r: string[] = [];
+    for (let i = 0; i < 21; i++) r.push(await reservarPedidoPreco('o1', agora));
+    expect(r).toEqual([...Array(20).fill('ok'), 'limite']);
+    expect(db.get('agt:ped:v1:o1:20261122')).toBe(20);
+    expect(ttl.get('agt:ped:v1:o1:20261122')).toBe(172800);
+    expect(await reservarPedidoPreco('o2', agora)).toBe('ok');
+  });
+
+  it('Redis falhando ou Date inválido → falha', async () => {
+    expect(await reservarPedidoPreco('o1', invalida)).toBe('falha');
+    falhar = true;
+    expect(await reservarPedidoPreco('o1', agora)).toBe('falha');
   });
 });

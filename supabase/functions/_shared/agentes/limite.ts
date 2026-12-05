@@ -62,3 +62,9 @@ export const reservarRecalculoVendas = (orgId: string, agora: Date) =>
 /** Leituras de item/preço no ML (multiget de até 20 MLBs cada). */
 export const reservarLeituras = (orgId: string, n: number, agora: Date) =>
   reservarDia('lei', LIMITES.leiturasDia, orgId, n, agora);
+
+/** Pedidos de preço por agente (ADR-0214): 1 por chamada que passa do formato, recusados inclusive, somando todas as
+ *  conexões da org. */
+export const TETO_PEDIDOS_PRECO = 20;
+export const reservarPedidoPreco = (orgId: string, agora: Date) =>
+  reservarDia('ped', TETO_PEDIDOS_PRECO, orgId, 1, agora);

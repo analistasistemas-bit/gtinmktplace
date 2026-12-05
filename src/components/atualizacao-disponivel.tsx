@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { LogoSymbol } from '@/components/ui/logo';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { usePwaStore } from '@/stores/pwa-store';
 import { jaAvisouHoje, marcarAvisadoHoje } from '@/lib/aviso-versao-dia';
@@ -86,16 +86,25 @@ export function AtualizacaoDisponivel({ className }: { className?: string }) {
         </PopoverTrigger>
         <PopoverContent
           align="end"
-          className="w-80 p-4 shadow-brand"
+          className="relative w-80 overflow-hidden p-4 shadow-brand"
           aria-labelledby={tituloId}
           onOpenAutoFocus={(e) => abertoSozinho.current && e.preventDefault()}
           onCloseAutoFocus={(e) => abertoSozinho.current && e.preventDefault()}
         >
-          <div className="flex gap-3">
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-[image:var(--brand-gradient-soft)] text-primary">
-              <Sparkles className="size-4" aria-hidden="true" />
-            </span>
-            <div className="space-y-1">
+          <span className="absolute inset-x-0 top-0 h-0.5 bg-[image:var(--brand-gradient)]" aria-hidden="true" />
+          <div className="flex gap-3.5">
+            <div className="flex shrink-0 flex-col items-center gap-1.5">
+              <span className="relative flex size-12 items-center justify-center">
+                <span className="logo-versao-halo absolute inset-0 rounded-2xl bg-[image:var(--brand-gradient)]" aria-hidden="true" />
+                <span className="relative flex size-12 items-center justify-center rounded-2xl bg-[image:var(--brand-gradient-soft)] ring-1 ring-primary/25">
+                  <LogoSymbol className="logo-versao size-7" />
+                </span>
+              </span>
+              <span className="rounded-full bg-[image:var(--brand-gradient)] px-1.5 py-px text-[10px] font-bold leading-4 tracking-[0.08em] text-white">
+                NEW
+              </span>
+            </div>
+            <div className="space-y-1 pt-1">
               <p id={tituloId} className="text-sm font-semibold">Nova versão do PubliAI pronta</p>
               <p className="text-sm text-muted-foreground">Leva poucos segundos e recarrega esta tela.</p>
             </div>

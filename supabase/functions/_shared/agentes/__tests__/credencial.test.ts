@@ -100,8 +100,8 @@ describe('permissoesDaLinha', () => {
 });
 
 describe('permissões aceitas × padrão (Emenda 7)', () => {
-  it('aceita as quatro (Emenda 8); o padrão nunca inclui vendas nem ads', () => {
-    expect(PERMISSOES).toEqual(['margens', 'catalogo', 'vendas', 'ads']);
+  it('aceita as cinco (ADR-0214); o padrão nunca inclui vendas, ads nem pedir_preco', () => {
+    expect(PERMISSOES).toEqual(['margens', 'catalogo', 'vendas', 'ads', 'pedir_preco']);
     expect(PERMISSOES_PADRAO).toEqual(['margens', 'catalogo']);
   });
 });
@@ -122,5 +122,17 @@ describe('permissão ads (Emenda 8)', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     expect(await permissoesEfetivas(['ads', 'vendas'], async () => { throw 0; })).toEqual([]);
     warn.mockRestore();
+  });
+});
+
+describe('permissão pedir_preco (ADR-0214)', () => {
+  it('permissoesDaLinha aceita pedir_preco', () => {
+    expect(permissoesDaLinha(['pedir_preco'])).toEqual(['pedir_preco']);
+  });
+  it('criador rebaixado tira pedir_preco (como vendas e ads); margens segue', async () => {
+    expect(await permissoesEfetivas(['margens', 'pedir_preco'], async () => false)).toEqual(['margens']);
+  });
+  it('criador admin ativo mantém pedir_preco', async () => {
+    expect(await permissoesEfetivas(['margens', 'pedir_preco'], async () => true)).toEqual(['margens', 'pedir_preco']);
   });
 });

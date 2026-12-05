@@ -54,7 +54,7 @@ import { ListaOperacoes } from '@/components/operacoes/lista-operacoes';
 import { ListaPendentesGaleria } from '@/components/galeria/lista-pendentes';
 import { useGaleriaPendentes } from '@/hooks/useGaleriaPendentes';
 import { CanalBadge } from '@/components/canal-badge';
-import { ThumbAmpliavel } from '@/components/publicados/thumb-ampliavel';
+import { ThumbAmpliavel } from '@/components/faturamento/pilha-thumbs';
 import { BadgesKit } from '@/components/badge-kit';
 import { useKitsVinculadosOrg } from '@/hooks/useKitsVinculadosOrg';
 import type { EstadoKit, FiltroAtacado, FiltroKit, MarcaKit } from '@/lib/publicados';
@@ -112,6 +112,7 @@ import { useAcompanharOperacao, usePodeExecutarOperacao } from '@/hooks/useOpera
 import { BarraSelecaoPublicados } from '@/components/operacoes/barra-selecao-publicados';
 import { PreviewStatus } from '@/components/operacoes/preview-status';
 import { DialogReajuste } from '@/components/operacoes/dialog-reajuste';
+import { BotaoPedidosAgentes } from '@/components/operacoes/pedidos-agente';
 import { PreviewReajuste } from '@/components/operacoes/preview-reajuste';
 import { DialogAtacado } from '@/components/operacoes/dialog-atacado';
 import { SeloAtacadoBadge } from '@/components/selo-atacado';
@@ -1975,6 +1976,12 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
             {publicados.length > 0 && (
               <BotaoExportar temExpansao temKpis montarReport={montarRelatorio} />
             )}
+            <BotaoPedidosAgentes
+              onAprovado={(id) => {
+                setAcompanhando(id);
+                toast.success('Alteração de preço iniciada', { action: { label: 'Ver em Operações', onClick: () => irParaOperacoes() } });
+              }}
+            />
             {isAdmin && (
               <Button variant="outline" size="sm" onClick={() => setCriarKitVirtualAberto(true)}>
                 <Boxes className="mr-1.5 h-4 w-4" />
@@ -2235,6 +2242,7 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
                   <SelectItem value="vinculado">Kit vinculado</SelectItem>
                   {temKitVariacao && <SelectItem value="variacao">Kit com variação</SelectItem>}
                   <SelectItem value="virtual">Kit virtual</SelectItem>
+                  <SelectItem value="compoe_virtual">Compõe kit virtual</SelectItem>
                   <SelectItem value="sem">Sem kit</SelectItem>
                 </SelectContent>
               </Select>

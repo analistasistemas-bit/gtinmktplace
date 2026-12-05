@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  buscarConexaoPorHash, buscarPorTitulo, criadorAdminAtivo, gravarChamada, lerContaAds, lerGruposAds, lerLoja, lerSyncAds, listarMlbs,
-  marcarUso, mlbsDoCadastro, nomesDasFamilias, orgAtivaComModulo, vinculos,
+  buscarConexaoPorHash, buscarPorTitulo, chamarPreparar, criadorAdminAtivo, gravarChamada, itemDaOperacao, lerContaAds, lerGruposAds,
+  lerLoja, lerPedidos, lerSyncAds, listarMlbs, marcarUso, mlbsDoCadastro, nomesDasFamilias, orgAtivaComModulo, vinculos,
 } from '../deps-banco.ts';
 
 const ORG = 'org-A';
@@ -25,6 +25,12 @@ function fake(filas: Record<string, (Res | ((c: Chamada) => Res))[]>) {
         if (!prox) return Promise.reject(new Error(`sem resposta para ${tabela}`)).then(ok, falha);
         return Promise.resolve(typeof prox === 'function' ? prox(c) : prox).then(ok, falha);
       };
+      return b;
+    },
+    /** RPC responde pela fila `rpc:<nome>`; os argumentos ficam em `['rpc', args]`. */
+    rpc(nome: string, args: unknown) {
+      const b = admin.from(`rpc:${nome}`);
+      chamadas[chamadas.length - 1].ops.push(['rpc', args]);
       return b;
     },
   };
@@ -387,6 +393,7 @@ describe('autenticação e auditoria', () => {
     expect(await criadorAdminAtivo(admin, ORG, 'u1')).toBe(esperado);
     expect(chamadas[0].tabela).toBe('profiles');
     expect(tem(chamadas[0], 'eq', 'id', 'u1')).toBe(true);
+    expect(tem(chamadas[0], 'eq', 'org_id', ORG)).toBe(true);
   });
 
   it('criadorAdminAtivo: criador nulo → false sem consultar; erro de leitura → false', async () => {
@@ -619,5 +626,95 @@ describe('leituras de Ads (Emenda 8): fechadas na loja', () => {
     const vazio = fake({});
     expect((await nomesDasFamilias(vazio.admin, ORG, [])).size).toBe(0);
     expect(vazio.chamadas).toHaveLength(0);
+  });
+});
+
+describe('pedido de preço (ADR-0214)', () => {
+  const FOTO = { preco_comprador: 99.9, preco_base: 99.9, status: 'active', lido_em: 'x', cores: [] };
+  const RPC = 'rpc:agente_pedido_preparar';
+  const resposta = (estado: string) => ok({ pedido_id: 'p1', estado, expira_em: '2026-12-06T12:00:00Z' });
+  const ADMINS = [
+    { id: 'u1', org_id: ORG, is_active: true, is_admin: true },
+    { id: 'u2', org_id: ORG, is_active: false, is_admin: true },
+    { id: 'u3', org_id: ORG, is_active: true, is_admin: false },
+    { id: 'u4', org_id: 'org-B', is_active: true, is_admin: true },
+    { id: 'u5', org_id: ORG, is_active: true, is_admin: true },
+  ];
+  const filtroAdmins = (c: Chamada): Res => ({
+    error: null,
+    data: ADMINS.filter((a) => c.ops.every(([m, k, v]) => m !== 'eq' || (a as Record<string, unknown>)[k as string] === v)),
+  });
+
+  it.each(['criado', 'substituiu'])('preparar %s: RPC com a org, a conexão e 24 h; notifica cada admin ativo da org', async (estado) => {
+    const { admin, chamadas } = fake({ [RPC]: [resposta(estado)], profiles: [filtroAdmins], notificacoes: [ok(null)] });
+    expect(await chamarPreparar(admin, ORG, 'c1', 'MLB1', 1234.5, FOTO))
+      .toEqual({ pedido_id: 'p1', estado, expira_em: '2026-12-06T12:00:00Z' });
+    expect(tem(chamadas[0], 'rpc', {
+      p_org: ORG, p_conexao: 'c1', p_mlb: 'MLB1', p_preco: 1234.5, p_foto: FOTO, p_validade: '24 hours',
+    })).toBe(true);
+    const texto = 'Pedido de preço de um agente: MLB1 → R$ 1.234,50. Aprove ou recuse em Publicados.';
+    const ins = chamadas.find((c) => c.tabela === 'notificacoes')!;
+    expect(tem(ins, 'insert', [
+      { user_id: 'u1', org_id: ORG, categoria: 'integracao', texto },
+      { user_id: 'u5', org_id: ORG, categoria: 'integracao', texto },
+    ])).toBe(true);
+  });
+
+  it('preparar sem_permissao (chave mudou durante a trava): não notifica', async () => {
+    const { admin, chamadas } = fake({ [RPC]: [ok({ estado: 'sem_permissao' })] });
+    expect(await chamarPreparar(admin, ORG, 'c1', 'MLB1', 10, FOTO)).toEqual({ estado: 'sem_permissao' });
+    expect(chamadas.map((c) => c.tabela)).toEqual([RPC]);
+  });
+
+  it('preparar existente: não notifica', async () => {
+    const { admin, chamadas } = fake({ [RPC]: [resposta('existente')] });
+    expect((await chamarPreparar(admin, ORG, 'c1', 'MLB1', 10, FOTO)).estado).toBe('existente');
+    expect(chamadas.map((c) => c.tabela)).toEqual([RPC]);
+  });
+
+  it('preparar: falha da notificação não derruba o pedido e não loga o erro cru; erro da RPC lança', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { admin } = fake({ [RPC]: [resposta('criado'), ERRO], profiles: [filtroAdmins], notificacoes: [{ data: null, error: { message: 'segredo' } }] });
+    expect((await chamarPreparar(admin, ORG, 'c1', 'MLB1', 10, FOTO)).pedido_id).toBe('p1');
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('segredo');
+    await expect(chamarPreparar(admin, ORG, 'c1', 'MLB1', 10, FOTO)).rejects.toThrow();
+    warn.mockRestore();
+  });
+
+  it('lerPedidos: filtra org E conexão (pedido de outra conexão = inexistente), mais novos primeiro, até 10, sem foto', async () => {
+    const linhas = [
+      { id: 'p1', org_id: ORG, conexao_id: 'c1', ml_item_id: 'MLB1', preco_pedido: '10.50', estado: 'pendente', criado_em: '2026-12-05', expira_em: 'x', decidido_em: null, motivo: null, operacao_id: null },
+      { id: 'p2', org_id: ORG, conexao_id: 'c2', ml_item_id: 'MLB2', preco_pedido: '20', estado: 'pendente', criado_em: '2026-12-05', expira_em: 'x', decidido_em: null, motivo: null, operacao_id: null },
+      { id: 'p3', org_id: 'org-B', conexao_id: 'c1', ml_item_id: 'MLB3', preco_pedido: '30', estado: 'pendente', criado_em: '2026-12-05', expira_em: 'x', decidido_em: null, motivo: null, operacao_id: null },
+    ];
+    const { admin, chamadas } = fake({ agente_pedidos_preco: [filtrar(linhas), filtrar(linhas), filtrar(linhas)] });
+    const todos = await lerPedidos(admin, ORG, 'c1', null);
+    expect(todos.map((p) => p.id)).toEqual(['p1']);
+    expect(todos[0].preco_pedido).toBe(10.5);
+    expect(await lerPedidos(admin, ORG, 'c1', 'p2')).toEqual([]);
+    expect(await lerPedidos(admin, ORG, 'c1', 'p3')).toEqual([]);
+    for (const c of chamadas) {
+      expect(tem(c, 'eq', 'org_id', ORG)).toBe(true);
+      expect(tem(c, 'eq', 'conexao_id', 'c1')).toBe(true);
+      expect(tem(c, 'order', 'criado_em', { ascending: false })).toBe(true);
+      expect(tem(c, 'limit', 10)).toBe(true);
+      const sel = String(c.ops.find((o) => o[0] === 'select')![1]);
+      expect(sel).not.toContain('foto');
+      expect(sel).not.toContain('decidido_por');
+    }
+    expect(tem(chamadas[1], 'eq', 'id', 'p2')).toBe(true);
+  });
+
+  it('itemDaOperacao: item do Reajustar da org; ausente → null; erro lança', async () => {
+    const itens = [
+      { org_id: ORG, operacao_id: 'op1', ml_item_id: 'MLB1', status: 'aplicado', mensagem: null },
+      { org_id: 'org-B', operacao_id: 'op1', ml_item_id: 'MLB1', status: 'erro', mensagem: 'x' },
+    ];
+    const um = (c: Chamada) => { const r = filtrar(itens)(c); return { error: null, data: (r.data as unknown[])[0] ?? null }; };
+    const { admin, chamadas } = fake({ operacoes_massa_itens: [um, um, ERRO] });
+    expect(await itemDaOperacao(admin, ORG, 'op1', 'MLB1')).toEqual({ status: 'aplicado', mensagem: null });
+    expect(await itemDaOperacao(admin, ORG, 'op2', 'MLB1')).toBeNull();
+    expect(tem(chamadas[0], 'eq', 'org_id', ORG)).toBe(true);
+    await expect(itemDaOperacao(admin, ORG, 'op1', 'MLB1')).rejects.toThrow();
   });
 });
