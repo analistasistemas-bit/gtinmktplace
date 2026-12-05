@@ -217,14 +217,18 @@ begin
     and p.estado = 'pendente' and p.expira_em <= now();
   -- ponytail: a conexão que chama foi validada acima; "cancelar pendentes de conexão revogada" desta chave não ocorre aqui.
 
+  -- Invariante: pedido decidido (aprovado/recusado/cancelado) nunca é sobrescrito. A trava consultiva só serializa
+  -- preparar com preparar; aprovar/recusar travam a linha. `for update` espera a decisão e reavalia o WHERE na versão
+  -- nova: se já não é pendente, a linha some e o preparo segue para 'criado'. (Não coberto por teste de sessão única.)
   select * into v_atual from public.agente_pedidos_preco p
-  where p.org_id = p_org and p.conexao_id = p_conexao and p.ml_item_id = p_mlb and p.estado = 'pendente';
+  where p.org_id = p_org and p.conexao_id = p_conexao and p.ml_item_id = p_mlb and p.estado = 'pendente'
+  for update;
   if found then
     if v_atual.preco_pedido = v_preco then
       return jsonb_build_object('pedido_id', v_atual.id, 'estado', 'existente', 'expira_em', v_atual.expira_em);
     end if;
     update public.agente_pedidos_preco p set estado = 'substituido', motivo = 'Substituído por um pedido novo do agente'
-    where p.id = v_atual.id;
+    where p.id = v_atual.id and p.estado = 'pendente';
     v_estado := 'substituiu';
   end if;
 
