@@ -725,12 +725,24 @@ async function pedidoDeAgente(admin: Admin, req: Request, bruto: Record<string, 
 
 const SETE_DIAS_MS = 7 * 24 * 60 * 60_000;
 
-/** Pendentes da loja e os decididos dos últimos 7 dias (contexto), com a foto. Pendente vencido vira `expirado` aqui. */
+/** Pendentes da loja e os decididos dos últimos 7 dias (contexto), com a foto. Pendente vencido vira `expirado` e
+ *  pendente de conexão revogada ou vencida vira `cancelado` aqui. */
 async function listarPedidos(admin: Admin, orgId: string): Promise<Response> {
   const agora = new Date();
   const venc = await admin.from('agente_pedidos_preco').update({ estado: 'expirado', motivo: 'Pedido vencido (24 h)' })
     .eq('org_id', orgId).eq('estado', 'pendente').lte('expira_em', agora.toISOString());
   if (venc.error) throw new Error(`pedidos vencidos: ${venc.error.message}`);
+  // Pendente de conexão revogada ou vencida (mesma fronteira de `situacaoDaConexao`) é cancelado, como nos portões.
+  const mortas = await admin.from('agente_conexoes').select('id').eq('org_id', orgId)
+    .or(`revogada_em.not.is.null,expira_em.lte.${agora.toISOString()}`);
+  if (mortas.error) throw new Error(`conexões revogadas: ${mortas.error.message}`);
+  const idsMortas = (mortas.data ?? []).map((c) => String(c.id));
+  if (idsMortas.length) {
+    const canc = await admin.from('agente_pedidos_preco')
+      .update({ estado: 'cancelado', motivo: 'Conexão do agente revogada ou vencida', decidido_em: agora.toISOString() })
+      .eq('org_id', orgId).eq('estado', 'pendente').in('conexao_id', idsMortas);
+    if (canc.error) throw new Error(`pedidos de conexão revogada: ${canc.error.message}`);
+  }
   const desde = new Date(agora.getTime() - SETE_DIAS_MS).toISOString();
   const { data, error } = await admin.from('agente_pedidos_preco')
     .select('id, conexao_id, ml_item_id, preco_pedido, foto, estado, motivo, criado_em, expira_em, decidido_em, operacao_id')

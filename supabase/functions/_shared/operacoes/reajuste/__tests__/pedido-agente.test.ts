@@ -266,6 +266,8 @@ describe('aprovarPedido', () => {
     ['recusado', 409, 'O pedido já foi recusado.'],
     ['operacao_invalida', 400, 'Este preview não é o do pedido — abra o pedido de novo.'],
     ['nao_encontrado', 404, 'Pedido não encontrado.'],
+    // Aprovador rebaixado ou desativado entre a autenticação e a RPC (F1).
+    ['sem_permissao', 403, 'Só administradores aprovam pedidos de agentes.'],
   ])('%s → %s', async (r, status, erro) => {
     expect(await aprovarPedido(args, ORG, deps({ aprovar: [r] }))).toEqual({ status, corpo: { erro } });
   });

@@ -14,6 +14,7 @@ import type { CorAvaliada, EntradaRestauracao, EstadoPasso, FaixaPreco, OfertaVi
 import type { ItemRow } from '../../tipos.ts';
 import type { DepsPedidoML } from '../../../agentes/pedido-preco-deps.ts';
 import { MSG_PEDIDO_NAO_APROVADO, regraAntesDoPut, type DepsPortoes, type PedidoAgente } from '../pedido-agente.ts';
+import type { FotoPedido } from '../../../agentes/pedido-preco.ts';
 
 const AGORA = Date.parse('2026-10-04T12:00:00Z');
 const PASSADO = new Date(AGORA - 60_000).toISOString();
@@ -1581,16 +1582,20 @@ describe('executarReajuste — par de catálogo (ADR-0196, emenda 2026-11-30)', 
 
 describe('executarReajuste — pedido de agente antes do PUT (ADR-0214 §5)', () => {
   const OPP: OperacaoReajusteRow = { ...OP, pedido_id: 'P1' };
+  const FOTO: FotoPedido = {
+    preco_comprador: 100, preco_base: 100, status: 'active', lido_em: '2026-10-05T11:00:00Z',
+    cores: [{ variacao_id: 'V1', custo: 13, origem: 'nacional', aliquota_pct: 8, comissao: 13.2, frete: 20, margem_pct: 20 }],
+  };
   const PEDIDO = {
     id: 'P1', conexao_id: 'C1', ml_item_id: 'A', preco_pedido: 110, estado: 'aprovado', motivo: null,
-    expira_em: '2026-10-05T12:00:00Z', operacao_id: 'op', foto: {},
+    expira_em: '2026-10-05T12:00:00Z', operacao_id: 'op', foto: FOTO,
   } as unknown as PedidoAgente;
   const conexao = (revogada = false) => ({
     id: 'C1', org_id: 'o', expira_em: null, revogada_em: revogada ? PASSADO : null, permissoes: ['margens', 'pedir_preco'], criada_por: 'U0',
   });
   /** Regra real (`regraAntesDoPut`) sobre deps falsas; `ordem` registra escopo, margem, ofertas, portões e o PUT. */
   function comPedido(itens: Linha[], vivo: Record<string, VivoItem>, o: {
-    revogarNa?: number; margem?: number; escopo?: string | null;
+    revogarNa?: number; margem?: number; escopo?: string | null; foto?: FotoPedido;
   } = {}, atacado: Record<string, FaixaPreco[]> = {}) {
     const deps = montar(itens, vivo, atacado);
     const ordem: string[] = [];
@@ -1598,7 +1603,7 @@ describe('executarReajuste — pedido de agente antes do PUT (ADR-0214 §5)', ()
     const ml: DepsPedidoML = {
       doVendedor: async () => true,
       elegibilidade: async () => { ordem.push('escopo'); return o.escopo ?? null; },
-      margemNoPreco: async () => { ordem.push('margem'); return { foto: PEDIDO.foto, margem_pct: o.margem ?? 20, roas_minimo: 5 }; },
+      margemNoPreco: async () => { ordem.push('margem'); return { foto: o.foto ?? structuredClone(FOTO), margem_pct: o.margem ?? 20, roas_minimo: 5 }; },
       ofertasAoVivo: async (mlb) => { ordem.push('lerOfertas'); return deps.ml.lerOfertas(mlb); },
     };
     const fabrica = (): DepsPortoes => ({
@@ -1660,12 +1665,33 @@ describe('executarReajuste — pedido de agente antes do PUT (ADR-0214 §5)', ()
     expect(ordem).not.toContain('lerOfertas');
   });
 
-  it('escopo mudou (ex.: atacado) → mudou com o motivo, sem PUT', async () => {
+  it.each([
+    'Anúncio com atacado não entra no pedido de preço.',
+    // Atacado criado direto no ML (faixa viva) ou leitura das faixas inconclusiva (`elegibilidade` real, F5).
+    'O anúncio tem preço de atacado no Mercado Livre.',
+    'Não foi possível conferir o atacado no Mercado Livre.',
+  ])('escopo mudou (%s) → mudou com o motivo, sem PUT', async (motivo) => {
     const itens = [item('A')];
-    const { deps } = comPedido(itens, { A: plano(100) }, { escopo: 'Anúncio com atacado não entra no pedido de preço.' });
+    const { deps } = comPedido(itens, { A: plano(100) }, { escopo: motivo });
     await executarReajuste(OPP, deps, OPTS);
     expect(deps.ml.putPreco).not.toHaveBeenCalled();
-    expect(resumo(itens[0])).toEqual({ status: 'mudou', etapa: null, mensagem: 'Anúncio com atacado não entra no pedido de preço.' });
+    expect(resumo(itens[0])).toEqual({ status: 'mudou', etapa: null, mensagem: motivo });
+  });
+
+  it.each<[string, (f: FotoPedido) => void, string]>([
+    ['preço base 100 → 120, margem ainda positiva', (f) => { f.preco_base = 120; }, 'Preço do anúncio mudou de R$ 100,00 para R$ 120,00'],
+    ['frete mudou', (f) => { f.cores[0].frete = 25; }, 'Frete mudou de R$ 20,00 para R$ 25,00'],
+    ['alíquota mudou', (f) => { f.cores[0].aliquota_pct = 16; }, 'Alíquota mudou de 8% para 16%'],
+    ['comissão mudou', (f) => { f.cores[0].comissao = 14.3; }, 'Comissão mudou de R$ 13,20 para R$ 14,30'],
+  ])('anúncio mudou depois da aprovação (%s) → mudou, sem PUT', async (_n, mudar, mensagem) => {
+    const fresca = structuredClone(FOTO);
+    mudar(fresca);
+    const itens = [item('A')];
+    const { deps, ordem } = comPedido(itens, { A: plano(100) }, { foto: fresca });
+    await executarReajuste(OPP, deps, OPTS);
+    expect(deps.ml.putPreco).not.toHaveBeenCalled();
+    expect(resumo(itens[0])).toEqual({ status: 'mudou', etapa: null, mensagem });
+    expect(ordem).not.toContain('lerOfertas');
   });
 
   it('item já com escrita pedida + portão falhando → só confere, sem nova escrita', async () => {

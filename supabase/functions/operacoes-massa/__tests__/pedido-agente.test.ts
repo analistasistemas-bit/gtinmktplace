@@ -20,20 +20,27 @@ const f = vi.hoisted(() => ({
   vendedor: true,
   op: null as Record<string, unknown> | null,
   updates: [] as { t: string; v: Record<string, unknown> }[],
+  /** Filtros de cada update, na mesma ordem de `updates`. */
+  filtros: [] as unknown[][][],
+  /** Linhas devolvidas por tabela quando a consulta é aguardada como lista. */
+  linhas: {} as Record<string, unknown[]>,
 }));
 
 function builder(t: string) {
   const q: Record<string, unknown> = {};
-  for (const m of ['select', 'eq', 'in', 'or', 'order', 'limit', 'lte', 'lt', 'delete', 'is', 'not']) q[m] = () => q;
+  let ops: unknown[][] | null = null;
+  for (const m of ['select', 'eq', 'in', 'or', 'order', 'limit', 'lte', 'lt', 'delete', 'is', 'not']) {
+    q[m] = (...a: unknown[]) => { ops?.push([m, ...a]); return q; };
+  }
   q.insert = (v: unknown) => { f.inserts.push({ t, v }); return q; };
-  q.update = (v: Record<string, unknown>) => { f.updates.push({ t, v }); return q; };
+  q.update = (v: Record<string, unknown>) => { f.updates.push({ t, v }); f.filtros.push(ops = []); return q; };
   q.maybeSingle = async () => ({
     data: t === 'marketplace_connections' ? { id: 'X', org_id: 'O', canal: 'mercado_livre', conta_externa_id: '123', expires_at: null }
       : t === 'operacoes_massa' ? f.op : null,
     error: null,
   });
   q.single = async () => ({ data: { id: OP }, error: null });
-  q.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(ok);
+  q.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: ops ? null : f.linhas[t] ?? [], error: null }).then(ok);
   return q;
 }
 
@@ -104,7 +111,7 @@ beforeAll(async () => {
 const ADMIN = { userId: 'U1', orgId: 'O', isAdmin: true, support: null };
 beforeEach(() => {
   f.ctx = ADMIN; f.inserts = []; f.rpcs = []; f.rpc = {}; f.publicados = []; f.fechar.mockReset(); f.custo = 13;
-  f.vendedor = true; f.op = null; f.updates = [];
+  f.vendedor = true; f.op = null; f.updates = []; f.filtros = []; f.linhas = {};
   f.pedido = { id: PID, conexao_id: 'C1', ml_item_id: 'MLB1', preco_pedido: 90, foto: foto(13), estado: 'pendente', motivo: null,
     expira_em: '2026-12-06T00:00:00Z', operacao_id: null };
 });
@@ -199,6 +206,31 @@ describe('operacoes-massa: pedido de preço de agente', () => {
     expect(r.status).toBe(200);
     expect(f.publicados).toHaveLength(1);
     expect(f.updates.filter((u) => u.v.status === 'mudou')).toEqual([]);
+  });
+
+  it('aprovar_pedido: RPC diz sem_permissao (aprovador rebaixado) → 403, nada publicado', async () => {
+    f.rpc.reajuste_aprovar_pedido = 'sem_permissao';
+    const r = await chamar({ etapa: 'aprovar_pedido', pedido_id: PID, operacao_id: OP, confirmacoes: [] });
+    expect(r.status).toBe(403);
+    expect(await r.json()).toEqual({ erro: 'Só administradores aprovam pedidos de agentes.' });
+    expect(f.publicados).toEqual([]);
+  });
+
+  it('listar_pedidos: pendentes de conexão revogada ou vencida são cancelados (org e pendente no filtro)', async () => {
+    f.linhas.agente_conexoes = [{ id: 'C9' }, { id: 'C8' }];
+    const r = await chamar({ etapa: 'listar_pedidos' });
+    expect(r.status).toBe(200);
+    const i = f.updates.findIndex((u) => u.t === 'agente_pedidos_preco' && u.v.estado === 'cancelado');
+    expect(i).toBeGreaterThanOrEqual(0);
+    expect(f.updates[i].v).toMatchObject({ estado: 'cancelado', motivo: 'Conexão do agente revogada ou vencida', decidido_em: expect.any(String) });
+    expect(f.filtros[i]).toEqual(expect.arrayContaining([
+      ['eq', 'org_id', 'O'], ['eq', 'estado', 'pendente'], ['in', 'conexao_id', ['C9', 'C8']],
+    ]));
+  });
+
+  it('listar_pedidos: nenhuma conexão revogada ou vencida → nada cancelado', async () => {
+    await chamar({ etapa: 'listar_pedidos' });
+    expect(f.updates.filter((u) => u.v.estado === 'cancelado')).toEqual([]);
   });
 
   it('recusar_pedido → RPC com o motivo', async () => {

@@ -93,8 +93,8 @@ export async function recalcularPedido(pedido: PedidoAgente, d: Pick<DepsPortoes
 
 export const MSG_PEDIDO_NAO_APROVADO = 'O pedido do agente não está aprovado para este anúncio';
 
-/** Executor, antes do PUT de operação com `pedido_id` (ADR §5): portões; escopo; margem do pedido com tarifa fresca;
- *  ofertas por último; portões de novo. null = pode escrever; texto pt-BR = item `mudou`. `deps` é chamada duas vezes:
+/** Executor, antes do PUT de operação com `pedido_id` (ADR §5): portões; escopo (inclui faixas vivas de atacado);
+ *  margem do pedido com tarifa fresca e foto igual à aprovada; ofertas por último; portões de novo. null = pode escrever; texto pt-BR = item `mudou`. `deps` é chamada duas vezes:
  *  os portões finais releem o banco (a conexão é memorizada por instância) e reusam o ML já lido. */
 export async function regraAntesDoPut(
   a: { pedidoId: string; orgId: string; operacaoId: string; mlb: string; alvo: number }, deps: () => DepsPortoes,
@@ -113,6 +113,10 @@ export async function regraAntesDoPut(
   const m = await ml.margemNoPreco(mlb, p.preco_pedido, { fresca: true });
   if ('motivo' in m) return m.motivo;
   if (!(m.margem_pct > 0)) return margemNaoPositiva(m.margem_pct);
+  // Margem positiva não basta: preço base, comprador, custo, frete, comissão ou alíquota diferentes do que foi aprovado
+  // (mesma comparação do preview) → `mudou`.
+  const diferenca = diferencaDaFoto(p.foto, m.foto);
+  if (diferenca) return diferenca;
   const emPromocao = motivoOfertas(await ml.ofertasAoVivo(mlb));
   if (emPromocao) return emPromocao;
   return portoesDoPedido(pedidoId, orgId, { ...deps(), ml: d.ml });
@@ -211,7 +215,7 @@ export interface DepsAprovar extends DepsPortoes {
   aprovar(orgId: string, pedidoId: string, operacaoId: string, userId: string, confirmacoes: Confirmacao[]): Promise<string>;
 }
 
-type Erro = { status: 400 | 404 | 409; corpo: { erro: string; itens?: { ml_item_id: string; motivo: string }[]; familia_id?: string } };
+type Erro = { status: 400 | 403 | 404 | 409; corpo: { erro: string; itens?: { ml_item_id: string; motivo: string }[]; familia_id?: string } };
 const TERMINAL: Record<string, string> = {
   expirado: 'O pedido venceu (24 h) sem decisão.',
   cancelado: 'O pedido foi cancelado.',
@@ -240,6 +244,7 @@ export async function aprovarPedido(
   }
   if (r === 'ok' || r === 'ja_confirmada') return { publicar: a.operacaoId };
   if (r === 'nao_encontrado') return { status: 404, corpo: { erro: NAO_ENCONTRADO } };
+  if (r === 'sem_permissao') return { status: 403, corpo: { erro: MSG_SO_ADMIN_PEDIDO } };
   if (r === 'rascunho_expirado') return { status: 400, corpo: { erro: MSG_EXPIRADO } };
   if (r === 'operacao_invalida') return { status: 400, corpo: { erro: 'Este preview não é o do pedido — abra o pedido de novo.' } };
   if (TERMINAL[r]) return { status: 409, corpo: { erro: TERMINAL[r] } };
