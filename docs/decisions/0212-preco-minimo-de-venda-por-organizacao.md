@@ -144,7 +144,8 @@ E14. **Kit no resumo gerencial (substitui E7).** A venda não traz quantas unida
   (`familias.codigo_pai` = `kit_base_codigo_pai`, mesma cor; sem casar a cor, só quando todas as cores da
   base têm o mesmo `PRECO`). Kit com variação (`kit_variacao_skus` + `kit_variacao_componentes`): mínimo =
   Σ quantidade × `PRECO` de cada peça, pelo código exato (zeros à esquerda distinguem SKUs). Base reenviada
-  em vários lotes: vale só a família mais recente do `codigo_pai`, como no estoque (`estoque/kit.ts`). Base ausente ou sem `PRECO` → sem mínimo (⚪), nunca o preço de venda. Kit com
+  em vários lotes: vale só a família mais recente (`criado_em`, com microssegundos), para a base do kit e para
+  cada peça do kit com variação, como no estoque (`estoque/kit.ts`). Base ausente ou sem `PRECO` → sem mínimo (⚪), nunca o preço de venda. Kit com
   linha própria na planilha (sem `kit_base_codigo_pai`) segue com o próprio `PRECO`. Vale nos dois modos:
   no `liquido`, o líquido mínimo do kit também era o preço de venda. Ponto único: `montarCadastro`
   (`_shared/promocoes/cadastro.ts`), usado por promoções, operações em massa, Ads e margens do MCP.

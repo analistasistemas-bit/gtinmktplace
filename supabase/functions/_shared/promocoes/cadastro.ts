@@ -63,9 +63,17 @@ export function montarCadastro(
   };
 
   // Kit criado no PubliAI (kit_base_codigo_pai): a criação grava o PREÇO DE VENDA em variacoes.preco.
-  const basePorPai = new Map<string, { fam: string; t: number; m: Map<string, CadastroVariacao> }>();
+  // Base reenviada em vários lotes: vale só a família mais recente (como estoque/kit.ts). `criado_em` comparado
+  // como texto ISO do PostgREST (mantém os microssegundos que o Date.parse perde); id desempata.
+  type PorFamilia = { fam: string; m: Map<string, CadastroVariacao> };
+  const maisNova = (idx: Map<string, PorFamilia>, chave: string, fam: string, k: string, val: CadastroVariacao) => {
+    const atual = idx.get(chave);
+    if (!atual || fam > atual.fam) idx.set(chave, { fam, m: new Map([[k, val]]) });
+    else if (fam === atual.fam) recente(atual.m, k, val);
+  };
+  const basePorPai = new Map<string, PorFamilia>();
   const kitsPubliai: { val: CadastroVariacao; base: string }[] = [];
-  const exato = new Map<string, CadastroVariacao>();
+  const exato = new Map<string, PorFamilia>();
 
   for (const r of variacoes) {
     const fam = Array.isArray(r.familias) ? r.familias[0] : r.familias;
@@ -87,18 +95,14 @@ export function montarCadastro(
       ml_item_id: fam?.ml_item_id ?? null,
     };
     quando.set(val, instante(r.atualizado_em));
+    const famChave = `${fam?.criado_em ?? ''}|${fam?.id ?? ''}`;
+    const cod = r.codigo?.trim() || `id:${r.id}`;
     if (val.kit > 1 && fam?.kit_base_codigo_pai) kitsPubliai.push({ val, base: fam.kit_base_codigo_pai.trim() });
-    else if (val.kit === 1 && fam?.codigo_pai) {
-      // Base reenviada em vários lotes: vale só a família mais recente do codigo_pai (como estoque/kit.ts).
-      const pai = fam.codigo_pai.trim(), id = fam.id ?? '', t = instante(fam.criado_em);
-      const atual = basePorPai.get(pai);
-      if (!atual || t > atual.t || (t === atual.t && id > atual.fam)) basePorPai.set(pai, { fam: id, t, m: new Map([[r.codigo?.trim() || `id:${r.id}`, val]]) });
-      else if (atual.fam === id) recente(atual.m, r.codigo?.trim() || `id:${r.id}`, val);
-    }
+    else if (val.kit === 1 && fam?.codigo_pai) maisNova(basePorPai, fam.codigo_pai.trim(), famChave, cod, val);
+    if (r.codigo?.trim()) maisNova(exato, cod, famChave, cod, val);
     c.porId.set(r.id, val);
     if (r.ml_variation_id != null) recente(c.porVariacaoMl, String(r.ml_variation_id), val);
     if (r.codigo) recente(c.porCodigo, normGtin(r.codigo.trim()), val);
-    if (r.codigo) recente(exato, r.codigo.trim(), val);
     if (r.gtin) recente(c.porGtin, normGtin(r.gtin.trim()), val);
     if (fam?.ml_item_id) {
       const m = doItem.get(fam.ml_item_id) ?? new Map<string, CadastroVariacao>();
@@ -122,7 +126,7 @@ export function montarCadastro(
   for (const val of c.porId.values()) {
     const p = val.codigo ? pecas.get(val.codigo.trim()) : undefined;
     if (!p?.length) continue;
-    const unit = p.map((x) => (exato.get(x.codigo.trim())?.piso ?? null));
+    const unit = p.map((x) => (exato.get(x.codigo.trim())?.m.get(x.codigo.trim())?.piso ?? null));
     val.piso = unit.some((u) => u == null) ? null
       : Math.round(p.reduce((s, x, i) => s + x.quantidade * unit[i]!, 0) * 100) / 100;
   }

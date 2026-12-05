@@ -258,6 +258,22 @@ describe('piso de kit criado no PubliAI (ADR-0212 item 6)', () => {
     const rosaVelha = v({ id: 'ro', codigo: 'R1', cor: 'Rosa', preco: 4, familias: velha });
     const azulVelha = v({ id: 'az0', codigo: 'A1', cor: 'Azul', preco: 7, custo: 1, atualizado_em: '2026-12-01T00:00:00Z', familias: velha });
     expect(piso([rosaVelha, azulVelha, azul, kit({ cor: null })])).toBe(40);
+    // mesmo segundo: microssegundos decidem, não o id (Codex, rodada 4)
+    const a = { ...fb, id: 'z', criado_em: '2026-11-01T00:00:00.1231+00:00' };
+    const b = { ...fb, id: 'a', criado_em: '2026-11-01T00:00:00.1239+00:00' };
+    expect(piso([v({ id: 'x1', codigo: 'A1', preco: 7, familias: a }), v({ id: 'x2', codigo: 'A1', preco: 10, familias: b }), kit({ cor: null })])).toBe(40);
+  });
+
+  it('peça do kit com variação também vem da família mais recente, não da linha editada por último (Codex, rodada 4)', () => {
+    const fk = { ml_item_id: 'MLBKV', origem: 'nacional', codigo_pai: 'KV' };
+    const velha = { ...fb, id: 'f1', criado_em: '2026-08-01T00:00:00+00:00' };
+    const nova = { ...fb, id: 'f2', criado_em: '2026-11-01T00:00:00+00:00' };
+    const p7 = v({ id: 'p7', codigo: 'A1', preco: 7, atualizado_em: '2026-12-02T00:00:00Z', familias: velha });
+    const p10 = v({ id: 'p10', codigo: 'A1', preco: 10, familias: nova });
+    const r12 = v({ id: 'r12', codigo: 'R1', preco: 12, familias: nova });
+    const kv = v({ id: 'kv', codigo: 'KV1', preco: 100, familias: fk });
+    const comp = new Map([['KV1', [{ codigo: 'A1', quantidade: 1 }, { codigo: 'R1', quantidade: 1 }]]]);
+    expect(montarCadastro([p7, p10, r12, kv], [], 'liquido', comp).porId.get('kv')?.piso).toBe(22);
   });
 
   it('kit com variação: mínimo = Σ quantidade × PRECO de cada componente; componente sem PRECO → sem mínimo', () => {
