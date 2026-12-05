@@ -16,7 +16,7 @@ dado (`motivos` / `motivosAnteriores` → `DATA.corrigir`); a galeria não tem n
 ## Decisão
 
 1. **Correção do operador** (termo em `CONTEXT.md`): texto livre, até 300 caracteres, que o operador escreve ao
-   pedir de novo uma imagem que não aprovou, dizendo o que corrigir. Vale nos quatro fluxos.
+   pedir uma nova geração individual de uma imagem que já viu (aprovada ou não), dizendo o que corrigir. Vale nos quatro fluxos.
 2. **Só ajusta, nunca derruba regra.** Entra como dado, dentro do bloco DATA, num campo próprio (ver 9). As regras
    fixas (produto fiel à referência, sem texto ou logo inventado, fundo, plano da galeria) continuam vencendo.
 3. **Vida curta e visível.** Vale para a próxima geração, incluindo as tentativas automáticas do mesmo pedido
@@ -36,7 +36,8 @@ dado (`motivos` / `motivosAnteriores` → `DATA.corrigir`); a galeria não tem n
 8. **Correção presa ao pedido.** O texto normalizado é gravado na reserva do pedido (`request_id` nos kits,
    `pedido_id` na galeria, inclusive dentro da RPC sob lock). Mesmo ID com o mesmo texto retoma o pedido; mesmo ID
    com texto diferente → `409`, sem gerar nem cobrar. A tela congela o texto nas retentativas e na recuperação da
-   prévia. No kit com variação, falha que apaga a reserva libera o ID: o próximo pedido nasce com o texto da tela.
+   prévia. No kit com variação, a edge só apaga a reserva `pendente` da tentativa corrente: o ID só fica livre se
+   nenhuma tentativa anterior dele permanecer; havendo, o texto gravado continua valendo para ele.
 9. **Campo próprio, não `DATA.corrigir`.** Os prompts mandam corrigir *todos* os itens de `DATA.corrigir`; a
    correção do operador vai num campo separado (`DATA.sugestao_operador`), com instrução explícita de atender só o
    que não conflita com as regras fixas e ignorar o resto. Validação de tipo e tamanho no servidor. Na galeria, entra
@@ -45,17 +46,25 @@ dado (`motivos` / `motivosAnteriores` → `DATA.corrigir`); a galeria não tem n
 10. **Quais ações abrem o campo.** Só nova geração individual a partir de uma prévia existente, inclusive aprovada:
     "Gerar outra" (galeria) e "Gerar de novo" (kits), já preenchido com o texto gravado naquela prévia e, na galeria,
     com a confirmação de preço de sempre. Sem campo em "Tentar de novo" após falha técnica (repete o pedido com o
-    texto congelado) e em "Recarregar prévia" (recupera o mesmo pedido). Na API, a correção exige a imagem de origem
+    texto congelado) e em "Recarregar prévia" (recupera o mesmo pedido). Repetir o mesmo ID só serve quando o
+    resultado do envio é incerto (timeout, recarga); depois de falha terminal (`falhou`, `recusada` final) o mesmo ID
+    devolve a linha antiga sem gerar (`galeria_reservar_pedido` retorna as linhas existentes), então "Tentar de novo"
+    cria outro ID levando o texto congelado. Na API, a correção exige a imagem de origem
     e valida organização, anúncio/composição, cor e posição; pedido com correção leva um único item.
 11. **Tetos e cobrança não mudam de chave.** Editar a correção não abre teto novo: seguem as 3 tentativas por pedido
     nos kits, as 6 reservas em 24 h por composição (capa virtual) e por base/`n` (capa com unidades), incluindo
     falhas, e as 3 gerações por roteiro/cor/posição na galeria. A plataforma absorve as tentativas descartadas (como
-    hoje). Kit cobra ao gravar `gerada`, mesmo descartada pelo operador; galeria cobra uma vez na exibição confirmada,
+    hoje). Na galeria, as regras de vaga da ADR-0201 não mudam; a regeração interna do OpenRouter por divergência de
+    texto, na mesma linha, recebe a mesma correção e não ocupa vaga nova. Kit cobra ao gravar `gerada`, mesmo descartada pelo operador; galeria cobra uma vez na exibição confirmada,
     ao preço do pedido.
 12. **Quem lê o texto.** Uma coluna anulável por tabela: `kit_variacao_imagens` (sem leitura direta pelo cliente) e
     `galeria_imagens` (SELECT para membros da org, que já guarda o prompt final). O texto tem a mesma leitura e a mesma
-    retenção da imagem e do prompt guardado. RPCs mantêm as assinaturas antigas durante o deploy (parâmetro novo com
-    default). Testes: isolamento entre orgs, zero entrega para reprovação e uma única entrega após repetição.
+    retenção da imagem e do prompt guardado. Galeria: a correção viaja no JSON `p_pedido` que a RPC já recebe, sem
+    mudar a assinatura. RPCs tipadas dos kits (ex.: `kit_capa_unidades_reservar`): função nova versionada em vez de
+    parâmetro com `DEFAULT` (que muda a assinatura e deixa chamadas antigas ambíguas enquanto as duas coexistem); a
+    antiga sai depois do deploy das edges. Testes: isolamento entre orgs; nos kits, zero linhas em
+    `platform_image_deliveries` na reprovação automática (a prévia continua disponível) e uma única entrega após
+    repetição do mesmo ID; na galeria, uma cobrança por exibição confirmada, inclusive quando o operador descarta.
 
 ## Ordem de entrega
 
