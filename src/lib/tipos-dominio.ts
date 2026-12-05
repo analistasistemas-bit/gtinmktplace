@@ -183,6 +183,11 @@ export interface Familia {
   origem: 'nacional' | 'importado';
   atributosFaltantes: string[] | null;
   atributosMl: AtributoMl[];
+  /** ADR-0216: origem/buscas/limite do Modelo como termos de busca; null = família sem esse campo. */
+  modeloBusca?: import('../../supabase/functions/_shared/categoria/modelo-busca').ModeloBusca | null;
+  /** Marca do produto e fornecedor: proibidos no Modelo (ADR-0216). */
+  marca?: string | null;
+  fornecedor?: string | null;
   /** ADR-0202: atributos que a IA tirou da foto — Revisão mostra "confira" com os valores possíveis. */
   atributosPorFoto?: { id: string; nome: string; valores: { id: string; nome: string }[] }[];
   precoMin: number;

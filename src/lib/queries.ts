@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import type { ModeloBusca } from '../../supabase/functions/_shared/categoria/modelo-busca';
 import { buscarTodasPaginas } from './paginacao-supabase';
 import { signedUrl } from './storage';
 import { effectiveOrgId } from '@/stores/support-store';
@@ -663,6 +664,17 @@ export async function salvarAtributoFamilia(familiaId: string, atributoId: strin
   return json.atributos_faltantes;
 }
 
+// ADR-0216: Modelo como termos de busca. 422 de salvar traz {erros: string[]} no corpo.
+export async function salvarModeloFamilia(familiaId: string, valor: string): Promise<{ valor: string; modelo_busca: ModeloBusca }> {
+  const res = await chamarAtributosFamilia({ action: 'salvar-modelo', familia_id: familiaId, valor });
+  return res.json();
+}
+
+export async function sugerirModeloFamilia(familiaId: string): Promise<{ valor: string; modelo_busca: ModeloBusca }> {
+  const res = await chamarAtributosFamilia({ action: 'sugerir-modelo', familia_id: familiaId });
+  return res.json();
+}
+
 export async function buscarCategoriaML(
   familiaId: string, query: string,
 ): Promise<{ candidatos: CategoriaCandidata[]; sugestaoConcorrente: CategoriaCandidata | null }> {
@@ -725,6 +737,9 @@ export function familiaFromRow(
     origem: r.origem,
     atributosFaltantes: (r.atributos_faltantes as string[] | null) ?? null,
     atributosMl: (r.atributos_ml as AtributoMl[] | null) ?? [],
+    modeloBusca: (r.modelo_busca as ModeloBusca | null) ?? null,
+    marca: r.marca ?? null,
+    fornecedor: r.fornecedor ?? null,
     atributosPorFoto: (r.atributos_por_foto as Familia['atributosPorFoto'] | null) ?? undefined,
     precoMin,
     precoMax,

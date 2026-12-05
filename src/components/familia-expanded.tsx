@@ -23,6 +23,7 @@ import { StatusInline, type SaveStatus } from '@/components/status-inline';
 import { FotoCapaFamilia } from '@/components/foto-capa-familia';
 import { PainelAnalise } from '@/components/painel-analise';
 import { CardCategoria } from '@/components/card-categoria';
+import { CampoModelo } from '@/components/campo-modelo';
 import {
   useUpdateVariacaoPreco,
   useUpdateVariacaoCor,
@@ -899,6 +900,9 @@ export function FamiliaExpanded({ familia, focoCodigo, onFocoConcluido, ocultarS
           {tituloRepetido && (
             <p className="mt-1 text-xs text-warning">Outra família deste lote tem o mesmo título: o ML pode derrubar por duplicado.</p>
           )}
+
+          {/* ADR-0216: só família com Modelo como termos de busca (CREATE pós-ADR, categoria com MODEL livre). */}
+          {familia.modeloBusca && <CampoModelo familia={familia} titulo={titulo} />}
 
           <div className="mb-1 mt-3 flex items-center justify-between">
             <label htmlFor={`descricao-${familia.id}`} className="block text-xs font-semibold text-muted-foreground">DESCRIÇÃO</label>

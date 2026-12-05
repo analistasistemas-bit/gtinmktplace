@@ -1,9 +1,12 @@
 // ADR-0216 — Modelo (MODEL) do anúncio como termos de busca. Módulo puro: usado pelo process-familia
 // (geração no CREATE), pela edge atributos-familia (salvar/sugerir, revalidação no servidor), pela
 // publicação (revalida contra o título atual) e pela tela da Revisão (mesmas regras, mesmas mensagens).
-import type { AtributoSchema } from './schema.ts';
-import type { AtributoML } from './atributos.ts';
 import { DICIONARIO_CORES } from '../cor/dicionario.ts';
+
+// Tipos estruturais (iguais aos de schema.ts/atributos.ts) para o front importar este módulo sem
+// arrastar o cliente Redis do Deno que schema.ts importa.
+type AtributoSchema = { id: string; valueType: string; valores: unknown[]; tags: string[]; maxLength?: number };
+type AtributoML = { id: string; value_name?: string; value_id?: string };
 
 export const MODELO_MAX_CHARS = 60;
 export const MODELO_MIN_TERMOS = 3;
@@ -208,7 +211,7 @@ export function alternarBusca(valor: string, busca: string, ctx: ContextoModelo)
 // ── process-familia ─────────────────────────────────────────────────────────────────────────────
 
 /** Marcas que não podem estar no Modelo: as informadas + o BRAND/MANUFACTURER que vai ao ML. */
-export function marcasProibidas(attrs: AtributoML[], extras: ContextoModelo['marcas']): string[] {
+export function marcasProibidas(attrs: { id: string; value_name?: string | null }[], extras: ContextoModelo['marcas']): string[] {
   const doAnuncio = attrs.filter((a) => a.id === 'BRAND' || a.id === 'MANUFACTURER').map((a) => a.value_name);
   return [...new Set([...extras, ...doAnuncio].filter((m): m is string => !!m?.trim()))];
 }

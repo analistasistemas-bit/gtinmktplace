@@ -11,6 +11,8 @@ import {
   setAtacadoLote,
   setAtacadoGrupo,
   salvarAtributoFamilia,
+  salvarModeloFamilia,
+  sugerirModeloFamilia,
   QK,
 } from '@/lib/queries';
 import type { FaixaAtacado } from '@/lib/atacado';
@@ -83,6 +85,23 @@ export function useSalvarAtributo(loteId: string) {
       // Rebusca a lista do editor (queryKey própria) p/ o campo salvo sumir na hora.
       qc.invalidateQueries({ queryKey: ['faltantes-atributos', familiaId] });
     },
+  });
+}
+
+/** ADR-0216: salvar (valor do operador) e sugerir de novo (IA) o Modelo como termos de busca. */
+export function useSalvarModelo(loteId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ familiaId, valor }: { familiaId: string; valor: string }) => salvarModeloFamilia(familiaId, valor),
+    onSuccess: () => qc.invalidateQueries({ queryKey: QK.familias(loteId) }),
+  });
+}
+
+export function useSugerirModelo(loteId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (familiaId: string) => sugerirModeloFamilia(familiaId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: QK.familias(loteId) }),
   });
 }
 
