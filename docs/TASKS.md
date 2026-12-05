@@ -7,6 +7,13 @@
 - [x] No ar 04/12 09:56 BRT (main `f3afc5e5`): process-familia v244, regenerar-copy-familia v87, gerar-texto-kit v10. Não retroativo: publicados mudam só por "Regenerar copy" + "Atualizar".
 - [ ] Smoke pelo Diego: "Regenerar copy" em 2–3 famílias de cosmético (ex.: boxes SOS) e conferir título e 🧴.
 
+## Mínimo de kit criado no PubliAI (emenda item 6 do ADR-0212) — 2026-12-04
+
+- [x] Kit criado no PubliAI gravava o preço de venda em `variacoes.preco` e as promoções usavam esse valor como mínimo. Agora: kit de N = N × `PRECO` da base (família mais recente do `kit_base_codigo_pai`, mesma cor); kit com variação = Σ peças × `PRECO` (código exato). Base sem `PRECO` → ⚪. Vale nos dois modos. No ar 04/12 22:54 BRT (main `5b1c5d23`, 10 edges, `sincronizar-promocoes` v57); revisão Codex gpt-6.2-sol high APROVAR na 6ª rodada.
+- [x] Selos "Abaixo do mínimo" / "Sem dados" nos filtros e no ícone da tabela de promoções (main `374ca64f`).
+- [ ] Selo do diálogo Aderir ainda diz "Abaixo do piso" no modo `preco_venda`.
+- [ ] Corrida pré-existente: reimportação de planilha entre páginas da leitura do cadastro pode misturar lote velho e novo numa rodada (custo também); a sync seguinte corrige.
+
 ## Preço mínimo de venda: chave na Central (emenda E9 do ADR-0212) — 2026-12-03
 
 - [x] Card "Preço mínimo de venda" na aba Configurações da Central (super-admin, sem sessão de suporte); ação `usuarios/set_piso_planilha_org` (auditada) grava o modo e ressincroniza as promoções da org agora e com 35 min de atraso. Saiu a linha de Configurações → Preços. Revisão Codex gpt-6.2-sol high (E5 e envios independentes ADDRESSED).

@@ -2,13 +2,15 @@
 
 > Documento vivo. Este e o retrato curto do estado atual do projeto. Historico detalhado fica em `project-history.md`.
 
-**Ultima atualizacao:** 2026-12-03
+**Ultima atualizacao:** 2026-12-04
 
 ## Preço mínimo de venda por organização (ADR-0212): no ar desde 2026-12-03
 
-Parâmetro `configuracoes.piso_planilha` (só o admin da plataforma altera, em Configurações → Preços). Em `preco_venda`, a
+Parâmetro `configuracoes.piso_planilha` (só o admin da plataforma altera, no card da aba Configurações da Central). Em `preco_venda`, a
 coluna PRECO é o menor preço que o comprador paga: promoções ("até onde ir", semáforo), reajuste/operações em massa e o
 resumo do Telegram comparam com ela; revisão e publicação seguem no líquido. Ligado em uma organização; as demais em `liquido`.
+Desde 2026-12-04 (main `5b1c5d23`), kit criado no PubliAI tem mínimo = N × `PRECO` da peça (ou Σ das peças no kit com
+variação), nos dois modos; antes valia o preço de venda do kit.
 
 ## Kit Virtual: título até 120 caracteres (emenda ADR-0154): no ar desde 2026-12-01
 
