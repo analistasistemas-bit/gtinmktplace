@@ -218,11 +218,11 @@ export function AbaEnvios() {
       </div>
       {!conta && (
         <p className="flex items-center gap-2 rounded-lg bg-info/10 p-2.5 text-xs text-info">
-          <Truck className="h-4 w-4" />A primeira leitura dos prazos acontece na próxima varredura (de hora em hora, das 08:00 às 22:00).
+          <Truck className="h-4 w-4" aria-hidden />A primeira leitura dos prazos acontece na próxima varredura (de hora em hora, das 08:00 às 22:00).
         </p>
       )}
       {filtro !== 'atrasado_nao_despachado' && atrasados > 0 && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg bg-destructive/10 p-2.5 text-xs text-destructive">
+        <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg bg-destructive/10 p-2.5 text-xs text-destructive">
           <AlertTriangle className="h-4 w-4" aria-hidden />
           {atrasados === 1 ? '1 venda passou do prazo e ainda não foi entregue na agência.' : `${atrasados} vendas passaram do prazo e ainda não foram entregues na agência.`}
           <Button size="sm" variant="outline" onClick={() => setFiltro('atrasado_nao_despachado')}>Ver atrasadas</Button>
