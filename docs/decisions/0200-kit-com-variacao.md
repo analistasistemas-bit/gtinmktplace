@@ -502,3 +502,5 @@ classificação de fotos.
 `codigo_pai_base` e `pecas_por_kit`; para mais combinações no mesmo kit, o caminho é "Montar mais". Reenvio da
 mesma chave volta antes da checagem. Corrida entre duas criações simultâneas é limite aceito. Ver emenda de
 mesma data no ADR-0154.
+
+**Emenda 2026-12-05:** a correção do operador ao gerar de novo a imagem por IA está no [ADR-0215](0215-correcao-do-operador-na-imagem-ia.md).
