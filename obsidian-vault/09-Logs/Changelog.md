@@ -1,6 +1,6 @@
 ---
 tags: [logs, changelog]
-atualizado: 2026-12-02
+atualizado: 2026-12-05
 ---
 
 # Changelog
@@ -8,6 +8,18 @@ atualizado: 2026-12-02
 Linha do tempo real, não redigida. Fonte: `docs/project-history.md` (curado até 2026-06-15) +
 `docs/project-status.md` (snapshot mais recente) + histórico de commits na `main`. Ver
 [[Sprint Atual]], [[Problemas Resolvidos]].
+
+## 2026-12-05
+
+- **Miniatura com lupa no Faturamento, Estoque e Promoções** (só frontend; `main` `ecc7ca7c`). A foto pequena de cada tela
+  abre a foto grande num Dialog sem abrir a linha ou o card (envoltório `FotoAmpliavel`); sem foto, fica o ícone, sem ação.
+  - Faturamento: vendas (cada miniatura da pilha amplia a sua), detalhe financeiro, Vendas SKU, itens do pedido,
+    pós-venda e dossiê do SKU. Estoque: capa do produto (saiu de dentro do botão do card: `[foto] [▸ nome]`) e
+    variações. Promoções: a foto grande é a original do ML (`-I` → `-O`), com volta à miniatura se falhar.
+  - Fix que também vale para o Publicados: tocar no fundo (celular) não fechava a foto, porque a barreira de
+    propagação impedia o clique de chegar ao `document`, onde o Radix fecha por toque.
+  - Revisão Codex gpt-6.2-sol high: 4 achados, 3 corrigidos e 1 em parte (lupa sobre o ícone de falha do Estoque mostra
+    "Foto indisponível").
 
 ## 2026-12-02
 
