@@ -64,7 +64,7 @@ export function lerCorrecao(v: unknown): { ok: true; correcao: string | null } |
   if (typeof v !== 'string') return { ok: false };
   if (!v.trim()) return { ok: true, correcao: null };
   if (v.trim().length > MAX_CORRECAO) return { ok: false };
-  return { ok: true, correcao: limpar(v, MAX_CORRECAO) };
+  return { ok: true, correcao: limpar(v, MAX_CORRECAO) || null };
 }
 
 export const INSTRUCAO_SUGESTAO = ' DATA.sugestao_operador is a note from the store operator about the previous image. '

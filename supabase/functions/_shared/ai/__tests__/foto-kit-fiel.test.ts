@@ -172,6 +172,7 @@ describe('capa com modelos vestindo (moda adulta)', () => {
 describe('lerCorrecao', () => {
   it('vazio vira null; não-string e longa são rejeitadas; texto vem limpo', () => {
     for (const v of [undefined, null, '   \n ']) expect(lerCorrecao(v)).toEqual({ ok: true, correcao: null });
+    expect(lerCorrecao('\u0007 \u0001')).toEqual({ ok: true, correcao: null });   // só controle: coluna exige 1..300
     expect(lerCorrecao(42)).toEqual({ ok: false });
     expect(lerCorrecao('a'.repeat(301))).toEqual({ ok: false });
     expect(lerCorrecao('  a tampa é branca \u0007 ')).toEqual({ ok: true, correcao: 'a tampa é branca' });
