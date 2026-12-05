@@ -124,6 +124,9 @@ Codex gpt-6.2-sol (high, só leitura) recomendou devolver o ADR. Resumo e destin
   1º POST falhar. Re-ingest (linha nova) de família travada mantém o MODEL calculado. O fornecedor só é marca
   proibida quando é o BRAND enviado; ligações do nome da marca não contam. A ação `salvar` genérica recusa MODEL
   de família com Modelo de busca (409). MODEL vazio nunca é gravado.
+- Limitação aceita (Fable r2): re-ingest da planilha de um CREATE parcial pós-ADR (em vez de "Reenviar") monta
+  linha nova com o MODEL do nome do ERP; as cores restantes podem sair com MODEL diferente das irmãs. O mesmo
+  caminho já desagrupava antes do ADR (título novo). Emenda possível: copiar o MODEL da linha anterior.
 - Kit com variação mantém o fallback para o título quando tirar a cor esvazia o Modelo (o kit é família nova,
   todos os membros recebem o mesmo valor).
 - Limitação conhecida (decisão 10): o valor aceito pelo ML não é gravado; só o ajuste feito na publicação vai
