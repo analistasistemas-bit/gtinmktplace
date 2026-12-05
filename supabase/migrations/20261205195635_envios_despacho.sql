@@ -109,7 +109,7 @@ begin
   insert into public.envios_visto (user_id, org_id, visto_em)
     values (v_uid, v_org, coalesce(greatest(v_antes, p_ate), v_antes, '-infinity'))
     on conflict (user_id, org_id) do update set visto_em = greatest(envios_visto.visto_em, excluded.visto_em); -- nunca retrocede (2 abas)
-  return v_antes;
+  return nullif(v_antes, '-infinity'::timestamptz); -- sem punição vista ainda = 1ª visita (null)
 end $$;
 
 -- 7. Candidatos da varredura (service role), 60 dias. Duas faixas para nada ficar sem vez:

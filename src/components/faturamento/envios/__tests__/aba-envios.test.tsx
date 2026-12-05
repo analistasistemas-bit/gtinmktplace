@@ -78,6 +78,16 @@ describe('AbaEnvios', () => {
     expect(screen.getByText('Entregue fora do horário')).toBeInTheDocument();
   });
 
+  it('cursor "-infinity" (1ª visita sem punição) conta como primeira visita: punida aparece como nova', () => {
+    vendas = [venda({
+      order_id: 3, titulo: 'Punida C', prazo: '2026-12-03T15:00:00-03:00', entregue_em: '2026-12-03T16:10:00-03:00',
+      sla_status: 'delayed', detectada_em: '2026-12-03T17:00:00-03:00',
+    })];
+    mutate.mockImplementation((_v, o) => o.onSuccess('-infinity'));
+    render(<MemoryRouter><AbaEnvios /></MemoryRouter>);
+    expect(screen.getByText('Punida · nova')).toBeInTheDocument();
+  });
+
   it('filtro "Fora do dia" lista só as entregues em dia posterior ao prazo', async () => {
     vi.useRealTimers();
     vendas = [

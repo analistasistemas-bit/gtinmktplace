@@ -164,7 +164,7 @@ export function AbaEnvios() {
     // Cursor = última punição que esta tela mostrou; o que chegar depois continua contando no badge.
     const ate = (vendasQ.data ?? []).reduce<string | null>((m, v) =>
       ehPunida(v) && !v.historico && v.detectada_em && (!m || v.detectada_em > m) ? v.detectada_em : m, null);
-    marcar.mutate(ate, { onSuccess: (v) => setVistoAntes(v), onError: () => setVistoAntes('sem') });
+    marcar.mutate(ate, { onSuccess: (v) => setVistoAntes(v && Number.isFinite(Date.parse(v)) ? v : null), onError: () => setVistoAntes('sem') });
   }, [marcar, carregou, vendasQ.data]);
 
   const linhas = useMemo(() => (vendasQ.data ?? []).map((v) => ({ v, s: situacaoDespacho(v, agora) })), [vendasQ.data, agora]);

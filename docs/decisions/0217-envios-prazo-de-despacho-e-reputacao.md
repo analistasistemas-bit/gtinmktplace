@@ -107,3 +107,7 @@ Sem bloqueantes, com 5 importantes. Todos foram aplicados:
 5. O cursor do visto nunca retrocede: `greatest`, para o caso de 2 abas.
 
 A 4ª revisão vai para o Fable 5.2, pela regra de revisores.
+
+### Revisão Fable 5.2 (rodada 4)
+
+Sem bloqueantes, com 1 achado importante: na 1ª visita sem punição, o cursor `-infinity` virava `NaN` no front e escondia a 1ª punição real. A correção aplica `nullif(v_antes, '-infinity')` na RPC, além de uma proteção no front, coberta por teste.
