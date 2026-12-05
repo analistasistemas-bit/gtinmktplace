@@ -10,6 +10,13 @@
 - Publicados, UPDATE e kits não mudam (MODEL é PARENT_PK). Categorias de cosmético com MODEL oculto ficam de fora.
 - Pendente: aceite num lote real (Avil e Zaven) e o teste controlado em 1 anúncio publicado antes de qualquer "Atualizar modelo".
 
+## Correção do operador na galeria da cor (ADR-0215, fatia 2): no ar desde 2026-12-05
+
+No "Gerar outra" de uma imagem da galeria (inclusive a aprovada), o operador escreve o que corrigir (até 300
+caracteres), com a confirmação de preço de sempre. O texto fica preso ao pedido, vai ao gerador como sugestão dentro
+das regras fixas e aparece no cartão ("Gerada com a correção: …"). Tetos e cobrança sem mudança. Falta o aceite numa
+imagem real.
+
 ## Correção do operador na imagem por IA dos kits (ADR-0215, fatia 1): no ar desde 2026-12-05
 
 No "Gerar de novo" da foto da combinação, da capa do kit virtual e da capa com N unidades, o operador escreve o que

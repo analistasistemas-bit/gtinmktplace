@@ -2842,6 +2842,18 @@ vendedor não paga) grava `frete_vendedor = 0` via `freteEfetivo` (`_shared/fatu
 (redeploy das quatro). `sync-venda` ainda avisa a categoria `financeiro` ("Envio mais caro que a venda"), uma vez por
 pedido (dedup `ml_notificacoes_enviadas`, entidade `envio_caro`). Sem migration.
 
+### Correção do operador na galeria (ADR-0215 fatia 2, 2026-12-05)
+
+`galeria-gerar` aceita `correcao` (até 300 caracteres; inválida, sem `correcao_de` UUID, ou com mais de 1 cor ou
+posição → 400 `correcao_invalida`) e `correcao_de` (id em `galeria_imagens` da imagem de origem: mesma org e anúncio,
+`origem = gerador`, mesma cor e posição, fora de geração; `falhou` só com o mesmo texto; senão 409 `origem_invalida`,
+antes de qualquer GET no ML). A correção vai no JSON `p_pedido.correcao` de `galeria_reservar_pedido` (mesma
+assinatura), é gravada em `galeria_imagens.correcao_operador` e prende o pedido: mesmo `pedido_id` com outro texto →
+409 `pedido_diferente` (na edge e sob o lock da RPC). `galeria-worker` anexa `INSTRUCAO_SUGESTAO` e
+`DATA.sugestao_operador` ao prompt do plano (`_shared/galeria/prompt.ts`, `comSugestao`), inclusive na regeração por
+texto divergente; a conferência de texto não recebe a correção; o texto nunca vai a log. `galeria-imagens` (`listar`)
+devolve `correcao` por imagem.
+
 ### Correção do operador nos kits (ADR-0215, 2026-12-05)
 
 `gerar-foto-kit`, `gerar-capa-kit-virtual` e `gerar-capa-kit-unidades` aceitam `correcao` (texto, até 300 caracteres;

@@ -13,7 +13,10 @@
 - [x] Fatia 1, kits (plano `docs/superpowers/plans/2026-12-05-correcao-operador-kits.md`): coluna `correcao_operador`, RPCs `_v2`, `DATA.sugestao_operador` nos 3 montadores, edges `gerar-foto-kit`, `gerar-capa-kit-virtual`, `gerar-capa-kit-unidades`, campo "O que corrigir? (opcional)" no "Gerar de novo" das 3 telas.
 - [x] Revisão Codex gpt-6.2-sol high (4 rodadas, APROVAR), preflight e CI verdes, db push, deploy das 3 edges, merge (main `43ab4ac1`), RPCs v1 removidas.
 - [ ] Aceite pela tela: gerar de novo com correção num kit real.
-- [ ] Fatia 2: galeria da cor (plano próprio).
+- [x] Fatia 2, galeria da cor (plano `docs/superpowers/plans/2026-12-05-correcao-operador-galeria.md`): coluna `galeria_imagens.correcao_operador`, `p_pedido.correcao` na RPC `galeria_reservar_pedido` (mesma assinatura; `pedido_diferente` sob o lock), origem validada em `galeria-gerar`, `comSugestao` no prompt do worker, `correcao` no `listar`, campo no "Gerar outra" e "Gerar sem a correção" no "Tentar de novo" (adendo 13).
+- [x] Revisão: Codex gpt-6.2-sol high (3 rodadas, REVISAR, achados corrigidos) + Fable 5.2 (4ª rodada, APROVAR); preflight e CI verdes; db push; deploy `galeria-gerar` v21, `galeria-worker` v20, `galeria-imagens` v7; merge.
+- [ ] Aceite da fatia 2 pela tela: "Gerar outra" com correção numa imagem real da galeria.
+- [ ] Fora do escopo, anterior à fatia 2 (Codex): recarregar a página durante envio incerto perde o `pedido_id` (vale para todo pedido da galeria); prévia exibida cuja confirmação de cobrança falhou some ao trocar o roteiro e fica sem cobrança.
 
 ## Pedido de preço por agente (ADR-0214) — 2026-12-05
 
