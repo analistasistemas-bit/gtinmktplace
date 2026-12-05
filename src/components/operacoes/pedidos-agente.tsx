@@ -1,6 +1,6 @@
 // ADR-0214 §5 — "Pedidos de agentes (N)" em Publicados: o administrador abre o pedido (a edge recalcula tudo e grava o
 // rascunho), vê antes → depois com a margem do pedido, o semáforo do Reajustar e o aviso do cupom, e aprova ou recusa.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Bot } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -57,7 +57,10 @@ function DetalhePedido({ linha, resp, carregando, erro, onFechar, onAprovado }: 
   const ocupado = aprovar.isPending || recusar.isPending;
   const podeAprovar = !!resp && !ocupado && (!temVermelho || confVermelho) && (!temSemDado || confSemDado);
 
+  const emCurso = useRef(false); // duplo clique rápido: o estado `isPending` só chega no render seguinte
   async function decidir<T>(f: () => Promise<T>, depois: (r: T) => void, fallback: string) {
+    if (emCurso.current) return;
+    emCurso.current = true;
     setErroDecisao(null);
     try {
       depois(await f());
@@ -65,6 +68,8 @@ function DetalhePedido({ linha, resp, carregando, erro, onFechar, onAprovado }: 
       const err = e instanceof ErroOperacao ? e : new ErroOperacao(fallback);
       setErroDecisao(err);
       toast.error(err.message);
+    } finally {
+      emCurso.current = false;
     }
   }
   const aprovarPedido = () => decidir(
@@ -171,24 +176,29 @@ export function BotaoPedidosAgentes({ onAprovado }: { onAprovado: (operacaoId: s
 
   const pendentes = (data ?? []).filter((p) => p.estado === 'pendente');
   const decididos = (data ?? []).filter((p) => p.estado !== 'pendente');
-  if (!pode || !pendentes.length) return null;
+  // O botão depende dos pendentes; o Sheet não: pedido fechado pelo servidor (409) some da lista mas o motivo fica na tela.
+  if (!pode || (!pendentes.length && !aberto && !atual)) return null;
 
   async function abrir(linha: PedidoAgenteLinha) {
     setAtual({ linha, resp: null, erro: null });
     try {
       setAtual({ linha, resp: await preview.mutateAsync(linha.id), erro: null });
     } catch (e) {
-      setAtual({ linha, resp: null, erro: e instanceof Error ? e : new Error('Não foi possível abrir o pedido.') });
+      const erro = e instanceof Error ? e : new Error('Não foi possível abrir o pedido.');
+      toast.error(erro.message);
+      setAtual({ linha, resp: null, erro });
     }
   }
   const fechar = () => { setAtual(null); setAberto(false); };
 
   return (
     <>
-      <Button variant="outline" size="sm" onClick={() => setAberto(true)}>
-        <Bot className="mr-1.5 h-4 w-4" />
-        Pedidos de agentes ({pendentes.length})
-      </Button>
+      {pendentes.length > 0 && (
+        <Button variant="outline" size="sm" onClick={() => setAberto(true)}>
+          <Bot className="mr-1.5 h-4 w-4" />
+          Pedidos de agentes ({pendentes.length})
+        </Button>
+      )}
       <Sheet open={aberto} onOpenChange={(o) => { if (!o) fechar(); }}>
         <SheetContent className="flex w-full flex-col sm:max-w-xl">
           <SheetHeader>

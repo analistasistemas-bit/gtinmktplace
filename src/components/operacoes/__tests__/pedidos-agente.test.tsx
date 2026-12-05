@@ -96,6 +96,38 @@ describe('BotaoPedidosAgentes', () => {
     expect(screen.queryByRole('button', { name: /^Aprovar/ })).toBeNull();
   });
 
+  it('409 que fecha o último pendente: a lista esvazia e o motivo continua na tela', async () => {
+    abrir.mockImplementation(async () => {
+      vi.mocked(usePedidosAgente).mockReturnValue({ data: [linha('P1', 'desatualizado')] } as never);
+      throw new ErroPedido('Entrou em promoção', undefined, 'desatualizado');
+    });
+    const { rerender } = render(<BotaoPedidosAgentes onAprovado={onAprovado} />);
+    vi.mocked(useProfile).mockReturnValue({ isAdmin: true } as never);
+    vi.mocked(usePedidosAgente).mockReturnValue({ data: [linha('P1')] } as never);
+    rerender(<BotaoPedidosAgentes onAprovado={onAprovado} />);
+    await abrirPedido();
+    vi.mocked(usePedidosAgente).mockReturnValue({ data: [linha('P1', 'desatualizado')] } as never);
+    rerender(<BotaoPedidosAgentes onAprovado={onAprovado} />);
+    expect(await screen.findByText(/Entrou em promoção/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Aprovar/ })).toBeNull();
+  });
+
+  it('403 mostra a mensagem do servidor', async () => {
+    abrir.mockRejectedValue(new ErroPedido('Só administradores aprovam pedidos de agentes.'));
+    montar([linha('P1')]);
+    await abrirPedido();
+    expect(await screen.findByText('Só administradores aprovam pedidos de agentes.')).toBeTruthy();
+  });
+
+  it('duplo clique em Aprovar chama a edge uma vez só', async () => {
+    aprovar.mockImplementation(() => new Promise(() => {}));
+    montar([linha('P1')]);
+    await abrirPedido();
+    const b = await screen.findByRole('button', { name: /^Aprovar/ });
+    b.click(); b.click();
+    expect(aprovar).toHaveBeenCalledTimes(1);
+  });
+
   it('Aprovar chama aprovar_pedido com operacao_id e as confirmações e acompanha a operação', async () => {
     montar([linha('P1')]);
     await abrirPedido();

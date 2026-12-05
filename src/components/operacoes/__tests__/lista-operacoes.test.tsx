@@ -510,6 +510,20 @@ describe('ListaOperacoes', () => {
       await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Operação retomada'));
     });
 
+    it('Retomar: pedido de agente encerrado pelo servidor mostra o motivo como erro, não sucesso', async () => {
+      const user = userEvent.setup();
+      const vencido = new Date(Date.now() - 5 * 60_000).toISOString();
+      vi.mocked(toast.success).mockClear();
+      retomarMut.mockResolvedValue({ encerrada: true, motivo: 'Entrou em promoção' });
+      vi.mocked(useOperacoes).mockReturnValue({ data: [reaj()], isLoading: false } as never);
+      vi.mocked(useItensOperacao).mockReturnValue({ data: [itemLog({ status: 'conferindo', proxima_conferencia: vencido })] } as never);
+      renderLista();
+      await user.click(screen.getByText('Alterar preço de 2 anúncios'));
+      await user.click(screen.getByRole('button', { name: 'Retomar' }));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Entrou em promoção')));
+      expect(toast.success).not.toHaveBeenCalledWith('Operação retomada');
+    });
+
     it('Retomar: agendado no futuro, operação concluída ou sem permissão → sem botão', async () => {
       const user = userEvent.setup();
       const futuro = new Date(Date.now() + 5 * 60_000).toISOString();
