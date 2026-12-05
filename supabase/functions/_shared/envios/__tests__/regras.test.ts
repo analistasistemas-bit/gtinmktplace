@@ -47,6 +47,11 @@ describe('envioFinal', () => {
   it('não entregue nunca é final', () => expect(envioFinal({ ...e, entregue_em: null }, T('2026-12-20T10:00:00-03:00'))).toBe(false));
   it('delayed com data da punição é final', () =>
     expect(envioFinal({ ...e, sla_status: 'delayed', punido_em: '2026-12-04T16:17:55-03:00' }, T('2026-12-04T17:00:00-03:00'))).toBe(true));
+  it('delayed sem data da punição (falha no /delays) continua sendo relido até 48 h', () => {
+    const d = { ...e, sla_status: 'delayed', punido_em: null };
+    expect(envioFinal(d, T('2026-12-05T10:00:00-03:00'))).toBe(false);
+    expect(envioFinal(d, T('2026-12-06T16:16:00-03:00'))).toBe(true);
+  });
   it('on_time só é final 6 h depois da entrega (o ML marca ~1 h após o limite)', () => {
     expect(envioFinal(e, T('2026-12-04T17:30:00-03:00'))).toBe(false);
     expect(envioFinal(e, T('2026-12-04T22:16:00-03:00'))).toBe(true);

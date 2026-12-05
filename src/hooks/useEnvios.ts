@@ -4,7 +4,8 @@ import { supabase } from '@/lib/supabase';
 import type { Agenda } from '../../supabase/functions/_shared/envios/regras';
 
 export const QK_ENVIOS = ['envios'] as const;
-const JANELA_MS = 60 * 24 * 3600_000; // janela da reputação do ML
+const JANELA_MS = 60 * 24 * 3600_000; // janela da reputação do ML (mesma do badge e da varredura)
+const PAGINA = 1000;
 
 export interface VendaEnvio {
   order_id: number; pack_id: number | null; date_created: string; venda_status: string;
@@ -27,9 +28,16 @@ export function useVendasEnvio() {
     queryKey: [...QK_ENVIOS, 'vendas'],
     staleTime: 60_000,
     queryFn: async (): Promise<VendaEnvio[]> => {
-      const { data, error } = await supabase.rpc('envios_listar', { p_desde: new Date(Date.now() - JANELA_MS).toISOString() });
-      if (error) throw new Error(error.message);
-      return (data ?? []) as unknown as VendaEnvio[];
+      // Paginado: o PostgREST corta em 1.000 linhas e o badge conta todas.
+      const p_desde = new Date(Date.now() - JANELA_MS).toISOString();
+      const todas: VendaEnvio[] = [];
+      for (let de = 0; ; de += PAGINA) {
+        const { data, error } = await supabase.rpc('envios_listar', { p_desde })
+          .order('order_id').range(de, de + PAGINA - 1);
+        if (error) throw new Error(error.message);
+        todas.push(...((data ?? []) as unknown as VendaEnvio[]));
+        if ((data ?? []).length < PAGINA) return todas;
+      }
     },
   });
 }

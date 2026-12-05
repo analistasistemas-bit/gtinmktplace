@@ -21,8 +21,12 @@ export interface DepsEnvios {
   publicar(jobs: Array<{ orgId: string; tipo: TipoJob; dedupe: string }>): Promise<void>;
 }
 
-const LIMITE_POR_RODADA = 120;
-const CONCORRENCIA = 4;
+// ponytail: lote fixo + orçamento de tempo por rodada; cursor/posse por org (ADR-0173) se uma org passar disso.
+const LIMITE_POR_RODADA = 100;
+const RESERVA_HISTORICO = 30; // vagas garantidas para carga histórica/reconferência
+const CONCORRENCIA = 6;
+const ORCAMENTO_MS = 60_000; // depois disso não começa envio novo; grava o que leu
+const JANELA_PREVENTIVO_MS = 75 * 60_000; // rodada de hora em hora: avisa entre 45 e 75 min antes do limite
 const TIPOS_COBERTOS = ['xd_drop_off', 'drop_off'];
 
 /** Hash curto e estável para compor chaves de dedupe (não é segurança). */
@@ -32,9 +36,9 @@ export function hashCurto(s: string): string {
   return (h >>> 0).toString(36);
 }
 
-async function emLotes<T>(itens: T[], n: number, fn: (t: T) => Promise<void>): Promise<void> {
+async function emLotes<T>(itens: T[], n: number, fn: (t: T) => Promise<void>, ate = Infinity): Promise<void> {
   let i = 0;
-  const trabalhador = async () => { while (i < itens.length) { const t = itens[i++]; await fn(t); } };
+  const trabalhador = async () => { while (i < itens.length && Date.now() < ate) { const t = itens[i++]; await fn(t); } };
   await Promise.all(Array.from({ length: Math.min(n, itens.length) }, trabalhador));
 }
 
@@ -150,7 +154,7 @@ async function processarAgenda(
 interface Candidato {
   shipping_id: number; shipping_status: string | null; shipping_substatus: string | null; logistica: string | null;
   tem_linha: boolean; prazo: string | null; sla_status: string | null; entregue_em: string | null;
-  punido_em: string | null; detectada_em: string | null;
+  punido_em: string | null; detectada_em: string | null; historico?: boolean | null;
 }
 
 async function processarVarredura(
@@ -170,14 +174,16 @@ async function processarVarredura(
   }
 
   // 2. Envios: relê prazo/sinal até o resultado final.
-  const { data: cands, error } = await admin.rpc('envios_candidatos', { p_org: orgId, p_limite: LIMITE_POR_RODADA });
+  const { data: cands, error } = await admin.rpc('envios_candidatos', {
+    p_org: orgId, p_limite: LIMITE_POR_RODADA, p_reserva: RESERVA_HISTORICO,
+  });
   if (error) throw new Error(`envios_candidatos: ${error.message}`);
   const ativado = Date.parse(conta.ativado_em);
   const linhas: Record<string, unknown>[] = [];
   await emLotes((cands ?? []) as Candidato[], CONCORRENCIA, async (c) => {
     const linha = await lerEnvio(deps, ml.token, c, agora, ativado);
     if (linha) linhas.push({ org_id: orgId, shipping_id: c.shipping_id, logistica: c.logistica, verificado_em: agoraIso, ...linha });
-  });
+  }, Date.now() + ORCAMENTO_MS);
   if (linhas.length) {
     const { error: e } = await admin.from('envios_despacho').upsert(linhas, { onConflict: 'org_id,shipping_id' });
     if (e) throw new Error(`gravar envios_despacho: ${e.message}`);
@@ -198,7 +204,11 @@ export async function lerEnvio(
 ): Promise<Record<string, unknown> | null> {
   const sla = await deps.mlGet(token, `/shipments/${c.shipping_id}/sla`);
   if (sla.status === 404 && c.shipping_status === 'cancelled') {
-    return { cancelado: true, final: true, prazo: c.prazo, sla_status: c.sla_status };
+    // Mesmo conjunto de colunas das demais linhas (upsert em lote) e o que já se sabia preservado.
+    return {
+      prazo: c.prazo, sla_status: c.sla_status, entregue_em: c.entregue_em, punido_em: c.punido_em,
+      detectada_em: c.detectada_em, historico: c.historico ?? false, cancelado: true, final: true,
+    };
   }
   if (sla.status !== 200) return null; // 429/5xx/404 sem cancelamento: tenta na próxima rodada
   const s = sla.body as { status?: string; expected_date?: string | null };
@@ -219,9 +229,12 @@ export async function lerEnvio(
     punido = lista.find((x) => x.type === 'sla_delayed')?.date ?? null;
   }
   const detectada = c.detectada_em ?? (slaStatus === 'delayed' ? agora.toISOString() : null);
-  // Punição anterior à ativação (carga inicial): fica na aba, sem Telegram e sem badge.
-  const refPunicao = punido ?? prazo;
-  const historico = slaStatus === 'delayed' && !!refPunicao && Date.parse(refPunicao) < ativadoMs;
+  // Punição anterior à ativação (carga inicial): fica na aba, sem Telegram e sem badge. Sem a data da
+  // punição (/delays falhou), só é histórica se o prazo venceu mais de 24 h antes da ativação (o ML marca
+  // ~1 h após o limite); na dúvida avisa: aviso a mais é melhor que punição nova escondida.
+  const historico = slaStatus === 'delayed' && (punido
+    ? Date.parse(punido) < ativadoMs
+    : !!prazo && Date.parse(prazo) < ativadoMs - 24 * 3600_000);
   const final = envioFinal({ prazo, entregue_em: entregue, cancelado: false, sla_status: slaStatus, punido_em: punido }, agora);
   return {
     prazo, sla_status: slaStatus, entregue_em: entregue, punido_em: punido, detectada_em: detectada,
@@ -245,12 +258,31 @@ async function vendasDosEnvios(admin: SupabaseClient, orgId: string, shippingIds
   return vendas.map((v) => ({ ...v, titulo: titulos.get(v.id) ?? null }));
 }
 
+// Lote com membros fixos: a chave é gravada nas linhas ANTES do envio. Um retry (falha ao marcar
+// notificado_em) reenvia o mesmo lote com a mesma chave, e a reserva por chat (reservarNotificacao) não duplica.
 async function notificarPunidas(admin: SupabaseClient, orgId: string, agoraIso: string, deps: DepsEnvios): Promise<number> {
-  const { data, error } = await admin.from('envios_despacho').select('shipping_id, prazo, entregue_em')
-    .eq('org_id', orgId).eq('sla_status', 'delayed').eq('historico', false).is('notificado_em', null)
+  const campos = 'shipping_id, prazo, entregue_em, notificacao_chave';
+  const pend = await admin.from('envios_despacho').select(campos)
+    .eq('org_id', orgId).not('notificacao_chave', 'is', null).is('notificado_em', null)
     .order('shipping_id').range(0, 499);
-  if (error) throw new Error(`ler punidas: ${error.message}`);
-  const envios = (data ?? []) as Array<{ shipping_id: number; prazo: string | null; entregue_em: string | null }>;
+  if (pend.error) throw new Error(`ler lote pendente: ${pend.error.message}`);
+  type Linha = { shipping_id: number; prazo: string | null; entregue_em: string | null; notificacao_chave: string | null };
+  let envios = (pend.data ?? []) as Linha[];
+  let chave = envios[0]?.notificacao_chave ?? null;
+  if (chave) {
+    envios = envios.filter((e) => e.notificacao_chave === chave);
+  } else {
+    const { data, error } = await admin.from('envios_despacho').select(campos)
+      .eq('org_id', orgId).eq('sla_status', 'delayed').eq('historico', false).is('notificado_em', null)
+      .order('shipping_id').range(0, 499);
+    if (error) throw new Error(`ler punidas: ${error.message}`);
+    envios = (data ?? []) as Linha[];
+    if (!envios.length) return 0;
+    chave = `envios_punidas:${orgId}:${hashCurto(envios.map((e) => e.shipping_id).join(','))}`;
+    const { error: eFix } = await admin.from('envios_despacho').update({ notificacao_chave: chave })
+      .eq('org_id', orgId).in('shipping_id', envios.map((e) => e.shipping_id));
+    if (eFix) throw new Error(`fixar lote: ${eFix.message}`);
+  }
   if (!envios.length) return 0;
   const porEnvio = new Map(envios.map((e) => [e.shipping_id, e]));
   const vendas = await vendasDosEnvios(admin, orgId, envios.map((e) => e.shipping_id));
@@ -258,10 +290,8 @@ async function notificarPunidas(admin: SupabaseClient, orgId: string, agoraIso: 
     orderId: v.order_id, titulo: v.titulo, prazo: porEnvio.get(v.shipping_id)?.prazo ?? null,
     entregue_em: porEnvio.get(v.shipping_id)?.entregue_em ?? null,
   }));
-  const ids = envios.map((e) => e.shipping_id).sort((a, b) => a - b);
-  const n = itens.length
-    ? await deps.notificar(orgId, mensagemPunidas(itens), `envios_punidas:${orgId}:${hashCurto(ids.join(','))}`)
-    : 0;
+  const ids = envios.map((e) => e.shipping_id);
+  const n = itens.length ? await deps.notificar(orgId, mensagemPunidas(itens), chave) : 0;
   const { error: e } = await admin.from('envios_despacho').update({ notificado_em: agoraIso })
     .eq('org_id', orgId).in('shipping_id', ids);
   if (e) throw new Error(`marcar notificadas: ${e.message}`);
@@ -269,7 +299,7 @@ async function notificarPunidas(admin: SupabaseClient, orgId: string, agoraIso: 
 }
 
 async function avisarPreventivo(admin: SupabaseClient, orgId: string, agora: Date, deps: DepsEnvios): Promise<number> {
-  const ate = new Date(agora.getTime() + 60 * 60_000).toISOString();
+  const ate = new Date(agora.getTime() + JANELA_PREVENTIVO_MS).toISOString();
   const { data, error } = await admin.from('envios_despacho').select('shipping_id, prazo')
     .eq('org_id', orgId).is('entregue_em', null).eq('cancelado', false)
     .gt('prazo', agora.toISOString()).lte('prazo', ate).order('shipping_id').range(0, 999);

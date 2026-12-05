@@ -55,7 +55,8 @@ export function envioFinal(
   if (!e.entregue_em) return false;
   if (e.sla_status === 'delayed' && e.punido_em) return true;
   const base = Math.max(ms(e.entregue_em), e.prazo ? ms(e.prazo) : 0);
-  return agora.getTime() - base >= SEIS_HORAS;
+  // delayed sem a data da punição (/delays falhou): relê por até 48 h antes de desistir.
+  return agora.getTime() - base >= (e.sla_status === 'delayed' ? 8 * SEIS_HORAS : SEIS_HORAS);
 }
 
 export interface EventoHistorico { date: string; status: string | null; substatus: string | null }
@@ -155,7 +156,7 @@ export function mensagemAgendaMudou(antes: Agenda, atual: Agenda, dias: DiaSeman
 
 export function mensagemPreventivo(limite: string, n: number): string {
   return blocos(
-    [`⏰ Falta menos de 1 h para o limite de hoje (${limite})`],
+    [`⏰ Limite de hoje às ${limite}: falta cerca de 1 h`],
     [n === 1 ? '1 venda ainda não entregue na agência' : `${n} vendas ainda não entregues na agência`],
     [RODAPE],
   );

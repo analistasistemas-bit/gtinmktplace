@@ -51,6 +51,23 @@ describe('lerEnvio', () => {
     expect(await lerEnvio(d, 'tk', cand({ shipping_status: 'cancelled' }), new Date(), ATIVADO))
       .toMatchObject({ cancelado: true, final: true });
   });
+  it('cancelado traz as mesmas colunas das outras linhas e preserva a punição (upsert em lote não zera NOT NULL)', async () => {
+    const { d } = deps({ sla: { status: 404, body: null } });
+    const l = await lerEnvio(d, 'tk', cand({
+      shipping_status: 'cancelled', sla_status: 'delayed', punido_em: '2026-12-04T19:00:00Z', historico: true,
+    }), new Date(), ATIVADO);
+    expect(Object.keys(l!).sort()).toEqual(
+      ['cancelado', 'detectada_em', 'entregue_em', 'final', 'historico', 'prazo', 'punido_em', 'sla_status']);
+    expect(l).toMatchObject({ historico: true, punido_em: '2026-12-04T19:00:00Z', sla_status: 'delayed' });
+  });
+  it('delayed sem data da punição (/delays falhou) e prazo recente não vira histórico', async () => {
+    const { d } = deps({
+      sla: { status: 200, body: { status: 'delayed', expected_date: '2026-12-05T18:00:00Z' } },
+      history: { status: 200, body: [] }, delays: { status: 503, body: null },
+    });
+    const l = await lerEnvio(d, 'tk', cand(), new Date('2026-12-05T21:00:00Z'), ATIVADO);
+    expect(l).toMatchObject({ sla_status: 'delayed', punido_em: null, historico: false });
+  });
 
   it('falha transitória não grava nada', async () => {
     const { d } = deps({ sla: { status: 429, body: null } });

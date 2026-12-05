@@ -12,6 +12,7 @@ create table if not exists public.envios_despacho (
   punido_em     timestamptz,          -- quando o ML marcou o atraso (/delays)
   detectada_em  timestamptz,          -- quando o PubliAI viu o delayed pela 1ª vez
   historico     boolean not null default false, -- punição anterior à ativação: sem Telegram, sem badge
+  notificacao_chave text,             -- lote da mensagem (membros fixos antes do envio; retry reusa a chave)
   notificado_em timestamptz,
   cancelado     boolean not null default false,
   final         boolean not null default false, -- sai da varredura
@@ -20,6 +21,8 @@ create table if not exists public.envios_despacho (
 );
 create index if not exists envios_despacho_punidas_idx
   on public.envios_despacho (org_id, detectada_em) where sla_status = 'delayed';
+create index if not exists envios_despacho_lote_pendente_idx
+  on public.envios_despacho (org_id, notificacao_chave) where notificacao_chave is not null and notificado_em is null;
 
 -- 2. Estado por org: agenda, reputação, ativação --------------------------------------------------------------------
 create table if not exists public.envios_conta (
@@ -34,11 +37,12 @@ create table if not exists public.envios_conta (
   erro            text
 );
 
--- 3. Última vez que cada usuário abriu a aba Envios (badge por usuário) ------------------------------------------
+-- 3. Última vez que cada usuário abriu a aba Envios na org (badge por usuário e org) ------------------------------
 create table if not exists public.envios_visto (
-  user_id  uuid primary key references auth.users(id) on delete cascade,
+  user_id  uuid not null references auth.users(id) on delete cascade,
   org_id   uuid not null references public.organizations(id) on delete cascade,
-  visto_em timestamptz not null default now()
+  visto_em timestamptz not null default now(),
+  primary key (user_id, org_id)
 );
 
 alter table public.envios_despacho enable row level security;
@@ -74,7 +78,7 @@ language sql stable security invoker set search_path = public as $$
    order by v.date_created desc
 $$;
 
--- 5. Badge: punições (por venda) detectadas depois da última visita do usuário -----------------------------------
+-- 5. Badge: punições (por venda, 60 dias = mesma janela da aba) detectadas depois da última visita do usuário na org --
 create or replace function public.envios_badge()
 returns integer
 language sql stable security invoker set search_path = public as $$
@@ -83,11 +87,14 @@ language sql stable security invoker set search_path = public as $$
     join public.ml_vendas v on v.org_id = e.org_id and v.shipping_id = e.shipping_id
    where e.org_id = (select public.current_org_id())
      and e.sla_status = 'delayed' and not e.historico
+     and v.date_created >= now() - interval '60 days'
+     and v.shipping_logistic in ('xd_drop_off', 'drop_off')
      and e.detectada_em > coalesce(
-       (select ev.visto_em from public.envios_visto ev where ev.user_id = (select auth.uid())), '-infinity'::timestamptz)
+       (select ev.visto_em from public.envios_visto ev
+         where ev.user_id = (select auth.uid()) and ev.org_id = e.org_id), '-infinity'::timestamptz)
 $$;
 
--- 6. Abrir a aba: devolve a visita anterior (para destacar as novas) e grava agora -------------------------------
+-- 6. Abrir a aba (depois de a lista carregar): devolve a visita anterior nesta org e grava agora -----------------
 create or replace function public.envios_marcar_visto()
 returns timestamptz
 language plpgsql security definer set search_path = public as $$
@@ -97,17 +104,20 @@ declare
   v_antes timestamptz;
 begin
   if v_uid is null or v_org is null then raise exception 'sem sessão'; end if;
-  select visto_em into v_antes from public.envios_visto where user_id = v_uid;
+  select visto_em into v_antes from public.envios_visto where user_id = v_uid and org_id = v_org;
   insert into public.envios_visto (user_id, org_id, visto_em) values (v_uid, v_org, now())
-    on conflict (user_id) do update set org_id = excluded.org_id, visto_em = excluded.visto_em;
+    on conflict (user_id, org_id) do update set visto_em = excluded.visto_em;
   return v_antes;
 end $$;
 
--- 7. Candidatos da varredura (service role): sem linha ou ainda não finais, 60 dias --------------------------------
-create or replace function public.envios_candidatos(p_org uuid, p_limite int)
+-- 7. Candidatos da varredura (service role), 60 dias. Duas faixas para nada ficar sem vez:
+--    urgentes (vendas dos últimos 3 dias e envios ainda com o vendedor) e o resto (carga histórica e
+--    reconferência pós-entrega), com p_reserva vagas garantidas para o resto.
+create or replace function public.envios_candidatos(p_org uuid, p_limite int, p_reserva int)
 returns table (
   shipping_id bigint, shipping_status text, shipping_substatus text, logistica text, tem_linha boolean,
-  prazo timestamptz, sla_status text, entregue_em timestamptz, punido_em timestamptz, detectada_em timestamptz
+  prazo timestamptz, sla_status text, entregue_em timestamptz, punido_em timestamptz, detectada_em timestamptz,
+  historico boolean
 )
 language sql stable security definer set search_path = public as $$
   with s as (
@@ -118,19 +128,28 @@ language sql stable security definer set search_path = public as $$
        and v.shipping_logistic in ('xd_drop_off', 'drop_off')
        and v.date_created >= now() - interval '60 days'
      order by v.shipping_id, v.date_created desc
+  ), c as (
+    select s.*, e.shipping_id is not null as tem_linha, e.prazo, e.sla_status, e.entregue_em, e.punido_em,
+           e.detectada_em, coalesce(e.historico, false) as historico, e.verificado_em,
+           (s.date_created >= now() - interval '3 days' or (e.shipping_id is not null and e.entregue_em is null)) as urgente
+      from s
+      left join public.envios_despacho e on e.org_id = p_org and e.shipping_id = s.shipping_id
+     where e.shipping_id is null or not e.final
+  ), u as (
+    select * from c where urgente
+     order by verificado_em nulls first, date_created desc
+     limit greatest(p_limite - p_reserva, 0)
+  ), r as (
+    select * from c where not urgente
+     order by verificado_em nulls first, date_created desc
+     limit p_limite - (select count(*) from u)
   )
-  select s.shipping_id, s.shipping_status, s.shipping_substatus, s.shipping_logistic, e.shipping_id is not null,
-         e.prazo, e.sla_status, e.entregue_em, e.punido_em, e.detectada_em
-    from s
-    left join public.envios_despacho e on e.org_id = p_org and e.shipping_id = s.shipping_id
-   where e.shipping_id is null or not e.final
-   -- Já acompanhados antes (relê o prazo e pega a punição tardia); depois os novos, do mais recente
-   -- ao mais antigo (a carga histórica anda em lotes sem atrasar as vendas de hoje).
-   order by (e.shipping_id is null), e.verificado_em nulls last, s.date_created desc
-   limit p_limite
+  select shipping_id, shipping_status, shipping_substatus, shipping_logistic, tem_linha,
+         prazo, sla_status, entregue_em, punido_em, detectada_em, historico
+    from (select * from u union all select * from r) x
 $$;
 
-revoke execute on function public.envios_candidatos(uuid, int) from public, anon, authenticated;
+revoke execute on function public.envios_candidatos(uuid, int, int) from public, anon, authenticated;
 revoke execute on function public.envios_marcar_visto() from public, anon;
 grant execute on function public.envios_marcar_visto() to authenticated;
 grant execute on function public.envios_listar(timestamptz) to authenticated;

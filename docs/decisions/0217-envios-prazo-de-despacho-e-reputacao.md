@@ -75,3 +75,13 @@ Aplicado: reconferência até o resultado final (D3), sábado na agenda (D1), ca
 antes do envio e 1 mensagem por chat (D4), período da reputação vindo da API (D9), Coleta adiada (D10).
 Não aplicado: renomear "Punida" para "Atraso registrado pelo ML" — `delayed_handling_time.value` (38) bate com o
 painel de reputação da Hairfly, a equivalência está provada nessa conta.
+
+### Revisão Codex do código (rodada 1)
+
+REPROVADA com 3 bloqueantes e 2 importantes. Todos foram aplicados na mesma branch.
+
+1. **Cancelado no upsert em lote.** A linha do cancelado agora traz todas as colunas e preserva punição e datas.
+2. **Telegram.** O lote de punidas tem membros fixos: `notificacao_chave` é gravada antes do envio. Um retry reusa a chave, e a reserva por chat não duplica. Falha confirmada de um chat (429) depois da reserva é comportamento comum do `notificarCategoria` e fica fora deste ADR.
+3. **Tempo da varredura.** Lote de 100 por rodada, concorrência 6 e orçamento de 60 s; grava o que leu. Os candidatos vêm em 2 faixas (urgentes: vendas de 3 dias e envios ainda com o vendedor; demais: carga histórica), com 30 vagas reservadas para as demais. Cursor/posse por org fica para quando uma org passar disso.
+4. **Prazo e histórico.** O preventivo usa uma janela de 75 min, para avisar o limite das 15:15 na rodada das 14:00. Sem a data da punição (`/delays` falhou), a venda só é histórica se o prazo venceu mais de 24 h antes da ativação. Nesse caso, `delayed` é relido por até 48 h.
+5. **Badge × aba.** A lista é paginada. Badge e lista usam a mesma janela de 60 dias. "Visto" só é gravado depois que a lista carrega, e o cursor é por `(user_id, org_id)`.
