@@ -113,8 +113,13 @@ describe('galeria-imagens — listar', () => {
     const r = await listar()
     expect(r.body).not.toHaveProperty('roteiro')
     expect(Object.keys((r.body.imagens as Linha[])[0]).sort()).toEqual([
-      'alertas', 'cor', 'correcao', 'erro', 'exibida', 'geracao', 'id', 'missao', 'pode_gerar_de_novo', 'roteiro_id', 'status', 'unit_cents', 'url',
+      'alertas', 'cor', 'correcao', 'erro', 'exibida', 'geracao', 'id', 'missao', 'pedido_id', 'pode_gerar_de_novo', 'roteiro_id', 'status', 'unit_cents', 'url',
     ])
+  })
+
+  it('devolve o pedido_id de cada imagem (a tela encerra o pedido incerto)', async () => {
+    db.galeria_imagens.push(img(1, { pedido_id: 'pX' }))
+    expect(((await listar()).body.imagens as Linha[])[0].pedido_id).toBe('pX')
   })
 
   it('duas falhou com a mesma geração: a mais nova vem antes (a tela fica com a primeira)', async () => {

@@ -1066,9 +1066,12 @@ describe('PainelImagens: pedido incerto e cobrança pendente', () => {
   it('imagem nunca validada (sem load ou rejeitada) nunca entra na pendência nem é confirmada', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     valida.fn.mockReturnValue(false);
-    api.listarImagens.mockResolvedValue(ok(lista([imagem(), imagem({ id: 'i2', missao: 2, status: 'gerando', url: null })])));
+    // i1: load rejeitado por imagemValida; i3: nunca carregou (sem load).
+    api.listarImagens.mockResolvedValue(ok(lista([imagem(), imagem({ id: 'i2', missao: 2, status: 'gerando', url: null }),
+      imagem({ id: 'i3', missao: 3, url: 'https://signed/i3.png' })])));
     painel();
     fireEvent.load(await screen.findByAltText('Capa · Preto'));
+    expect(screen.getByAltText('Tira-dúvida · Preto')).toBeInTheDocument();
     await act(async () => { await vi.advanceTimersByTimeAsync(15000); });
     expect(api.confirmarExibicao).not.toHaveBeenCalled();
     expect(sessionStorage.getItem('galeria:exibir:MLB1')).toBeNull();
