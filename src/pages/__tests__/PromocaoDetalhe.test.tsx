@@ -360,6 +360,28 @@ describe('PromocaoDetalhe', () => {
     });
   });
 
+  it('todas as colunas de dados ordenam; "Até quanto descer": valor, "qualquer" pelo mínimo da faixa, sem número no fim', async () => {
+    const user = userEvent.setup();
+    const cor = item.projecao[0];
+    const a = { ...item, ml_item_id: 'MLB1', titulo: 'Bota', ml_pct: null, projecao: [{ ...cor, ate_quanto: 85 }] } as ItemPromocao;
+    const b = { ...item, ml_item_id: 'MLB2', titulo: 'Anel', ml_pct: 5, preco_min: 72, projecao: [{ ...cor, ate_quanto: null, ate_quanto_motivo: 'qualquer' }] } as ItemPromocao;
+    const c = { ...item, ml_item_id: 'MLB3', titulo: 'Cinto', ml_pct: 2, projecao: [{ ...cor, ate_quanto: null, ate_quanto_motivo: 'nenhum' }] } as ItemPromocao;
+    vi.mocked(usePromocoes).mockReturnValue({ data: [promo], isLoading: false } as never);
+    vi.mocked(useItensPromocao).mockReturnValue({ data: [a, b, c], isLoading: false } as never);
+    renderDetalhe();
+    const tabela = within(screen.getByRole('region', { name: 'Tabela de dados' }));
+    for (const h of ['Semáforo', 'Anúncio', 'Preço na promoção', 'ML banca', 'Líquido', 'Markup', 'Até quanto descer']) {
+      expect(tabela.getByRole('columnheader', { name: h })).toHaveAttribute('aria-sort');
+    }
+    const ordem = () => tabela.getAllByRole('row').slice(1).map((r) => within(r).getByRole('checkbox').getAttribute('aria-label'));
+    await user.click(tabela.getByRole('button', { name: 'Anúncio' }));
+    expect(ordem()).toEqual(['Selecionar MLB2', 'Selecionar MLB1', 'Selecionar MLB3']);
+    await user.click(tabela.getByRole('button', { name: 'ML banca' }));
+    expect(ordem()).toEqual(['Selecionar MLB3', 'Selecionar MLB2', 'Selecionar MLB1']);
+    await user.click(tabela.getByRole('button', { name: 'Até quanto descer' }));
+    expect(ordem()).toEqual(['Selecionar MLB2', 'Selecionar MLB1', 'Selecionar MLB3']);
+  });
+
   // Emenda ADR-0174 2026-12-04: visão Todos (padrão) e selo de preço livre / preço do ML.
   describe('visão Todos', () => {
     const participa = { ...item, ml_item_id: 'MLB2', status: 'started', titulo: 'Jaqueta participando' } as ItemPromocao;

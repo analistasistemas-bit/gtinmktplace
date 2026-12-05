@@ -267,6 +267,7 @@ export default function PromocaoDetalhe() {
     },
     {
       key: 'anuncio', header: 'Anúncio',
+      sortValue: (r) => formatarNomeProduto(r.titulo) || r.ml_item_id,
       cell: (r) => (
         <div className={`flex min-w-0 items-center gap-3 ${r.pior_semaforo === 'indisponivel' ? 'text-muted-foreground' : ''}`}>
           {r.thumbnail && <img src={r.thumbnail} alt="" className="size-10 shrink-0 rounded object-cover" loading="lazy" />}
@@ -287,6 +288,7 @@ export default function PromocaoDetalhe() {
     },
     {
       key: 'banca', header: 'ML banca', className: 'text-right tabular-nums',
+      sortValue: (r) => r.ml_pct || null,
       cell: (r) => r.ml_pct ? (
         <Tooltip>
           <TooltipTrigger className="underline decoration-dotted">{fmtPct(r.ml_pct)}</TooltipTrigger>
@@ -306,6 +308,8 @@ export default function PromocaoDetalhe() {
     },
     {
       key: 'ate', header: 'Até quanto descer', className: 'whitespace-normal w-40 text-right leading-tight',
+      // "Qualquer preço da faixa" desce até o mínimo da faixa; sem número (piso/custo fora, preço fixo) vai para o fim.
+      sortValue: (r) => { const a = ateQuantoDaLinha(r); return a.valor ?? (a.motivo === 'qualquer' ? r.preco_min : null); },
       cell: (r) => ateQuanto(r, { tooltip: true, precoFixo }),
     },
     {
