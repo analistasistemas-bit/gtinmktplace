@@ -10,6 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { StatusPill } from '@/components/ui/status-pill';
 import { Textarea } from '@/components/ui/textarea';
 import { SEMAFORO_UI } from '@/components/promocoes/contagem-semaforo';
+import { DetalheRecebe } from '@/components/promocoes/detalhe-recebe';
 import { useProfile } from '@/hooks/useProfile';
 import { useModulosHabilitados } from '@/hooks/useModulosHabilitados';
 import { ErroOperacao } from '@/hooks/useOperacoes';
@@ -35,6 +36,23 @@ function Ponto({ rotulo, p }: { rotulo: string; p: PontoPedido }) {
       <span className="text-xs text-muted-foreground">Margem do pedido</span>
       <span className="font-medium tabular-nums">{pct(p.margem_pct)}</span>
       {p.roas_minimo != null && <span className="text-xs text-muted-foreground tabular-nums">ROAS mínimo {p.roas_minimo.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}</span>}
+    </div>
+  );
+}
+
+/** Mesma conta do servidor (`detalhe`) no formato do card de Promoções; comissão em % efetivo (já inclui a fixa). */
+function Recebe({ rotulo, p }: { rotulo: string; p: PontoPedido }) {
+  const d = p.detalhe;
+  if (!d) return null;
+  const r = {
+    comissao: d.comissao, comissaoPct: (d.comissao / p.preco_brl) * 100, comissaoFixa: 0, imposto: d.imposto, aliquotaPct: d.aliquota_pct,
+    frete: d.frete, recebe: d.recebe, lucro: d.lucro, custo: d.custo, markup: d.custo > 0 ? d.lucro / d.custo : 0,
+    margem: d.lucro / p.preco_brl, cor: null,
+  };
+  return (
+    <div className="flex-1">
+      <p className="mb-1 text-xs text-muted-foreground">{rotulo}</p>
+      <DetalheRecebe r={r} preco={p.preco_brl} original={null} variasCores={false} rotuloPreco="preço" margemPctExata={p.margem_pct} />
     </div>
   );
 }
@@ -113,6 +131,12 @@ function DetalhePedido({ linha, resp, carregando, erro, onFechar, onAprovado }: 
               <span aria-hidden className="text-muted-foreground">→</span>
               <Ponto rotulo="Depois" p={resp.pedido.depois} />
             </div>
+            {(resp.pedido.antes.detalhe || resp.pedido.depois.detalhe) && (
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <Recebe rotulo="Antes" p={resp.pedido.antes} />
+                <Recebe rotulo="Depois" p={resp.pedido.depois} />
+              </div>
+            )}
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="text-muted-foreground">Semáforo do Reajustar</span>
               {tons.map((s) => {
@@ -196,7 +220,7 @@ export function BotaoPedidosAgentes({ onAprovado }: { onAprovado: (operacaoId: s
   return (
     <>
       {pendentes.length > 0 && (
-        <Button variant="outline" size="sm" onClick={() => setAberto(true)}>
+        <Button variant="outline" size="sm" className="pedidos-agente-pulsando" onClick={() => setAberto(true)}>
           <Bot className="mr-1.5 h-4 w-4" />
           Pedidos de agentes ({pendentes.length})
         </Button>

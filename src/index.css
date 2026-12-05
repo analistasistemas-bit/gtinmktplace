@@ -278,6 +278,20 @@
   100% { transform: scale(3.2); opacity: 0; }
 }
 
+/* Botão "Pedidos de agentes (N)": anel na cor da marca chama a atenção enquanto há pedido pendente.
+   Sem animação (reduced-motion) fica o anel fixo; o componente só aplica a classe com N > 0. */
+.pedidos-agente-pulsando {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--primary) 30%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pedidos-agente-pulsando { animation: pedidos-agente-pulso 1.8s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
+}
+@keyframes pedidos-agente-pulso {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--primary) 45%, transparent); }
+  50% { box-shadow: 0 0 0 6px color-mix(in oklab, var(--primary) 0%, transparent); }
+}
+
 /* Logo do aviso de versão: respira enquanto o aviso está aberto (o popover desmonta ao fechar). */
 .logo-versao { animation: logo-versao 2.4s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
 .logo-versao-halo { opacity: 0; animation: logo-versao-halo 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite; }

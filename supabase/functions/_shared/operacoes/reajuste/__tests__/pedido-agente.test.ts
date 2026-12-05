@@ -175,15 +175,15 @@ describe('abrirPedido (preview_pedido)', () => {
   it('caminho feliz: rascunho ligado ao pedido, definir no preço do pedido, antes/depois e aviso do cupom', async () => {
     const d = deps();
     const r = await abrirPedido('P1', ORG, d);
-    expect(d.montarPreview).toHaveBeenCalledWith('MLB1', 90);
+    expect(d.montarPreview).toHaveBeenCalledWith('MLB1', 90, 'C1');
     expect(d.gravarRascunho).toHaveBeenCalledWith(preview(), 'P1');
     expect(d.fechar).not.toHaveBeenCalled();
     expect(r).toEqual({
       tipo: 'ok', operacao_id: 'OP1', expira_em: '2026-12-05T12:30:00Z', itens: preview().itens,
       pedido: {
         id: 'P1', mlb: 'MLB1', preco_pedido: 90,
-        antes: { preco_brl: 100, margem_pct: 30, roas_minimo: 4 },
-        depois: { preco_brl: 90, margem_pct: 25, roas_minimo: 4 },
+        antes: { preco_brl: 100, margem_pct: 30, roas_minimo: 4, detalhe: expect.any(Object) },
+        depois: { preco_brl: 90, margem_pct: 25, roas_minimo: 4, detalhe: expect.any(Object) },
         aviso_cupom: expect.stringContaining('cupom'),
       },
     });
@@ -191,13 +191,39 @@ describe('abrirPedido (preview_pedido)', () => {
   it('"antes" sem número não barra', async () => {
     const m = ml({ margemNoPreco: async (_m, preco) => (preco === 90 ? { foto: foto(), margem_pct: 25, roas_minimo: 4 } : { motivo: 'x' }) });
     const r = await abrirPedido('P1', ORG, deps({ ml: m }));
-    expect(r).toMatchObject({ tipo: 'ok', pedido: { antes: { preco_brl: 100, margem_pct: null, roas_minimo: null } } });
+    expect(r).toMatchObject({ tipo: 'ok', pedido: { antes: { preco_brl: 100, margem_pct: null, roas_minimo: null, detalhe: null }, depois: { detalhe: expect.any(Object) } } });
+  });
+  it('detalhe "você recebe" nos dois lados e reconcilia com a margem (lucro ÷ preço)', async () => {
+    // Fotos coerentes por preço: comissão 12 %, alíquota 8 %, frete 20, custo 13.
+    const margem = (preco: number) => ((preco - (preco * 0.12) - preco * 0.08 - 20 - 13) * 100) / preco;
+    const fotoEm = (preco: number) => foto({ comissao: preco * 0.12, margem_pct: margem(preco) });
+    const m = ml({ margemNoPreco: async (_m, preco) => ({ foto: fotoEm(preco), margem_pct: margem(preco), roas_minimo: 4 }) });
+    const r = await abrirPedido('P1', ORG, deps({ ml: m, pedido: pedido({ foto: fotoEm(90) }) }));
+    if (r.tipo !== 'ok') throw new Error('esperava ok');
+    for (const pt of [r.pedido.antes, r.pedido.depois]) {
+      const d = pt.detalhe!;
+      expect(d.recebe).toBeCloseTo(pt.preco_brl - d.comissao - d.imposto - d.frete, 6);
+      expect(d.lucro).toBeCloseTo(d.recebe - d.custo, 6);
+      expect(Math.abs((d.lucro / pt.preco_brl) * 100 - pt.margem_pct!)).toBeLessThan(0.01);
+    }
+    expect(r.pedido.depois.detalhe).toMatchObject({ imposto: 7.2, frete: 20, custo: 13, aliquota_pct: 8 });
+    expect(r.pedido.depois.detalhe!.comissao).toBeCloseTo(10.8, 6);
+  });
+  it('detalhe usa o líquido exato: sinal do lucro = sinal da margem (R$ 39,90, 11 % + R$ 6, 9 %, frete 24,95, custo 0,97)', async () => {
+    const preco = 39.9, comissao = preco * 0.11 + 6, liquido = preco - comissao - 24.95 - (preco * 9) / 100;
+    const margem = ((liquido - 0.97) * 100) / preco;
+    const f = foto({ custo: 0.97, comissao, frete: 24.95, aliquota_pct: 9, margem_pct: margem, liquido });
+    const m = ml({ margemNoPreco: async () => ({ foto: f, margem_pct: margem, roas_minimo: 4 }) });
+    const r = await abrirPedido('P1', ORG, deps({ ml: m, pedido: pedido({ foto: f, preco_pedido: preco }), preview: preview([item({ preco, preco_anterior: 100, passos: [{ tipo: 'base', anterior: 100, alvo: preco, estado: 'pendente' }] }, cor({ custo: 0.97, comissao_pct: 11, comissao_fixa: 6, aliquota_pct: 9, frete: 24.95 }))]) }));
+    if (r.tipo !== 'ok') throw new Error('esperava ok: ' + JSON.stringify(r));
+    expect(Math.sign(r.pedido.depois.detalhe!.lucro)).toBe(Math.sign(margem));
+    expect(r.pedido.depois.detalhe!.lucro).toBeCloseTo(liquido - 0.97, 12);
   });
   it('custo diferente da foto → desatualizado, nada gravado em operacoes_massa', async () => {
     const d = deps({ ml: ml({ margemNoPreco: async () => ({ foto: foto({ custo: 14 }), margem_pct: 25, roas_minimo: 4 }) }) });
     const r = await abrirPedido('P1', ORG, d);
     expect(d.fechar).toHaveBeenCalledWith(ORG, 'P1', 'desatualizado', 'Custo mudou de R$ 13,00 para R$ 14,00');
-    expect(d.montarPreview).not.toHaveBeenCalled();
+    // O preview é lido em paralelo (só leitura), mas nada é gravado.
     expect(d.gravarRascunho).not.toHaveBeenCalled();
     expect(r).toEqual({ tipo: 'fechado', estado: 'desatualizado', motivo: 'Custo mudou de R$ 13,00 para R$ 14,00' });
   });
@@ -218,12 +244,39 @@ describe('abrirPedido (preview_pedido)', () => {
     const d = deps({ preview: { ok: false, erro: 'Anúncio não encontrado nesta organização' } });
     expect(await abrirPedido('P1', ORG, d)).toMatchObject({ tipo: 'fechado', estado: 'desatualizado', motivo: 'Anúncio não encontrado nesta organização' });
   });
-  it('portão falha → cancelado com o motivo, sem ML', async () => {
-    const margemNoPreco = vi.fn();
-    const d = deps({ modulo: false, ml: ml({ margemNoPreco }) });
-    expect(await abrirPedido('P1', ORG, d)).toMatchObject({ tipo: 'fechado', estado: 'cancelado' });
+  it('portão falha → cancelado com o motivo; as leituras adiantadas não decidem nem gravam', async () => {
+    // Recálculo e preview leem em paralelo e até falham: o motivo é o do portão, como na ordem antiga.
+    const d = deps({
+      modulo: false, ml: ml({ ofertasAoVivo: async () => [oferta('started')], margemNoPreco: async () => { throw new Error('x'); } }),
+      preview: { ok: false, erro: 'outro' },
+    });
+    expect(await abrirPedido('P1', ORG, d)).toEqual({ tipo: 'fechado', estado: 'cancelado', motivo: 'O acesso de agentes está desligado nesta loja' });
+    expect(d.fechar).toHaveBeenCalledTimes(1);
     expect(d.fechar).toHaveBeenCalledWith(ORG, 'P1', 'cancelado', expect.stringMatching(/agentes/));
-    expect(margemNoPreco).not.toHaveBeenCalled();
+    expect(d.gravarRascunho).not.toHaveBeenCalled();
+  });
+  it('MLB fora do cadastro ou de outra conta: nenhuma outra leitura no ML, fecha com o motivo dos portões', async () => {
+    const ofertasAoVivo = vi.fn(async () => []), elegibilidade = vi.fn(async () => null), margemNoPreco = vi.fn();
+    const d = deps({ ml: ml({ doVendedor: async () => false, ofertasAoVivo, elegibilidade, margemNoPreco }) });
+    expect(await abrirPedido('P1', ORG, d)).toMatchObject({ tipo: 'fechado', estado: 'cancelado', motivo: expect.stringMatching(/conta/) });
+    for (const fn of [ofertasAoVivo, elegibilidade, margemNoPreco, d.montarPreview]) expect(fn).not.toHaveBeenCalled();
+  });
+  it('vendedor não confirmado mas portão anterior falha: o motivo é o do portão anterior', async () => {
+    const d = deps({ modulo: false, ml: ml({ doVendedor: async () => { throw new Error('ML 429 em /items'); } }) });
+    expect(await abrirPedido('P1', ORG, d)).toMatchObject({ estado: 'cancelado', motivo: expect.stringMatching(/agentes/) });
+    expect(d.montarPreview).not.toHaveBeenCalled();
+  });
+  it('ordem do motivo mantida: ofertas antes de elegibilidade e margem, mesmo com tudo em paralelo', async () => {
+    const d = deps({ ml: ml({
+      ofertasAoVivo: async () => { await new Promise((r) => setTimeout(r, 5)); return [oferta('pending')]; },
+      elegibilidade: async () => 'Anúncio com mais de uma cor não entra no pedido de preço.',
+      margemNoPreco: async () => { throw new Error('não deveria decidir'); },
+    }) });
+    expect(await abrirPedido('P1', ORG, d)).toEqual({ tipo: 'fechado', estado: 'desatualizado', motivo: 'Entrou em promoção' });
+  });
+  it('erro de leitura depois de um motivo anterior não sobe (como antes, a leitura nem decidia)', async () => {
+    const d = deps({ ml: ml({ elegibilidade: async () => 'fora', margemNoPreco: async () => { throw new Error('boom'); } }) });
+    expect(await abrirPedido('P1', ORG, d)).toEqual({ tipo: 'fechado', estado: 'desatualizado', motivo: 'fora' });
   });
   it('vencido → expirado', async () => {
     const d = deps({ pedido: pedido({ expira_em: '2026-12-05T11:59:59Z' }) });

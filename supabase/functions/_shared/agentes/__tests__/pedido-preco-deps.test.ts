@@ -138,7 +138,7 @@ describe('criarDepsPedido', () => {
       margem_pct: 20, roas_minimo: 5,
       foto: {
         preco_comprador: 89.9, preco_base: 100, status: 'active', lido_em: '2026-12-05T12:00:00Z',
-        cores: [{ variacao_id: 'v1', custo: 30, origem: 'importado', aliquota_pct: 16, comissao: 12, frete: 10, margem_pct: 20 }],
+        cores: [{ variacao_id: 'v1', custo: 30, origem: 'importado', aliquota_pct: 16, comissao: 12, frete: 10, margem_pct: 20, liquido: 62 }],
       },
     });
     await d.margemNoPreco('MLB1', 89.9, { fresca: false });

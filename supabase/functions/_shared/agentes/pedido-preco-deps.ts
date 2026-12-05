@@ -7,15 +7,17 @@ import { detalheEquilibrioDoMlb } from '../ads/campanhas.ts';
 import { resolverConexaoEstrita } from '../canais/conexao.ts';
 import { criarLeitorPreco, type PrecoComprador } from '../ml/preco-comprador.ts';
 import { getValidAccessTokenConexao } from '../ml/token.ts';
-import { configAtacado, flagsDe, ofertasBanco } from '../operacoes/reajuste/deps.ts';
+import { configAtacado, criarAvaliador, depsPreview, flagsDe, ofertasBanco } from '../operacoes/reajuste/deps.ts';
 import { motivoInelegivel } from '../operacoes/reajuste/elegibilidade.ts';
 import { SemAcessoStatusML } from '../operacoes/ml-status.ts';
 import { criarClienteReajusteML, SemAcessoAtacadoML } from '../operacoes/reajuste/ml.ts';
 import { unirOfertas } from '../operacoes/reajuste/ofertas.ts';
 import type { DepsAbrir, DepsPortoes, PedidoAgente } from '../operacoes/reajuste/pedido-agente.ts';
-import type { VivoItem } from '../operacoes/reajuste/tipos.ts';
+import type { DepsPreview } from '../operacoes/reajuste/preview.ts';
+import type { FaixaPreco, OfertaVigente, VivoItem } from '../operacoes/reajuste/tipos.ts';
+import { lerModoPiso } from '../preco/modo-piso.ts';
 import type { Cadastro } from '../promocoes/cadastro.ts';
-import { carregarCadastro, criarTarifaEm, lerAliquotas } from '../promocoes/deps.ts';
+import { carregarCadastro, criarTarifaEm, type Cx, lerAliquotas } from '../promocoes/deps.ts';
 import { buscarItensML, criarGetJson } from '../promocoes/ml.ts';
 import type { QueryTarifa } from '../promocoes/sincronizar.ts';
 import type { Aliquotas, ItemML, Tarifa } from '../promocoes/tipos.ts';
@@ -38,6 +40,20 @@ export type ConexaoAgente = Pick<LinhaConexao, 'id' | 'org_id' | 'criada_por' | 
 export type DepsPedidoML = Omit<DepsPedido, 'reservar' | 'preparar'> & {
   /** Preço base (vivo) e do comprador lidos nesta instância; null se algum não foi lido. Uma instância nova = leitura nova. */
   precosAgora(mlb: string): Promise<{ preco_base: number; preco_comprador: number } | null>;
+};
+/** Leituras memorizadas da instância, para a abertura (`preview_pedido`) montar o preview do Reajustar sem reler o ML. */
+export type LeiturasPedido = {
+  /** Põe em voo, em paralelo, as leituras da abertura; quem decide espera cada uma na ordem de sempre. */
+  preler(mlb: string): void;
+  vivo(mlb: string): Promise<VivoItem>;
+  ofertas(mlb: string): Promise<OfertaVigente[] | null>;
+  ofertasBanco(mlbs: string[]): Promise<Map<string, OfertaVigente[]>>;
+  /** Faixas vivas no modo estrito (portão de atacado). */
+  faixas(mlb: string): Promise<FaixaPreco[] | null>;
+  item(mlb: string): Promise<ItemML | null>;
+  cadastro(): Promise<[Cadastro, Aliquotas | null]>;
+  /** Tarifa fresca, uma consulta por (preço, categoria, tipo, dimensão) na instância. */
+  tarifa(q: QueryTarifa): Promise<Tarifa>;
 };
 
 const MOTIVO: Record<string, string> = {
@@ -89,7 +105,9 @@ function memo<T>() {
 
 /** `cota` null = sem débito (abertura e aprovação no app). Com cota: 1 leitura por GET no ML (item, vivo, ofertas, faixas,
  *  preço do comprador) e 2 tarifas por cor a cada `margemNoPreco`, como a simulação. Reserva antes de tocar o token. */
-export function criarDepsPedido(admin: SupabaseClient, orgId: string, conexao: ConexaoAgente, cota: CotaML | null = null): DepsPedidoML {
+export function criarDepsPedido(
+  admin: SupabaseClient, orgId: string, conexao: ConexaoAgente, cota: CotaML | null = null,
+): DepsPedidoML & { leituras: LeiturasPedido } {
   // Pedido, conexão e operação sempre com o mesmo org_id (ADR §4).
   if (conexao.org_id !== orgId) throw new Error('agentes.pedido.org_divergente');
   const reservar = async (tipo: 'leituras' | 'tarifas', n: number) => {
@@ -132,8 +150,40 @@ export function criarDepsPedido(admin: SupabaseClient, orgId: string, conexao: C
     await reservar('leituras', 1);
     return (await (await doML()).preco.lerPrecos([mlb])).get(mlb) ?? null;
   });
+  // Cada método abaixo lê uma vez por instância (cada caminho já chamava uma vez só): a abertura compartilha com o preview.
+  const ofertasMl = memo<OfertaVigente[] | null>();
+  const ofertasML = (mlb: string) => ofertasMl(mlb, async () => {
+    await reservar('leituras', 1);
+    return (await doML()).reajuste.lerOfertas(mlb);
+  });
+  const bancos = memo<Map<string, OfertaVigente[]>>();
+  const ofertasDoBanco = (mlbs: string[]) => bancos(mlbs.join(','), () => ofertasBanco(admin, orgId, mlbs));
+  const estritas = memo<FaixaPreco[] | null>();
+  const faixasEstritas = (mlb: string) => estritas(mlb, async () => {
+    await reservar('leituras', 1);
+    return (await doML()).reajuste.lerFaixas(mlb, { estrito: true });
+  });
+  // Tarifa fresca sem retentativa: 2 consultas por cor é teto real (ADR-0210).
+  let frescaEm: Promise<(q: QueryTarifa) => Promise<Tarifa>> | null = null;
+  const tarifas = memo<Tarifa>();
+  const tarifaFresca = (q: QueryTarifa) => {
+    const dim = q.dim ? `${q.dim.altura_cm}x${q.dim.largura_cm}x${q.dim.comprimento_cm}x${q.dim.peso_gramas}` : 'padrao';
+    return tarifas(`${q.preco.toFixed(2)}:${q.categoria}:${q.listingType}:${dim}`, async () => {
+      frescaEm ??= doML().then((m) => comDiagnostico(criarTarifaEm(m.cx, { fresco: true, semRetentativa: true })));
+      return (await frescaEm)(q);
+    });
+  };
+  const leituras: LeiturasPedido = {
+    preler(mlb) {
+      for (const p of [item(mlb), vivo(mlb), precoComprador(mlb), cadastro(), ofertasML(mlb), ofertasDoBanco([mlb]), faixasEstritas(mlb)]) {
+        p.catch(() => {}); // erro fica no memo e sobe para quem esperar a leitura
+      }
+    },
+    vivo, ofertas: ofertasML, ofertasBanco: ofertasDoBanco, faixas: faixasEstritas, item, cadastro, tarifa: tarifaFresca,
+  };
 
   return {
+    leituras,
     async precosAgora(mlb) {
       const [v, lido] = await Promise.all([vivo(mlb), precoComprador(mlb)]);
       const base = precoBaseDe(v);
@@ -172,10 +222,9 @@ export function criarDepsPedido(admin: SupabaseClient, orgId: string, conexao: C
       const config = await configAtacado(admin, orgId, [...new Set(linhas.map((l) => l.variacao_id as string))]);
       if (config.divergente || (config.faixas?.length ?? 0) > 0) return FORA.atacado;
       // Atacado criado direto no ML não está na configuração local: as faixas vivas decidem (mesmo leitor do executor).
-      await reservar('leituras', 1);
       // 403 só nesta leitura não pede reconexão: é inconclusivo e fecha o pedido pelo mesmo caminho do null. 401 (token)
       // sobe: reconectar recupera o pedido.
-      const vivas = await (await doML()).reajuste.lerFaixas(mlb, { estrito: true }).catch((e) => {
+      const vivas = await faixasEstritas(mlb).catch((e) => {
         if (e instanceof SemAcessoAtacadoML && e.status === 403) return null;
         throw e;
       });
@@ -185,8 +234,7 @@ export function criarDepsPedido(admin: SupabaseClient, orgId: string, conexao: C
     },
 
     async ofertasAoVivo(mlb) {
-      await reservar('leituras', 1);
-      const [doMl, banco] = await Promise.all([(await doML()).reajuste.lerOfertas(mlb), ofertasBanco(admin, orgId, [mlb])]);
+      const [doMl, banco] = await Promise.all([ofertasML(mlb), ofertasDoBanco([mlb])]);
       return unirOfertas([doMl, banco.get(mlb) ?? null]);
     },
 
@@ -206,8 +254,8 @@ export function criarDepsPedido(admin: SupabaseClient, orgId: string, conexao: C
         if (!opts.fresca && e instanceof CotaEsgotada) return { motivo: SEM_NUMERO };
         throw e;
       }
-      // Tarifa fresca na abertura (`fresca`); sem retentativa: 2 consultas por cor é teto real (ADR-0210).
-      const bruta = comDiagnostico(criarTarifaEm((await doML()).cx, { fresco: opts.fresca, semRetentativa: true }));
+      // Tarifa fresca na abertura (`fresca`, memorizada na instância); sem retentativa: 2 consultas por cor é teto real (ADR-0210).
+      const bruta = opts.fresca ? tarifaFresca : comDiagnostico(criarTarifaEm((await doML()).cx, { fresco: false, semRetentativa: true }));
       // Comissão ausente nunca vira zero (inflaria a margem): mesma guarda da simulação.
       const tarifa = async (q: QueryTarifa): Promise<Tarifa> => {
         const t = await bruta(q);
@@ -226,7 +274,7 @@ export function criarDepsPedido(admin: SupabaseClient, orgId: string, conexao: C
         preco_comprador: lido.preco, preco_base: precoBase, status: v.status, lido_em: lido.lidoEm,
         cores: [{
           variacao_id: p.variacao_id, custo: p.custo, origem, aliquota_pct: aliq[origem], comissao: p.comissao,
-          frete: p.frete, margem_pct: p.margemPct,
+          frete: p.frete, margem_pct: p.margemPct, liquido: p.liquido,
         }],
       };
       return { foto, margem_pct: det.acosPct, roas_minimo: det.acosPct > 0 ? 100 / det.acosPct : null };
@@ -236,7 +284,9 @@ export function criarDepsPedido(admin: SupabaseClient, orgId: string, conexao: C
 
 /** Portões e recálculo do pedido no app (`operacoes-massa`) e no executor (ADR-0214 §5): banco fechado na org, ML da
  *  conexão do pedido sem cota (§6). Uma instância por requisição: as leituras no ML são memorizadas nela. */
-export function depsPortoesPedido(admin: SupabaseClient, orgId: string): DepsPortoes & Pick<DepsAbrir, 'fechar'> {
+export function depsPortoesPedido(
+  admin: SupabaseClient, orgId: string,
+): DepsPortoes & Pick<DepsAbrir, 'fechar'> & { leituras(conexaoId: string): Promise<LeiturasPedido> } {
   const conexoes = memo<LinhaConexao | null>();
   const lerConexao = (org: string, id: string) => conexoes(`${org}:${id}`, async () => {
     const { data, error } = await admin.from('agente_conexoes').select('id, org_id, expira_em, revogada_em, permissoes, criada_por')
@@ -245,6 +295,17 @@ export function depsPortoesPedido(admin: SupabaseClient, orgId: string): DepsPor
     return (data as LinhaConexao | null) ?? null;
   });
   const mls = new Map<string, DepsPedidoML>();
+  const instancias = new Map<string, Promise<ReturnType<typeof criarDepsPedido>>>();
+  const instancia = (conexaoId: string) => {
+    let i = instancias.get(conexaoId);
+    if (!i) {
+      instancias.set(conexaoId, i = lerConexao(orgId, conexaoId).then((c) => {
+        if (!c) throw new Error('agentes.pedido.conexao_ausente');
+        return criarDepsPedido(admin, orgId, c);
+      }));
+    }
+    return i;
+  };
   return {
     agora: () => new Date(),
     async lerPedido(org, id) {
@@ -260,10 +321,7 @@ export function depsPortoesPedido(admin: SupabaseClient, orgId: string): DepsPor
     ml(conexaoId) {
       let d = mls.get(conexaoId);
       if (!d) {
-        const inner = lerConexao(orgId, conexaoId).then((c) => {
-          if (!c) throw new Error('agentes.pedido.conexao_ausente');
-          return criarDepsPedido(admin, orgId, c);
-        });
+        const inner = instancia(conexaoId);
         d = {
           doVendedor: async (mlb) => (await inner).doVendedor(mlb),
           elegibilidade: async (mlb) => (await inner).elegibilidade(mlb),
@@ -275,11 +333,32 @@ export function depsPortoesPedido(admin: SupabaseClient, orgId: string): DepsPor
       }
       return d;
     },
+    leituras: async (conexaoId) => (await instancia(conexaoId)).leituras,
     async fechar(org, id, estado, motivo) {
       const { error } = await admin.from('agente_pedidos_preco')
         .update({ estado, motivo, ...(estado === 'expirado' ? {} : { decidido_em: new Date().toISOString() }) })
         .eq('org_id', org).eq('id', id).eq('estado', 'pendente');
       if (error) throw new Error('agentes.pedido.fechar');
     },
+  };
+}
+
+/** Preview do Reajustar na abertura do pedido (ADR-0214 §5, passo 5) sobre as leituras da mesma instância dos portões e do
+ *  recálculo: vivo, ofertas (ML e banco), faixas, item, cadastro e tarifa fresca lidos uma vez só. As faixas estritas, quando
+ *  lidas, são as mesmas do modo comum (o estrito só acrescenta o `null`); o cadastro difere só pelo modo do piso. */
+export function depsPreviewDoPedido(admin: SupabaseClient, cx: Cx, l: LeiturasPedido): DepsPreview {
+  const base = depsPreview(admin, cx, { reverter: false });
+  return {
+    ...base,
+    ofertasBanco: l.ofertasBanco,
+    ml: { ...base.ml, lerVivo: l.vivo, lerOfertas: l.ofertas, lerFaixas: async (mlb) => (await l.faixas(mlb)) ?? base.ml.lerFaixas(mlb) },
+    avaliar: criarAvaliador(admin, cx, {
+      base: async () => {
+        const [[cad, aliq], modo] = await Promise.all([l.cadastro(), lerModoPiso(admin, cx.orgId)]);
+        return [{ ...cad, modo }, aliq];
+      },
+      item: l.item,
+      tarifaEm: l.tarifa,
+    }),
   };
 }

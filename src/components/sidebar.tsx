@@ -14,6 +14,7 @@ import { contarPulseAlertas } from '@/lib/pulse-contagem';
 import { QK } from '@/lib/queries';
 import { usePosvendaBadge } from '@/hooks/usePosvenda';
 import { usePerguntasNaoRespondidas } from '@/hooks/usePerguntas';
+import { usePedidosAgentePendentes } from '@/hooks/usePedidosAgente';
 
 export const NAV_ITEMS: { to: string; label: string; icon: typeof LayoutDashboard; end: boolean; key: MenuKey }[] = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true, key: 'dashboard' },
@@ -41,6 +42,25 @@ export function BadgeFaturamento() {
   if (total <= 0) return null;
   return (
     <span className="relative ml-auto flex" aria-label={`${total} pendências no Faturamento`}>
+      <span aria-hidden className="absolute inset-0 rounded-full bg-destructive opacity-60 motion-safe:animate-ping" />
+      <span className="relative inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1.5 text-[10px] font-semibold leading-none text-destructive-foreground">
+        {total > 99 ? '99+' : total}
+      </span>
+    </span>
+  );
+}
+
+/** Pedidos de preço de agentes aguardando aprovação (ADR-0214). Mesmo predicado do botão em Publicados:
+ *  administrador, fora de suporte, com o módulo `agentes`; sem isso nem consulta. */
+export function BadgePublicados() {
+  const { isAdmin } = useProfile();
+  const emSuporte = useSupportStore((s) => !!s.context);
+  const { data: modulos } = useModulosHabilitados();
+  const pode = isAdmin && !emSuporte && !!modulos?.includes('agentes');
+  const { data: total = 0 } = usePedidosAgentePendentes(pode);
+  if (!pode || total <= 0) return null;
+  return (
+    <span className="relative ml-auto flex" aria-label={`${total} pedidos de agentes aguardando aprovação`}>
       <span aria-hidden className="absolute inset-0 rounded-full bg-destructive opacity-60 motion-safe:animate-ping" />
       <span className="relative inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-destructive px-1.5 text-[10px] font-semibold leading-none text-destructive-foreground">
         {total > 99 ? '99+' : total}
@@ -117,6 +137,7 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
               </span>
             )}
             {key === 'faturamento' && <BadgeFaturamento />}
+            {key === 'publicados' && <BadgePublicados />}
           </NavLink>
         </GlowEffect>
       ))}

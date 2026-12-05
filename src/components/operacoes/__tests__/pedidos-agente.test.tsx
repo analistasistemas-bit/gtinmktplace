@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { RespostaPreviewPedido } from '@/hooks/usePedidosAgente';
 import { BotaoPedidosAgentes } from '../pedidos-agente';
 import { useProfile } from '@/hooks/useProfile';
 import { useSupportStore } from '@/stores/support-store';
@@ -54,6 +55,17 @@ beforeEach(() => {
   vi.mocked(useRecusarPedido).mockReturnValue({ mutateAsync: recusar, isPending: false } as never);
 });
 
+describe('BotaoPedidosAgentes — chamar atenção', () => {
+  it('com pendente, o botão pulsa', () => {
+    montar([linha('P1')]);
+    expect(screen.getByRole('button', { name: /Pedidos de agentes \(1\)/ }).className).toContain('pedidos-agente-pulsando');
+  });
+  it('sem pendente, não há botão (nem pulso)', () => {
+    montar([linha('P1', 'aprovado')]);
+    expect(screen.queryByRole('button', { name: /Pedidos de agentes/ })).toBeNull();
+  });
+});
+
 async function abrirPedido() {
   await userEvent.click(screen.getByRole('button', { name: /Pedidos de agentes \(1\)/ }));
   await userEvent.click(screen.getByRole('button', { name: /Abrir/ }));
@@ -95,6 +107,44 @@ describe('BotaoPedidosAgentes', () => {
     expect(screen.getByText(/30%/)).toBeTruthy();
     expect(screen.getByText(/18,5%/)).toBeTruthy();
     expect(screen.getAllByText(/margem do pedido/i)).toHaveLength(2);
+  });
+
+  const detalhe = (preco: number, comissao: number, lucro: number) => ({
+    custo: 20, comissao, imposto: preco * 0.08, aliquota_pct: 8, frete: 15, recebe: lucro + 20, lucro,
+  });
+  it('mostra "Você recebe por venda" antes e depois, lado a lado', async () => {
+    const r = resposta() as unknown as RespostaPreviewPedido;
+    r.pedido.antes = { ...r.pedido.antes, detalhe: detalhe(59.9, 7.19, 12.1) };
+    r.pedido.depois = { ...r.pedido.depois, detalhe: detalhe(49.9, 5.99, 4.9) };
+    abrir.mockResolvedValue(r);
+    montar([linha('P1')]);
+    await abrirPedido();
+    await screen.findByText(AVISO);
+    expect(screen.getAllByText('Você recebe por venda')).toHaveLength(2);
+    const txt = (document.body.textContent ?? '').replace(/\s/g, ' ');
+    expect(txt).toMatch(/lucro R\$ 12,10/);
+    expect(txt).toMatch(/lucro R\$ 4,90/);
+    expect(txt).toMatch(/comissão −R\$ 5,99/);
+  });
+  it('card do pedido mostra a margem exata do lado (0,49 %, não 0 %) e empilha lucro, margem e markup', async () => {
+    const r = resposta() as unknown as RespostaPreviewPedido;
+    r.pedido.depois = { preco_brl: 100, margem_pct: 0.49, roas_minimo: 200, detalhe: { custo: 50, comissao: 20, imposto: 8, aliquota_pct: 8, frete: 21.51, recebe: 50.49, lucro: 0.49 } };
+    abrir.mockResolvedValue(r);
+    montar([linha('P1')]);
+    await abrirPedido();
+    await screen.findByText(AVISO);
+    expect((document.body.textContent ?? '').replace(/\s/g, ' ')).toMatch(/margem 0,49%/);
+    expect(document.querySelectorAll('p.text-xs br')).toHaveLength(2);
+  });
+  it('"antes" sem detalhe mostra só o card do depois', async () => {
+    const r = resposta() as unknown as RespostaPreviewPedido;
+    r.pedido.antes = { ...r.pedido.antes, detalhe: null };
+    r.pedido.depois = { ...r.pedido.depois, detalhe: detalhe(49.9, 5.99, 4.9) };
+    abrir.mockResolvedValue(r);
+    montar([linha('P1')]);
+    await abrirPedido();
+    await screen.findByText(AVISO);
+    expect(screen.getAllByText('Você recebe por venda')).toHaveLength(1);
   });
 
   it('desatualizado mostra o motivo e não mostra Aprovar', async () => {

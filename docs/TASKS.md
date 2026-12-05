@@ -21,7 +21,8 @@
 - [x] Task 8, Step 1 (docs): guias `acesso-de-agentes.md` e `api-agentes.md`, `edge-functions.md`, `CONTEXT.md`; instruções do `initialize` e descrição da seção de conexões deixam de dizer "somente leitura".
 - [x] Task 8, Step 2: revisão Codex gpt-6.2-sol high (5 rodadas, até sem achado alto) e revisão final da branch inteira; `pnpm preflight` verde.
 - [x] Task 8, Step 3: roteiro SQL em transação desfeita (passou; sem a migration falha), migration aplicada, deploy de `agentes`, `operacoes-massa`, `agente-conexoes`, `publicar-familias`, `reconciliar-convergencia-up`, `update-familia-ml`, `preco-avulso-kit` (arquivos = commit, `verify_jwt` conferido), merge.
-- [ ] Task 8, Step 4: aceite pela edge real (chave temporária) e aprovação real num anúncio escolhido pelo Diego.
+- [x] Task 8, Step 4: aceite pela edge real (chave temporária) e aprovação real num anúncio escolhido pelo Diego. Medido em 2026-12-05 (n=1 por caso): pedido de R$ 38,90 → R$ 39,90 aprovado pela tela e `confirmado_no_ml` (preço lido no ML = R$ 39,90, margem 27,26% igual à da tela); texto → `alvo_nao_mlb`; anúncio em promoção → `em_promocao`; pedido repetido devolve o mesmo id; chave revogada → pedido pendente `cancelado` ao listar, sem escrita no ML. Abrir: 9,8 e 12,4 s antes, 4,0 s depois da leitura em paralelo (n=1).
+- [ ] Badge do menu Publicados fica até 60 s com o número antigo quando a lista da edge cancela um pedido (chave revogada); invalidar o badge ao receber a lista.
 
 ## Miniatura com lupa no Faturamento, Estoque e Promoções — 2026-12-05
 

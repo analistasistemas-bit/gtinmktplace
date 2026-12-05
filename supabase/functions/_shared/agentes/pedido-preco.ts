@@ -13,6 +13,8 @@ export type FotoPedido = {
   cores: {
     variacao_id: string; custo: number; origem: 'nacional' | 'importado'; aliquota_pct: number;
     comissao: number; frete: number; margem_pct: number;
+    /** Líquido exato de `detalheEquilibrioDoMlb` (base da margem); fotos antigas não têm. */
+    liquido?: number;
   }[];
 };
 

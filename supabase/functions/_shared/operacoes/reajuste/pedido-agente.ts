@@ -81,16 +81,23 @@ const margemNaoPositiva = (m: number) => `A margem do pedido ficou em ${pct(m)}`
 
 export type Recalculo = { ok: true; foto: FotoPedido; margem_pct: number; roas_minimo: number | null } | { ok: false; motivo: string };
 
+/** Leitura adiantada: erro só sobe para quem a esperar (sem rejeição solta). */
+const emVoo = <T>(p: Promise<T>) => { p.catch(() => {}); return p; };
+
 /** Recálculo (ADR §5, passos 2–4), depois dos portões: ofertas ao vivo, escopo, margem do pedido com tarifa fresca e
- *  comparação com a foto. Qualquer `ok: false` = pedido `desatualizado`. */
+ *  comparação com a foto. Qualquer `ok: false` = pedido `desatualizado`. Só a abertura chama: as três leituras saem
+ *  juntas (só leitura; o executor refaz a regra inteira antes do PUT) e a decisão segue a ordem de sempre. */
 export async function recalcularPedido(pedido: PedidoAgente, d: Pick<DepsPortoes, 'ml'>): Promise<Recalculo> {
   const ml = d.ml(pedido.conexao_id);
   const mlb = pedido.ml_item_id;
-  const emPromocao = motivoOfertas(await ml.ofertasAoVivo(mlb));
+  const ofertas = ml.ofertasAoVivo(mlb);
+  const foraP = emVoo(ml.elegibilidade(mlb));
+  const margem = emVoo(ml.margemNoPreco(mlb, pedido.preco_pedido, { fresca: true }));
+  const emPromocao = motivoOfertas(await ofertas);
   if (emPromocao) return { ok: false, motivo: emPromocao };
-  const fora = await ml.elegibilidade(mlb);
+  const fora = await foraP;
   if (fora != null) return { ok: false, motivo: fora };
-  const m = await ml.margemNoPreco(mlb, pedido.preco_pedido, { fresca: true });
+  const m = await margem;
   if ('motivo' in m) return { ok: false, motivo: m.motivo };
   if (!(m.margem_pct > 0)) return { ok: false, motivo: margemNaoPositiva(m.margem_pct) };
   const diferenca = diferencaDaFoto(pedido.foto, m.foto);
@@ -176,13 +183,26 @@ export type EstadoFechado = 'expirado' | 'cancelado' | 'desatualizado';
 export interface DepsAbrir extends DepsPortoes {
   /** Grava estado e motivo só se o pedido ainda está `pendente` (filtro por org, id e estado). */
   fechar(orgId: string, id: string, estado: EstadoFechado, motivo: string): Promise<void>;
-  /** `montarPreview` com `definir` no preço e `ml_item_ids [mlb]`, como o Reajustar. */
-  montarPreview(mlb: string, preco: number): Promise<Preview>;
+  /** `montarPreview` com `definir` no preço e `ml_item_ids [mlb]`, como o Reajustar (leituras da conexão do pedido). */
+  montarPreview(mlb: string, preco: number, conexaoId: string): Promise<Preview>;
   /** Insere o rascunho com `pedido_id` (mesmo código do preview do Reajustar). */
   gravarRascunho(r: Extract<Preview, { ok: true }>, pedidoId: string): Promise<{ operacao_id: string; expira_em: string }>;
 }
 
-type Ponto = { preco_brl: number; margem_pct: number | null; roas_minimo: number | null };
+/** "Você recebe por venda" no preço do ponto (R$). Mesma conta de `detalheEquilibrioDoMlb`: comissão já inclui a fixa,
+ *  imposto = preço × alíquota, recebe = preço − comissão − imposto − frete, lucro = recebe − custo (margem = lucro ÷ preço). */
+export type DetalhePonto = { custo: number; comissao: number; imposto: number; aliquota_pct: number; frete: number; recebe: number; lucro: number };
+type Ponto = { preco_brl: number; margem_pct: number | null; roas_minimo: number | null; detalhe: DetalhePonto | null };
+
+/** Uma cor só (elegibilidade); foto sem cor ou com campo não finito → null (nunca zero). */
+export function detalheDaFoto(foto: FotoPedido, preco: number): DetalhePonto | null {
+  const c = foto.cores[0];
+  if (!c || ![c.custo, c.comissao, c.frete, c.aliquota_pct].every(Number.isFinite)) return null;
+  const imposto = (preco * c.aliquota_pct) / 100;
+  // `liquido` exato da conta da margem: o sinal do lucro nunca diverge de `margem_pct` por ordem de soma.
+  const recebe = c.liquido != null && Number.isFinite(c.liquido) ? c.liquido : preco - c.comissao - imposto - c.frete;
+  return { custo: c.custo, comissao: c.comissao, imposto, aliquota_pct: c.aliquota_pct, frete: c.frete, recebe, lucro: recebe - c.custo };
+}
 export type Abertura =
   | { tipo: 'nao_encontrado' }
   | { tipo: 'fechado'; estado: string; motivo: string | null }
@@ -191,7 +211,9 @@ export type Abertura =
     pedido: { id: string; mlb: string; preco_pedido: number; antes: Ponto; depois: Ponto; aviso_cupom: string };
   };
 
-/** `preview_pedido`: nada é gravado em `operacoes_massa` antes de tudo passar. */
+/** `preview_pedido`: nada é gravado em `operacoes_massa` antes de tudo passar. Com o MLB confirmado (cadastro e vendedor),
+ *  portões, recálculo e preview leem em paralelo (só leitura); a decisão segue a ordem de sempre: o primeiro motivo vence
+ *  e fecha o pedido como antes. */
 export async function abrirPedido(pedidoId: string, orgId: string, d: DepsAbrir): Promise<Abertura> {
   const p = await d.lerPedido(orgId, pedidoId);
   if (!p) return { tipo: 'nao_encontrado' };
@@ -201,16 +223,26 @@ export async function abrirPedido(pedidoId: string, orgId: string, d: DepsAbrir)
     return { tipo: 'fechado', estado, motivo };
   };
   if (Date.parse(p.expira_em) <= d.agora().getTime()) return fechar('expirado', VENCIDO);
-  const portao = await portoesDoPedido(p.id, orgId, d);
+  // Os portões releriam o pedido só pela conexão e pelo MLB, que não mudam: reusam a linha lida acima.
+  const portaoP = emVoo(portoesDoPedido(p.id, orgId, { ...d, lerPedido: () => Promise.resolve(p) }));
+  // Nenhuma outra leitura no ML antes do vínculo no cadastro e do vendedor confirmados; falhou → o motivo é o dos portões.
+  if (!(await d.ml(p.conexao_id).doVendedor(p.ml_item_id).catch(() => false))) {
+    const portao = await portaoP;
+    if (portao) return fechar('cancelado', portao);
+  }
+  const rcP = emVoo(recalcularPedido(p, d));
+  const pvP = emVoo(d.montarPreview(p.ml_item_id, p.preco_pedido, p.conexao_id));
+  const portao = await portaoP;
   if (portao) return fechar('cancelado', portao);
-  const rc = await recalcularPedido(p, d);
+  const rc = await rcP;
   if (!rc.ok) return fechar('desatualizado', rc.motivo);
-  const r = await d.montarPreview(p.ml_item_id, p.preco_pedido);
+  // "Antes" é só exibição (tarifa do cache), como na preparação; sem número não barra.
+  const atualP = emVoo(d.ml(p.conexao_id).margemNoPreco(p.ml_item_id, rc.foto.preco_comprador, { fresca: false }));
+  const r = await pvP;
   if (!r.ok) return fechar('desatualizado', r.erro);
   const forma = formaDoPreviewOk(r, p);
   if (forma) return fechar('desatualizado', forma);
-  // "Antes" é só exibição (tarifa do cache), como na preparação; sem número não barra.
-  const atual = await d.ml(p.conexao_id).margemNoPreco(p.ml_item_id, rc.foto.preco_comprador, { fresca: false });
+  const atual = await atualP;
   const g = await d.gravarRascunho(r, p.id);
   return {
     tipo: 'ok', operacao_id: g.operacao_id, expira_em: g.expira_em, itens: r.itens,
@@ -219,8 +251,9 @@ export async function abrirPedido(pedidoId: string, orgId: string, d: DepsAbrir)
       antes: {
         preco_brl: rc.foto.preco_comprador,
         margem_pct: 'motivo' in atual ? null : atual.margem_pct, roas_minimo: 'motivo' in atual ? null : atual.roas_minimo,
+        detalhe: 'motivo' in atual ? null : detalheDaFoto(atual.foto, rc.foto.preco_comprador),
       },
-      depois: { preco_brl: p.preco_pedido, margem_pct: rc.margem_pct, roas_minimo: rc.roas_minimo },
+      depois: { preco_brl: p.preco_pedido, margem_pct: rc.margem_pct, roas_minimo: rc.roas_minimo, detalhe: detalheDaFoto(rc.foto, p.preco_pedido) },
       aviso_cupom: AVISO_CUPOM,
     },
   };
