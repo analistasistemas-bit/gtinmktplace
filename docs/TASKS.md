@@ -26,7 +26,7 @@
 - [x] Fatia 2, galeria da cor (plano `docs/superpowers/plans/2026-12-05-correcao-operador-galeria.md`): coluna `galeria_imagens.correcao_operador`, `p_pedido.correcao` na RPC `galeria_reservar_pedido` (mesma assinatura; `pedido_diferente` sob o lock), origem validada em `galeria-gerar`, `comSugestao` no prompt do worker, `correcao` no `listar`, campo no "Gerar outra" e "Gerar sem a correção" no "Tentar de novo" (adendo 13).
 - [x] Revisão: Codex gpt-6.2-sol high (3 rodadas, REVISAR, achados corrigidos) + Fable 5.2 (4ª rodada, APROVAR); preflight e CI verdes; db push; deploy `galeria-gerar` v21, `galeria-worker` v20, `galeria-imagens` v7; merge.
 - [ ] Aceite da fatia 2 pela tela: "Gerar outra" com correção numa imagem real da galeria.
-- [ ] Fora do escopo, anterior à fatia 2 (Codex): recarregar a página durante envio incerto perde o `pedido_id` (vale para todo pedido da galeria); prévia exibida cuja confirmação de cobrança falhou some ao trocar o roteiro e fica sem cobrança.
+- [x] Fora do escopo, anterior à fatia 2 (Codex): recarregar a página durante envio incerto perde o `pedido_id` (vale para todo pedido da galeria); prévia exibida cuja confirmação de cobrança falhou some ao trocar o roteiro e fica sem cobrança. Corrigido na branch `worktree-galeria-pedido-incerto-cobranca` (plano `docs/superpowers/plans/2026-12-05-galeria-pedido-incerto-e-cobranca.md`): pedido incerto guardado na aba e repetido com o mesmo id sob confirmação; fila de confirmação de exibição por anúncio (`src/lib/galeria/fila-exibicao.ts`). Revisão Codex gpt-6.2-sol high (3 rodadas, BLOQUEAR → corrigidos) + Fable 5.2 (4ª, RESSALVAS → corrigidas). Sem migration; deploy de `galeria-imagens` antes do front.
 
 ## Pedido de preço por agente (ADR-0214) — 2026-12-05
 

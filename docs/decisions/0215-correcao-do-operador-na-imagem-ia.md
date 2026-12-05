@@ -76,6 +76,13 @@ dado (`motivos` / `motivosAnteriores` → `DATA.corrigir`); a galeria não tem n
     some durante a repetição incerta do mesmo ID. Na galeria, a correção entra no prompt por
     `_shared/galeria/prompt.ts` (`comSugestao`, bloco `DATA` próprio depois do prompt do plano), não em `plano.ts`.
 
+14. **Nota de implementação (2026-12-05, sem mudança de regra):** na galeria, o envio incerto fica guardado na aba
+    (`sessionStorage`, 15 min) com `pedido_id`, cores, posições e o texto congelado; reabrir a mesma cor/posição, ou um
+    lote que a contenha, repete esse mesmo ID após nova confirmação do operador (nunca sozinho). O registro termina
+    quando o `listar` mostra o `pedido_id` ou numa recusa anterior à reserva. A confirmação de exibição de toda imagem
+    validada na aba vai a uma fila por anúncio que repete até a resposta ok, mesmo que a imagem saia da lista
+    (`desatualizada`); a cobrança continua uma por imagem, na exibição, ao preço do pedido.
+
 ## Ordem de entrega
 
 - **Fatia 1, kits** (`gerar-foto-kit`, `gerar-capa-kit-virtual`, `gerar-capa-kit-unidades` + telas): reaproveita o
