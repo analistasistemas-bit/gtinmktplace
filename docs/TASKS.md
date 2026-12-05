@@ -10,6 +10,7 @@
 - [x] Detalhe da campanha abre em `Todos · Convidados · Participando`; no Todos cada linha leva o selo Convidado/Participando e a seleção mista mostra Aderir N + Sair N. Cada marcação grava a ação e o status do clique (sync que muda o status derruba a marcação). Confirmar leva para Operações e encerra a seleção; Simular no Todos só para quem adere (avisa participantes fora); Alterar preço só na aba Participando. Relâmpago com convite de outro horário conta como participando no Todos ("+ convite para outro horário").
 - [x] Selo "Preço livre na adesão" (DEAL, LIGHTNING) / "Preço do ML" (SMART, SMART_LIGHTNING, PRICE_MATCHING) no cabeçalho da campanha e nos blocos de "Em promoção"; demais tipos sem selo. Só frontend.
 - [x] Desenho revisado pelo Codex gpt-6.2-sol high (5 achados incorporados); `pnpm preflight` verde; tela conferida com Playwright (dados de campanha simulados por route mock: conta de validação sem itens).
+- [x] No ar 05/12 (main `38ac8462`, CI e Vercel verdes; revisão do diff Grok 4.7 medium: 2 achados corrigidos).
 - [ ] Conferir na conta real numa campanha com convidados e participantes (ex.: 12.12).
 
 ## Título de cosmético pelo nome da planilha (ADR-0213) — 2026-12-04

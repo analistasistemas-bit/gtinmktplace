@@ -2,7 +2,13 @@
 
 > Documento vivo. Este e o retrato curto do estado atual do projeto. Historico detalhado fica em `project-history.md`.
 
-**Ultima atualizacao:** 2026-12-04
+**Ultima atualizacao:** 2026-12-05
+
+## Promoções: visão Todos e selo de preço (ADR-0174, emenda 2026-12-04): no ar desde 2026-12-05
+
+Detalhe da campanha abre em Todos (convidados e participantes juntos, com selo por linha e Aderir/Sair na mesma
+seleção); Convidados e Participando seguem como filtros. Cabeçalho da campanha e blocos de "Em promoção" mostram
+"Preço livre na adesão" ou "Preço do ML". Só front (main `38ac8462`); falta conferir numa campanha real com os dois grupos.
 
 ## Preço mínimo de venda por organização (ADR-0212): no ar desde 2026-12-03
 
