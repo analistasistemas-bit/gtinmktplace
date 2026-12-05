@@ -88,6 +88,8 @@ export function FotoCombinacao({ rotulo, titulo = rotulo, cores, familiaBaseId, 
       return { id, r };
     },
     onSuccess: ({ id, r }, p) => {
+      // Só clique individual com pedido novo repõe o campo; recarregar e lote não apagam o que o operador digitou.
+      const novaPrevia = !p?.recarregar && !p?.silencioso;
       if (!r.ok) {
         // Só falha definitiva libera pedido novo. Desfecho incerto (rede, 5xx sem motivo, em andamento) repete o mesmo,
         // e a edge devolve a geração já registrada em vez de gerar e cobrar outra.
@@ -100,7 +102,7 @@ export function FotoCombinacao({ rotulo, titulo = rotulo, cores, familiaBaseId, 
         if (id === requestId.current) requestId.current = '';
         setCandidata(null);
         setNaoFiel({ ...conferenciaDe(r), previaUrl: r.previa_url ?? null, requestId: id, correcao: r.correcao ?? null });
-        setCorrecao(r.correcao ?? '');
+        if (novaPrevia) setCorrecao(r.correcao ?? '');
         return;
       }
       if (!r.path) {
@@ -110,7 +112,7 @@ export function FotoCombinacao({ rotulo, titulo = rotulo, cores, familiaBaseId, 
       if (id === requestId.current) requestId.current = '';
       setCarregada(false); setErroPrevia(false); setNaoFiel(null);
       setCandidata({ path: r.path, url: r.url ?? null, requestId: id, conferencia: conferenciaDe(r), vestida: r.vestida === true, correcao: r.correcao ?? null });
-      setCorrecao(r.correcao ?? '');
+      if (novaPrevia) setCorrecao(r.correcao ?? '');
     },
     onError: (e, p) => { if (!p?.silencioso) toast.error('Não foi possível gerar a foto', { description: (e as Error).message }); },
   });

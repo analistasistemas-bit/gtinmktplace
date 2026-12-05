@@ -10,6 +10,11 @@ describe('CampoCorrecaoIA', () => {
     expect(screen.getByText('3/300')).toBeInTheDocument();
   });
 
+  it('liga o contador ao campo por aria-describedby', () => {
+    render(<CampoCorrecaoIA valor="abc" onChange={vi.fn()} />);
+    expect(screen.getByLabelText('O que corrigir? (opcional)')).toHaveAccessibleDescription('3/300');
+  });
+
   it('corta em 300 caracteres', () => {
     const onChange = vi.fn();
     render(<CampoCorrecaoIA valor="" onChange={onChange} />);
