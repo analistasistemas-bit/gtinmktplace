@@ -65,6 +65,7 @@ export function montarCadastro(
   // Kit criado no PubliAI (kit_base_codigo_pai): a criação grava o PREÇO DE VENDA em variacoes.preco.
   const basePorPai = new Map<string, Map<string, CadastroVariacao>>();
   const kitsPubliai: { val: CadastroVariacao; base: string }[] = [];
+  const exato = new Map<string, CadastroVariacao>();
 
   for (const r of variacoes) {
     const fam = Array.isArray(r.familias) ? r.familias[0] : r.familias;
@@ -89,12 +90,13 @@ export function montarCadastro(
     if (val.kit > 1 && fam?.kit_base_codigo_pai) kitsPubliai.push({ val, base: fam.kit_base_codigo_pai.trim() });
     else if (val.kit === 1 && fam?.codigo_pai) {
       const m = basePorPai.get(fam.codigo_pai.trim()) ?? new Map<string, CadastroVariacao>();
-      recente(m, r.codigo ? normGtin(r.codigo.trim()) : `id:${r.id}`, val);
+      recente(m, r.codigo ? r.codigo.trim() : `id:${r.id}`, val);
       basePorPai.set(fam.codigo_pai.trim(), m);
     }
     c.porId.set(r.id, val);
     if (r.ml_variation_id != null) recente(c.porVariacaoMl, String(r.ml_variation_id), val);
     if (r.codigo) recente(c.porCodigo, normGtin(r.codigo.trim()), val);
+    if (r.codigo) recente(exato, r.codigo.trim(), val);
     if (r.gtin) recente(c.porGtin, normGtin(r.gtin.trim()), val);
     if (fam?.ml_item_id) {
       const m = doItem.get(fam.ml_item_id) ?? new Map<string, CadastroVariacao>();
@@ -113,11 +115,12 @@ export function montarCadastro(
     val.piso = unit == null ? null : Math.round(unit * val.kit * 100) / 100;
   }
   // Kit com variação (kits_variacao): mínimo = Σ quantidade × PRECO de cada peça; peça sem PRECO → null.
-  const pecas = new Map([...composicao].map(([k, p]) => [normGtin(k.trim()), p]));
+  // Código exato (sem normGtin): zeros à esquerda distinguem SKUs na planilha.
+  const pecas = new Map([...composicao].map(([k, p]) => [k.trim(), p]));
   for (const val of c.porId.values()) {
-    const p = val.codigo ? pecas.get(normGtin(val.codigo.trim())) : undefined;
+    const p = val.codigo ? pecas.get(val.codigo.trim()) : undefined;
     if (!p?.length) continue;
-    const unit = p.map((x) => (c.porCodigo.get(normGtin(x.codigo.trim()))?.piso ?? null));
+    const unit = p.map((x) => (exato.get(x.codigo.trim())?.piso ?? null));
     val.piso = unit.some((u) => u == null) ? null
       : Math.round(p.reduce((s, x, i) => s + x.quantidade * unit[i]!, 0) * 100) / 100;
   }

@@ -262,6 +262,18 @@ describe('piso de kit criado no PubliAI (ADR-0212 item 6)', () => {
     expect(montarCadastro([azul, kv], [], 'liquido', comp).porId.get('kv')?.piso).toBeNull();
   });
 
+  it('kit com variação casa o código EXATO: zeros à esquerda distinguem SKUs (Codex, rodada 2)', () => {
+    const fk = { ml_item_id: 'MLBKV', origem: 'nacional', codigo_pai: 'KV' };
+    const peca = v({ id: 'p', codigo: '00012345', preco: 10, familias: fb });
+    const outra = v({ id: 'o', codigo: '000012345', preco: 4, atualizado_em: '2026-12-01T00:00:00Z', familias: fb });
+    const kv = v({ id: 'kv', codigo: '00012347', preco: 100, familias: fk });
+    const avulso = v({ id: 'av', codigo: '000012347', preco: 60, familias: fb });
+    const comp = new Map([['00012347', [{ codigo: '00012345', quantidade: 2 }]]]);
+    const c = montarCadastro([peca, outra, kv, avulso], [], 'liquido', comp);
+    expect(c.porId.get('kv')?.piso).toBe(20);
+    expect(c.porId.get('av')?.piso).toBe(60);
+  });
+
   it('kit com linha própria na planilha (sem kit_base_codigo_pai) mantém o PRECO da própria linha', () => {
     const proprio = v({ id: 'p', preco: 59.9, familias: { ml_item_id: 'MLBP', origem: 'nacional', kit_multiplicador: 2 } });
     expect(montarCadastro([proprio], []).porId.get('p')?.piso).toBe(59.9);
