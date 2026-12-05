@@ -117,6 +117,15 @@ describe('galeria-imagens — listar', () => {
     ])
   })
 
+  it('duas falhou com a mesma geração: a mais nova vem antes (a tela fica com a primeira)', async () => {
+    db.galeria_imagens.push(
+      img(1, { geracao: 2, status: 'falhou', cena_path: null, criado_em: '2026-11-10T10:00:00Z' }),
+      img(2, { geracao: 2, status: 'falhou', cena_path: null, criado_em: '2026-11-10T11:00:00Z' }),
+    )
+    const imgs = (await listar()).body.imagens as Linha[]
+    expect(imgs.map((i) => i.id)).toEqual([U(2), U(1)])
+  })
+
   it('cada imagem devolve a correção do operador (ADR-0215), null quando não há', async () => {
     db.galeria_imagens.push(img(1), img(2, { missao: 2, correcao_operador: 'a tampa é branca' }))
     const imgs = (await listar()).body.imagens as Linha[]

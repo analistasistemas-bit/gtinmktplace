@@ -762,10 +762,14 @@ describe('imagemValida', () => {
 
 describe('PainelImagens: correção do operador (ADR-0215)', () => {
   const CAMPO = /O que corrigir/;
-  const abrirOutra = async (extra: Partial<ImagemGaleria> = {}) => {
+  const abrirOutra = async (extra: Partial<ImagemGaleria> = {}, carregar = true) => {
     api.listarImagens.mockResolvedValue(ok(lista([imagem({ id: 'orig', correcao: 'tampa branca', ...extra })])));
     painel();
-    await userEvent.click(await screen.findByRole('button', { name: 'Gerar outra' }));
+    const botao = await screen.findByRole('button', { name: 'Gerar outra' });
+    // A prévia só vale como origem se carregou nesta sessão (<img> disparou load).
+    const img = screen.queryByAltText('Capa · Preto');
+    if (carregar && img) fireEvent.load(img);
+    await userEvent.click(botao);
   };
 
   it('"Gerar outra" abre o diálogo com o preço e o campo pré-preenchido; envia correcao e correcaoDe', async () => {
@@ -775,6 +779,15 @@ describe('PainelImagens: correção do operador (ADR-0215)', () => {
     await confirmarGeracao();
     await waitFor(() => expect(api.gerarImagens).toHaveBeenCalledTimes(1));
     expect(api.gerarImagens.mock.calls[0][1]).toMatchObject({ correcao: 'tampa branca', correcaoDe: 'orig' });
+  });
+
+  it('prévia que não carregou nesta sessão: "Gerar outra" abre sem o campo e não manda correcao; após o load, com o campo', async () => {
+    await abrirOutra({}, false);
+    expect(within(dialogo()).queryByLabelText(CAMPO)).toBeNull();
+    await confirmarGeracao();
+    await waitFor(() => expect(api.gerarImagens).toHaveBeenCalledTimes(1));
+    expect(api.gerarImagens.mock.calls[0][1].correcao).toBeUndefined();
+    expect(api.gerarImagens.mock.calls[0][1].correcaoDe).toBeUndefined();
   });
 
   it('erro de rede e "Tentar de novo": mesmo pedidoId e texto do 1º envio, campo desabilitado', async () => {

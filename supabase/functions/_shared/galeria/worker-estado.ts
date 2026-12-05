@@ -232,7 +232,8 @@ export async function executarImagem(admin: SupabaseClient, msg: MensagemWorker 
   try {
     r = await consultarHF(linha.provider_request_id!, opHF);
   } catch (e) {
-    console.error('[galeria-worker] consulta', linha.id, (e as Error).message);
+    // ADR-0215: a message do cliente HF carrega o corpo HTTP, que pode ecoar a correção do operador: só o status.
+    console.error('[galeria-worker] consulta', linha.id, (e as { status?: number })?.status);
     return liberar();
   }
   const depois = proximaFase(linha, msg, deps.agora(), r.status);

@@ -70,6 +70,8 @@ export function CartaoImagem({ nome, cor, preco, imagem, indisponivel, antiga = 
   onFalhaCarga?: (id: string) => void;
 }) {
   const [urlQuebrada, setUrlQuebrada] = useState<string | null>(null);
+  // URL cuja prévia carregou nesta sessão: só ela vale como origem do "Gerar outra" (abre o campo de correção).
+  const [urlCarregada, setUrlCarregada] = useState<string | null>(null);
   const [aprovando, setAprovando] = useState(false);
   const [motivo, setMotivo] = useState<string | null>(null);
   const [ampliada, setAmpliada] = useState(false);
@@ -83,6 +85,7 @@ export function CartaoImagem({ nome, cor, preco, imagem, indisponivel, antiga = 
   }
 
   function carregou(img: HTMLImageElement) {
+    if (imagem?.url) setUrlCarregada(imagem.url);
     if (!imagem || imagem.exibida) return;
     let valida: boolean;
     try { valida = imagemValida(img); } catch { return; }
@@ -147,7 +150,7 @@ export function CartaoImagem({ nome, cor, preco, imagem, indisponivel, antiga = 
           </Button>
         )}
         {(estado === 'pronta' || estado === 'aprovada') && gerarOutra && (
-          <Button variant="outline" className="h-10 w-full px-3" disabled={travado} onClick={() => onGerar(imagem?.url && !quebrou ? imagem : undefined)}>
+          <Button variant="outline" className="h-10 w-full px-3" disabled={travado} onClick={() => onGerar(imagem?.url && urlCarregada === imagem.url && !quebrou ? imagem : undefined)}>
             <RefreshCw aria-hidden />Gerar outra
           </Button>
         )}

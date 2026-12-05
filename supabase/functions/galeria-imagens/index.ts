@@ -29,7 +29,7 @@ const json = (body: unknown, status = 200) =>
 const PENDENTES_DE_EXIBICAO = new Set(['gerada', 'aprovada']);
 
 interface LinhaImagem extends LinhaVaga {
-  id: string; pedido_id: string; cena_path: string | null; alertas: unknown; erro: string | null; entregue_em: string | null;
+  id: string; pedido_id: string; cena_path: string | null; alertas: unknown; erro: string | null; entregue_em: string | null; criado_em: string;
   correcao_operador: string | null;
 }
 
@@ -94,7 +94,7 @@ Deno.serve(async (req) => {
 
     // Todas as linhas do anúncio: a geração aberta de qualquer roteiro bloqueia a (cor, missão), como na RPC.
     const { data: todas, error: eI } = await admin.from('galeria_imagens')
-      .select('id, pedido_id, roteiro_id, cor, missao, geracao, origem, status, cena_path, alertas, erro, entregue_em, correcao_operador')
+      .select('id, pedido_id, roteiro_id, cor, missao, geracao, origem, status, cena_path, alertas, erro, entregue_em, correcao_operador, criado_em')
       .eq('org_id', orgId).eq('anuncio_externo_id', r.anuncioId);
     if (eI) throw new Error(eI.message);
     const linhas = (todas ?? []) as LinhaImagem[];
@@ -102,7 +102,8 @@ Deno.serve(async (req) => {
     // para que exibição e cobrança aconteçam mesmo depois de trocar a família ou abrir um rascunho.
     const mostrar = linhas.filter((l) => (rot && l.roteiro_id === rot.id)
       || (l.origem === 'gerador' && PENDENTES_DE_EXIBICAO.has(l.status) && l.entregue_em === null))
-      .sort((x, y) => x.cor.localeCompare(y.cor) || x.missao - y.missao || x.geracao - y.geracao);
+      .sort((x, y) => x.cor.localeCompare(y.cor) || x.missao - y.missao || x.geracao - y.geracao
+        || Date.parse(y.criado_em) - Date.parse(x.criado_em)); // falhas não ocupam número: a mais nova primeiro
 
     // Preço da exibição = o congelado no pedido (é o que a RPC cobra), nunca o do mês.
     const pedidoIds = [...new Set(mostrar.map((l) => l.pedido_id).filter(Boolean))];

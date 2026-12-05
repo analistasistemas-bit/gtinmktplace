@@ -514,6 +514,17 @@ describe('Higgsfield', () => {
     expect(await rodar(msg(img(), 'consultar'))).toBe('gerada')
     expect(img()).toMatchObject({ status: 'gerada', custo_usd: 0.04 })
   })
+  it('erro na consulta com a correção na mensagem: nenhum log a ecoa (ADR-0215)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      await rodar()
+      hf.status = () => { throw Object.assign(new Error('HTTP 400 SEGREDO OPERADOR'), { status: 400 }) }
+      expect(await rodar(msg(img(), 'consultar'))).toBe('liberada')
+      expect(err).toHaveBeenCalled()
+      expect(JSON.stringify([...warn.mock.calls, ...err.mock.calls])).not.toContain('SEGREDO')
+    } finally { warn.mockRestore(); err.mockRestore() }
+  })
   it('consulta final com erro de rede na consulta → só solta o lease (o relógio no banco é o teto)', async () => {
     await rodar()
     agora = T0 + 12 * 60_000 + 1
