@@ -159,9 +159,9 @@ Script local (Mac → banco de produção só leitura e API do ML só GET; sem R
 
 ## Dois números
 
-O agente vê a **margem de contribuição** (`equilibrioDoMlb`, a de toda a API). A tela do Reajustar mostra o **semáforo** (líquido × piso, ou preço × PRECO no modo da ADR-0212), calculado por `criarAvaliador`. São contas diferentes sobre insumos parecidos e **nunca foram comparadas**. Se divergirem, o administrador vê na aprovação um número que o agente não mostrou.
+O agente vê a **margem de contribuição** (`equilibrioDoMlb`, a de toda a API). A tela do Reajustar mostra o **semáforo** (líquido × piso, ou preço × PRECO no modo da ADR-0212), calculado por `criarAvaliador`. São contas diferentes sobre os mesmos insumos. Na M4 deram o mesmo líquido em 10 de 10 (mesma tarifa); a divergência que resta é a tarifa em cache do agente.
 
-**Proposta:** a trava (margem ≤ 0 e insumo ausente) usa só a margem do pedido, com tarifa fresca, na aprovação e antes do PUT. O semáforo fica como régua do piso da planilha. A tela mostra os dois, rotulados ("margem do pedido" e o semáforo de sempre). A trava vale **sem cupom**: uma venda com cupom do vendedor pode dar prejuízo mesmo com margem do pedido positiva (ADR-0180); o aviso diz isso. **Medição M4 (com OK, token de ML da Zaven):** para 10 MLBs fora de promoção, a margem de `equilibrioDoMlb` e o líquido do avaliador no mesmo preço. Custo estimado: cerca de 60 GETs no ML (10 × [3 leituras e 2 tarifas do agente + item e tarifa do avaliador]); nada escrito.
+**Proposta:** a trava (margem ≤ 0 e insumo ausente) usa só a margem do pedido, com tarifa fresca, na aprovação e antes do PUT. O semáforo fica como régua do piso da planilha. A tela mostra os dois, rotulados ("margem do pedido" e o semáforo de sempre). A trava vale **sem cupom**: uma venda com cupom do vendedor pode dar prejuízo mesmo com margem do pedido positiva (ADR-0180); o aviso diz isso.
 
 ## Revisão da proposta (2026-12-05)
 
