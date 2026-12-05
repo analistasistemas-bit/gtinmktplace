@@ -60,6 +60,17 @@ describe('lerEnvio', () => {
       ['cancelado', 'detectada_em', 'entregue_em', 'final', 'historico', 'prazo', 'punido_em', 'sla_status']);
     expect(l).toMatchObject({ historico: true, punido_em: '2026-12-04T19:00:00Z', sla_status: 'delayed' });
   });
+  it('timeout no /delays não descarta o /sla delayed; histórico que vira nova ganha detectada_em agora', async () => {
+    const mlGet = vi.fn(async (_t: string, path: string) => {
+      if (path.endsWith('/sla')) return { status: 200, body: { status: 'delayed', expected_date: '2026-12-05T18:00:00Z' } };
+      if (path.endsWith('/delays')) throw new Error('timeout');
+      return { status: 200, body: [] };
+    });
+    const agora = new Date('2026-12-05T23:00:00Z');
+    const l = await lerEnvio({ mlGet } as unknown as DepsEnvios, 'tk',
+      cand({ historico: true, detectada_em: '2026-12-05T21:00:00Z' }), agora, ATIVADO);
+    expect(l).toMatchObject({ sla_status: 'delayed', historico: false, detectada_em: agora.toISOString() });
+  });
   it('delayed sem data da punição (/delays falhou) e prazo recente não vira histórico', async () => {
     const { d } = deps({
       sla: { status: 200, body: { status: 'delayed', expected_date: '2026-12-05T18:00:00Z' } },

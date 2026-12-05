@@ -224,23 +224,29 @@ export async function lerEnvio(
   let entregue = c.entregue_em;
   const prazoPassou = prazo ? Date.parse(prazo) < agora.getTime() : false;
   if (!entregue && (saiuDoVendedor(c) || slaStatus === 'delayed' || prazoPassou)) {
-    const h = await deps.mlGet(token, `/shipments/${c.shipping_id}/history`);
+    // Falha no /history ou /delays não descarta o /sla já lido: grava o que tem e relê depois.
+    const h = await deps.mlGet(token, `/shipments/${c.shipping_id}/history`).catch(() => ({ status: 0, body: null }));
     if (h.status === 200) entregue = extrairEntrega(h.body as EventoHistorico[]);
   }
 
   let punido = c.punido_em;
   if (slaStatus === 'delayed' && !punido) {
-    const d = await deps.mlGet(token, `/shipments/${c.shipping_id}/delays`);
+    const d = await deps.mlGet(token, `/shipments/${c.shipping_id}/delays`).catch(() => ({ status: 0, body: null }));
     const lista = (d.body as { delays?: Array<{ type?: string; date?: string }> })?.delays ?? [];
     punido = lista.find((x) => x.type === 'sla_delayed')?.date ?? null;
   }
-  const detectada = c.detectada_em ?? (slaStatus === 'delayed' ? agora.toISOString() : null);
+
   // Punição anterior à ativação (carga inicial): fica na aba, sem Telegram e sem badge. Sem a data da
   // punição (/delays falhou), usa o prazo com 2 h de folga (o ML marca ~1 h após o limite). A notificação
   // de punição sem data espera a releitura confirmar (notificarPunidas), então este palpite raramente decide.
   const historico = slaStatus === 'delayed' && (punido
     ? Date.parse(punido) < ativadoMs
     : !!prazo && Date.parse(prazo) < ativadoMs - 2 * 3600_000);
+  // Punição que era palpite de histórico e a releitura mostrou ser nova: conta como detectada agora,
+  // para entrar no badge e no destaque mesmo que o cursor do usuário já tenha passado da 1ª detecção.
+  const virouNova = !!c.historico && !historico;
+  const detectada = virouNova ? agora.toISOString()
+    : c.detectada_em ?? (slaStatus === 'delayed' ? agora.toISOString() : null);
   const final = envioFinal({ prazo, entregue_em: entregue, cancelado: false, sla_status: slaStatus, punido_em: punido }, agora);
   return {
     prazo, sla_status: slaStatus, entregue_em: entregue, punido_em: punido, detectada_em: detectada,
@@ -290,7 +296,8 @@ async function notificarPunidas(admin: SupabaseClient, orgId: string, agoraIso: 
     // Fixa só as linhas ainda sem chave (update condicional, atômico por linha): um job concorrente
     // nunca pega a mesma venda; cada um envia só o que de fato fixou.
     const { data: fix, error: eFix } = await admin.from('envios_despacho').update({ notificacao_chave: chave })
-      .eq('org_id', orgId).in('shipping_id', ids).is('notificacao_chave', null).select(campos);
+      .eq('org_id', orgId).in('shipping_id', ids).is('notificacao_chave', null)
+      .eq('sla_status', 'delayed').eq('historico', false).is('notificado_em', null).select(campos);
     if (eFix) throw new Error(`fixar lote: ${eFix.message}`);
     envios = (fix ?? []) as Linha[];
   }

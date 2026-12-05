@@ -108,7 +108,7 @@ begin
   select visto_em into v_antes from public.envios_visto where user_id = v_uid and org_id = v_org;
   insert into public.envios_visto (user_id, org_id, visto_em)
     values (v_uid, v_org, coalesce(greatest(v_antes, p_ate), v_antes, '-infinity'))
-    on conflict (user_id, org_id) do update set visto_em = excluded.visto_em;
+    on conflict (user_id, org_id) do update set visto_em = greatest(envios_visto.visto_em, excluded.visto_em); -- nunca retrocede (2 abas)
   return v_antes;
 end $$;
 
@@ -133,7 +133,9 @@ language sql stable security definer set search_path = public as $$
   ), c as (
     select s.*, e.shipping_id is not null as tem_linha, e.prazo, e.sla_status, e.entregue_em, e.punido_em,
            e.detectada_em, coalesce(e.historico, false) as historico, e.verificado_em,
-           (s.date_created >= now() - interval '3 days' or (e.shipping_id is not null and e.entregue_em is null)) as urgente
+           (s.date_created >= now() - interval '3 days'
+             or (e.shipping_id is not null and e.entregue_em is null
+                 and coalesce(s.shipping_status, '') not in ('shipped', 'delivered', 'not_delivered', 'cancelled'))) as urgente
       from s
       left join public.envios_despacho e on e.org_id = p_org and e.shipping_id = s.shipping_id
      where e.shipping_id is null or not e.final

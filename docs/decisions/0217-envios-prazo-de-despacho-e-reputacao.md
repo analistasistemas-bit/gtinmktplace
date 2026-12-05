@@ -95,3 +95,15 @@ REPROVADA com 2 bloqueantes e 3 importantes. Todos aplicados:
 3. Envio com `/sla` falhando vai para o fim da fila, por causa do `verificado_em`. Assim ele não monopoliza as vagas urgentes.
 4. Punição sem data só entra no Telegram depois que a releitura confirmar (`punido_em`) ou quando o envio sai da varredura. O palpite do histórico sem data usa 2 h de folga.
 5. Abrir a aba relê a lista (`refetchOnMount: 'always'`). O cursor do visto avança só até a última punição que a tela mostrou (`envios_marcar_visto(p_ate)`), nunca até `now()`.
+
+### Revisão Codex do código (rodada 3)
+
+Sem bloqueantes, com 5 importantes. Todos foram aplicados:
+
+1. Falha no `/history` ou no `/delays` não descarta mais o `/sla` lido.
+2. A reserva do lote passa a reconferir `delayed`, não histórico e não notificado.
+3. Envio que já saiu do vendedor (status shipped/delivered/not_delivered/cancelled) não ocupa a fila urgente.
+4. Punição que era palpite de histórico e a releitura mostrou ser nova ganha `detectada_em` de agora e volta ao badge.
+5. O cursor do visto nunca retrocede: `greatest`, para o caso de 2 abas.
+
+A 4ª revisão vai para o Fable 5.2, pela regra de revisores.
