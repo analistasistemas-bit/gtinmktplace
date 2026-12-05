@@ -10,7 +10,7 @@ import { getValidAccessTokenConexao } from '../ml/token.ts';
 import { configAtacado, flagsDe, ofertasBanco } from '../operacoes/reajuste/deps.ts';
 import { motivoInelegivel } from '../operacoes/reajuste/elegibilidade.ts';
 import { SemAcessoStatusML } from '../operacoes/ml-status.ts';
-import { criarClienteReajusteML } from '../operacoes/reajuste/ml.ts';
+import { criarClienteReajusteML, SemAcessoAtacadoML } from '../operacoes/reajuste/ml.ts';
 import { unirOfertas } from '../operacoes/reajuste/ofertas.ts';
 import type { DepsAbrir, DepsPortoes, PedidoAgente } from '../operacoes/reajuste/pedido-agente.ts';
 import type { VivoItem } from '../operacoes/reajuste/tipos.ts';
@@ -175,8 +175,8 @@ export function criarDepsPedido(admin: SupabaseClient, orgId: string, conexao: C
       await reservar('leituras', 1);
       // 403 só nesta leitura não pede reconexão: é inconclusivo e fecha o pedido pelo mesmo caminho do null. 401 (token)
       // sobe: reconectar recupera o pedido.
-      const vivas = await (await doML()).reajuste.lerFaixas(mlb).catch((e) => {
-        if (e instanceof SemAcessoStatusML && e.status === 403) return null;
+      const vivas = await (await doML()).reajuste.lerFaixas(mlb, { estrito: true }).catch((e) => {
+        if (e instanceof SemAcessoAtacadoML && e.status === 403) return null;
         throw e;
       });
       if (vivas == null) return FORA.atacadoInconclusivo;

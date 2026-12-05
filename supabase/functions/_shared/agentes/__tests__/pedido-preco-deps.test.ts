@@ -10,7 +10,10 @@ vi.mock('../../canais/conexao.ts', () => ({ resolverConexaoEstrita: io.conexao }
 vi.mock('../../ml/token.ts', () => ({ getValidAccessTokenConexao: io.token }));
 vi.mock('../../ml/preco-comprador.ts', () => ({ criarLeitorPreco: () => ({ lerPrecos: io.lerPrecos }) }));
 vi.mock('../../operacoes/reajuste/deps.ts', () => ({ flagsDe: io.flags, configAtacado: io.config, ofertasBanco: io.banco }));
-vi.mock('../../operacoes/reajuste/ml.ts', () => ({ criarClienteReajusteML: () => ({ lerVivo: io.lerVivo, lerOfertas: io.lerOfertas, lerFaixas: io.lerFaixas }) }));
+vi.mock('../../operacoes/reajuste/ml.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../operacoes/reajuste/ml.ts')>()),
+  criarClienteReajusteML: () => ({ lerVivo: io.lerVivo, lerOfertas: io.lerOfertas, lerFaixas: io.lerFaixas }),
+}));
 vi.mock('../../promocoes/deps.ts', () => ({ carregarCadastro: io.carregar, lerAliquotas: io.aliquotas, criarTarifaEm: () => io.tarifaEm }));
 vi.mock('../../promocoes/ml.ts', () => ({ criarGetJson: () => vi.fn(), buscarItensML: io.itens }));
 vi.mock('../deps-banco.ts', () => ({ mlbsDoCadastro: io.cadastro }));
@@ -18,6 +21,7 @@ vi.mock('../../ads/campanhas.ts', () => ({ detalheEquilibrioDoMlb: io.detalhe })
 
 const { comPedido, CotaEsgotada, criarDepsPedido, SemConexaoML } = await import('../pedido-preco-deps.ts');
 const { SemAcessoStatusML } = await import('../../operacoes/ml-status.ts');
+const { SemAcessoAtacadoML } = await import('../../operacoes/reajuste/ml.ts');
 
 const ORG = 'org-A';
 const CX = { id: 'c1', org_id: ORG, criada_por: 'u1', permissoes: ['pedir_preco', 'margens'] };
@@ -48,7 +52,7 @@ beforeEach(() => {
 
 describe('comPedido (edge agentes)', () => {
   it('401 no ML (token vencido, ex.: leitura do atacado) → sem_conexao_ml, não indisponivel', async () => {
-    expect(await comPedido(async () => { throw new SemAcessoStatusML('ML 401 ao ler o atacado', 401); }))
+    expect(await comPedido(async () => { throw new SemAcessoAtacadoML(401); }))
       .toEqual({ estado: 'sem_conexao_ml' });
     expect(await comPedido(async () => { throw new SemAcessoStatusML('ML 401 ao ler o anúncio'); }))
       .toEqual({ estado: 'sem_conexao_ml' });
@@ -102,16 +106,17 @@ describe('criarDepsPedido', () => {
     io.lerFaixas.mockResolvedValueOnce(null);
     expect(await criarDepsPedido(admin(), ORG, CX).elegibilidade('MLB1')).toBe('Não foi possível conferir o atacado no Mercado Livre.');
     expect(await criarDepsPedido(admin(), ORG, CX).elegibilidade('MLB1')).toBeNull();
-    expect(io.lerFaixas).toHaveBeenCalledWith('MLB1');
+    // Só o portão do pedido lê no modo estrito (entrada ilegível = inconclusivo); o Reajustar comum segue no genérico.
+    expect(io.lerFaixas).toHaveBeenCalledWith('MLB1', { estrito: true });
   });
 
   it('elegibilidade: 403 na leitura das faixas → inconclusivo (fecha o pedido), não pede reconexão', async () => {
-    io.lerFaixas.mockRejectedValueOnce(new SemAcessoStatusML('ML 403 ao ler o atacado', 403));
+    io.lerFaixas.mockRejectedValueOnce(new SemAcessoAtacadoML(403));
     expect(await criarDepsPedido(admin(), ORG, CX).elegibilidade('MLB1')).toBe('Não foi possível conferir o atacado no Mercado Livre.');
   });
 
   it('elegibilidade: 401 na leitura das faixas → sobe (reconectar), o pedido não fecha', async () => {
-    io.lerFaixas.mockRejectedValueOnce(new SemAcessoStatusML('ML 401 ao ler o atacado', 401));
+    io.lerFaixas.mockRejectedValueOnce(new SemAcessoAtacadoML(401));
     await expect(criarDepsPedido(admin(), ORG, CX).elegibilidade('MLB1')).rejects.toBeInstanceOf(SemAcessoStatusML);
   });
 

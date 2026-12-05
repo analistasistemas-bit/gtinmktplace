@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { criarClienteReajusteML } from '../ml.ts';
+import { criarClienteReajusteML, SemAcessoAtacadoML } from '../ml.ts';
 import { SemAcessoStatusML } from '../../ml-status.ts';
 
 const API = 'https://api.mercadolibre.com';
@@ -305,10 +305,22 @@ describe('lerFaixas', () => {
     type, amount, conditions: { context_restrictions: ['channel_marketplace', 'user_type_business'], min_purchase_unit: min },
   });
   const base = { type: 'standard', amount: 100, conditions: { context_restrictions: ['channel_marketplace'] } };
-  const ler = (r: Response | Error) => {
+  const ler = (r: Response | Error, opcoes?: { estrito?: boolean }) => {
     const f = vi.fn(async () => { if (r instanceof Error) throw r; return r; });
-    return { f, p: criarClienteReajusteML('tok', f as never).lerFaixas('MLB1') };
+    return { f, p: criarClienteReajusteML('tok', f as never).lerFaixas('MLB1', opcoes) };
   };
+  // Corpos das rodadas 2–4 (ADR-0214): o leitor genérico (Reajustar comum, UPDATE UP) os ignora como antes; só o portão
+  // de atacado do pedido de agente (`estrito`) os trata como inconclusivos.
+  const ilegiveis: [string, () => Response][] = [
+    ['entrada nula', () => resp(200, { prices: [null] })],
+    ['entrada não objeto', () => resp(200, { prices: [base, 7] })],
+    ['entrada sem type', () => resp(200, { prices: [{ amount: 90 }] })],
+    ['restrições ilegíveis', () => resp(200, { prices: [{ type: 'standard', amount: 90, conditions: { context_restrictions: 'user_type_business' } }] })],
+    ['conditions texto', () => resp(200, { prices: [{ type: 'standard', amount: 90, conditions: 'ilegível' }] })],
+    ['conditions lista', () => resp(200, { prices: [{ type: 'standard', amount: 90, conditions: ['user_type_business'] }] })],
+    ['restrição nula na lista', () => resp(200, { prices: [{ type: 'standard', amount: 90, conditions: { context_restrictions: [null], min_purchase_unit: 10 } }] })],
+    ['restrição não texto na lista', () => resp(200, { prices: [{ type: 'standard', amount: 90, conditions: { context_restrictions: ['channel_marketplace', 3] } }] })],
+  ];
 
   it('só as faixas B2B, ordenadas; pede show-all-prices', async () => {
     const promo = { type: 'promotion', amount: 80, conditions: { context_restrictions: ['channel_marketplace'] } };
@@ -327,18 +339,17 @@ describe('lerFaixas', () => {
     ['corpo vazio', () => resp(200)],
     ['faixa B2B sem quantidade', () => resp(200, { prices: [b2b(undefined, 90)] })],
     ['faixa B2B sem valor', () => resp(200, { prices: [b2b(2, null)] })],
-    ['entrada nula', () => resp(200, { prices: [null] })],
-    ['entrada não objeto', () => resp(200, { prices: [base, 7] })],
-    ['entrada sem type', () => resp(200, { prices: [{ amount: 90 }] })],
-    ['restrições ilegíveis', () => resp(200, { prices: [{ type: 'standard', amount: 90, conditions: { context_restrictions: 'user_type_business' } }] })],
-    ['conditions texto', () => resp(200, { prices: [{ type: 'standard', amount: 90, conditions: 'ilegível' }] })],
-    ['conditions lista', () => resp(200, { prices: [{ type: 'standard', amount: 90, conditions: ['user_type_business'] }] })],
-    ['restrição nula na lista', () => resp(200, { prices: [{ type: 'standard', amount: 90, conditions: { context_restrictions: [null], min_purchase_unit: 10 } }] })],
-    ['restrição não texto na lista', () => resp(200, { prices: [{ type: 'standard', amount: 90, conditions: { context_restrictions: ['channel_marketplace', 3] } }] })],
     ['rede', () => new Error('boom')],
   ])('%s → null (inconclusivo)', async (_n, r) => expect(await ler(r()).p).toBeNull());
-  it.each([401, 403])('%i → SemAcessoStatusML com o status', async (s) => {
+  it.each(ilegiveis)('genérico: %s → ignora a entrada, como antes', async (_n, r) => expect(await ler(r()).p).toEqual([]));
+  it.each(ilegiveis)('estrito: %s → null (inconclusivo)', async (_n, r) => expect(await ler(r(), { estrito: true }).p).toBeNull());
+  it('estrito: corpo legível → as mesmas faixas do genérico', async () => {
+    expect(await ler(resp(200, { prices: [base, b2b(5, 90), b2b(2, '95.5')] }), { estrito: true }).p)
+      .toEqual([{ min_unidades: 2, preco: 95.5 }, { min_unidades: 5, preco: 90 }]);
+  });
+  it.each([401, 403])('%i → SemAcessoStatusML (subclasse do atacado, com o status)', async (s) => {
     await expect(ler(resp(s)).p).rejects.toBeInstanceOf(SemAcessoStatusML);
+    await expect(ler(resp(s)).p).rejects.toBeInstanceOf(SemAcessoAtacadoML);
     await expect(ler(resp(s)).p).rejects.toMatchObject({ status: s });
   });
 });
