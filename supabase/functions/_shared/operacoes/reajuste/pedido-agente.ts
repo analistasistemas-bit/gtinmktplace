@@ -89,8 +89,7 @@ const FORMA = 'O anúncio mudou enquanto o pedido era aberto';
 const INSUMOS = 'Os custos lidos pelo Reajustar diferem dos do pedido';
 
 /** Forma do preview (ADR §5, passo 5): um item elegível, sem par, só um passo `base` no preço do pedido, partindo do
- *  preço base da foto, e insumos da avaliação iguais aos da foto. null = ok; texto = `desatualizado`.
- *  ponytail: insumo nulo na avaliação (modo `liquido` sem piso → `sem_custo`, sem tarifa) conta como diferente: fecha. */
+ *  preço base da foto, e insumos da avaliação iguais aos da foto. null = ok; texto = `desatualizado`. */
 export function formaDoPreviewOk(
   r: { itens: ItemPreview[]; atacado_familias: EntradaAtacado[] | unknown[] }, pedido: Pick<PedidoAgente, 'preco_pedido' | 'foto'>,
 ): string | null {
@@ -107,9 +106,13 @@ export function formaDoPreviewOk(
   if (cores.length !== 1 || pedido.foto.cores.length !== 1) return INSUMOS;
   const [c] = cores, [f] = pedido.foto.cores;
   const iguais = (a: number | null, b: number) => a != null && Number.isFinite(a) && centavos(a) === centavos(b);
+  if (!iguais(c.custo, f.custo) || c.origem !== f.origem) return INSUMOS;
+  // Modo `liquido` sem PRECO na planilha: o Reajustar para antes da tarifa (`sem_custo` com custo presente e piso nulo)
+  // e a cor fica ⚪ (exige `sem_dado`, não bloqueia — ADR §5). Tarifa e alíquota já foram conferidas frescas no recálculo
+  // e o executor confere de novo a margem antes do PUT. Qualquer outro nulo continua diferente (fecha).
+  if (c.motivo === 'sem_custo' && c.piso == null) return null;
   const comissao = c.comissao_pct == null || c.comissao_fixa == null ? null : (it.preco * c.comissao_pct) / 100 + c.comissao_fixa;
-  if (!iguais(c.custo, f.custo) || c.origem !== f.origem || !iguais(c.aliquota_pct, f.aliquota_pct) ||
-      !iguais(comissao, f.comissao) || !iguais(c.frete, f.frete)) return INSUMOS;
+  if (!iguais(c.aliquota_pct, f.aliquota_pct) || !iguais(comissao, f.comissao) || !iguais(c.frete, f.frete)) return INSUMOS;
   return null;
 }
 

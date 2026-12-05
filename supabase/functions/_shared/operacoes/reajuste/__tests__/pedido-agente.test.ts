@@ -141,6 +141,10 @@ describe('formaDoPreviewOk', () => {
   it('preco_venda sem PRECO (⚪, insumos presentes) → null: a margem do pedido decide', () => {
     expect(formaDoPreviewOk(preview([item({}, cor({ piso: null, semaforo: 'indisponivel', motivo: 'sem_preco_minimo', modo_piso: 'preco_venda' }))]), p)).toBeNull();
   });
+  it('liquido sem PRECO (⚪ `sem_custo`, custo presente, sem tarifa) → null: custo e origem iguais bastam', () => {
+    expect(formaDoPreviewOk(preview([item({}, cor({ piso: null, comissao_pct: null, comissao_fixa: null, frete: null, aliquota_pct: null,
+      liquido: null, semaforo: 'indisponivel', motivo: 'sem_custo' }))]), p)).toBeNull();
+  });
   it.each([
     ['par de catálogo', preview([item(), item({ ml_item_id: 'MLB2', par_de: 'MLB1' })])],
     ['linha-par sozinha', preview([item({ par_de: 'MLB9' })])],
@@ -157,7 +161,9 @@ describe('formaDoPreviewOk', () => {
     ['comissão diferente', preview([item({}, cor({ comissao_pct: 13 }))])],
     ['alíquota diferente', preview([item({}, cor({ aliquota_pct: 16 }))])],
     ['origem diferente', preview([item({}, cor({ origem: 'importado' }))])],
-    ['insumo nulo (liquido sem piso)', preview([item({}, cor({ comissao_pct: null, comissao_fixa: null, frete: null, aliquota_pct: null, motivo: 'sem_custo' }))])],
+    ['sem_custo com custo nulo', preview([item({}, cor({ custo: null, piso: null, comissao_pct: null, comissao_fixa: null, frete: null, aliquota_pct: null, semaforo: 'indisponivel', motivo: 'sem_custo' }))])],
+    ['sem_custo sem PRECO mas custo diferente', preview([item({}, cor({ custo: 14, piso: null, comissao_pct: null, comissao_fixa: null, frete: null, aliquota_pct: null, semaforo: 'indisponivel', motivo: 'sem_custo' }))])],
+    ['tarifa nula sem ser o caso sem PRECO', preview([item({}, cor({ frete: null, comissao_pct: null, motivo: 'erro_tarifa' }))])],
     ['duas cores', preview([item({ avaliacao: { cores: [cor(), cor()], pior: 'verde', tem_vermelho: false, tem_sem_dado: false } })])],
   ])('%s → motivo', (_n, r) => {
     expect(formaDoPreviewOk(r as ReturnType<typeof preview>, p)).toEqual(expect.any(String));

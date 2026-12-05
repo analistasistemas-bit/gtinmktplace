@@ -17,14 +17,19 @@ const f = vi.hoisted(() => ({
   fechar: vi.fn(),
   pedido: null as Record<string, unknown> | null,
   custo: 13,
+  vendedor: true,
+  op: null as Record<string, unknown> | null,
+  updates: [] as { t: string; v: Record<string, unknown> }[],
 }));
 
 function builder(t: string) {
   const q: Record<string, unknown> = {};
-  for (const m of ['select', 'eq', 'in', 'or', 'order', 'limit', 'lte', 'lt', 'update', 'delete', 'is', 'not']) q[m] = () => q;
+  for (const m of ['select', 'eq', 'in', 'or', 'order', 'limit', 'lte', 'lt', 'delete', 'is', 'not']) q[m] = () => q;
   q.insert = (v: unknown) => { f.inserts.push({ t, v }); return q; };
+  q.update = (v: Record<string, unknown>) => { f.updates.push({ t, v }); return q; };
   q.maybeSingle = async () => ({
-    data: t === 'marketplace_connections' ? { id: 'X', org_id: 'O', canal: 'mercado_livre', conta_externa_id: '123', expires_at: null } : null,
+    data: t === 'marketplace_connections' ? { id: 'X', org_id: 'O', canal: 'mercado_livre', conta_externa_id: '123', expires_at: null }
+      : t === 'operacoes_massa' ? f.op : null,
     error: null,
   });
   q.single = async () => ({ data: { id: OP }, error: null });
@@ -41,6 +46,7 @@ vi.mock('../../_shared/supabase.ts', () => ({
       if (nome === 'reajuste_aprovar_pedido' && f.rpc[nome] === 'ja_aprovado' && f.pedido) {
         f.pedido = { ...f.pedido, estado: 'aprovado', operacao_id: OP_ANTIGA };
       }
+      if (nome === 'reajuste_atacado_concluir') return { data: { pendentes: 0 }, error: null };
       return { data: f.rpc[nome] ?? null, error: null };
     },
   }),
@@ -66,7 +72,7 @@ vi.mock('../../_shared/agentes/pedido-preco-deps.ts', () => ({
     criadorAdminAtivo: async () => true,
     orgAtivaComModulo: async () => true,
     ml: () => ({
-      doVendedor: async () => true, elegibilidade: async () => null, ofertasAoVivo: async () => [],
+      doVendedor: async () => f.vendedor, elegibilidade: async () => null, ofertasAoVivo: async () => [],
       margemNoPreco: async () => ({ foto: foto(f.custo), margem_pct: 25, roas_minimo: 4 }),
     }),
     fechar: f.fechar,
@@ -98,6 +104,7 @@ beforeAll(async () => {
 const ADMIN = { userId: 'U1', orgId: 'O', isAdmin: true, support: null };
 beforeEach(() => {
   f.ctx = ADMIN; f.inserts = []; f.rpcs = []; f.rpc = {}; f.publicados = []; f.fechar.mockReset(); f.custo = 13;
+  f.vendedor = true; f.op = null; f.updates = [];
   f.pedido = { id: PID, conexao_id: 'C1', ml_item_id: 'MLB1', preco_pedido: 90, foto: foto(13), estado: 'pendente', motivo: null,
     expira_em: '2026-12-06T00:00:00Z', operacao_id: null };
 });
@@ -168,6 +175,30 @@ describe('operacoes-massa: pedido de preço de agente', () => {
     expect(r.status).toBe(200);
     expect(f.rpcs[0]).toEqual({ nome: 'reajuste_aprovar_pedido', args: { p_org: 'O', p_pedido: PID, p_operacao: OP, p_user: 'U1', p_confirmacoes: conf } });
     expect(f.publicados[0]).toMatchObject({ deduplicationId: `executar_${OP}_0` });
+  });
+
+  it('retomar de op com pedido_id: suporte full → 403; portão falho → encerra sem escrita (mudou), sem publicar', async () => {
+    f.op = { acao: 'reajustar', status: 'executando', atacado_familias: null, pedido_id: PID };
+    f.ctx = { userId: 'S', orgId: 'O', isAdmin: false, support: { requestId: 'r', scope: 'full' } };
+    let r = await chamar({ etapa: 'retomar', operacao_id: OP });
+    expect(r.status).toBe(403);
+    expect(f.publicados).toEqual([]);
+
+    f.ctx = ADMIN; f.vendedor = false;
+    r = await chamar({ etapa: 'retomar', operacao_id: OP });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ operacao_id: OP, encerrada: true, motivo: expect.stringMatching(/conta/) });
+    expect(f.fechar).toHaveBeenCalledWith('O', PID, 'cancelado', expect.any(String));
+    expect(f.updates).toContainEqual({ t: 'operacoes_massa_itens', v: expect.objectContaining({ status: 'mudou' }) });
+    expect(f.publicados).toEqual([]);
+  });
+
+  it('retomar de op com pedido_id e portões ok → republica', async () => {
+    f.op = { acao: 'reajustar', status: 'executando', atacado_familias: null, pedido_id: PID };
+    const r = await chamar({ etapa: 'retomar', operacao_id: OP });
+    expect(r.status).toBe(200);
+    expect(f.publicados).toHaveLength(1);
+    expect(f.updates.filter((u) => u.v.status === 'mudou')).toEqual([]);
   });
 
   it('recusar_pedido → RPC com o motivo', async () => {
