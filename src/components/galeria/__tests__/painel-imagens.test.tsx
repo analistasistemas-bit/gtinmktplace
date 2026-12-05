@@ -853,6 +853,20 @@ describe('PainelImagens: correção do operador (ADR-0215)', () => {
     expect(p.pedidoId).toMatch(/^[0-9a-f-]{36}$/);
   });
 
+  it('"Tentar de novo" de falhou com correção: "Gerar sem a correção" envia sem texto (posição não trava)', async () => {
+    api.listarImagens.mockResolvedValue(ok(lista([imagem({ id: 'f1', status: 'falhou', url: null, erro: 'timeout', correcao: 'tampa branca' })])));
+    painel();
+    const c = await esperaCartao('Capa');
+    await userEvent.click(within(c).getByRole('button', { name: 'Tentar de novo' }));
+    await userEvent.click(within(dialogo()).getByRole('button', { name: 'Gerar sem a correção' }));
+    expect(within(dialogo()).queryByText(/Pedida com a correção/)).toBeNull();
+    await confirmarGeracao();
+    await waitFor(() => expect(api.gerarImagens).toHaveBeenCalledTimes(1));
+    const p = api.gerarImagens.mock.calls[0][1];
+    expect(p).not.toHaveProperty('correcao');
+    expect(p).not.toHaveProperty('correcaoDe');
+  });
+
   it('mesma cor e posição, geração 2 falhou e geração 2 gerada: o cartão mostra a gerada', async () => {
     api.listarImagens.mockResolvedValue(ok(lista([
       imagem({ id: 'f2', geracao: 2, status: 'falhou', url: null, erro: 'timeout' }),

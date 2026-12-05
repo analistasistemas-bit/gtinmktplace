@@ -69,6 +69,13 @@ dado (`motivos` / `motivosAnteriores` → `DATA.corrigir`); a galeria não tem n
     `platform_image_deliveries` na reprovação automática (a prévia continua disponível) e uma única entrega após
     repetição do mesmo ID; na galeria, uma cobrança por exibição confirmada, inclusive quando o operador descarta.
 
+13. **Adendo da fatia 2 (Diego, 05/12, revisão Fable 5.2):** na galeria, uma falha causada pelo próprio texto não
+    pode travar a posição (o "Tentar de novo" repetiria o texto congelado para sempre e esconderia a prévia anterior).
+    O diálogo do "Tentar de novo" com correção oferece **"Gerar sem a correção"**: tira o texto do pedido (pedido novo,
+    sem correção, mesma confirmação de preço). O texto continua congelado por padrão e nunca é editável ali; a opção
+    some durante a repetição incerta do mesmo ID. Na galeria, a correção entra no prompt por
+    `_shared/galeria/prompt.ts` (`comSugestao`, bloco `DATA` próprio depois do prompt do plano), não em `plano.ts`.
+
 ## Ordem de entrega
 
 - **Fatia 1, kits** (`gerar-foto-kit`, `gerar-capa-kit-virtual`, `gerar-capa-kit-unidades` + telas): reaproveita o

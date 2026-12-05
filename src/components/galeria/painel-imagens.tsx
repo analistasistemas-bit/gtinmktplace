@@ -430,7 +430,17 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
           {confirmando?.pedidos[0].correcao?.editavel ? (
             <CampoCorrecaoIA valor={textoCorrecao} onChange={setTextoCorrecao} disabled={ocupado || !!aviso?.tentar} />
           ) : confirmando?.pedidos[0].correcao?.texto ? (
-            <p className="text-xs text-muted-foreground">Pedida com a correção: {confirmando.pedidos[0].correcao.texto}</p>
+            // ADR-0215 (adendo 05/12): falha causada pelo próprio texto não pode travar a posição. "Tentar de novo" repete
+            // o texto congelado; o operador pode só tirá-lo (pedido novo, sem correção). Nunca durante a repetição do mesmo id.
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-muted-foreground">Pedida com a correção: {confirmando.pedidos[0].correcao.texto}</p>
+              {!ocupado && !aviso?.tentar && (
+                <Button variant="link" size="sm" className="h-auto p-0 text-xs"
+                  onClick={() => setConfirmando({ pedidos: confirmando.pedidos.map((p, k) => (k === 0 ? { ...p, correcao: undefined } : p)) })}>
+                  Gerar sem a correção
+                </Button>
+              )}
+            </div>
           ) : null}
           {aviso && (
             <div role="alert" className="space-y-1 rounded-lg bg-destructive/10 p-2.5 text-xs ring-1 ring-destructive/25">
