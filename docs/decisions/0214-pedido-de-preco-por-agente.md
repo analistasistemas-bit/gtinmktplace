@@ -1,6 +1,6 @@
 # ADR-0214 — Pedido de preço preparado por agente, aprovado por administrador no app
 
-**Status:** PROPOSTA (2026-12-05), sem código, revisada pelo Codex `gpt-6.2-sol` high (1 rodada, 5 achados altos incorporados; seção "Revisão da proposta"). Aguarda aprovação do Diego.
+**Status:** PROPOSTA (2026-12-05), sem código, revisada pelo Codex `gpt-6.2-sol` high (2 rodadas, 8 achados altos e 2 médios incorporados; seção "Revisão da proposta"). Aguarda aprovação do Diego.
 **Data:** 2026-12-05
 **Decisores:** Diego
 **Classificação:** CRÍTICA (primeira escrita originada por agente; permissão por chave; preço no marketplace; migration).
@@ -99,11 +99,11 @@ Tabela nova `agente_pedidos_preco` (migration com OK):
 
 Regras:
 
-- **Acesso:** RLS ligada e **nenhuma policy para o cliente**: nem leitura. A `foto` tem custo e margem, então a tela lê os pedidos pela edge, que exige administrador ativo da loja (sem suporte). Só as edges gravam (service role), sempre filtrando `org_id`, inclusive nos vínculos pedido → conexão → operação (`org_id` igual nos três).
-- **Reenvio não duplica, por conexão:** índice único parcial `(org_id, conexao_id, ml_item_id) where estado = 'pendente'`. Mesmo MLB e mesmo preço da mesma conexão → devolve o pedido existente. Preço diferente → o anterior vira `substituido` e nasce o novo. Pedido de **outra** conexão para o mesmo MLB nunca é devolvido nem substituído: as duas ficam pendentes e, aprovada uma, a outra fica `desatualizado` no recálculo (o preço mudou). Preparar é uma RPC que trava a linha (`for update`), trata antes os pendentes vencidos ou de conexão revogada e só então insere.
+- **Acesso:** a leitura no app segue a regra que já vale para `operacoes_massa` e seus itens: membros da organização leem (RLS por `org_id`). O Reajustar já mostra custo e margem a membros; restringir mais exigiria mudar também a RLS dos itens do Reajustar, fora deste passo. Ninguém grava pelo cliente; só as edges gravam (service role), sempre filtrando `org_id`, inclusive nos vínculos pedido → conexão → operação (`org_id` igual nos três). O MCP nunca devolve a `foto` (seção 2).
+- **Reenvio não duplica, por conexão:** índice único parcial `(org_id, conexao_id, ml_item_id) where estado = 'pendente'`. Mesmo MLB e mesmo preço da mesma conexão → devolve o pedido existente. Preço diferente → o anterior vira `substituido` e nasce o novo. Pedido de **outra** conexão para o mesmo MLB nunca é devolvido nem substituído: as duas ficam pendentes e, aprovada uma, a outra fica `desatualizado` no recálculo (o preço mudou). Preparar é uma RPC que pega uma trava transacional pela chave `(org_id, conexao_id, ml_item_id)` (`pg_advisory_xact_lock`), o que cobre também o primeiro envio, quando ainda não há linha para travar; trata antes os pendentes vencidos ou de conexão revogada e só então devolve, substitui ou insere. O índice único continua como última barreira.
 - **Validade:** 24 h (a decidir). Vencido vira `expirado` na leitura ou na abertura; não há tarefa agendada.
 - **Conexão revogada ou vencida:** os pedidos pendentes dela não executam; viram `cancelado` ao serem lidos ou abertos.
-- **"Confirmado no Mercado Livre" não é estado gravado:** é lido do item do Reajustar (`operacao_id`). `aplicado` → `confirmado_no_ml`; `erro` → `erro_no_ml`, com a mensagem pt-BR de `erro-ml.ts`; `mudou` → `desatualizado`; em execução → `aprovado`. Uma fonte só, sem sincronização.
+- **"Confirmado no Mercado Livre" não é estado gravado:** é lido do item do Reajustar (`operacao_id`). `aplicado` → `confirmado_no_ml`; `erro` → `erro_no_ml`, com a mensagem pt-BR de `erro-ml.ts`; `mudou` → `desatualizado`; `bloqueado` (inelegível na execução) → `nao_executado`, com o motivo; em execução → `aprovado`. Todo estado terminal traz o motivo em pt-BR. Uma fonte só, sem sincronização.
 
 ### 5. Aprovação no app
 
@@ -115,11 +115,11 @@ Regras:
   2. ofertas ao vivo: qualquer `started` ou `pending`, ou leitura inconclusiva → `desatualizado` ("entrou em promoção" ou "não foi possível conferir promoções");
   3. catálogo, atacado e número de cores de novo (seção 2, passo 5);
   4. margem do pedido recalculada **com tarifa fresca** (a mesma conta de contribuição da preparação, sem cache); qualquer insumo ausente (custo, origem, alíquota, dimensão, tarifa) bloqueia, sem inferência; preço do comprador, preço base ou insumo diferente da `foto` (centavos, por cor) → `desatualizado`, mostrando o que mudou; margem ≤ 0 → `desatualizado`, com o número;
-  5. sem mudança: `montarPreview` com `definir` no preço do pedido. O rascunho nasce **ligado ao pedido** (`operacoes_massa.pedido_id`, coluna nova).
-- **Rascunho de pedido só se confirma pela aprovação.** A etapa `confirmar` genérica recusa operação com `pedido_id`; assim o suporte `full`, que confirma Reajustar comum, não aprova pedido por outra rota.
-- **Antes e depois na tela:** preço, margem do pedido e o semáforo do Reajustar (régua do piso da planilha, ADR-0212), com o aviso do cupom. 🔴 continua pedindo a confirmação de risco do Reajustar; ⚪ (sem dado) não aparece, porque insumo ausente já bloqueou no passo 4.
+  5. sem mudança: `montarPreview` com `definir` no preço do pedido. O resultado tem de ser **exatamente um item elegível, sem linha-par, com um único passo `base`** (sem faixas, oferta ou saída); qualquer outra forma (o anúncio pode ter mudado entre a comparação e o preview) → `desatualizado`. O rascunho nasce **ligado ao pedido** (`operacoes_massa.pedido_id`, coluna nova).
+- **Rascunho de pedido só se confirma pela aprovação.** A etapa `confirmar` genérica recusa operação com `pedido_id`; assim o suporte `full`, que confirma Reajustar comum, não aprova pedido por outra rota. `retomar` de operação com `pedido_id` também é só de administrador ativo, sem suporte, e roda os portões antes de republicar.
+- **Antes e depois na tela:** preço, margem do pedido e o semáforo do Reajustar (régua do piso da planilha, ADR-0212), com o aviso do cupom. 🔴 continua pedindo a confirmação de risco do Reajustar. ⚪ ainda pode aparecer com margem do pedido positiva, porque o semáforo depende do `PRECO` da planilha, que a margem de contribuição não usa: a tela diz "sem piso da planilha" e pede a confirmação `sem_dado` que a RPC já exige. Não bloqueia: a trava financeira do pedido é a margem.
 - **Aprovar:** etapa própria `aprovar_pedido` (só administrador ativo, sem suporte), que roda os portões e chama uma RPC. A RPC trava a linha do pedido (`for update`), confere `pendente`, validade e que o rascunho é o ligado ao pedido; aplica a mesma lógica de `reajuste_confirmar` (inclusive a reserva do MLB, que barra operação em andamento) e só então grava `aprovado`, `decidido_por` e `operacao_id`, tudo na mesma transação. Repetir (duas abas, clique duplo, falha da fila depois do commit) devolve a **mesma** operação e a reenfileira com o dedup que já existe; o segundo rascunho fica sem uso e vence.
-- **Antes do PUT, o executor reaplica a regra do pedido** em operação com `pedido_id`: portões do pedido; qualquer oferta `started` ou `pending` (inclusive inconclusiva) → item `mudou`, sem escrita, mesmo com o preço acima da oferta (o Reajustar comum aceitaria); margem do pedido com tarifa fresca ≤ 0 ou insumo ausente → `mudou`. O executor já compara a avaliação do preview com a da execução.
+- **Antes do PUT, o executor reaplica a regra do pedido** em operação com `pedido_id`, nesta ordem: portões do pedido; escopo (um item, sem par, só o passo `base`, sem atacado); margem do pedido com tarifa fresca ≤ 0 ou insumo ausente → `mudou`; **por último**, imediatamente antes do PUT, as ofertas: qualquer `started` ou `pending` (inclusive inconclusiva) → `mudou`, sem escrita, mesmo com o preço acima da oferta (o Reajustar comum aceitaria). Ler as ofertas depois das tarifas encurta a janela, que no executor comum inclui os segundos das tarifas. O executor já compara a avaliação do preview com a da execução.
 - **Janela restante (aceita):** a leitura no ML e o PUT são chamadas separadas; o ML não tem escrita condicional. Oferta criada nesses milissegundos não é vista, como em todo Reajustar (ADR-0196, emenda de 30/11, P3).
 - **Recusar:** etapa `recusar_pedido` (só administrador), com motivo opcional → `recusado`.
 - `preco_editado_pelo_operador` fica marcado como em todo Reajustar (ADR-0178, decisão 3): o próximo UPDATE da planilha não volta o preço. O Reverter do Reajustar continua disponível para o administrador.
@@ -157,6 +157,14 @@ Codex `gpt-6.2-sol` high, leitura do repositório, 1 rodada. Veredito REVISAR, c
 4. **Oferta nova depois da abertura passaria** (o Reajustar aceita preço acima da oferta) → executor reaplica a regra "nenhuma oferta" antes do PUT; janela de milissegundos aceita.
 5. **O semáforo não garante a margem** (o MCP pode usar tarifa em cache; o Reajustar aceita 🔴 e ⚪) → margem do pedido com tarifa fresca na aprovação e antes do PUT; insumo ausente bloqueia; trava declarada sem cupom.
 
+Rodada 2 (mesmo revisor), veredito REVISAR, incorporados:
+
+6. **Itens do rascunho e `retomar`:** os itens do Reajustar já são legíveis por membros, e o suporte `full` poderia retomar → leitura alinhada à regra existente de `operacoes_massa` (decisão explícita acima); `retomar` de pedido só por administrador, com portões.
+7. **Primeiro envio concorrente:** `for update` não trava linha inexistente → trava transacional pela chave.
+8. **Escopo e oferta antes do PUT:** o preview relê o anúncio e pode trazer par ou faixas; o executor lia ofertas antes das tarifas → exigência de um item com um passo `base`, e ofertas lidas por último.
+9. (média) **⚪ com margem positiva** → tela e confirmação `sem_dado` definidas.
+10. (média) **`bloqueado` sem mapa** → estado `nao_executado` com motivo.
+
 ## Fora deste passo
 
 - Agente aprovar ou publicar; pedido em lote; anúncio em promoção; pausar e reativar; promoção; qualquer escrita em Ads.
@@ -179,7 +187,7 @@ Codex `gpt-6.2-sol` high, leitura do repositório, 1 rodada. Veredito REVISAR, c
    - segundo pedido do mesmo MLB com outro preço: **substitui o anterior** (recomendado);
    - nome da permissão: **`pedir_preco`** (recomendado).
 2. **Medição M4** (paridade dos dois números) antes do plano: token de ML da Zaven, cerca de 60 GETs, só leitura.
-3. Depois: plano curto, TDD, revisão independente do código (Codex Sol high, versão mais recente) antes do merge. Migration, deploy das edges (`agentes`, `agente-conexoes`, `operacoes-massa`) e merge, cada um com OK. Teste de aprovação real só com o seu OK, num anúncio que você escolher.
+3. Mudança em `_shared/operacoes/reajuste/executar.ts` exige redeployar toda edge que o importa (lista por grep no plano). Depois: plano curto, TDD, revisão independente do código (Codex Sol high, versão mais recente) antes do merge. Migration, deploy das edges (`agentes`, `agente-conexoes`, `operacoes-massa`) e merge, cada um com OK. Teste de aprovação real só com o seu OK, num anúncio que você escolher.
 
 ## Relacionadas
 
