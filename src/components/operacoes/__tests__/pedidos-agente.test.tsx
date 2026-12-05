@@ -54,6 +54,17 @@ beforeEach(() => {
   vi.mocked(useRecusarPedido).mockReturnValue({ mutateAsync: recusar, isPending: false } as never);
 });
 
+describe('BotaoPedidosAgentes — chamar atenção', () => {
+  it('com pendente, o botão pulsa', () => {
+    montar([linha('P1')]);
+    expect(screen.getByRole('button', { name: /Pedidos de agentes \(1\)/ }).className).toContain('pedidos-agente-pulsando');
+  });
+  it('sem pendente, não há botão (nem pulso)', () => {
+    montar([linha('P1', 'aprovado')]);
+    expect(screen.queryByRole('button', { name: /Pedidos de agentes/ })).toBeNull();
+  });
+});
+
 async function abrirPedido() {
   await userEvent.click(screen.getByRole('button', { name: /Pedidos de agentes \(1\)/ }));
   await userEvent.click(screen.getByRole('button', { name: /Abrir/ }));

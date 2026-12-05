@@ -196,7 +196,7 @@ export function BotaoPedidosAgentes({ onAprovado }: { onAprovado: (operacaoId: s
   return (
     <>
       {pendentes.length > 0 && (
-        <Button variant="outline" size="sm" onClick={() => setAberto(true)}>
+        <Button variant="outline" size="sm" className="pedidos-agente-pulsando" onClick={() => setAberto(true)}>
           <Bot className="mr-1.5 h-4 w-4" />
           Pedidos de agentes ({pendentes.length})
         </Button>

@@ -46,6 +46,27 @@ export function usePedidosAgente(habilitado: boolean) {
   });
 }
 
+/** Contagem barata (direto no banco, RLS por org) dos pedidos pendentes e ainda não vencidos, para o badge do menu.
+ *  A chave começa por QK_PEDIDOS_AGENTE: aprovar/recusar/abrir já a invalidam junto com a lista. */
+export function usePedidosAgentePendentes(habilitado: boolean) {
+  return useQuery({
+    queryKey: [...QK_PEDIDOS_AGENTE, 'pendentes'] as const,
+    enabled: habilitado,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+    retry: 1,
+    queryFn: async () => {
+      const { count, error } = await supabase
+        .from('agente_pedidos_preco')
+        .select('id', { count: 'exact', head: true })
+        .eq('estado', 'pendente')
+        .gt('expira_em', new Date().toISOString());
+      if (error) throw new Error(error.message);
+      return count ?? 0;
+    },
+  });
+}
+
 /** Abrir = recalcular + gravar o rascunho ligado ao pedido; pedido que não passa fica fechado no servidor (lista recarrega). */
 export function usePreviewPedido() {
   const qc = useQueryClient();
