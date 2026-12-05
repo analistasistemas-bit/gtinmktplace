@@ -33,8 +33,12 @@ const ERRO_ARQUIVO: Record<string, string> = {
 const FALHA_FINAL = 'Não foi possível preparar a imagem final. Tente aprovar de novo.';
 /** Recusas em que outra tentativa com pedido novo pode dar certo (as demais travam o Confirmar). */
 const REFAZ_PEDIDO = new Set(['plano_ia_falhou', 'plano_invalido', 'pedido_diferente']);
-/** Resultado incerto (pode ter reservado): repete o mesmo pedido_id. */
+/** Recusas em que o diálogo oferece "Tentar de novo" com o mesmo pedido_id. */
 const INCERTO = new Set(['ml_indisponivel', 'rede', 'falha_interna']);
+/** 5xx que a galeria-gerar devolve ANTES de `galeria_reservar_pedido` (garantirPlano): não reservou. */
+const ANTES_DA_RESERVA = new Set(['ml_indisponivel', 'categoria_indisponivel', 'plano_ia_falhou', 'plano_invalido']);
+/** Numa repetição, só estas provam que o id não serve mais; as demais mantêm id, registro e texto. */
+const ENCERRA_REPETICAO = new Set(['pedido_diferente', 'pedido_de_outro_anuncio']);
 const AVISO_INCERTO = 'Um envio anterior deste pedido ficou sem resposta. Confirmar repete o mesmo pedido: nada é gerado nem cobrado duas vezes.';
 
 /** `correcao` (ADR-0215): `de` = imagem de origem; `editavel` = o diálogo mostra o campo (Gerar outra). */
@@ -302,13 +306,13 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
         pedidoId, cores: ped.cores, missoes: ped.missoes, unitCentsExibido: unit, confirmarTroca: trocaConfirmada.current,
         ...(correcao ? { correcao, correcaoDe: ped.correcao?.de } : {}),
       });
-      // Resposta definitiva encerra o registro. plano_desatualizado de pedido novo prova que não reservou (a troca guarda
-      // de novo); numa repetição, o envio anterior (talvez com a troca confirmada) ainda pode reservar: mantém.
+      // Resposta definitiva encerra o registro (recusa de pedido novo prova que não reservou; o próximo envio guarda de novo).
       const novo = r.ok ? undefined : r.corpo.unit_cents;
       const precoNovo = !r.ok && r.erro === 'preco_mudou' && Number.isInteger(novo);
-      // preco_mudou numa repetição: o envio anterior pode ainda reservar (e a edge devolve as linhas sem checar preço):
-      // mesmo id e texto, só com o preço novo para confirmar.
-      idRepetido.current = !r.ok && (INCERTO.has(r.erro) || (repeticao && (r.erro === 'plano_desatualizado' || precoNovo)));
+      // Incerto = status 0/5xx (decide o status) fora dos 5xx anteriores à reserva: pode ter reservado. Numa repetição,
+      // qualquer recusa (preço, plano, vaga...) só diz que ESTE envio não reservou; o anterior ainda pode: mantém.
+      const incerto = !r.ok && (r.status === 0 || r.status >= 500) && !ANTES_DA_RESERVA.has(r.erro);
+      idRepetido.current = !r.ok && (incerto || (repeticao && !ENCERRA_REPETICAO.has(r.erro)));
       if (!idRepetido.current) apagarPedidoIncerto(mlItemId, pedidoId);
       if (r.ok) { restantes = restantes.slice(1); ids.current.shift(); textoCongelado.current = null; continue; }
 
@@ -328,9 +332,9 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
         setAviso({ texto: `${antes}O preço mudou para ${fmtBRL((novo as number) / 100)} por imagem. Confira o novo total e confirme de novo.`, bloqueia: false, tentar: idRepetido.current });
         return;
       }
-      ids.current = []; textoCongelado.current = null;
+      if (!idRepetido.current) { ids.current = []; textoCongelado.current = null; }
       if (r.erro === 'posicao_indisponivel') { await relistarSemIndisponiveis(restantes, r.corpo.missoes, antes); return; }
-      setAviso({ texto: antes + mensagemErro(r.erro), detalhe: detalheRecusa(r.corpo), bloqueia: !REFAZ_PEDIDO.has(r.erro) });
+      setAviso({ texto: antes + mensagemErro(r.erro), detalhe: detalheRecusa(r.corpo), bloqueia: !REFAZ_PEDIDO.has(r.erro), tentar: idRepetido.current });
       return;
     }
     setOcupado(false);

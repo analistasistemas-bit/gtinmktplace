@@ -27,10 +27,11 @@ function fila(ml: string): Fila {
   return f;
 }
 
-function tentar(ml: string) {
+/** `so`: tenta só esse id, sem mexer no timer nem no intervalo dos que esperam. */
+function tentar(ml: string, so?: string) {
   const f = fila(ml);
-  clearTimeout(f.timer); f.timer = undefined;
-  const lote = [...f.ativos].filter((id) => !f.emVoo.has(id));
+  if (so === undefined) { clearTimeout(f.timer); f.timer = undefined; }
+  const lote = (so === undefined ? [...f.ativos] : [so]).filter((id) => f.ativos.has(id) && !f.emVoo.has(id));
   if (lote.length === 0) return; // os em voo reagendam ao terminar
   void Promise.all(lote.map(async (id) => {
     f.emVoo.add(id);
@@ -51,9 +52,9 @@ function tentar(ml: string) {
 /** Só para imagem que passou em `imagemValida` nesta aba. */
 export function adicionar(ml: string, id: string) {
   const f = fila(ml);
-  f.pausados.delete(id); f.ativos.add(id); f.atraso = INICIO_MS;
+  f.pausados.delete(id); f.ativos.add(id);
   adicionarAConfirmar(ml, id);
-  tentar(ml);
+  tentar(ml, id);
 }
 
 /** O `listar` já diz `exibida`: nada a confirmar. */

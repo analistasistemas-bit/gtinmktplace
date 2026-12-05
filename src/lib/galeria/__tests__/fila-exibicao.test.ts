@@ -90,6 +90,14 @@ describe('fila de confirmação de exibição', () => {
     expect(pendentes('MLB1')).toBe(0);
   });
 
+  it('adicionar tenta só o id novo: N imagens com 503 → N chamadas, não N² (backoff dos outros intacto)', async () => {
+    api.confirmarExibicao.mockResolvedValue(falha(503));
+    for (const id of ['a', 'b', 'c', 'd', 'e']) { adicionar('MLB1', id); await vi.advanceTimersByTimeAsync(0); }
+    expect(api.confirmarExibicao).toHaveBeenCalledTimes(5);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(api.confirmarExibicao).toHaveBeenCalledTimes(10);
+  });
+
   it('carrega o storage na 1ª vez que o anúncio é usado; remover tira de tudo e para', async () => {
     sessionStorage.setItem(CHAVE, JSON.stringify(['x']));
     api.confirmarExibicao.mockResolvedValue(falha(503));

@@ -1300,4 +1300,64 @@ describe('PainelImagens: pedido incerto e cobrança pendente', () => {
     await waitFor(() => expect(api.gerarImagens).toHaveBeenCalledTimes(3));
     expect(api.gerarImagens.mock.calls[2][1]).toMatchObject({ pedidoId: id, unitCentsExibido: 80 });
   });
+
+  // Revisão Fable 5.2 (4ª).
+  it('F2: ml_indisponivel em pedido novo é anterior à reserva: cancelar e abrir um cartão não recupera o lote', async () => {
+    api.gerarImagens.mockResolvedValueOnce(falha(503, 'ml_indisponivel'));
+    painel();
+    await userEvent.click(await screen.findByRole('button', { name: /^Gerar todas/ }));
+    await confirmarGeracao();
+    await within(dialogo()).findByRole('button', { name: 'Tentar de novo' });
+    expect(sessionStorage.getItem('galeria:pedido-incerto:MLB1')).toBeNull();
+    await userEvent.click(within(dialogo()).getByRole('button', { name: 'Cancelar' }));
+    await userEvent.click(within(await esperaCartao('Capa')).getByRole('button', { name: /^Gerar ·/ }));
+    expect(within(dialogo()).queryByText(AVISO)).toBeNull();
+    expect(within(dialogo()).getByText('1 imagem · R$ 0,50')).toBeInTheDocument();
+  });
+
+  it('F2: ml_indisponivel em pedido novo: "Tentar de novo" no diálogo ainda repete o mesmo id', async () => {
+    api.gerarImagens.mockResolvedValueOnce(falha(503, 'ml_indisponivel'));
+    painel();
+    await gerarCapa();
+    await userEvent.click(await within(dialogo()).findByRole('button', { name: 'Tentar de novo' }));
+    await waitFor(() => expect(api.gerarImagens).toHaveBeenCalledTimes(2));
+    const [a, b] = api.gerarImagens.mock.calls.map((c) => c[1]);
+    expect(b.pedidoId).toBe(a.pedidoId);
+  });
+
+  it('F3: numa repetição, plano_ia_falhou mantém id, registro e texto; o próximo envio repete o mesmo id', async () => {
+    api.gerarImagens.mockResolvedValueOnce(falha(0, 'rede')).mockResolvedValueOnce(falha(502, 'plano_ia_falhou'));
+    painel();
+    await gerarCapa();
+    await userEvent.click(await within(dialogo()).findByRole('button', { name: 'Tentar de novo' }));
+    await waitFor(() => expect(api.gerarImagens).toHaveBeenCalledTimes(2));
+    const id = api.gerarImagens.mock.calls[0][1].pedidoId;
+    await within(dialogo()).findByText(/preparar as imagens agora/);
+    expect(sessionStorage.getItem('galeria:pedido-incerto:MLB1')).toContain(id);
+    await confirmarGeracao();
+    await waitFor(() => expect(api.gerarImagens).toHaveBeenCalledTimes(3));
+    expect(api.gerarImagens.mock.calls[2][1].pedidoId).toBe(id);
+  });
+
+  it('F3: numa repetição, pedido_diferente apaga o registro', async () => {
+    api.gerarImagens.mockResolvedValueOnce(falha(0, 'rede')).mockResolvedValueOnce(falha(409, 'pedido_diferente'));
+    painel();
+    await gerarCapa();
+    await userEvent.click(await within(dialogo()).findByRole('button', { name: 'Tentar de novo' }));
+    await within(dialogo()).findByText(/já foi enviado com outra correção/);
+    expect(sessionStorage.getItem('galeria:pedido-incerto:MLB1')).toBeNull();
+  });
+
+  it('F4: 502 plano_ia_falhou em pedido novo não fica incerto; 504 sem corpo (rótulo rede) fica', async () => {
+    api.gerarImagens.mockResolvedValueOnce(falha(502, 'plano_ia_falhou'));
+    painel();
+    await gerarCapa();
+    await within(dialogo()).findByText(/preparar as imagens agora/);
+    expect(sessionStorage.getItem('galeria:pedido-incerto:MLB1')).toBeNull();
+    await userEvent.click(within(dialogo()).getByRole('button', { name: 'Cancelar' }));
+    api.gerarImagens.mockResolvedValueOnce({ ok: false, status: 504, erro: 'rede', corpo: {} });
+    await gerarCapa();
+    await within(dialogo()).findByRole('button', { name: 'Tentar de novo' });
+    expect(sessionStorage.getItem('galeria:pedido-incerto:MLB1')).toContain(api.gerarImagens.mock.calls[1][1].pedidoId);
+  });
 });
