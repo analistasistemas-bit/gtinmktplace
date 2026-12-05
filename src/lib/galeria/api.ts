@@ -30,6 +30,8 @@ export interface ImagemGaleria {
   unit_cents: number | null;
   /** ADR-0215: correção que o operador pediu nesta geração (null = nenhuma). */
   correcao: string | null;
+  /** Pedido que reservou esta imagem: aparecer no `listar` encerra o pedido incerto guardado na aba. */
+  pedido_id: string;
 }
 export interface PosicaoGaleria { posicao: number; nome: string; indisponivel?: string }
 /** `unit_cents` = preço do mês, só para pedido novo. `plano_id` = roteiro aprovado em formato 2 (null = ainda sem plano). */

@@ -3,7 +3,8 @@
 // - listar {ml_item_id}: título e cores do anúncio, posições (nomes das 7 imagens; `indisponivel` vem do plano), o plano
 //   aprovado (`plano_id`, só se for formato 2 — ADR-0203) e as imagens que ainda importam (as do roteiro aprovado + toda
 //   cena produzida não exibida, de qualquer família), com URL assinada, o preço congelado no pedido de cada uma, o preço
-//   do mês (só para pedido novo; mesma fonte do galeria-gerar) e se "Gerar de novo" ainda cabe. Nunca cobra nem grava.
+//   do mês (só para pedido novo; mesma fonte do galeria-gerar), o `pedido_id` de cada uma e se "Gerar de novo" ainda
+//   cabe. Nunca cobra nem grava.
 // - confirmar_exibicao {ml_item_id, imagem_ids}: o navegador exibiu e validou a imagem → `galeria_confirmar_exibicao`
 //   (cobrança = exibição, Task 2; idempotente). Operação histórica: só exige o mesmo anúncio.
 // - reportar_invalida {ml_item_id, imagem_id}: imagem branca/ilegível no navegador → `falhou` sem cobrança (falha
@@ -133,6 +134,7 @@ Deno.serve(async (req) => {
       unit_cents: precoPedido.get(l.pedido_id) ?? null,
       url: await assinar(l.cena_path), roteiro_id: l.roteiro_id,
       correcao: l.correcao_operador ?? null, // ADR-0215: "Gerada com a correção: …"
+      pedido_id: l.pedido_id, // a tela encerra o pedido incerto guardado na aba (reserva confirmada)
       // Gerar novo só pelo plano vigente.
       pode_gerar_de_novo: planoId !== null && l.roteiro_id === planoId && l.origem === 'gerador'
         && bloqueioDaVaga(linhas, planoId, l.cor, l.missao, usaGerador.get(l.missao) ?? true) === null,
