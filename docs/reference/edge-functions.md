@@ -2855,7 +2855,8 @@ assinatura), é gravada em `galeria_imagens.correcao_operador` e prende o pedido
 409 `pedido_diferente` (na edge e sob o lock da RPC). `galeria-worker` anexa `INSTRUCAO_SUGESTAO` e
 `DATA.sugestao_operador` ao prompt do plano (`_shared/galeria/prompt.ts`, `comSugestao`), inclusive na regeração por
 texto divergente; a conferência de texto não recebe a correção; o texto nunca vai a log. `galeria-imagens` (`listar`)
-devolve `correcao` por imagem.
+devolve `correcao` e `pedido_id` por imagem (v8, 2026-12-05: a tela encerra o pedido incerto guardado na aba quando a
+reserva aparece no `listar`).
 
 ### Correção do operador nos kits (ADR-0215, 2026-12-05)
 

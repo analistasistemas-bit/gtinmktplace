@@ -11,6 +11,13 @@ Linha do tempo real, não redigida. Fonte: `docs/project-history.md` (curado at�
 
 ## 2026-12-05
 
+- **Galeria da cor: pedido incerto e cobrança pendente** (bugs antigos da ADR-0201/0203; `main` `6af0ec85`,
+  `galeria-imagens` v8, sem migration). Envio de "Gerar" sem resposta fica guardado na aba (`sessionStorage`, 15 min) e
+  reabrir o mesmo cartão (ou lote que o contenha) repete o MESMO `pedido_id` e texto congelado, com nova confirmação do
+  operador. Toda imagem exibida e validada vai a uma fila de confirmação por anúncio (`src/lib/galeria/fila-exibicao.ts`)
+  que repete até ok, mesmo depois de virar `desatualizada`. Cobrança, vaga e teto sem mudança (nota 14 no ADR-0215).
+  Revisão Codex gpt-6.2-sol high (3 rodadas) + Fable 5.2 (APROVAR); aceite pela tela com mocks.
+
 - **Correção do operador na imagem IA dos kits** (ADR-0215, fatia 1; `main` `32a9065b`). No "Gerar de novo" da foto da
   combinação, da capa do kit virtual e da capa com N unidades, o campo "O que corrigir? (opcional)" (até 300 caracteres)
   leva o texto ao gerador em `DATA.sugestao_operador`, só ajustando dentro das regras fixas. Fica gravado em
