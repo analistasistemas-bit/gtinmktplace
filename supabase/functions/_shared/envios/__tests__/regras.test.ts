@@ -1,0 +1,135 @@
+import { describe, expect, it } from 'vitest';
+import {
+  diffAgenda, envioFinal, extrairEntrega, mensagemAgendaMudou, mensagemAgendaSemana, mensagemCorMudou,
+  mensagemPreventivo, mensagemPunidas, normalizarAgenda, situacaoDespacho, type Agenda,
+} from '../regras.ts';
+
+// 05/12/2026 é sábado; 04/12 sexta. Horários em BRT (-03:00).
+const T = (s: string) => new Date(s);
+
+describe('situacaoDespacho', () => {
+  const base = { prazo: '2026-12-04T15:00:00-03:00', entregue_em: null, cancelado: false, sla_status: 'on_time' };
+  it('com vendedor: no prazo, vence hoje, atrasado', () => {
+    expect(situacaoDespacho(base, T('2026-12-03T10:00:00-03:00'))).toBe('no_prazo');
+    expect(situacaoDespacho(base, T('2026-12-04T08:00:00-03:00'))).toBe('vence_hoje');
+    expect(situacaoDespacho(base, T('2026-12-04T15:00:01-03:00'))).toBe('atrasado_nao_despachado');
+  });
+  it('vence hoje usa o dia em BRT, não UTC', () => {
+    // 23:30 BRT do dia 03 = 02:30 UTC do dia 04: ainda não é "hoje" para o prazo do dia 04.
+    expect(situacaoDespacho(base, T('2026-12-03T23:30:00-03:00'))).toBe('no_prazo');
+  });
+  it('sem prazo ainda', () => {
+    expect(situacaoDespacho({ ...base, prazo: null }, T('2026-12-04T08:00:00-03:00'))).toBe('sem_prazo');
+  });
+  it('entregue: no prazo, fora do horário (mesmo dia), fora do dia', () => {
+    const agora = T('2026-12-05T10:00:00-03:00');
+    expect(situacaoDespacho({ ...base, entregue_em: '2026-12-04T14:10:00-03:00' }, agora)).toBe('entregue_no_prazo');
+    // Caso real Hairfly: prazo 15:00, entregue 15:16 -04:00 = 16:16 BRT.
+    expect(situacaoDespacho({ ...base, entregue_em: '2026-12-04T15:16:16.765-04:00' }, agora)).toBe('fora_do_horario');
+    expect(situacaoDespacho({ ...base, entregue_em: '2026-12-05T09:00:00-03:00' }, agora)).toBe('fora_do_dia');
+  });
+  it('saiu do vendedor sem hora conhecida: decide pelo sinal do ML', () => {
+    const agora = T('2026-12-05T10:00:00-03:00');
+    expect(situacaoDespacho({ ...base, shipping_status: 'shipped' }, agora)).toBe('entregue_no_prazo');
+    expect(situacaoDespacho({ ...base, shipping_status: 'shipped', sla_status: 'delayed' }, agora)).toBe('fora_do_horario');
+    expect(situacaoDespacho({ ...base, shipping_status: 'ready_to_ship', shipping_substatus: 'dropped_off' }, agora))
+      .toBe('entregue_no_prazo');
+  });
+  it('cancelado nunca vira "vence hoje" nem "atrasado"', () => {
+    expect(situacaoDespacho({ ...base, cancelado: true }, T('2026-12-04T16:00:00-03:00'))).toBe('cancelado');
+    expect(situacaoDespacho({ ...base, shipping_status: 'cancelled' }, T('2026-12-04T16:00:00-03:00'))).toBe('cancelado');
+  });
+});
+
+describe('envioFinal', () => {
+  const e = { prazo: '2026-12-04T15:00:00-03:00', entregue_em: '2026-12-04T16:16:00-03:00', cancelado: false, sla_status: 'on_time', punido_em: null };
+  it('cancelado é final', () => expect(envioFinal({ ...e, cancelado: true, entregue_em: null }, T('2026-12-04T10:00:00-03:00'))).toBe(true));
+  it('não entregue nunca é final', () => expect(envioFinal({ ...e, entregue_em: null }, T('2026-12-20T10:00:00-03:00'))).toBe(false));
+  it('delayed com data da punição é final', () =>
+    expect(envioFinal({ ...e, sla_status: 'delayed', punido_em: '2026-12-04T16:17:55-03:00' }, T('2026-12-04T17:00:00-03:00'))).toBe(true));
+  it('on_time só é final 6 h depois da entrega (o ML marca ~1 h após o limite)', () => {
+    expect(envioFinal(e, T('2026-12-04T17:30:00-03:00'))).toBe(false);
+    expect(envioFinal(e, T('2026-12-04T22:16:00-03:00'))).toBe(true);
+  });
+  it('entregue antes do prazo: conta 6 h a partir do prazo', () => {
+    const cedo = { ...e, entregue_em: '2026-12-04T09:00:00-03:00' };
+    expect(envioFinal(cedo, T('2026-12-04T16:00:00-03:00'))).toBe(false);
+    expect(envioFinal(cedo, T('2026-12-04T21:00:00-03:00'))).toBe(true);
+  });
+});
+
+describe('extrairEntrega', () => {
+  it('primeiro dropped_off/picked_up/shipped do histórico', () => {
+    expect(extrairEntrega([
+      { date: '2026-12-03T14:59:19.000-04:00', status: 'handling', substatus: null },
+      { date: '2026-12-04T09:05:26.694-04:00', status: 'ready_to_ship', substatus: 'printed' },
+      { date: '2026-12-04T15:16:16.765-04:00', status: 'ready_to_ship', substatus: 'dropped_off' },
+      { date: '2026-12-05T10:00:00.000-04:00', status: 'shipped', substatus: null },
+    ])).toBe('2026-12-04T19:16:16.765Z');
+    expect(extrairEntrega([{ date: '2026-12-04T09:00:00-04:00', status: 'ready_to_ship', substatus: 'printed' }])).toBeNull();
+    expect(extrairEntrega(null)).toBeNull();
+  });
+});
+
+const RAW = {
+  schedule: {
+    monday: { work: true, detail: [{ cutoff: '13:30', from: '16:00' }] },
+    tuesday: { work: true, detail: [{ cutoff: '12:30', from: '15:00' }] },
+    wednesday: { work: true, detail: [{ cutoff: '12:30', from: '15:00' }] },
+    thursday: { work: true, detail: [{ cutoff: '12:30', from: '15:00' }] },
+    friday: { work: true, detail: [{ cutoff: '12:30', from: '15:00' }] },
+    saturday: { work: false, detail: null },
+    sunday: { work: false, detail: null },
+  },
+};
+
+describe('agenda', () => {
+  const a = normalizarAgenda('xd_drop_off', RAW)!;
+  it('normaliza corte e limite por dia', () => {
+    expect(a.dias.monday).toEqual({ work: true, corte: '13:30', limite: '16:00' });
+    expect(a.dias.saturday).toEqual({ work: false, corte: null, limite: null });
+    expect(normalizarAgenda('xd_drop_off', { erro: 1 })).toBeNull();
+  });
+  it('diff só olha de hoje em diante', () => {
+    const nova: Agenda = { ...a, dias: { ...a.dias, wednesday: { work: true, corte: '11:30', limite: '14:00' }, monday: { work: true, corte: '10:00', limite: '12:00' } } };
+    // quarta (idx 2): segunda já passou.
+    expect(diffAgenda(a, nova, 2)).toEqual(['wednesday']);
+    expect(diffAgenda(a, a, 0)).toEqual([]);
+    expect(diffAgenda(a, { ...a, tipo: 'drop_off' }, 4)).toEqual(['friday', 'saturday', 'sunday']);
+  });
+  it('mensagem da semana lista os dias com despacho, inclusive sábado', () => {
+    const comSabado: Agenda = { ...a, dias: { ...a.dias, saturday: { work: true, corte: '09:00', limite: '11:00' } } };
+    const txt = mensagemAgendaSemana(comSabado, { nivel: '3_yellow', atrasos: { value: 38, rate: 0.1007 } }, '07/12');
+    expect(txt).toContain('Seg · vendas até 13:30 · levar até 16:00');
+    expect(txt).toContain('Sáb · vendas até 09:00 · levar até 11:00');
+    expect(txt).toContain('Sem despacho: Dom');
+    expect(txt).toContain('🟡 Amarelo');
+    expect(txt).toContain('38 (10,07%)');
+  });
+  it('mensagem de mudança mostra antes e depois', () => {
+    const nova: Agenda = { ...a, dias: { ...a.dias, wednesday: { work: true, corte: '11:30', limite: '14:00' } } };
+    const txt = mensagemAgendaMudou(a, nova, ['wednesday']);
+    expect(txt).toContain('Qua · levar até 14:00 (antes 15:00)');
+    expect(txt).toContain('Qua · vendas até 11:30 (antes 12:30)');
+  });
+});
+
+describe('mensagens', () => {
+  it('preventivo', () => {
+    expect(mensagemPreventivo('15:00', 4)).toContain('4 vendas ainda não entregues');
+    expect(mensagemPreventivo('15:00', 1)).toContain('1 venda ainda não entregue');
+  });
+  it('punidas agrupadas com prazo e entrega em BRT', () => {
+    const txt = mensagemPunidas([
+      { orderId: 2000019969107164, titulo: 'Kit Shampoo E Condicionador', prazo: '2026-12-04T15:00:00-03:00', entregue_em: '2026-12-04T15:16:16.765-04:00' },
+      { orderId: 2000019955145196, titulo: null, prazo: '2026-12-04T15:00:00-03:00', entregue_em: null },
+    ]);
+    expect(txt).toContain('🔴 2 vendas punidas por envio atrasado');
+    expect(txt).toContain('#2000019969107164 · Kit Shampoo E Condicionador');
+    expect(txt).toContain('prazo 04/12 15:00 · entregue 04/12 16:16');
+    expect(txt).toContain('prazo 04/12 15:00 · ainda não entregue');
+  });
+  it('cor mudou', () => {
+    expect(mensagemCorMudou('4_light_green', '3_yellow')).toContain('🟢 Verde-claro → 🟡 Amarelo');
+  });
+});
