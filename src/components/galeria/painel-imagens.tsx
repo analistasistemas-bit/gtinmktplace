@@ -24,6 +24,7 @@ import { emAndamento } from '@/lib/galeria/exibicao';
 import {
   adicionarAConfirmar, apagarPedidoIncerto, apagarPedidosListados, guardarPedidoIncerto, lerAConfirmar, lerPedidosIncertos, removerAConfirmar,
 } from '@/lib/galeria/pendencias';
+import { pararRetomada, retomarConfirmacoes } from '@/lib/galeria/retomada';
 import { CartaoImagem } from './cartao-imagem';
 
 const POLLING_MS = 5000;
@@ -43,9 +44,10 @@ interface Pedido { cores: string[]; missoes: number[]; correcao?: { de: string; 
 interface Aviso { texto: string; detalhe?: string; tentar?: boolean; bloqueia: boolean }
 
 const quantidade = (ps: Pedido[]) => ps.reduce((n, p) => n + p.cores.length * p.missoes.length, 0);
-/** Mesmo conjunto de cores e de posições (a ordem não importa). */
-const mesmoPedido = (a: { cores: string[]; missoes: number[] }, b: { cores: string[]; missoes: number[] }) =>
-  JSON.stringify([[...a.cores].sort(), [...a.missoes].sort()]) === JSON.stringify([[...b.cores].sort(), [...b.missoes].sort()]);
+/** Algum par (cor, posição) em comum. */
+const sobrepoe = (a: { cores: string[]; missoes: number[] }, b: { cores: string[]; missoes: number[] }) =>
+  a.cores.some((c) => b.cores.includes(c)) && a.missoes.some((m) => b.missoes.includes(m));
+const AJA_CHEGOU = 'O pedido anterior chegou ao servidor e já aparece na tela.';
 const imagens = (n: number) => `${n} ${n === 1 ? 'imagem' : 'imagens'}`;
 
 /** Pedidos para "Gerar todas": cores com as mesmas imagens faltando ficam juntas, em lotes de até 5. */
@@ -107,6 +109,10 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
   // Um pedido_id por pedido da fila: a repetição (ml_indisponivel) reusa; nova confirmação gera outros.
   const ids = useRef<string[]>([]);
   const trocaConfirmada = useRef(false);
+  // `ids.current[0]` é repetição de um envio incerto (registro guardado ou resposta perdida). Se o `listar` já trouxe
+  // esse pedido_id (`pedidosVistos`), a reserva entrou: reenviar seria repetir o id depois do resultado (ADR-0215 r. 10).
+  const idRepetido = useRef(false);
+  const pedidosVistos = useRef(new Set<string>());
   // Texto do campo de correção e o que foi congelado junto com o pedido_id (a repetição manda o mesmo texto).
   const [textoCorrecao, setTextoCorrecao] = useState('');
   const textoCongelado = useRef<{ texto: string | null } | null>(null);
@@ -116,7 +122,14 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
   const validadas = useRef(new Set<string>());
   // Validadas nesta aba e ainda sem confirmação ok: o poll repete todas, venham ou não no `listar` (espelho no sessionStorage).
   const aConfirmar = useRef(new Set<string>());
-  useEffect(() => { aConfirmar.current = new Set(lerAConfirmar(mlItemId)); }, [mlItemId]);
+  // Montar assume a retomada de fora do React; desmontar com pendência a devolve (`retomada.ts`).
+  useEffect(() => {
+    pararRetomada(mlItemId);
+    aConfirmar.current = new Set(lerAConfirmar(mlItemId));
+    return () => { if (aConfirmar.current.size > 0) retomarConfirmacoes(mlItemId); };
+  }, [mlItemId]);
+  // Confirmadas ok nesta aba: um `listar` que saiu antes do ok e chega depois não desfaz o `exibida` local.
+  const confirmadasOk = useRef(new Set<string>());
   const emVoo = useRef(new Set<string>());
   const reportadas = useRef(new Set<string>());
 
@@ -135,7 +148,7 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
     // local, senão com o polling já parado o "Aprovar todas" só aparece ao recarregar a página.
     void confirmarExibicao(mlItemId, [id]).then((r) => {
       if (!r.ok) { agendarRodada(); return; }
-      aConfirmar.current.delete(id); removerAConfirmar(mlItemId, id);
+      aConfirmar.current.delete(id); removerAConfirmar(mlItemId, id); confirmadasOk.current.add(id);
       setLista((l) => l && { ...l, imagens: l.imagens.map((i) => (i.id === id ? { ...i, exibida: true } : i)) });
     }).finally(() => emVoo.current.delete(id));
   }, [mlItemId, agendarRodada]);
@@ -144,7 +157,8 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
   const receber = useCallback((dados: RespostaListar): ImagemGaleria[] => {
     const todas = dados.imagens.map((i) => {
       if (i.url && !urls.current.has(i.id)) urls.current.set(i.id, i.url);
-      return { ...i, url: urls.current.get(i.id) ?? i.url };
+      pedidosVistos.current.add(i.pedido_id);
+      return { ...i, url: urls.current.get(i.id) ?? i.url, exibida: i.exibida || confirmadasOk.current.has(i.id) };
     });
     setLista({ ...dados, imagens: todas });
     aoLista?.({ ...dados, imagens: todas });
@@ -163,8 +177,10 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
       if (!r.ok) {
         setErroLista(mensagemErro(r.erro));
         aoFalha?.(r.erro);
-        // Falha passageira (rede/5xx) reagenda; recusa (4xx) para.
-        if (r.erro === 'rede' || r.status === 0 || r.status >= 500) timer = setTimeout(rodar, POLLING_MS);
+        // Confirmar só resolve o anúncio (não exige família vigente): a pendência segue mesmo com a lista recusada.
+        aConfirmar.current.forEach(confirmar);
+        // Falha passageira (rede/5xx) reagenda; recusa (4xx) para, salvo cobrança pendente.
+        if (r.erro === 'rede' || r.status === 0 || r.status >= 500 || aConfirmar.current.size > 0) timer = setTimeout(rodar, POLLING_MS);
         return;
       }
       setErroLista(null);
@@ -248,22 +264,20 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
   }
 
   function fechar() {
-    ids.current = []; trocaConfirmada.current = false; textoCongelado.current = null;
+    ids.current = []; idRepetido.current = false; trocaConfirmada.current = false; textoCongelado.current = null;
     setConfirmando(null); setTroca(null); setAviso(null);
   }
   function abrir(pedidos: Pedido[]) {
     if (pedidos.length === 0) return;
-    ids.current = []; trocaConfirmada.current = false; textoCongelado.current = null;
-    // Envio anterior sem resposta (mesmo após recarga): o mesmo pedido vai à frente com o MESMO pedido_id e texto
-    // congelado; o operador confirma de novo (nunca reenvia sozinho). A edge devolve o que já reservou, sem cobrar.
+    ids.current = []; idRepetido.current = false; trocaConfirmada.current = false; textoCongelado.current = null;
+    // Envio anterior sem resposta (mesmo após recarga) que toca alguma (cor, posição) do que se quer gerar: abre SÓ ele,
+    // como foi enviado, com o MESMO pedido_id e texto congelado; o operador confirma de novo (nunca reenvia sozinho).
+    // A edge devolve o que já reservou, sem cobrar. O resto fica para depois (o listar mostra o pedido e recalcula).
     let avisoInicial: Aviso | null = null;
-    const incertos = lerPedidosIncertos(mlItemId);
-    const k = pedidos.findIndex((p) => incertos.some((r) => mesmoPedido(r, p)));
-    if (k >= 0) {
-      const reg = incertos.find((r) => mesmoPedido(r, pedidos[k]))!;
-      const ped: Pedido = { cores: pedidos[k].cores, missoes: pedidos[k].missoes, ...(reg.correcao ? { correcao: { de: reg.correcao_de ?? '', texto: reg.correcao, editavel: false } } : {}) };
-      pedidos = [ped, ...pedidos.filter((_, j) => j !== k)];
-      ids.current[0] = reg.pedido_id;
+    const reg = lerPedidosIncertos(mlItemId).find((r) => pedidos.some((p) => sobrepoe(r, p)));
+    if (reg) {
+      pedidos = [{ cores: reg.cores, missoes: reg.missoes, ...(reg.correcao ? { correcao: { de: reg.correcao_de ?? '', texto: reg.correcao, editavel: false } } : {}) }];
+      ids.current[0] = reg.pedido_id; idRepetido.current = true;
       textoCongelado.current = { texto: reg.correcao };
       avisoInicial = { texto: AVISO_INCERTO, tentar: true, bloqueia: false };
     }
@@ -287,6 +301,10 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
     setOcupado(true); setAviso(null);
     while (restantes.length > 0) {
       const [ped] = restantes;
+      if (idRepetido.current && pedidosVistos.current.has(ids.current[0])) {
+        setOcupado(false); fechar(); setBanner(AJA_CHEGOU); setRodada((n) => n + 1);
+        return;
+      }
       if (!ids.current[0]) {
         ids.current[0] = crypto.randomUUID();
         const bruto = ped.correcao ? (ped.correcao.editavel ? textoCorrecao : ped.correcao.texto) : '';
@@ -302,8 +320,9 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
         pedidoId, cores: ped.cores, missoes: ped.missoes, unitCentsExibido: unit, confirmarTroca: trocaConfirmada.current,
         ...(correcao ? { correcao, correcaoDe: ped.correcao?.de } : {}),
       });
-      // Resposta definitiva encerra o registro; incerta e plano_desatualizado (o mesmo id segue para a troca) mantêm.
-      if (r.ok || (!INCERTO.has(r.erro) && r.erro !== 'plano_desatualizado')) apagarPedidoIncerto(mlItemId, pedidoId);
+      // Resposta definitiva encerra o registro (plano_desatualizado prova que não reservou; a troca guarda de novo).
+      idRepetido.current = !r.ok && INCERTO.has(r.erro);
+      if (!idRepetido.current) apagarPedidoIncerto(mlItemId, pedidoId);
       if (r.ok) { restantes = restantes.slice(1); ids.current.shift(); textoCongelado.current = null; continue; }
 
       setOcupado(false);
