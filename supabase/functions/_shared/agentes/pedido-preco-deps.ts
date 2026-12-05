@@ -69,6 +69,18 @@ const precoBaseDe = (v: VivoItem) => {
   return p != null && Number.isFinite(p) && p >= 0.01 ? p : null;
 };
 
+/** `publiai_pedir_preco` na edge: sem conexão ML, conta sem acesso no ML (401, ex.: token vencido na leitura do atacado)
+ *  e cota do agente esgotada viram estado, como nas ferramentas de margem; o resto sobe (`indisponivel`). */
+export async function comPedido<T>(fn: () => Promise<T>) {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof SemConexaoML || e instanceof SemAcessoStatusML) return { estado: 'sem_conexao_ml' } as const;
+    if (e instanceof CotaEsgotada) return { estado: e.estado };
+    throw e;
+  }
+}
+
 /** Uma leitura por chave na instância; falha fica memorizada (a chamada inteira desiste). */
 function memo<T>() {
   const m = new Map<string, Promise<T>>();

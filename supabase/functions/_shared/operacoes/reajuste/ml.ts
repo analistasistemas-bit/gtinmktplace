@@ -62,7 +62,7 @@ function faixasDe(corpo: unknown): FaixaPreco[] | null {
     if (!p || typeof p !== 'object' || typeof p.type !== 'string') return null;
     if (p.conditions != null && (typeof p.conditions !== 'object' || Array.isArray(p.conditions))) return null;
     const restricoes = p.conditions?.context_restrictions;
-    if (restricoes != null && !Array.isArray(restricoes)) return null;
+    if (restricoes != null && (!Array.isArray(restricoes) || !restricoes.every((r) => typeof r === 'string'))) return null;
     if (p.type !== 'standard' || !Array.isArray(restricoes) || !restricoes.includes('user_type_business')) continue;
     const preco = precoPositivo(p.amount);
     const min_unidades = Number(p.conditions?.min_purchase_unit);

@@ -16,7 +16,7 @@ vi.mock('../../promocoes/ml.ts', () => ({ criarGetJson: () => vi.fn(), buscarIte
 vi.mock('../deps-banco.ts', () => ({ mlbsDoCadastro: io.cadastro }));
 vi.mock('../../ads/campanhas.ts', () => ({ detalheEquilibrioDoMlb: io.detalhe }));
 
-const { CotaEsgotada, criarDepsPedido } = await import('../pedido-preco-deps.ts');
+const { comPedido, CotaEsgotada, criarDepsPedido, SemConexaoML } = await import('../pedido-preco-deps.ts');
 const { SemAcessoStatusML } = await import('../../operacoes/ml-status.ts');
 
 const ORG = 'org-A';
@@ -44,6 +44,21 @@ beforeEach(() => {
     pior: { variacao_id: 'v1', sku: 'S', custo: 30, comissao: 12, frete: 10, imposto: 16, liquido: 62, margemPct: 20 },
   });
   rpc = vi.fn(async (nome: string) => (nome === 'reajuste_codigo_pai' ? { data: 'P1', error: null } : { data: [{ variacao_id: 'v1' }], error: null }));
+});
+
+describe('comPedido (edge agentes)', () => {
+  it('401 no ML (token vencido, ex.: leitura do atacado) → sem_conexao_ml, não indisponivel', async () => {
+    expect(await comPedido(async () => { throw new SemAcessoStatusML('ML 401 ao ler o atacado', 401); }))
+      .toEqual({ estado: 'sem_conexao_ml' });
+    expect(await comPedido(async () => { throw new SemAcessoStatusML('ML 401 ao ler o anúncio'); }))
+      .toEqual({ estado: 'sem_conexao_ml' });
+  });
+  it('sem conexão, cota e erro qualquer: como antes', async () => {
+    expect(await comPedido(async () => { throw new SemConexaoML(); })).toEqual({ estado: 'sem_conexao_ml' });
+    expect(await comPedido(async () => { throw new CotaEsgotada('limite_leituras'); })).toEqual({ estado: 'limite_leituras' });
+    await expect(comPedido(async () => { throw new Error('x'); })).rejects.toThrow('x');
+    expect(await comPedido(async () => ({ estado: 'pendente' }))).toEqual({ estado: 'pendente' });
+  });
 });
 
 describe('criarDepsPedido', () => {

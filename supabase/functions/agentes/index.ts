@@ -27,7 +27,7 @@ import { soDoVendedor } from '../_shared/agentes/so-do-vendedor.ts';
 import { compararPrecos, type DepsMargens, margemDoAlvo, margensDoCatalogo, simularMargem } from '../_shared/agentes/margens.ts';
 import { type Ferramentas, ipDoCliente, tratarMcp } from '../_shared/agentes/mcp.ts';
 import { consultarPedidos, prepararPedido } from '../_shared/agentes/pedido-preco.ts';
-import { CotaEsgotada, criarDepsPedido, SemConexaoML } from '../_shared/agentes/pedido-preco-deps.ts';
+import { comPedido, criarDepsPedido, SemConexaoML } from '../_shared/agentes/pedido-preco-deps.ts';
 import { tratarRequisicao } from '../_shared/agentes/http.ts';
 import {
   buscarConexaoPorHash, buscarPorTitulo, chamarPreparar, criadorAdminAtivo, gravarChamada, itemDaOperacao, lerContaAds,
@@ -145,16 +145,6 @@ async function comAds<T>(admin: SupabaseClient, orgId: string, agora: Date, fn: 
   }
 }
 
-/** Pedido de preço (ADR-0214): sem conexão ML ou cota do agente esgotada viram estado, como nas de margem. */
-async function comPedido<T>(fn: () => Promise<T>) {
-  try {
-    return await fn();
-  } catch (e) {
-    if (e instanceof SemConexaoML) return { estado: 'sem_conexao_ml' } as const;
-    if (e instanceof CotaEsgotada) return { estado: e.estado };
-    throw e;
-  }
-}
 
 Deno.serve((req) => {
   let cliente: SupabaseClient | null = null;
