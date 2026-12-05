@@ -14,6 +14,7 @@ import { contarPulseAlertas } from '@/lib/pulse-contagem';
 import { QK } from '@/lib/queries';
 import { usePosvendaBadge } from '@/hooks/usePosvenda';
 import { usePerguntasNaoRespondidas } from '@/hooks/usePerguntas';
+import { useEnviosBadge } from '@/hooks/useEnvios';
 import { usePedidosAgentePendentes } from '@/hooks/usePedidosAgente';
 
 export const NAV_ITEMS: { to: string; label: string; icon: typeof LayoutDashboard; end: boolean; key: MenuKey }[] = [
@@ -38,7 +39,8 @@ export const NAV_ITEMS: { to: string; label: string; icon: typeof LayoutDashboar
 export function BadgeFaturamento() {
   const posvenda = usePosvendaBadge();
   const { count: perguntas } = usePerguntasNaoRespondidas();
-  const total = posvenda + perguntas;
+  const punicoes = useEnviosBadge();
+  const total = posvenda + perguntas + punicoes;
   if (total <= 0) return null;
   return (
     <span className="relative ml-auto flex" aria-label={`${total} pendências no Faturamento`}>

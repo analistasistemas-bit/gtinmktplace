@@ -1,7 +1,11 @@
 // ADR-0217 — regras puras de Envios (prazo de despacho, punição, agenda, reputação, mensagens).
 // Módulo sem Deno/IO: usado pela edge `envios-despacho` e pela aba Envios do front.
-import { blocos } from '../notificacoes/telegram.ts';
 import { diaBrt } from '../notificacoes/gerencial/janelas.ts';
+
+// Cópia de `blocos` (notificacoes/telegram.ts): importar telegram.ts puxaria `Intl.Segmenter` para o build do front.
+type Linha = string | null | false | undefined;
+const blocos = (...bs: Linha[][]): string =>
+  bs.map((b) => b.filter((l): l is string => !!l)).filter((b) => b.length).map((b) => b.join('\n')).join('\n\n');
 
 export type Situacao =
   | 'sem_prazo' | 'no_prazo' | 'vence_hoje' | 'atrasado_nao_despachado'

@@ -597,6 +597,50 @@ export type Database = {
           },
         ]
       }
+      envios_conta: {
+        Row: {
+          agenda: Json | null
+          agenda_semana: Json | null
+          agenda_tipo: string | null
+          ativado_em: string
+          erro: string | null
+          org_id: string
+          reputacao: Json | null
+          reputacao_nivel: string | null
+          sincronizado_em: string | null
+        }
+        Insert: {
+          agenda?: Json | null
+          agenda_semana?: Json | null
+          agenda_tipo?: string | null
+          ativado_em?: string
+          erro?: string | null
+          org_id: string
+          reputacao?: Json | null
+          reputacao_nivel?: string | null
+          sincronizado_em?: string | null
+        }
+        Update: {
+          agenda?: Json | null
+          agenda_semana?: Json | null
+          agenda_tipo?: string | null
+          ativado_em?: string
+          erro?: string | null
+          org_id?: string
+          reputacao?: Json | null
+          reputacao_nivel?: string | null
+          sincronizado_em?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "envios_conta_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: true
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       estoque_movimentos: {
         Row: {
           alertado_em: string | null
@@ -6102,6 +6146,29 @@ export type Database = {
         Returns: Json
       }
       desfazer_saque_ml_vendas: { Args: { p_ids: string[] }; Returns: number }
+      envios_badge: { Args: never; Returns: number }
+      envios_listar: {
+        Args: { p_desde: string }
+        Returns: {
+          cancelado: boolean
+          date_created: string
+          detectada_em: string
+          entregue_em: string
+          historico: boolean
+          logistica: string
+          order_id: number
+          pack_id: number
+          prazo: string
+          punido_em: string
+          shipping_id: number
+          shipping_status: string
+          shipping_substatus: string
+          sla_status: string
+          titulo: string
+          venda_status: string
+        }[]
+      }
+      envios_marcar_visto: { Args: never; Returns: string }
       estornar_estoque: {
         Args: {
           p_canal: string

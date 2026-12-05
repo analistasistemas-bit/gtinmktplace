@@ -1,4 +1,4 @@
-import { Boxes, Receipt, LifeBuoy, MessageCircleQuestion, MapPin, PackageOpen } from 'lucide-react';
+import { Boxes, Receipt, LifeBuoy, MessageCircleQuestion, MapPin, PackageOpen, Truck } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { PageHeader } from '@/components/ui/page-header';
 import { Button } from '@/components/ui/button';
@@ -14,13 +14,16 @@ import { AbaPosvenda, SUB_ABAS, type SubAba } from '@/components/faturamento/pos
 import { AbaGeografia } from '@/components/faturamento/aba-geografia';
 import { usePerguntasNaoRespondidas } from '@/hooks/usePerguntas';
 import { usePosvendaBadge } from '@/hooks/usePosvenda';
+import { AbaEnvios } from '@/components/faturamento/envios/aba-envios';
+import { useEnviosBadge } from '@/hooks/useEnvios';
 
-const ABAS = ['vendas', 'sku', 'posvenda', 'perguntas', 'geografia'] as const;
+const ABAS = ['vendas', 'sku', 'posvenda', 'envios', 'perguntas', 'geografia'] as const;
 type Aba = (typeof ABAS)[number];
 
 export default function Faturamento() {
   const { count: naoRespondidas } = usePerguntasNaoRespondidas();
   const badgePosvenda = usePosvendaBadge();
+  const punicoes = useEnviosBadge();
   const { canal: canalAtivo, setCanal, habilitados } = useCanalAtivo();
   // Pós-venda/Perguntas/Geografia são dados do ML; outro canal → vazio acionável.
   const canalSemDados = canalAtivo !== 'todos' && canalAtivo !== 'mercado_livre';
@@ -73,6 +76,17 @@ export default function Faturamento() {
                 </span>
               )}
             </TabsTrigger>
+            <TabsTrigger value="envios">
+              <Truck className="h-4 w-4" />Envios
+              {punicoes > 0 && (
+                <span className="relative ml-1 flex" aria-label={`${punicoes} vendas punidas por atraso, não vistas`}>
+                  <span aria-hidden className="absolute inset-0 rounded-full bg-destructive opacity-60 motion-safe:animate-ping" />
+                  <span className="relative inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-destructive-foreground">
+                    {punicoes}
+                  </span>
+                </span>
+              )}
+            </TabsTrigger>
             <TabsTrigger value="perguntas">
               <MessageCircleQuestion className="h-4 w-4" />Perguntas
               {naoRespondidas > 0 && (
@@ -86,6 +100,7 @@ export default function Faturamento() {
           <TabsContent value="vendas" className="mt-4"><AbaVendas /></TabsContent>
           <TabsContent value="sku" className="mt-4"><AbaVendasSku /></TabsContent>
           <TabsContent value="posvenda" className="mt-4"><AbaPosvenda sub={sub} onSub={setSub} /></TabsContent>
+          <TabsContent value="envios" className="mt-4"><AbaEnvios /></TabsContent>
           <TabsContent value="perguntas" className="mt-4"><AbaPerguntas /></TabsContent>
           <TabsContent value="geografia" className="mt-4"><AbaGeografia /></TabsContent>
         </Tabs>

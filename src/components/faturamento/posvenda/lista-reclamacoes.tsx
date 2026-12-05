@@ -98,7 +98,7 @@ export function CardFila({ d, travas, agora, produto, acaoPrimaria }: {
   );
 }
 
-function Contador({ rotulo, n, ativo, onClick, className }: { rotulo: string; n: number; ativo: boolean; onClick: () => void; className?: string }) {
+export function Contador({ rotulo, n, ativo, onClick, className }: { rotulo: string; n: number; ativo: boolean; onClick: () => void; className?: string }) {
   return (
     <button type="button" aria-pressed={ativo} onClick={onClick}
       className={cn('flex w-full items-center justify-between rounded-md px-2 py-1 text-left text-sm hover:bg-muted', ativo && 'bg-primary/10 ring-1 ring-primary', className)}>
