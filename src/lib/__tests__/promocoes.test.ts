@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  abaDa, acaoDaMarcacao, ateQuantoDaLinha, corDeReferencia, descontoPct, ehCupom, emLeitura, filtrarItens, marcacaoValida, prazoUrgente, seloPreco,
+  abaDa, acaoDaMarcacao, ateQuantoDaLinha, corDeReferencia, descontoPct, ehCupom, emLeitura, filtrarItens, marcacaoValida, marcar, prazoUrgente, seloPreco,
   avisoAtualizacao, rotuloSemLiquido, rotuloTipo, sincronizandoAgora, type CorProjetada, type ItemPromocao,
   agruparParticipacoes, rotuloMlb, type Participacao, type Promocao, aguardandoMl,
 } from '../promocoes';
@@ -112,12 +112,15 @@ describe('acaoDaMarcacao', () => {
     expect(acaoDaMarcacao(st('candidate'), 'todos')).toBe('aderir');
     expect(acaoDaMarcacao(st('started'), 'todos')).toBe('sair');
   });
-  it('marcação vale enquanto o status permitir a ação', () => {
-    expect(marcacaoValida(st('candidate'), 'aderir')).toBe(true);
-    expect(marcacaoValida(st('pending', true), 'aderir')).toBe(true);
-    expect(marcacaoValida(st('pending'), 'aderir')).toBe(false);
-    expect(marcacaoValida(st('started'), 'sair')).toBe(true);
-    expect(marcacaoValida(st('candidate'), 'sair')).toBe(false);
+  it('marcação vale enquanto o status do clique e a ação valerem', () => {
+    expect(marcacaoValida(st('candidate'), { acao: 'aderir', status: 'candidate' })).toBe(true);
+    expect(marcacaoValida(st('pending', true), { acao: 'aderir', status: 'pending' })).toBe(true);
+    expect(marcacaoValida(st('pending'), { acao: 'aderir', status: 'pending' })).toBe(false);
+    expect(marcacaoValida(st('started'), { acao: 'sair', status: 'started' })).toBe(true);
+    expect(marcacaoValida(st('candidate'), { acao: 'sair', status: 'started' })).toBe(false);
+    // revisão Grok: candidate marcado para aderir que vira participante com convite de outro horário cai
+    expect(marcacaoValida(st('pending', true), { acao: 'aderir', status: 'candidate' })).toBe(false);
+    expect(marcar(st('pending', true), 'todos')).toEqual({ acao: 'sair', status: 'pending' });
   });
 });
 

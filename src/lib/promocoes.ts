@@ -211,9 +211,15 @@ export function acaoDaMarcacao(i: Pick<ItemPromocao, 'status' | 'convite_aberto'
   return participa(i) ? 'sair' : 'aderir';
 }
 
-/** A marcação cai quando o sync muda o status e a ação deixa de valer — nunca troca de ação sozinha. */
-export const marcacaoValida = (i: Pick<ItemPromocao, 'status' | 'convite_aberto'>, acao: AcaoMarcada) =>
-  (acao === 'aderir' ? convidado(i) : participa(i));
+/** Marcação: a ação e o status do anúncio no clique. */
+export interface Marcacao { acao: AcaoMarcada; status: string }
+export const marcar = (i: Pick<ItemPromocao, 'status' | 'convite_aberto'>, visao: VisaoParticipacao): Marcacao =>
+  ({ acao: acaoDaMarcacao(i, visao), status: i.status });
+
+/** A marcação cai quando o sync muda o status do anúncio (revisão Grok: candidate que vira participante com convite
+ * de outro horário não pode seguir como Aderir) — nunca troca de ação sozinha. */
+export const marcacaoValida = (i: Pick<ItemPromocao, 'status' | 'convite_aberto'>, m: Marcacao) =>
+  i.status === m.status && (m.acao === 'aderir' ? convidado(i) : participa(i));
 
 /** Quem define o preço da oferta: mapa explícito, só tipos operáveis (os demais ficam só com o rótulo do tipo). */
 const SELO_PRECO: Record<string, string> = {

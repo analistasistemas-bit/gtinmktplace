@@ -410,12 +410,13 @@ Pedido do Diego: ver convidados e participantes na mesma tela e saber, de quem p
    cabeçalho de cada bloco da aba "Em promoção". Quanto o ML banca segue por anúncio (coluna "ML banca").
 5. Só frontend: nenhum dado novo, sem migration nem edge.
 6. **Revisão do desenho (Codex gpt-6.2-sol, 04/12):**
-   - **Intenção gravada na marcação:** cada anúncio marcado guarda aderir ou sair no momento do clique (generaliza
-     `convitesMarcados`), e a linha mostra a ação. Se um sync mudar o status e a intenção deixar de valer, a marcação
-     cai — a ação nunca troca sozinha.
-   - **Seleção restante:** confirmar "Aderir N" limpa só os marcados para aderir; os marcados para sair continuam.
-     Simular no Todos age só sobre a intenção aderir e avisa quantos participantes ficaram de fora. "Alterar preço" só
-     aparece na aba Participando.
+   - **Intenção gravada na marcação:** cada anúncio marcado guarda aderir ou sair e o status do anúncio no momento
+     do clique (generaliza `convitesMarcados`). Se um sync mudar o status, a marcação cai — a ação nunca troca
+     sozinha (revisão Grok do diff: convidado marcado que vira participante com convite de outro horário não segue
+     como Aderir).
+   - **Seleção restante:** confirmar uma ação leva para a aba Operações e a seleção inteira encerra (revisão Grok do
+     diff: o detalhe desmonta). Para a outra ação, volte à campanha e marque de novo. Simular no Todos age só sobre a
+     intenção aderir e avisa quantos participantes ficaram de fora. "Alterar preço" só aparece na aba Participando.
    - **Chips:** cada anúncio conta uma vez (Relâmpago com dois horários conta como participante), e a cor é a do preço
      mostrado na linha: o da oferta para quem participa, o avaliado para convidado.
    - **Selo de preço por mapa explícito:** só os 5 tipos operáveis levam selo ("Preço livre na adesão" em DEAL e

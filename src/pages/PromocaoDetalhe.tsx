@@ -26,8 +26,8 @@ import { formatarNomeProduto } from '@/lib/texto';
 import { ehTipoOperavel, type AcaoPromocao } from '@/lib/operacoes';
 import {
   URL_PROMOCOES_ML, aguardandoMl, ehOfertaFixa, ehTipoSoSellerCenter, emPrecoMinimoVenda, ateQuantoDaLinha, convidadoAbaixoDoPiso, corDeReferencia, descontoPct, emLeitura, filtrarItens, mlbExibido, rotuloMlb, rotuloSemLiquido, rotuloTipo,
-  acaoDaMarcacao, marcacaoValida, seloPreco,
-  type AcaoMarcada, type ItemPromocao, type PaiDoItem, type Promocao, type SemaforoPromo, type VisaoParticipacao,
+  marcacaoValida, marcar, seloPreco,
+  type ItemPromocao, type Marcacao, type PaiDoItem, type Promocao, type SemaforoPromo, type VisaoParticipacao,
 } from '@/lib/promocoes';
 import { ChipFiltro, ContagemSemaforo, SEMAFORO_UI, rotuloSemaforo } from '@/components/promocoes/contagem-semaforo';
 import { usePisoPlanilha } from '@/hooks/useConfiguracoes';
@@ -125,7 +125,7 @@ export default function PromocaoDetalhe() {
   // Cada marcação guarda a ação do clique (ADR-0174, emenda 2026-12-04, revisão Codex): a aba decide; no Todos, o
   // status. Convite de outro horário (Relâmpago) marcado em Convidados é Aderir, nas outras visões é Sair; trocar de
   // aba nunca troca a ação, e o sync que tira a validade derruba a marcação.
-  const [selecionados, setSelecionados] = useState<Map<string, AcaoMarcada>>(new Map());
+  const [selecionados, setSelecionados] = useState<Map<string, Marcacao>>(new Map());
   const [preview, setPreview] = useState<{ acao: AcaoPromocao; itens: ItemPromocao[] } | null>(null);
   const [busca, setBusca] = useState('');
   const [pai, setPai] = useState<string | null>(null);
@@ -167,12 +167,12 @@ export default function PromocaoDetalhe() {
   useEffect(() => {
     const porId = new Map((itens.data ?? []).map((i) => [i.ml_item_id, i]));
     setSelecionados((prev) => {
-      const validos = [...prev].filter(([id, acao]) => { const i = porId.get(id); return i != null && marcacaoValida(i, acao); });
+      const validos = [...prev].filter(([id, m]) => { const i = porId.get(id); return i != null && marcacaoValida(i, m); });
       return validos.length === prev.size ? prev : new Map(validos);
     });
   }, [itens.data]);
-  const convidadosSelecionados = useMemo(() => itensVisao.filter((i) => selecionados.get(i.ml_item_id) === 'aderir' && marcacaoValida(i, 'aderir')), [itensVisao, selecionados]);
-  const participandoSelecionados = useMemo(() => itensVisao.filter((i) => selecionados.get(i.ml_item_id) === 'sair' && marcacaoValida(i, 'sair')), [itensVisao, selecionados]);
+  const convidadosSelecionados = useMemo(() => itensVisao.filter((i) => { const m = selecionados.get(i.ml_item_id); return m?.acao === 'aderir' && marcacaoValida(i, m); }), [itensVisao, selecionados]);
+  const participandoSelecionados = useMemo(() => itensVisao.filter((i) => { const m = selecionados.get(i.ml_item_id); return m?.acao === 'sair' && marcacaoValida(i, m); }), [itensVisao, selecionados]);
   const todosMarcadosNoFiltro = linhas.length > 0 && linhas.every((r) => selecionados.has(r.ml_item_id));
   // A simulação age sobre o grupo da aba: participantes (alterar preço) ou, em Convidados e Todos, quem vai aderir.
   const alvoSimulacao = participando ? participandoSelecionados : convidadosSelecionados;
@@ -210,17 +210,17 @@ export default function PromocaoDetalhe() {
     const r = itensVisao.find((i) => i.ml_item_id === id);
     setSelecionados((prev) => {
       const novo = new Map(prev);
-      if (novo.has(id)) novo.delete(id); else if (r) novo.set(id, acaoDaMarcacao(r, visao));
+      if (novo.has(id)) novo.delete(id); else if (r) novo.set(id, marcar(r, visao));
       return novo;
     });
   }
-  function alternarTodos(marcar: boolean) {
+  function alternarTodos(ligar: boolean) {
     // Só quem muda de estado: o já marcado (inclusive em outra aba) mantém a ação dele (revisão Grok).
     setSelecionados((prev) => {
       const novo = new Map(prev);
       for (const r of linhas) {
-        if (!marcar) novo.delete(r.ml_item_id);
-        else if (!novo.has(r.ml_item_id)) novo.set(r.ml_item_id, acaoDaMarcacao(r, visao));
+        if (!ligar) novo.delete(r.ml_item_id);
+        else if (!novo.has(r.ml_item_id)) novo.set(r.ml_item_id, marcar(r, visao));
       }
       return novo;
     });
@@ -484,12 +484,8 @@ export default function PromocaoDetalhe() {
         acao={preview?.acao ?? 'aderir'} tipo={ehTipoOperavel(promo?.tipo) ? promo.tipo : 'DEAL'}
         promocaoId={promocaoId} promocaoNome={promo?.nome ?? promocaoId} itens={preview?.itens ?? []}
         aberto={preview != null} onClose={() => setPreview(null)}
-        onSucesso={() => {
-          // Limpa só o grupo enviado: os marcados para a outra ação continuam (revisão Codex 04/12).
-          const enviados = new Set((preview?.itens ?? []).map((i) => i.ml_item_id));
-          setSelecionados((prev) => new Map([...prev].filter(([id]) => !enviados.has(id))));
-          limparSimulacao();
-        }}
+        // Confirmar leva para a aba Operações (o detalhe desmonta): a seleção inteira encerra (revisão Grok).
+        onSucesso={() => { setSelecionados(new Map()); limparSimulacao(); }}
         simulados={simulacao?.precos}
       />
     </div>
@@ -518,7 +514,7 @@ function ListaMobile({ linhas, onAbrir, podeSelecionar, selecionados, onToggle, 
   visao: VisaoParticipacao; campanha: Pick<Promocao, 'status' | 'tipo'> | null;
   linhas: ItemPromocao[]; onAbrir: (r: ItemPromocao) => void;
   simInfo: (r: ItemPromocao) => { aviso: string | null } | undefined;
-  podeSelecionar: boolean; selecionados: ReadonlyMap<string, AcaoMarcada>; onToggle: (id: string) => void;
+  podeSelecionar: boolean; selecionados: ReadonlyMap<string, Marcacao>; onToggle: (id: string) => void;
 }) {
   if (linhas.length === 0) {
     return <p className="py-8 text-center text-sm text-muted-foreground">Nenhum anúncio neste filtro.</p>;

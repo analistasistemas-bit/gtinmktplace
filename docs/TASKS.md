@@ -2,7 +2,7 @@
 
 ## Promoções: visão Todos e selo Preço livre / Preço do ML (emenda 2026-12-04 do ADR-0174) — 2026-12-05
 
-- [x] Detalhe da campanha abre em `Todos · Convidados · Participando`; no Todos cada linha leva o selo Convidado/Participando e a seleção mista mostra Aderir N + Sair N. Cada marcação grava a ação do clique (sync que tira a validade derruba a marcação). Confirmar uma ação limpa só o grupo enviado; Simular no Todos só para quem adere (avisa participantes fora); Alterar preço só na aba Participando. Relâmpago com convite de outro horário conta como participando no Todos ("+ convite para outro horário").
+- [x] Detalhe da campanha abre em `Todos · Convidados · Participando`; no Todos cada linha leva o selo Convidado/Participando e a seleção mista mostra Aderir N + Sair N. Cada marcação grava a ação e o status do clique (sync que muda o status derruba a marcação). Confirmar leva para Operações e encerra a seleção; Simular no Todos só para quem adere (avisa participantes fora); Alterar preço só na aba Participando. Relâmpago com convite de outro horário conta como participando no Todos ("+ convite para outro horário").
 - [x] Selo "Preço livre na adesão" (DEAL, LIGHTNING) / "Preço do ML" (SMART, SMART_LIGHTNING, PRICE_MATCHING) no cabeçalho da campanha e nos blocos de "Em promoção"; demais tipos sem selo. Só frontend.
 - [x] Desenho revisado pelo Codex gpt-6.2-sol high (5 achados incorporados); `pnpm preflight` verde; tela conferida com Playwright (dados de campanha simulados por route mock: conta de validação sem itens).
 - [ ] Conferir na conta real numa campanha com convidados e participantes (ex.: 12.12).
