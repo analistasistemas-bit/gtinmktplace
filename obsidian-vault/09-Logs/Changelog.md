@@ -11,6 +11,13 @@ Linha do tempo real, não redigida. Fonte: `docs/project-history.md` (curado at�
 
 ## 2026-12-05
 
+- **Correção do operador na imagem IA dos kits** (ADR-0215, fatia 1; `main` `32a9065b`). No "Gerar de novo" da foto da
+  combinação, da capa do kit virtual e da capa com N unidades, o campo "O que corrigir? (opcional)" (até 300 caracteres)
+  leva o texto ao gerador em `DATA.sugestao_operador`, só ajustando dentro das regras fixas. Fica gravado em
+  `kit_variacao_imagens.correcao_operador` ("Gerada com a correção: …"); verificação e cobrança sem mudança.
+  Edges `gerar-foto-kit` v23, `gerar-capa-kit-virtual` v9, `gerar-capa-kit-unidades` v14; RPCs de reserva `_v2`, v1
+  removidas. Revisão Codex gpt-6.2-sol high em 4 rodadas (APROVAR). Falta aceite pela tela; galeria da cor = fatia 2.
+
 - **Miniatura com lupa no Faturamento, Estoque e Promoções** (só frontend; `main` `ecc7ca7c`). A foto pequena de cada tela
   abre a foto grande num Dialog sem abrir a linha ou o card (envoltório `FotoAmpliavel`); sem foto, fica o ícone, sem ação.
   - Faturamento: vendas (cada miniatura da pilha amplia a sua), detalhe financeiro, Vendas SKU, itens do pedido,
