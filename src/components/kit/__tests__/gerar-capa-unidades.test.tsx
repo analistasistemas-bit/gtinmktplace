@@ -298,5 +298,50 @@ describe('GerarCapaUnidades', () => {
         requestId: edge.mock.calls[1][0].requestId, correcao: 'texto um', correcaoDe: edge.mock.calls[0][0].requestId,
       });
     });
+
+    const tecnica = (x: Record<string, unknown> = {}) => ({
+      ok: true as const, tentativa: 1, aprovado: false, proxima: false, falha_tecnica: true,
+      motivos: ['Falha técnica na geração da foto (sem cobrança).'], previa_url: null, ...x,
+    });
+
+    it('falha técnica com correção: sem campo; repetir usa request_id novo com o mesmo texto e a mesma origem', async () => {
+      edge.mockResolvedValueOnce(aprovada('a')).mockResolvedValueOnce(tecnica({ correcao: 'texto um' })).mockResolvedValueOnce(aprovada('c'));
+      render(<Harness />);
+      await userEvent.click(botao()!);
+      await userEvent.type(await screen.findByLabelText('O que corrigir? (opcional)'), 'texto um');
+      await userEvent.click(gerarDeNovo());
+      expect(await screen.findByText(/Falha técnica na geração, tente de novo/)).toBeInTheDocument();
+      expect(campo()).toBeNull();
+      await userEvent.click(gerarDeNovo());
+      await waitFor(() => expect(edge).toHaveBeenCalledTimes(3));
+      const [c0, c1, c2] = edge.mock.calls.map((c) => c[0]);
+      expect(c2).toMatchObject({ correcao: 'texto um', correcaoDe: c0.requestId });
+      expect(c2.requestId).not.toBe(c1.requestId);
+      expect(c2.requestId).not.toBe(c0.requestId);
+    });
+
+    it('falha técnica sem correção: sem campo; repetir usa request_id novo e não manda correção', async () => {
+      edge.mockResolvedValueOnce(tecnica()).mockResolvedValueOnce(aprovada('b'));
+      render(<Harness />);
+      await userEvent.click(botao()!);
+      expect(await screen.findByText(/Falha técnica na geração, tente de novo/)).toBeInTheDocument();
+      expect(campo()).toBeNull();
+      await userEvent.click(gerarDeNovo());
+      await waitFor(() => expect(edge).toHaveBeenCalledTimes(2));
+      const [c0, c1] = edge.mock.calls.map((c) => c[0]);
+      expect(c1.requestId).not.toBe(c0.requestId);
+      expect(c1.correcao).toBeUndefined();
+      expect(c1.correcaoDe).toBeUndefined();
+    });
+
+    it('reprovada com prévia (não técnica) mantém o campo editável com origem no próprio request_id', async () => {
+      edge.mockResolvedValueOnce(reprovada('a', 3)).mockResolvedValueOnce(aprovada('b'));
+      render(<Harness />);
+      await userEvent.click(botao()!);
+      await userEvent.type(await screen.findByLabelText('O que corrigir? (opcional)'), 'mais luz');
+      await userEvent.click(gerarDeNovo());
+      await waitFor(() => expect(edge).toHaveBeenCalledTimes(2));
+      expect(edge.mock.calls[1][0]).toMatchObject({ correcao: 'mais luz', correcaoDe: edge.mock.calls[0][0].requestId });
+    });
   });
 });

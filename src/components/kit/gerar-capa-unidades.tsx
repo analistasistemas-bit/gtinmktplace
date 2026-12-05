@@ -13,8 +13,9 @@ export type EstadoCapa =
   | { fase: 'gerando'; tentativa: number }
   /** ADR-0215: `requestId` é a origem declarada de "Gerar de novo"; `correcao` é o texto com que esta prévia foi gerada. */
   | { fase: 'candidata'; path: string; url: string | null; requestId: string; correcao: string | null }
-  /** 3 reprovações (ou desfecho definitivo reprovado): só os motivos e "Gerar de novo". */
-  | { fase: 'reprovada'; motivos: string[]; url: string | null; falhaTecnica?: boolean; requestId: string; correcao: string | null }
+  /** 3 reprovações (ou desfecho definitivo reprovado): só os motivos e "Gerar de novo". `correcaoDe` é a origem
+   *  congelada deste pedido: na falha técnica (sem imagem) a repetição reusa o par texto + origem, nunca este id. */
+  | { fase: 'reprovada'; motivos: string[]; url: string | null; falhaTecnica?: boolean; requestId: string; correcao: string | null; correcaoDe: string | null }
   | { fase: 'erro'; motivo?: string; mensagem: string };
 
 const IDLE: EstadoCapa = { fase: 'idle' };
@@ -25,6 +26,13 @@ const MSG_TETO = 'Limite diário de gerações atingido: envie a foto manualment
 /** Estado por tamanho `n`, no dialog. `open` novo zera tudo; resultado de geração de uma sessão antiga é descartado. */
 /** Correção de um "Gerar de novo": o texto e o request_id da prévia refeita. */
 export type CorrecaoCapa = { texto: string; de: string };
+
+/** ADR-0215: falha técnica não tem imagem (não é origem): repete com pedido novo e o MESMO par texto + origem do
+ *  pedido que falhou (sem correção, nenhuma). Reprovada com prévia: o texto do campo, com origem nela mesma. */
+export function repetir(e: Extract<EstadoCapa, { fase: 'reprovada' }>, texto: string): CorrecaoCapa | undefined {
+  if (!e.falhaTecnica) return { texto, de: e.requestId };
+  return e.correcao && e.correcaoDe ? { texto: e.correcao, de: e.correcaoDe } : undefined;
+}
 
 export function useCapasUnidades(familiaBaseId: string, open: boolean) {
   const [estados, setEstados] = useState<Record<number, EstadoCapa>>({});
@@ -81,7 +89,7 @@ export function useCapasUnidades(familiaBaseId: string, open: boolean) {
         definitivo();
         set({
           fase: 'reprovada', motivos: r.motivos ?? r.verificacao?.motivos ?? [], url: r.previa_url ?? null,
-          falhaTecnica: r.falha_tecnica === true, requestId: id, correcao: r.correcao ?? null,
+          falhaTecnica: r.falha_tecnica === true, requestId: id, correcao: r.correcao ?? null, correcaoDe: cf?.correcaoDe ?? null,
         });
       } else if (!r.path) {
         set({ fase: 'erro', mensagem: 'Resposta sem a foto. Tente de novo.' });
@@ -139,7 +147,7 @@ export function GerarCapaUnidades({ n, temCapa, estado = IDLE, onGerar, onUsar }
               : `A IA não conseguiu uma capa fiel com ${n} unidades. Envie a foto manualmente ou tente de novo.`}
           </span>
           <PreviaCapaUnidades n={n} url={estado.url} aprovada={false} motivos={estado.motivos} gerando={false} correcao={estado.correcao}
-            onGerarDeNovo={(texto) => onGerar({ texto, de: estado.requestId })} />
+            editavel={!estado.falhaTecnica} onGerarDeNovo={(texto) => onGerar(repetir(estado, texto))} />
         </div>
       ) : (
         <>

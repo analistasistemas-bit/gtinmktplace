@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { StatusPill } from '@/components/ui/status-pill';
 import { CampoCorrecaoIA, GeradaComCorrecao } from '@/components/kit/campo-correcao-ia';
 
-export function PreviaCapaKitVirtual({ url, aprovada, motivos, legenda, gerando, correcao = null, onUsar, onGerarDeNovo }: {
+export function PreviaCapaKitVirtual({ url, aprovada, motivos, legenda, gerando, correcao = null, editavel = true, onUsar, onGerarDeNovo }: {
   url: string | null;
   aprovada: boolean;
   motivos: string[];
@@ -16,6 +16,8 @@ export function PreviaCapaKitVirtual({ url, aprovada, motivos, legenda, gerando,
   onUsar?: () => void;
   /** Texto com que esta prévia foi gerada: pré-preenche o campo e aparece em "Gerada com a correção". */
   correcao?: string | null;
+  /** false na falha técnica: sem campo; a repetição reusa o texto congelado do pedido. */
+  editavel?: boolean;
   onGerarDeNovo: (correcao: string) => void;
 }) {
   const [texto, setTexto] = useState(correcao ?? '');
@@ -57,7 +59,7 @@ export function PreviaCapaKitVirtual({ url, aprovada, motivos, legenda, gerando,
           </span>
         )}
         <GeradaComCorrecao correcao={correcao} />
-        <CampoCorrecaoIA valor={texto} onChange={setTexto} disabled={gerando} />
+        {editavel && <CampoCorrecaoIA valor={texto} onChange={setTexto} disabled={gerando} />}
         <div className="flex flex-wrap gap-1.5">
           {aprovada && onUsar && (
             <Button size="sm" aria-label="Usar capa gerada do kit" disabled={!carregada || gerando} onClick={onUsar}>

@@ -5,7 +5,7 @@ import { Loader2, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useModulosHabilitados } from '@/hooks/useModulosHabilitados';
 import { gerarCapaKitVirtualEdge, type ComponenteCapaKitVirtual } from '@/lib/capa-kit-virtual-edge';
-import type { CorrecaoCapa, EstadoCapa } from '@/components/kit/gerar-capa-unidades';
+import { repetir, type CorrecaoCapa, type EstadoCapa } from '@/components/kit/gerar-capa-unidades';
 import { PreviaCapaKitVirtual } from './previa-capa-kit-virtual';
 import {
   modoCapa, quantidadesNaCapa, MAX_UNIDADES_CAPA, type ItemComposicao,
@@ -68,7 +68,7 @@ export function useCapaKitVirtual(componentes: ComponenteCapaKitVirtual[], open:
         definitivo();
         set({
           fase: 'reprovada', motivos: r.motivos ?? r.verificacao?.motivos ?? [], url: r.previa_url ?? null,
-          falhaTecnica: r.falha_tecnica === true, requestId: rid, correcao: r.correcao ?? null,
+          falhaTecnica: r.falha_tecnica === true, requestId: rid, correcao: r.correcao ?? null, correcaoDe: cf?.correcaoDe ?? null,
         });
       } else if (!r.path) {
         set({ fase: 'erro', mensagem: 'Resposta sem a foto. Tente de novo.' });
@@ -133,7 +133,7 @@ export function GerarCapaKitVirtual({ estado = IDLE, itens, onGerar, onUsar, onD
               : 'A IA não conseguiu uma capa fiel do kit. Envie a foto manualmente ou tente de novo.'}
           </span>
           <PreviaCapaKitVirtual url={estado.url} aprovada={false} motivos={estado.motivos} legenda={legenda} gerando={false} correcao={estado.correcao}
-            onGerarDeNovo={(texto) => onGerar({ texto, de: estado.requestId })} />
+            editavel={!estado.falhaTecnica} onGerarDeNovo={(texto) => onGerar(repetir(estado, texto))} />
         </div>
       ) : (
         <>
