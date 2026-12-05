@@ -1,5 +1,12 @@
 # PubliAI — Tasks
 
+## Correção do operador na imagem por IA (ADR-0215) — 2026-12-05
+
+- [x] Fatia 1, kits (plano `docs/superpowers/plans/2026-12-05-correcao-operador-kits.md`): coluna `correcao_operador`, RPCs `_v2`, `DATA.sugestao_operador` nos 3 montadores, edges `gerar-foto-kit`, `gerar-capa-kit-virtual`, `gerar-capa-kit-unidades`, campo "O que corrigir? (opcional)" no "Gerar de novo" das 3 telas.
+- [x] Revisão Codex gpt-6.2-sol high (4 rodadas, APROVAR), preflight e CI verdes, db push, deploy das 3 edges, merge (main `43ab4ac1`), RPCs v1 removidas.
+- [ ] Aceite pela tela: gerar de novo com correção num kit real.
+- [ ] Fatia 2: galeria da cor (plano próprio).
+
 ## Pedido de preço por agente (ADR-0214) — 2026-12-05
 
 - [x] Tasks 1 a 7 na branch `worktree-adr-pedido-de-preco`: migration `agente_pedidos_preco`, permissão `pedir_preco`, ferramentas `publiai_pedir_preco` e `publiai_pedido_preco`, etapas de aprovação em `operacoes-massa`, regra do pedido no executor, tela "Pedidos de agentes" em Publicados.

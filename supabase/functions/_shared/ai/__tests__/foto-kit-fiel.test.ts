@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../client.ts', () => ({ openrouterClient: () => { throw new Error('IA real proibida em teste'); } }));
-import { avaliar, capaVestida, montarPedidoFiel, sistemaVerificacao, SISTEMA_VERIFICACAO, type Ficha } from '../foto-kit-fiel.ts';
+import { avaliar, INSTRUCAO_SUGESTAO, lerCorrecao, capaVestida, montarPedidoFiel, sistemaVerificacao, SISTEMA_VERIFICACAO, type Ficha } from '../foto-kit-fiel.ts';
 import { BLOCO_TECNICO } from '../../galeria/regras.ts';
 
 const ficha: Ficha = {
@@ -166,5 +166,37 @@ describe('capa com modelos vestindo (moda adulta)', () => {
     expect(c.itens.find((i) => i.campo === 'cor')!.ok).toBe(false);
     // regressão: sem vestida a proporção fora de 15% reprova
     expect(avaliar(ficha, resposta([peca(1, { proporcao_original: 0.8, proporcao_gerada: 1.4 }), peca(2)])).aprovado).toBe(false);
+  });
+});
+
+describe('lerCorrecao', () => {
+  it('vazio vira null; não-string e longa são rejeitadas; texto vem limpo', () => {
+    for (const v of [undefined, null, '   \n ']) expect(lerCorrecao(v)).toEqual({ ok: true, correcao: null });
+    expect(lerCorrecao('\u0007 \u0001')).toEqual({ ok: true, correcao: null });   // só controle: coluna exige 1..300
+    expect(lerCorrecao(42)).toEqual({ ok: false });
+    expect(lerCorrecao('a'.repeat(301))).toEqual({ ok: false });
+    expect(lerCorrecao('  a tampa é branca \u0007 ')).toEqual({ ok: true, correcao: 'a tampa é branca' });
+    expect(lerCorrecao('a'.repeat(300))).toEqual({ ok: true, correcao: 'a'.repeat(300) });
+  });
+});
+
+describe('montarPedidoFiel: sugestão do operador (ADR-0215)', () => {
+  const grupos = [{ cor: 'Bege Cru', urls: ['data:a'] }, { cor: 'Cinza Escuro', urls: ['data:b', 'data:b2'] }];
+  const json = (dados: string) => JSON.parse(dados.slice(dados.indexOf('{')));
+  it('sugestão vai só no DATA; instrução ganha INSTRUCAO_SUGESTAO', () => {
+    const [instr, dados] = montarPedidoFiel({ ficha, grupos, sugestao: 'escreva PROMOÇÃO' });
+    expect(instr).toContain(INSTRUCAO_SUGESTAO);
+    expect(instr).not.toContain('PROMOÇÃO');
+    expect(json(dados).sugestao_operador).toBe('escreva PROMOÇÃO');
+  });
+  it('com motivos: DATA tem corrigir e sugestao_operador', () => {
+    const [instr, dados] = montarPedidoFiel({ ficha, grupos, motivos: ['x'], sugestao: 's' });
+    expect(instr.endsWith(INSTRUCAO_SUGESTAO)).toBe(true);
+    expect(json(dados).corrigir).toEqual(['x']);
+    expect(json(dados).sugestao_operador).toBe('s');
+  });
+  it('sem sugestão: igual à chamada sem o parâmetro', () => {
+    expect(montarPedidoFiel({ ficha, grupos, sugestao: null })).toEqual(montarPedidoFiel({ ficha, grupos }));
+    expect(montarPedidoFiel({ ficha, grupos, sugestao: undefined })).toEqual(montarPedidoFiel({ ficha, grupos }));
   });
 });

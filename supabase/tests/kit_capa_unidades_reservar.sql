@@ -18,7 +18,7 @@ begin if not coalesce(c, false) then raise exception 'FALHA: %', msg; end if; en
 
 -- security invoker (sem elevação), e o resto roda COMO service_role (o papel da edge).
 select pg_temp.afirmar(not prosecdef, 'RPC é security definer')
-  from pg_proc where oid = 'public.kit_capa_unidades_reservar(uuid, uuid, smallint, uuid, smallint, text, uuid)'::regprocedure;
+  from pg_proc where oid = 'public.kit_capa_unidades_reservar_v2(uuid, uuid, smallint, uuid, smallint, text, uuid, text)'::regprocedure;
 set local role service_role;
 
 do $$
@@ -40,7 +40,7 @@ begin
 
   -- 1ª reserva: ok, linha pendente de unidades com os campos da edge.
   r := gen_random_uuid();
-  res := public.kit_capa_unidades_reservar(o, r, 1::smallint, base, 3::smallint, m, null);
+  res := public.kit_capa_unidades_reservar_v2(o, r, 1::smallint, base, 3::smallint, m, null, null);
   perform pg_temp.afirmar(res = 'ok', '1ª reserva devia ser ok, veio ' || coalesce(res, 'null'));
   perform pg_temp.afirmar(exists (select 1 from public.kit_variacao_imagens where org_id = o and request_id = r
       and tentativa = 1 and status = 'pendente' and familia_base_id = base and n = 3 and cores is null and rotulo is null
@@ -50,28 +50,28 @@ begin
 
   -- 2ª a 6ª: ok (pendentes também contam).
   for i in 2..6 loop
-    res := public.kit_capa_unidades_reservar(o, gen_random_uuid(), 1::smallint, base, 3::smallint, m, null);
+    res := public.kit_capa_unidades_reservar_v2(o, gen_random_uuid(), 1::smallint, base, 3::smallint, m, null, null);
     perform pg_temp.afirmar(res = 'ok', 'reserva ' || i || ' devia ser ok, veio ' || coalesce(res, 'null'));
   end loop;
 
   -- 7ª: teto, sem inserir.
   r := gen_random_uuid();
-  res := public.kit_capa_unidades_reservar(o, r, 1::smallint, base, 3::smallint, m, null);
+  res := public.kit_capa_unidades_reservar_v2(o, r, 1::smallint, base, 3::smallint, m, null, null);
   perform pg_temp.afirmar(res = 'teto', '7ª reserva devia ser teto, veio ' || coalesce(res, 'null'));
   perform pg_temp.afirmar(not exists (select 1 from public.kit_variacao_imagens where org_id = o and request_id = r),
     'teto inseriu linha');
 
   -- Outro n e outra base seguem livres (cada um com 1 linha de ruído).
-  perform pg_temp.afirmar(public.kit_capa_unidades_reservar(o, gen_random_uuid(), 1::smallint, base, 4::smallint, m, null) = 'ok',
+  perform pg_temp.afirmar(public.kit_capa_unidades_reservar_v2(o, gen_random_uuid(), 1::smallint, base, 4::smallint, m, null, null) = 'ok',
     'outro n contou no teto');
-  perform pg_temp.afirmar(public.kit_capa_unidades_reservar(o, gen_random_uuid(), 1::smallint, outra, 3::smallint, m, null) = 'ok',
+  perform pg_temp.afirmar(public.kit_capa_unidades_reservar_v2(o, gen_random_uuid(), 1::smallint, outra, 3::smallint, m, null, null) = 'ok',
     'outra base contou no teto');
 
   -- 23505 preservado: mesma (org, request_id, tentativa) sobe unique_violation.
   r := gen_random_uuid();
-  perform public.kit_capa_unidades_reservar(o, r, 1::smallint, base, 5::smallint, m, null);
+  perform public.kit_capa_unidades_reservar_v2(o, r, 1::smallint, base, 5::smallint, m, null, null);
   begin
-    perform public.kit_capa_unidades_reservar(o, r, 1::smallint, base, 5::smallint, m, null);
+    perform public.kit_capa_unidades_reservar_v2(o, r, 1::smallint, base, 5::smallint, m, null, null);
     recusou := false;
   exception when unique_violation then recusou := true;
   end;
@@ -79,10 +79,10 @@ begin
 
   -- Só service_role executa.
   perform pg_temp.afirmar(not has_function_privilege('authenticated',
-    'public.kit_capa_unidades_reservar(uuid, uuid, smallint, uuid, smallint, text, uuid)', 'execute'), 'authenticated executa');
+    'public.kit_capa_unidades_reservar_v2(uuid, uuid, smallint, uuid, smallint, text, uuid, text)', 'execute'), 'authenticated executa');
   perform pg_temp.afirmar(not has_function_privilege('anon',
-    'public.kit_capa_unidades_reservar(uuid, uuid, smallint, uuid, smallint, text, uuid)', 'execute'), 'anon executa');
+    'public.kit_capa_unidades_reservar_v2(uuid, uuid, smallint, uuid, smallint, text, uuid, text)', 'execute'), 'anon executa');
   perform pg_temp.afirmar(has_function_privilege('service_role',
-    'public.kit_capa_unidades_reservar(uuid, uuid, smallint, uuid, smallint, text, uuid)', 'execute'), 'service_role não executa');
+    'public.kit_capa_unidades_reservar_v2(uuid, uuid, smallint, uuid, smallint, text, uuid, text)', 'execute'), 'service_role não executa');
 end $$;
 rollback;

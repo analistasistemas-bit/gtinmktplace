@@ -6,7 +6,7 @@
 // Cada tentativa é uma linha de `kit_variacao_imagens` (`composicao` + `pedido`; `cores`/`rotulo`/`n`/`familia_base_id`
 // nulos), idempotente por `request_id`, com a mesma cobrança do kit com variação (status `gerada`).
 // Máquina de estados COPIADA de `gerar-capa-kit-unidades/index.ts` (o original não muda: decisão do Diego, spec §6).
-// Teto: 6 tentativas por (org, composição) a cada 24 h, atômico na reserva (RPC `kit_capa_virtual_reservar`).
+// Teto: 6 tentativas por (org, composição) a cada 24 h, atômico na reserva (RPC `kit_capa_virtual_reservar_v2`).
 import { corsHeaders, handleOptions } from '../_shared/cors.ts';
 import { adminClient } from '../_shared/supabase.ts';
 import { requireUserOrg } from '../_shared/auth.ts';
@@ -16,7 +16,7 @@ import { resolverConexaoEstrita } from '../_shared/canais/conexao.ts';
 import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
 import { caminhoMultiget, comoEnvelopeAntigo } from '../_shared/ml/multiget.ts';
 import { adequadaAoML, dimensoesImagem, gerarImagem, resolverModeloImagem } from '../_shared/ai/imagem.ts';
-import { limpar, MAX_TENTATIVAS, reprovacao, type Verificacao } from '../_shared/ai/foto-kit-fiel.ts';
+import { lerCorrecao, limpar, MAX_TENTATIVAS, reprovacao, type Verificacao } from '../_shared/ai/foto-kit-fiel.ts';
 import { avaliarComposicao, montarPedidoComposicao, quantidadesNaCapa, verificarComposicao } from '../_shared/ai/foto-kit-virtual.ts';
 import { baixarFotoMl, ehUrlFotoMl } from '../gerar-capa-kit-unidades/capa-ml.ts';
 import { fotosDeOrigem, mesmoPedido, montarChaveEPedido } from './origem.ts';
@@ -141,7 +141,7 @@ async function atender(req: Request, inicio: number): Promise<Response> {
     return json({ error: 'Geração de foto por IA não habilitada para esta organização.', motivo: 'modulo_desligado' }, 403);
   }
 
-  let body: { request_id?: unknown; componentes?: unknown };
+  let body: { request_id?: unknown; componentes?: unknown; correcao?: unknown; correcao_de?: unknown };
   try {
     const bruto: unknown = await req.json();
     if (bruto === null || typeof bruto !== 'object' || Array.isArray(bruto)) return json({ error: 'Corpo inválido.' }, 400);
@@ -151,6 +151,12 @@ async function atender(req: Request, inicio: number): Promise<Response> {
   if (typeof requestId !== 'string' || !UUID.test(requestId)) return json({ error: 'request_id inválido.' }, 400);
   const componentes = lerComponentes(body.componentes);
   if (typeof componentes === 'string') return json({ error: componentes }, 400);
+  // ADR-0215: correção do operador, só a partir de uma capa existente (`correcao_de`). Nunca vai ao log.
+  const correcaoLida = lerCorrecao(body.correcao);
+  const correcaoInvalida = () => json({ error: 'A correção deve ter até 300 caracteres.', motivo: 'correcao_invalida' }, 400);
+  if (!correcaoLida.ok) return correcaoInvalida();
+  const correcao = correcaoLida.correcao;
+  if (correcao !== null && (typeof body.correcao_de !== 'string' || !UUID.test(body.correcao_de))) return correcaoInvalida();
   // Pedido e chave do teto saem de um ponto só (origem.ts): a chave deriva dos ids do pedido, sem quantidades.
   const { pedido, composicao } = montarChaveEPedido(componentes);
   // `rotulo` é texto de terceiro (título do anúncio): só em mensagens ao operador, nunca no prompt nem no banco.
@@ -195,13 +201,14 @@ async function atender(req: Request, inicio: number): Promise<Response> {
   // Resposta sempre no formato do contrato: nunca o jsonb gravado cru (traz origem_paths/previa_path).
   const publica = (v: Registro | null | undefined) =>
     (v ? { aprovado: v.aprovado === true, itens: [], motivos: v.motivos ?? [] } : null);
-  type Linha = { tentativa: number; verificacao?: Registro | null };
+  type Linha = { tentativa: number; verificacao?: Registro | null; correcao_operador?: string | null };
   const entregar = async (l: Linha, path: string, custoUsd: number, existente: boolean) => {
     const url = await assinar(path);
     if (!existente) await auditar(target, 'succeeded');
     return json({
       request_id: requestId, tentativa: Number(l.tentativa), aprovado: true, proxima: false, path, url,
       custo_centavos: centavos(custoUsd), verificacao: publica(l.verificacao), originais: originais(l.verificacao),
+      correcao: l.correcao_operador ?? null,
       ...(existente ? { existente: true } : {}),
     });
   };
@@ -213,6 +220,7 @@ async function atender(req: Request, inicio: number): Promise<Response> {
       request_id: requestId, tentativa: t, aprovado: false, proxima: t < MAX_TENTATIVAS && !v.falha_tecnica,
       verificacao: publica(v), motivos: v.motivos ?? [],
       previa_url: v.previa_path ? await assinar(v.previa_path) : null, originais: originais(v),
+      correcao: l.correcao_operador ?? null,
       ...(v.falha_tecnica ? { falha_tecnica: true } : {}),
       ...(existente ? { existente: true } : {}),
     });
@@ -222,7 +230,7 @@ async function atender(req: Request, inicio: number): Promise<Response> {
 
   // Repetição do mesmo pedido: responde pelo estado gravado da última tentativa, sem IA.
   const { data: linhas, error: errJa } = await tabela()
-    .select('tentativa, status, familia_base_id, cores, rotulo, n, composicao, pedido, storage_path, custo_usd, verificacao, criado_em, atualizado_em')
+    .select('tentativa, status, familia_base_id, cores, rotulo, n, composicao, pedido, storage_path, custo_usd, verificacao, correcao_operador, criado_em, atualizado_em')
     .eq('org_id', orgId).eq('request_id', requestId).order('tentativa', { ascending: true });
   if (errJa) return json({ error: 'Falha ao ler a geração. Tente novamente.' }, 500);
   const todas = (linhas ?? []) as Array<Record<string, unknown> & Linha>;
@@ -231,7 +239,9 @@ async function atender(req: Request, inicio: number): Promise<Response> {
   if (ja) {
     // Mesmo pedido = mesma composição e mesmas quantidades na mesma ordem, linha de composição (nunca cores/unidades).
     if (ja.familia_base_id != null || ja.cores != null || ja.rotulo != null || ja.n != null
-      || ja.composicao !== composicao || !mesmoPedido(ja.pedido, pedido)) {
+      || ja.composicao !== composicao || !mesmoPedido(ja.pedido, pedido)
+      // ADR-0215: o texto da correção é parte do pedido (mesmo ID com outro texto nunca gera).
+      || (ja.correcao_operador ?? null) !== correcao) {
       return json({ error: 'request_id já usado em outro pedido.', motivo: 'pedido_diferente' }, 409);
     }
     const t = Number(ja.tentativa);
@@ -281,6 +291,17 @@ async function atender(req: Request, inicio: number): Promise<Response> {
       }
       if (t >= MAX_TENTATIVAS) return await responderReprovada(ja, true);
       tentativa = t + 1;
+    }
+  }
+  // ADR-0215: pedido novo com correção só parte de uma capa já gerada deste kit (mesmos produtos e quantidades), da
+  // própria org (antes do ML, da reserva e da IA).
+  // Origem com imagem que o operador viu: `gerada` ou reprovada com prévia (falha técnica não tem imagem).
+  if (!ja && correcao !== null) {
+    const { data: origens, error: errOrigem } = await tabela().select('status, verificacao, pedido')
+      .eq('org_id', orgId).eq('request_id', body.correcao_de as string).eq('composicao', composicao).in('status', ['gerada', 'recusada']);
+    if (errOrigem) return json({ error: 'Falha ao ler a geração. Tente novamente.' }, 500);
+    if (!(origens ?? []).some((o: { status: unknown; verificacao: { previa_path?: unknown } | null; pedido: unknown }) => (o.status === 'gerada' || (o.status === 'recusada' && !!o.verificacao?.previa_path)) && mesmoPedido(o.pedido, pedido))) {
+      return json({ error: 'A correção precisa partir de uma capa já gerada deste kit.', motivo: 'origem_invalida' }, 409);
     }
   }
   // Motivos a corrigir: só da última reprovada pela verificação (falha técnica não é defeito da imagem).
@@ -337,18 +358,27 @@ async function atender(req: Request, inicio: number): Promise<Response> {
   const modelo = await resolverModeloImagem(admin, orgId);
   // Teto diário + reserva na MESMA transação (RPC com lock por org/composição): pedidos paralelos nunca passam juntos
   // das 6 tentativas em 24 h. Toda tentativa conta (pendente, recusada, gerada). 429 antes de qualquer gasto de IA.
-  const { data: reserva, error: errReserva } = await admin.rpc('kit_capa_virtual_reservar', {
+  const { data: reserva, error: errReserva } = await admin.rpc('kit_capa_virtual_reservar_v2', {
     p_org_id: orgId, p_request_id: requestId, p_tentativa: tentativa, p_composicao: composicao, p_pedido: pedido,
-    p_modelo: modelo, p_criado_por: userId,
+    p_modelo: modelo, p_criado_por: userId, p_correcao: correcao,
   });
   if (errReserva) {
-    if (errReserva.code === '23505') return json({ error: 'Esta foto ainda está sendo gerada.', motivo: 'em_andamento' }, 409);
+    if (errReserva.code === '23505') {
+      // ADR-0215: corrida no mesmo request_id. Outro texto gravado → pedido diferente; mesmo texto → em andamento.
+      const { data: vivas } = await tabela().select('correcao_operador').eq('org_id', orgId).eq('request_id', requestId);
+      if ((vivas ?? []).some((l: { correcao_operador?: string | null }) => (l.correcao_operador ?? null) !== correcao)) {
+        return json({ error: 'request_id já usado em outro pedido.', motivo: 'pedido_diferente' }, 409);
+      }
+      return json({ error: 'Esta foto ainda está sendo gerada.', motivo: 'em_andamento' }, 409);
+    }
     logErro('registro', errReserva);
     return json({ error: 'Falha ao registrar a geração. Tente novamente.' }, 500);
   }
   if (reserva === 'teto') {
     return json({ error: 'Limite diário de gerações deste kit atingido. Envie a foto manualmente.', motivo: 'teto_diario' }, 429);
   }
+  // ADR-0215: a RPC confere o texto da correção sob o lock (corrida com outro texto no mesmo request_id).
+  if (reserva === 'pedido_diferente') return json({ error: 'request_id já usado em outro pedido.', motivo: 'pedido_diferente' }, 409);
   if (reserva !== 'ok') return json({ error: 'Falha ao registrar a geração. Tente novamente.' }, 500);
 
   // Quantidades da capa (Σ ≤ 6: todas; acima, uma de cada) nas três etapas: pedido, visão e veredito.
@@ -357,7 +387,7 @@ async function atender(req: Request, inicio: number): Promise<Response> {
   let custoUsd = 0;
   try {
     const itensPrompt = quantidades.map((quantidade) => ({ rotulo: '', quantidade }));
-    gerada = await gerarImagem(modelo, montarPedidoComposicao({ itens: itensPrompt, motivosAnteriores: motivos }).textos, referencias,
+    gerada = await gerarImagem(modelo, montarPedidoComposicao({ itens: itensPrompt, motivosAnteriores: motivos, sugestao: correcao }).textos, referencias,
       fatia(90_000, VERIFICACAO_MS + RESERVA_FINAL_MS));
     custoUsd += gerada.custoUsd > 0 ? gerada.custoUsd : CUSTO_GERACAO_ESTIMADO_USD;
   } catch (e) {
@@ -370,7 +400,7 @@ async function atender(req: Request, inicio: number): Promise<Response> {
     try { final = await transicionar(tentativa, 'pendente', { status: 'recusada', custo_usd: null, verificacao: registro }); }
     catch (e2) { logErro('registro', e2); return incerto(); }
     if (final !== 'recusada') return incerto();
-    return await responderReprovada({ tentativa, verificacao: registro }, false);
+    return await responderReprovada({ tentativa, verificacao: registro, correcao_operador: correcao }, false);
   }
 
   // Imprópria ao ML reprova sem chamar a visão; erro ou resposta ilegível reprova (fail-closed).
@@ -406,10 +436,10 @@ async function atender(req: Request, inicio: number): Promise<Response> {
     catch (e) { logErro('registro', e); return incerto(); }
     await auditar(target, 'failed');
     if (final !== 'recusada') return incerto();
-    return await responderReprovada({ tentativa, verificacao: registro }, false);
+    return await responderReprovada({ tentativa, verificacao: registro, correcao_operador: correcao }, false);
   }
 
-  const linha: Linha = { tentativa, verificacao };
+  const linha: Linha = { tentativa, verificacao, correcao_operador: correcao };
   const path = `${orgId}/kit-virtual-ia/${requestId}.${gerada.ext}`;
   const recusar = async (de: string, msg: string, motivo: string) => {
     let final: string | null;

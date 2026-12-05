@@ -102,9 +102,14 @@ export function gerarTextoKitEdge(p: { familiaBaseId: string; pecasPorKit: numbe
 }
 
 /** Foto da combinação por IA (Task 15). Mesmo `requestId` repete sem gerar de novo; a foto só vale aprovada na tela. */
-export function gerarFotoKitEdge(p: { requestId: string; familiaBaseId: string; cores: string[] }) {
+export function gerarFotoKitEdge(p: {
+  requestId: string; familiaBaseId: string; cores: string[];
+  /** ADR-0215: correção do operador (≤ 300) e o request_id da prévia que ele está refazendo. */
+  correcao?: string | null; correcaoDe?: string | null;
+}) {
   return invocar<RespostaFotoKit>('gerar-foto-kit', {
     request_id: p.requestId, familia_base_id: p.familiaBaseId, cores: p.cores,
+    ...(p.correcao ? { correcao: p.correcao, correcao_de: p.correcaoDe } : {}),
   });
 }
 
@@ -306,4 +311,6 @@ export interface RespostaFotoKit {
   vestida?: boolean;
   /** ADR-0205 (`gerar-capa-kit-unidades`): reprovada por falha técnica (provedor, timeout), não pela conferência. */
   falha_tecnica?: boolean;
+  /** ADR-0215: a correção do operador aplicada nesta geração. */
+  correcao?: string | null;
 }

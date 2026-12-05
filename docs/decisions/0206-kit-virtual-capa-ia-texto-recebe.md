@@ -28,3 +28,5 @@ O `gerar-capa-kit-unidades` gera N cópias de UM produto; o Kit Virtual junta pr
 - **Pior caso de gasto:** 6 tentativas por (org, composição) por dia, ~US$ 0,36/dia/composição a ~US$ 0,06 por tentativa. Composições diferentes têm tetos próprios.
 - Galeria pode ser impossível na API de kits (gate da F2).
 - Migration só via `supabase migration new` + `db push` (ADR-0043); mexe em tabela ligada a cobrança: revisão independente obrigatória e sem rebaixar modelo.
+
+**Emenda 2026-12-05:** a correção do operador ao gerar de novo a imagem por IA está no [ADR-0215](0215-correcao-do-operador-na-imagem-ia.md).

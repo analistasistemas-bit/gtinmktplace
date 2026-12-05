@@ -4,6 +4,13 @@
 
 **Ultima atualizacao:** 2026-12-05
 
+## Correção do operador na imagem por IA dos kits (ADR-0215, fatia 1): no ar desde 2026-12-05
+
+No "Gerar de novo" da foto da combinação, da capa do kit virtual e da capa com N unidades, o operador escreve o que
+corrigir (até 300 caracteres). O texto só ajusta dentro das regras fixas, vale para a próxima geração e fica guardado
+com a imagem ("Gerada com a correção: …"). Verificação e cobrança sem mudança. Falta o aceite pela tela; a galeria da
+cor é a fatia 2.
+
 ## Promoções: visão Todos e selo de preço (ADR-0174, emenda 2026-12-04): no ar desde 2026-12-05
 
 Detalhe da campanha abre em Todos (convidados e participantes juntos, com selo por linha e Aderir/Sair na mesma

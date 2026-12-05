@@ -23,3 +23,5 @@ Medições existentes: ~US$ 0,05–0,06 por tentativa; o gerador acrescenta text
 - Timeout de 145 s do edge como no `gerar-foto-kit` (uma tentativa por chamada, repetição do mesmo `request_id` devolve o estado).
 - Segurança: `criar-kit-vinculado` aceita `imagemPath` do cliente sem checar a org (o `criar-kit-variacao` checa com `fotoDaOrg`). Verificar a convenção de prefixo do storage e, se uniforme, aplicar a mesma checagem.
 - Migration só via `supabase migration new` + `db push` (ADR-0043); mexe em tabela ligada a cobrança: não rebaixar modelo na implementação.
+
+**Emenda 2026-12-05:** a correção do operador ao gerar de novo a imagem por IA está no [ADR-0215](0215-correcao-do-operador-na-imagem-ia.md).

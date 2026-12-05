@@ -457,7 +457,7 @@ export function DialogCriarKit({ familiaBaseId, base, kitsExistentes, open, onOp
                 capaUnidades={(
                   <GerarCapaUnidades
                     n={n} temCapa={!!base.fotoPath || baseNoMl} estado={capas.estados[n]}
-                    onGerar={() => void capas.gerar(n)}
+                    onGerar={(c) => void capas.gerar(n, c)}
                     onUsar={(path) => {
                       setValores((prev) => ({ ...prev, [n]: { ...prev[n], imagemPath: path, fotoFile: null } }));
                       capas.descartar(n);

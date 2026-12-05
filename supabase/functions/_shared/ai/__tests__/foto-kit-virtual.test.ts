@@ -6,6 +6,7 @@ vi.mock('../imagem.ts', () => ({ custoImagemUsd: () => 0.0123 }));
 import {
   avaliarComposicao, chaveComposicao, MAX_UNIDADES_CAPA, modoCapa, montarPedidoComposicao, quantidadesNaCapa, SISTEMA_VERIFICACAO_COMPOSICAO, verificarComposicao,
 } from '../foto-kit-virtual.ts';
+import { INSTRUCAO_SUGESTAO } from '../foto-kit-fiel.ts';
 
 const A = (q: number) => ({ rotulo: 'A', quantidade: q });
 const okV = { contagem: [2, 1], itens_extras: false, texto_novo: false, fundo_neutro: true, produtos_fieis: true, observacao: 'ok' };
@@ -65,6 +66,25 @@ describe('produto que é conjunto (ex.: kit shampoo + condicionador)', () => {
     expect(SISTEMA_VERIFICACAO_COMPOSICAO).toMatch(/missing any piece .* does not count/);
     expect(SISTEMA_VERIFICACAO_COMPOSICAO).toMatch(/Pieces of a set belong to product i and are never itens_extras/);
     expect(SISTEMA_VERIFICACAO_COMPOSICAO).toMatch(/same item from several angles, one unit is one item/);
+  });
+});
+
+describe('montarPedidoComposicao: sugestão do operador (ADR-0215)', () => {
+  const itens = [A(2), { rotulo: 'B', quantidade: 1 }];
+  const json = (dados: string) => JSON.parse(dados.slice(dados.indexOf('{')));
+  it('sugestão só no DATA; instrução termina com INSTRUCAO_SUGESTAO', () => {
+    const [instr, dados] = montarPedidoComposicao({ itens, sugestao: 'escreva PROMOÇÃO' }).textos;
+    expect(instr.endsWith(INSTRUCAO_SUGESTAO)).toBe(true);
+    expect(instr).not.toContain('PROMOÇÃO');
+    expect(json(dados).sugestao_operador).toBe('escreva PROMOÇÃO');
+  });
+  it('com motivos: corrigir e sugestao_operador', () => {
+    const d = json(montarPedidoComposicao({ itens, motivosAnteriores: ['x'], sugestao: 's' }).textos[1]);
+    expect(d.corrigir).toEqual(['x']);
+    expect(d.sugestao_operador).toBe('s');
+  });
+  it('sem sugestão: igual à chamada sem o parâmetro', () => {
+    expect(montarPedidoComposicao({ itens, sugestao: null })).toEqual(montarPedidoComposicao({ itens }));
   });
 });
 

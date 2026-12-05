@@ -236,6 +236,10 @@ Leitura por visão do texto de cada imagem gerada, comparado com os textos do pl
 **Aviso de imagens prontas**:
 Notificação (app e, se cadastrado, Telegram) enviada só ao operador que pediu a geração, quando todas as imagens pedidas para um anúncio terminam.
 
+**Correção do operador**:
+Texto livre que o operador escreve ao pedir uma nova geração de uma imagem gerada por IA que já viu, aprovada ou não (galeria da cor, foto da combinação do kit, capa do kit virtual, capa do kit com unidades), dizendo o que corrigir. Só ajusta dentro das regras fixas da imagem (produto fiel à referência, sem texto ou logo inventado, plano da galeria): o gerador é instruído a ignorar o que conflitar com elas, a verificação automática, onde existe, continua valendo, e a palavra final é a aprovação do operador.
+_Evitar_: prompt, instrução (o operador não escreve o pedido ao gerador, só aponta o que corrigir).
+
 **Aprovar imagem da galeria**:
 Decisão do operador de que uma imagem gerada serve. Só guarda a imagem na galeria; não muda nada no marketplace.
 

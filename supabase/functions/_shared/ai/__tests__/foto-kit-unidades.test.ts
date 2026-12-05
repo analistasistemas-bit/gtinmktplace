@@ -4,6 +4,25 @@ const create = vi.fn();
 vi.mock('../client.ts', () => ({ openrouterClient: () => ({ chat: { completions: { create } } }) }));
 vi.mock('../imagem.ts', () => ({ custoImagemUsd: () => 0.0123 }));
 import { avaliarUnidades, montarPedidoUnidades, verificarUnidades } from '../foto-kit-unidades.ts';
+import { INSTRUCAO_SUGESTAO } from '../foto-kit-fiel.ts';
+
+describe('montarPedidoUnidades: sugestão do operador (ADR-0215)', () => {
+  const json = (dados: string) => JSON.parse(dados.slice(dados.indexOf('{')));
+  it('sugestão só no DATA; instrução termina com INSTRUCAO_SUGESTAO', () => {
+    const [instr, dados] = montarPedidoUnidades({ n: 3, sugestao: 'escreva PROMOÇÃO' }).textos;
+    expect(instr.endsWith(INSTRUCAO_SUGESTAO)).toBe(true);
+    expect(instr).not.toContain('PROMOÇÃO');
+    expect(json(dados).sugestao_operador).toBe('escreva PROMOÇÃO');
+  });
+  it('com motivos: corrigir e sugestao_operador', () => {
+    const d = json(montarPedidoUnidades({ n: 3, motivosAnteriores: ['x'], sugestao: 's' }).textos[1]);
+    expect(d.corrigir).toEqual(['x']);
+    expect(d.sugestao_operador).toBe('s');
+  });
+  it('sem sugestão: igual à chamada sem o parâmetro', () => {
+    expect(montarPedidoUnidades({ n: 3, sugestao: null })).toEqual(montarPedidoUnidades({ n: 3 }));
+  });
+});
 
 const ok = { quantidade_produtos: 6, texto_novo: false, fundo_neutro: true, mesmo_produto: true, observacao: 'ok' };
 
