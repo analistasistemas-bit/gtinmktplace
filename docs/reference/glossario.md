@@ -191,7 +191,7 @@
 | **Agenda de despacho** | Horários que o ML define **por dia da semana** para a conta (muda a cada semana, sem aviso): **corte** (venda paga até essa hora precisa sair no mesmo dia) e **limite** (hora até a qual o pacote precisa ser entregue na agência). Avisada na segunda às 07:00 (BRT); mudança no meio da semana gera alerta. Grilling 2026-12-05. |
 | **Prazo de despacho** | Data e hora-limite de **um envio** para chegar à agência, dada pelo ML. É a régua de todos os filtros da aba Envios. Diferente da agenda: a agenda é da conta, o prazo é do envio. |
 | **Envio punido** | Envio que o **ML** marcou como atrasado: é o que afeta a reputação. Só o sinal do ML conta como punição; o cálculo do PubliAI (fora do horário/dia) apenas explica o tipo de atraso. Um pedido de exclusão aceito pelo ML não é acompanhado nesta versão. |
-| **Situação do despacho** | Classificação de cada envio pelo prazo. Ainda com o vendedor: **no prazo**, **vence hoje**, **atrasado não despachado** (punição certa). Já entregue: **no prazo**, **fora do horário** (mesmo dia do limite, depois da hora), **fora do dia** (dia posterior ao limite). |
+| **Situação do despacho** | Classificação de cada envio pelo prazo. Envio cancelado não entra em "vence hoje" nem "atrasado não despachado". Ainda com o vendedor: **no prazo**, **vence hoje**, **atrasado não despachado** (punição certa). Já entregue: **no prazo**, **fora do horário** (mesmo dia do limite, depois da hora), **fora do dia** (dia posterior ao limite). |
 
 ## Estados (enums)
 

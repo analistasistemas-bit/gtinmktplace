@@ -1,6 +1,6 @@
 # ADR-0217 — Envios: prazo de despacho, punição e reputação
 
-**Status:** Proposto (2026-12-05). Design decidido pelo Diego em sessão de grilling (11 decisões abaixo); implementação pendente.
+**Status:** Proposto (2026-12-05). Design decidido pelo Diego em sessão de grilling (11 decisões abaixo); revisado pelo Codex gpt-6.2-sol high em 05/12 (ajustes aplicados, ver "Revisão Codex"); implementação pendente.
 **Decisores:** Diego
 **Relacionadas:** [ADR-0068](0068-notificacoes-telegram-por-destinatario-e-categoria.md) (categorias Telegram por destinatário), [ADR-0190](0190-notificacao-gerencial-de-venda-e-comandos-telegram.md) (notificação gerencial, varreduras QStash), [ADR-0037](0037-modulo-faturamento-webhooks-ml.md) (módulo Faturamento, `ml_vendas`), [ADR-0006](0006-qstash-em-vez-de-postgres-queue.md) (agendamento).
 **Classificação:** CRÍTICA (migrations + notificação a todas as orgs). Revisão independente antes do merge.
@@ -23,14 +23,17 @@ Provado na API em 05/12 (conta da Hairfly, só leitura):
 
 ## Decisão
 
-1. **Agenda semanal:** toda segunda 07:00 (BRT), mensagem com o horário de seg–sex (corte e limite) e a cor da
-   reputação. Checagem diária 07:00: se a agenda de algum dia mudou desde a mensagem da semana → alerta "horário mudou".
+1. **Agenda semanal:** toda segunda 07:00 (BRT), mensagem com o horário de **todo dia com `work = true`** (inclusive
+   sábado, se houver) — corte e limite — e a cor da reputação. Checagem diária 07:00: se a agenda de algum dia mudou desde a mensagem da semana → alerta "horário mudou".
 2. **Aviso preventivo:** 1 h antes do limite do dia, se houver venda com prazo hoje ainda não entregue na agência →
-   aviso com a contagem. Sem pendente, sem mensagem.
+   aviso com a contagem. Sem pendente, sem mensagem. O prazo é relido antes de enviar; envio cancelado sai da conta.
 3. **Punição = sinal do ML** (`sla.status = delayed`), nunca cálculo próprio. Detectada por varredura de hora em hora
-   (08:00–22:00 BRT) só nos envios com prazo vencido ainda não conferidos.
+   (08:00–22:00 BRT) nos envios com prazo vencido. **Reconferência até o resultado final**: um envio só sai da
+   varredura quando o ML marcar `delayed` ou quando passarem 6 h da entrega na agência (o ML marca ~1 h após o
+   limite; ler uma vez só perderia a punição). Envio cancelado: sai do aviso, mas se já estava atrasado fica no histórico.
 4. **Telegram da punição:** uma mensagem agrupada por varredura (venda, produto, prazo, hora de entrega), sem
-   retroativo — a carga inicial não notifica.
+   retroativo — a carga inicial não notifica. **Evento gravado antes do envio** e enviado uma vez por chat
+   (grupo compartilhado por vários usuários recebe 1 mensagem, não N); falha do Telegram fica registrada e é retentada.
 5. **Categoria "Envios"** nova em `CATEGORIAS_NOTIFICACAO`: não é só-admin, pode ir para grupo, vale também no sino.
    Backfill: assinada por todo profile ativo de todas as orgs (desliga quem quiser).
 6. **Aba própria "Envios"** em Faturamento, com 6 filtros pela situação do despacho (ver glossário): ainda com o
@@ -41,10 +44,11 @@ Provado na API em 05/12 (conta da Hairfly, só leitura):
 8. **Histórico:** janela de 60 dias (a da reputação do ML), com carga inicial de 60 dias na ativação; badges começam
    zerados. Contador "Punidas nos últimos 60 dias".
 9. **Cartão de reputação** no topo da aba: 5 barras com a cor atual + atrasos, reclamações e cancelamentos (número e
-   %) como a API devolve. Mudança de cor → alerta no Telegram (mesma varredura horária). Sem "faltam X% para o verde":
+   %) com o **período que a API devolver** (60 ou 365 dias). Mudança de cor → alerta no Telegram (mesma varredura horária). Sem "faltam X% para o verde":
    limites oficiais por cor não confirmados.
-10. **Escopo:** todas as orgs com ML conectado, sem módulo. Tipos `xd_drop_off`, `drop_off`, `cross_docking`;
-    Full (`fulfillment`) fora — o despacho é do ML.
+10. **Escopo:** todas as orgs com ML conectado, sem módulo. Tipos `xd_drop_off` (Agências) e `drop_off` (Correios).
+    **Coleta (`cross_docking`) adiada**: lá `from` é o início da janela de coleta, não o limite — entra depois de
+    provada. Full (`fulfillment`) fora — o despacho é do ML.
 11. **Contagem por venda**, como o painel e a métrica do ML: carrinho com 2 vendas num pacote atrasado conta 2.
 
 ## Fora de escopo
@@ -52,11 +56,22 @@ Provado na API em 05/12 (conta da Hairfly, só leitura):
 - Status do pedido de exclusão ("Em revisão/Excluída") — não confirmado na API.
 - Limites de cor da reputação e projeção de volta ao verde.
 - Shopee e outros canais.
+- Coleta (`cross_docking`) até provar a semântica da agenda.
+- Feriados: não há prova de que `work` ignore feriado; observar, não bloqueia.
 
 ## Consequências
 
 - Novo estado por envio (prazo, entrega, situação, punida, data da punição) e por usuário (última visualização da aba).
 - Novas edges/varreduras QStash: agenda (diária 07:00), aviso preventivo e varredura horária de punição/reputação.
 - Custo de API: 1 leitura de agenda + 1 de reputação por org por dia/varredura, e 1 `/sla` por envio com prazo vencido
-  até ser conferido (uma única vez por envio).
+  até o resultado final (reconferência horária, no máx. ~6 h após a entrega). Concorrência limitada por org e
+  backoff em 429; conta desconectada pausa as varreduras e a tela mostra a última sincronização.
 - A régua de cada filtro é o prazo do envio dado pelo ML; mudança de agenda não reclassifica envios já com prazo.
+
+## Revisão Codex (05/12, gpt-6.2-sol high)
+
+Veredito: REPROVAR na forma atual — ler o `/sla` uma única vez perderia a punição (o ML marca ~1 h depois).
+Aplicado: reconferência até o resultado final (D3), sábado na agenda (D1), cancelamento (D2/D3), evento gravado
+antes do envio e 1 mensagem por chat (D4), período da reputação vindo da API (D9), Coleta adiada (D10).
+Não aplicado: renomear "Punida" para "Atraso registrado pelo ML" — `delayed_handling_time.value` (38) bate com o
+painel de reputação da Hairfly, a equivalência está provada nessa conta.
