@@ -251,6 +251,15 @@ describe('piso de kit criado no PubliAI (ADR-0212 item 6)', () => {
     expect(piso([azul, { ...rosa, preco: 10 }, kit({ cor: 'Azul/Rosa' })])).toBe(40);
   });
 
+  it('base reenviada em vários lotes: vale só a família mais recente do codigo_pai (Codex, rodada 3)', () => {
+    const nova = { ...fb, id: 'f2', criado_em: '2026-11-01T00:00:00Z' };
+    const velha = { ...fb, id: 'f1', criado_em: '2026-08-01T00:00:00Z' };
+    const azul = v({ id: 'az', codigo: 'A1', cor: 'Azul', preco: 10, familias: nova });
+    const rosaVelha = v({ id: 'ro', codigo: 'R1', cor: 'Rosa', preco: 4, familias: velha });
+    const azulVelha = v({ id: 'az0', codigo: 'A1', cor: 'Azul', preco: 7, custo: 1, atualizado_em: '2026-12-01T00:00:00Z', familias: velha });
+    expect(piso([rosaVelha, azulVelha, azul, kit({ cor: null })])).toBe(40);
+  });
+
   it('kit com variação: mínimo = Σ quantidade × PRECO de cada componente; componente sem PRECO → sem mínimo', () => {
     const fk = { ml_item_id: 'MLBKV', origem: 'nacional', codigo_pai: 'KV' };
     const azul = v({ id: 'az', codigo: 'A1', preco: 10, familias: fb });

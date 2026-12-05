@@ -17,7 +17,7 @@ export interface LinhaVariacao {
 }
 type LinhaFamilia = {
   ml_item_id: string | null; origem: string | null; kit_multiplicador?: number | null;
-  codigo_pai?: string | null; kit_base_codigo_pai?: string | null;
+  codigo_pai?: string | null; kit_base_codigo_pai?: string | null; id?: string; criado_em?: string | null;
 };
 export interface LinhaItemUp { item_externo_id: string; variacao_id: string }
 
@@ -63,7 +63,7 @@ export function montarCadastro(
   };
 
   // Kit criado no PubliAI (kit_base_codigo_pai): a criação grava o PREÇO DE VENDA em variacoes.preco.
-  const basePorPai = new Map<string, Map<string, CadastroVariacao>>();
+  const basePorPai = new Map<string, { fam: string; t: number; m: Map<string, CadastroVariacao> }>();
   const kitsPubliai: { val: CadastroVariacao; base: string }[] = [];
   const exato = new Map<string, CadastroVariacao>();
 
@@ -89,9 +89,11 @@ export function montarCadastro(
     quando.set(val, instante(r.atualizado_em));
     if (val.kit > 1 && fam?.kit_base_codigo_pai) kitsPubliai.push({ val, base: fam.kit_base_codigo_pai.trim() });
     else if (val.kit === 1 && fam?.codigo_pai) {
-      const m = basePorPai.get(fam.codigo_pai.trim()) ?? new Map<string, CadastroVariacao>();
-      recente(m, r.codigo ? r.codigo.trim() : `id:${r.id}`, val);
-      basePorPai.set(fam.codigo_pai.trim(), m);
+      // Base reenviada em vários lotes: vale só a família mais recente do codigo_pai (como estoque/kit.ts).
+      const pai = fam.codigo_pai.trim(), id = fam.id ?? '', t = instante(fam.criado_em);
+      const atual = basePorPai.get(pai);
+      if (!atual || t > atual.t || (t === atual.t && id > atual.fam)) basePorPai.set(pai, { fam: id, t, m: new Map([[r.codigo?.trim() || `id:${r.id}`, val]]) });
+      else if (atual.fam === id) recente(atual.m, r.codigo?.trim() || `id:${r.id}`, val);
     }
     c.porId.set(r.id, val);
     if (r.ml_variation_id != null) recente(c.porVariacaoMl, String(r.ml_variation_id), val);
@@ -107,7 +109,7 @@ export function montarCadastro(
   // ADR-0212 item 6: mínimo do kit de N = N × PRECO da base (mesma cor; sem casar a cor, só se todas
   // as cores da base têm o mesmo PRECO). Sem base ou sem PRECO → null (⚪), nunca o preço de venda.
   for (const { val, base } of kitsPubliai) {
-    const cores = [...(basePorPai.get(base)?.values() ?? [])];
+    const cores = [...(basePorPai.get(base)?.m.values() ?? [])];
     const norm = (s: string | null) => (s ?? '').trim().toLowerCase();
     const mesmaCor = cores.filter((b) => norm(b.cor) === norm(val.cor));
     const precos = new Set(cores.map((b) => b.piso));
