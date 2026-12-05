@@ -42,13 +42,12 @@ O motor de preço já existe e está em produção: o Reajustar com "Definir pre
 - A foto das promoções é diária: oferta nova ou encerrada depois das 06h10 não aparece. Por isso a regra abaixo lê as ofertas **ao vivo** na preparação e na aprovação.
 - O cadastro dos 97 (custo, origem, dimensão). Última medição: M1 de 26/11, 247 de 247 com número. Não refeito; a ferramenta confere a cada chamada.
 - Tempo do preview de **um** MLB de uma cor (a amostra tem 2 linhas e pode incluir partida a frio da edge).
-- **Paridade entre os dois cálculos** (ver "Dois números"): nunca comparada.
 
 **Inferência (pela leitura do código, não medida):**
 
 - Preparar um pedido custa o mesmo que `publiai_simular_margem` (M1: 0,5 a 0,8 s; 3 leituras e 2 tarifas da cota do agente por cor) mais a leitura das ofertas ao vivo (1 GET em `/seller-promotions/items`, mais 1 por campanha encontrada).
 - Recalcular na aprovação é o preview do Reajustar para um MLB: cerca de 5 a 7 GETs no ML (item, `/prices`, ofertas, item de novo no avaliador, tarifa fresca por cor) mais o recálculo da margem do pedido. Tempo esperado: alguns segundos a ~10 s. Como só acontece quando o administrador abre um pedido, o volume é limitado pelo teto de pedidos; não pesa na cota.
-- **O que dá para prometer:** cerca de 4 em cada 10 anúncios da Zaven podem receber pedido hoje; o número muda com as campanhas. Um anúncio em promoção recebe `em_promocao`, com o fim da oferta quando o ML informar.
+- ~~O que dá para prometer: cerca de 4 em cada 10 anúncios~~ — corrigido pela Medição M4 abaixo: dos 97 fora de promoção, só 8 estão ativos.
 
 ## Decisão (proposta)
 
@@ -142,7 +141,23 @@ Regras:
 - Na descrição de `publiai_pedir_preco`: "Prepara, não publica. Só MLB escolhido pelo usuário; anúncio em promoção é recusado."
 - O teste do `initialize` cobra os dois nomes; `docs/reference/acesso-de-agentes.md` e `docs/reference/api-agentes.md` no mesmo commit.
 
-## Dois números (risco a medir antes do código)
+## Medição M4 (2026-12-05, com OK do Diego, token de ML da Zaven, só GET)
+
+Script local (Mac → banco de produção só leitura e API do ML só GET; sem Redis, sem renovar token, sem gravar nada) rodando o código real das duas contas: `detalheEquilibrioDoMlb` (margem do agente) e `projetarItem` (avaliação do Reajustar), no preço atual, com a **mesma tarifa** lida uma vez por cor. 22 GETs no ML (16 da paridade, 5 do status, 1 recusado com 403 por usar a rota antiga de multiget).
+
+**Medido:**
+
+- **Paridade: 10 de 10 iguais.** Amostra de 10 MLBs fora de promoção, escolhidos por `md5(mlb)`, todos de uma cor. Custo, líquido e margem idênticos em centavos (margem de 25,86% a 53,03%); semáforo 🟢 nos 10; modo `liquido`.
+- **Status ao vivo dos 97 fora de promoção: 89 `paused`, 8 `active`.** A ausência de promoção vem quase toda de anúncio pausado.
+
+**Não medido:** paridade em modo `preco_venda` (ADR-0212), em MLB de várias cores, com custo de kit escalado e com tarifa em cache (o agente usa cache; a medição usou a mesma tarifa nas duas contas, então compara fórmula e cadastro, não idade da tarifa).
+
+**Inferência:**
+
+- Com cadastro e tarifa iguais, as duas contas dão o mesmo líquido; a divergência possível vem da tarifa em cache do lado do agente, que a regra da seção 5 já cobre (tarifa fresca na aprovação e antes do PUT).
+- **O que dá para prometer hoje na Zaven:** pedido em **8 anúncios ativos** e em 89 pausados (o Reajustar aceita pausado; o preço vale quando reativar). Todo o resto está em promoção. O número muda com as campanhas.
+
+## Dois números
 
 O agente vê a **margem de contribuição** (`equilibrioDoMlb`, a de toda a API). A tela do Reajustar mostra o **semáforo** (líquido × piso, ou preço × PRECO no modo da ADR-0212), calculado por `criarAvaliador`. São contas diferentes sobre insumos parecidos e **nunca foram comparadas**. Se divergirem, o administrador vê na aprovação um número que o agente não mostrou.
 
@@ -196,7 +211,7 @@ Sem rodada 4: o padrão das emendas anteriores é até 3 rodadas na proposta; o 
    - teto: **20 pedidos por dia por loja** (recomendado);
    - segundo pedido do mesmo MLB com outro preço: **substitui o anterior** (recomendado);
    - nome da permissão: **`pedir_preco`** (recomendado).
-2. **Medição M4** (paridade dos dois números) antes do plano: token de ML da Zaven, cerca de 60 GETs, só leitura.
+2. ~~Medição M4~~ feita (seção "Medição M4"). **Decisão nova pedida:** com só 8 anúncios ativos fora de promoção, manter o escopo (fora de promoção, ativo ou pausado) ou abrir já para anúncio em promoção com o preço base acima da oferta (regra do Reajustar)? Recomendado: **manter**, e avaliar a promoção num passo próprio depois do primeiro uso real.
 3. Mudança em `_shared/operacoes/reajuste/executar.ts` exige redeployar toda edge que o importa (lista por grep no plano). Depois: plano curto, TDD, revisão independente do código (Codex Sol high, versão mais recente) antes do merge. Migration, deploy das edges (`agentes`, `agente-conexoes`, `operacoes-massa`) e merge, cada um com OK. Teste de aprovação real só com o seu OK, num anúncio que você escolher.
 
 ## Relacionadas
