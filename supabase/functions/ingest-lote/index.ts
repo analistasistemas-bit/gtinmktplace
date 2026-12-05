@@ -156,7 +156,7 @@ Deno.serve(async (req) => {
     // preço e análise de concorrência de OUTRA org para dentro desta família.
     const { data: anteriores } = await admin
       .from('familias')
-      .select('codigo_pai, ml_item_id, ml_permalink, titulo_ml, descricao_ml, categoria_ml_id, categoria_nome, atributos_ml, tipo_aviamento, capa_ml_picture_id, publicado_em, concorrencia_vendedores, concorrencia_preco_min, concorrencia_origem, concorrencia_classe, estrategia_preco, estrategia_motivo, analise_mercado, cest, origem_nfe, tributacao_icms, tributacao_icms_regime, descricao_fiscal, fci, ex_tipi, variacoes(codigo, ml_variation_id, cor, cor_origem, ml_picture_id, estoque, preco_publicacao, preco_publicado_ml, preco_editado_pelo_operador)')
+      .select('codigo_pai, ml_item_id, ml_permalink, titulo_ml, descricao_ml, categoria_ml_id, categoria_nome, atributos_ml, modelo_busca, tipo_aviamento, capa_ml_picture_id, publicado_em, concorrencia_vendedores, concorrencia_preco_min, concorrencia_origem, concorrencia_classe, estrategia_preco, estrategia_motivo, analise_mercado, cest, origem_nfe, tributacao_icms, tributacao_icms_regime, descricao_fiscal, fci, ex_tipi, variacoes(codigo, ml_variation_id, cor, cor_origem, ml_picture_id, estoque, preco_publicacao, preco_publicado_ml, preco_editado_pelo_operador)')
       .in('codigo_pai', codigosPai)
       .eq('org_id', lote.org_id)
       .not('ml_item_id', 'is', null)
@@ -309,6 +309,8 @@ Deno.serve(async (req) => {
         categoria_ml_id: ant.categoria_ml_id,
         categoria_nome: ant.categoria_nome,
         atributos_ml: ant.atributos_ml,
+        // ADR-0216: marca a família como pós-ADR p/ a cor nova usar só o MODEL vivo do irmão.
+        modelo_busca: ant.modelo_busca,
         tipo_aviamento: ant.tipo_aviamento,
         // Só herda o picture_id sem capa nova neste re-ingest (path novo != foto cacheada
         // no ML sob o id antigo). Com capa nova, zera → força re-upload da atual (plano 031).

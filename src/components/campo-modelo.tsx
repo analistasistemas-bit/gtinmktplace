@@ -52,7 +52,7 @@ export function CampoModelo({ familia, titulo }: { familia: Familia; titulo: str
   if (!mb) return null;
   const id = `modelo-${familia.id}`;
   // Mesma trava da edge (409): nada muda depois que algum item foi (ou está sendo) enviado ao ML.
-  const somenteLeitura = !(familia.status === 'pronto' || familia.status === 'erro') || familia.operacao === 'UPDATE'
+  const somenteLeitura = familia.status !== 'pronto' || familia.operacao === 'UPDATE'
     || !!familia.mlItemId || (familia.anuncios?.length ?? 0) > 0;
   const ctx = {
     titulo,
@@ -188,7 +188,10 @@ export function CampoModelo({ familia, titulo }: { familia: Familia; titulo: str
         </div>
       )}
       <p id={`${id}-origem`} className={cn('mt-1 text-xs', !somenteLeitura && origem.aviso ? 'text-warning' : 'text-muted-foreground')}>
-        {somenteLeitura ? 'Enviado ao Mercado Livre: o Modelo não muda por aqui.' : origem.texto}
+        {!somenteLeitura ? origem.texto
+          : familia.status === 'erro' && familia.operacao !== 'UPDATE' && !familia.mlItemId && !(familia.anuncios?.length)
+            ? 'Família com erro: reprocesse para editar o Modelo.'
+            : 'Enviado ao Mercado Livre: o Modelo não muda por aqui.'}
       </p>
     </div>
   );

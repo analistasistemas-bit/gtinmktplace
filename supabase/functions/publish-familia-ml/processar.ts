@@ -238,7 +238,12 @@ export async function processarFamiliaML(deps: ProcessarDeps, job: Job, opts: Pr
 
     // ADR-0216 decisão 10: revalida o Modelo contra o título de agora (o operador pode ter mudado o
     // título depois). Só família com `modelo_busca` (CREATE pós-ADR); kit e antigas passam intocadas.
-    if (familia.operacao !== 'UPDATE' && familia.modelo_busca) {
+    // CREATE parcial (revisão Codex r3): item já no ML → o Modelo enviado não muda (PARENT_PK).
+    const { data: externosModelo, error: extModeloErr } = familia.operacao !== 'UPDATE' && familia.modelo_busca
+      ? await admin.from('anuncios_externos').select('id').eq('org_id', familia.org_id as string)
+        .eq('canal', 'mercado_livre').eq('codigo_pai', familia.codigo_pai as string).limit(1)
+      : { data: null, error: null };
+    if (externosModelo && !extModeloErr && externosModelo.length === 0) {
       const mb = familia.modelo_busca as ModeloBusca;
       const atuais = (familia.atributos_ml as AtributoML[] | null) ?? [];
       const revisado = modeloParaPublicar(atuais, mb, {

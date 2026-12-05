@@ -150,13 +150,17 @@ try { ({ orgId } = context = await requireUserOrg(req, { access: 'write' })); }
   // ADR-0216 (revisão Codex): categoria nova = schema novo. O Modelo é decidido de novo com o limite da
   // categoria nova (edição do operador da categoria antiga não vale). Kit, UPDATE ou schema não lido →
   // sem Modelo como termos de busca (coluna null: nada de limite velho).
-  let modeloBusca: ModeloBusca | null | undefined = null;
+  let modeloBusca: ModeloBusca | null = null;
   const kit = familia.kit_multiplicador != null || familia.kit_variacao_pedido != null;
   if (!kit && familia.operacao !== 'UPDATE') {
     // Publicando ou CREATE parcial: o Modelo já foi (ou está indo) ao ML e não muda (PARENT_PK).
     const { data: externos, error: extErr } = await sb.from('anuncios_externos').select('id')
       .eq('codigo_pai', familia.codigo_pai as string).eq('canal', 'mercado_livre').limit(1);
-    const travado = familia.status === 'publicando' || !!extErr || (externos ?? []).length > 0;
+    if (familia.status === 'publicando' || extErr || (externos ?? []).length > 0) {
+      // Revisão Codex r3: categoria nova com o Modelo velho ou ficha nova num CREATE parcial abriria
+      // família diferente no ML. Recusa em vez de misturar.
+      return new Response('A categoria não pode mudar: este produto já foi (ou está sendo) enviado ao Mercado Livre.', { status: 409, headers: corsHeaders });
+    }
     const tokModelo = await obterToken();
     const schemaModelo = tokModelo ? await lerSchemaAtributos(tokModelo, categoriaMlId).catch(() => null) : null;
     const modelo = await resolverModeloDaFamilia({
@@ -166,17 +170,18 @@ try { ({ orgId } = context = await requireUserOrg(req, { access: 'write' })); }
       nome: familia.nome_pai,
       descricao: familia.descricao_pai ?? undefined,
       marcas: [familia.marca as string | null, familia.fornecedor as string | null, marcaPadrao],
-      anterior: { atributos: (familia.atributos_ml as AtributoML[] | null) ?? null, modeloBusca: (familia.modelo_busca as ModeloBusca | null) ?? null, mesmaCategoria: false, travado },
+      anterior: { atributos: (familia.atributos_ml as AtributoML[] | null) ?? null, modeloBusca: (familia.modelo_busca as ModeloBusca | null) ?? null, mesmaCategoria: false },
     }, {
       buscas: () => (tokModelo ? lerBuscasCategoria(tokModelo, categoriaMlId) : Promise.resolve([])),
       llm: modeloBuscaLLM(modeloTexto),
     });
     atributosMl = modelo.atributos;
-    // undefined (travado ou schema não lido): travado preserva a coluna; schema não lido limpa.
-    modeloBusca = modelo.modeloBusca === undefined ? (travado ? undefined : null) : modelo.modeloBusca;
+    // undefined = schema não lido: sem Modelo de busca (nada de limite velho).
+    modeloBusca = modelo.modeloBusca ?? null;
   }
 
-  const { error: upErr } = await sb
+  // Condicional (revisão Codex r3): a publicação pode ter reservado a família durante as chamadas acima.
+  const { data: gravadas, error: upErr } = await sb
     .from('familias')
     .update({
       categoria_ml_id: categoriaMlId,
@@ -186,10 +191,13 @@ try { ({ orgId } = context = await requireUserOrg(req, { access: 'write' })); }
       atributos_ml: atributosMl,
       atributos_faltantes: atributosFaltantes,
       atributos_por_foto: null, // ADR-0202: categoria nova = schema novo; o que veio da foto não vale mais.
-      ...(modeloBusca !== undefined ? { modelo_busca: modeloBusca } : {}),
+      modelo_busca: modeloBusca,
     })
-    .eq('id', body.familia_id);
+    .eq('id', body.familia_id).neq('status', 'publicando').select('id');
 
+  if (!upErr && (gravadas ?? []).length === 0) {
+    return new Response('A família entrou em publicação: a categoria não foi trocada.', { status: 409, headers: corsHeaders });
+  }
   if (upErr) {
     await auditarOperacaoSuporte(adminClient(), context, { type: 'familia', id: familia.id }, 'failed');
     return new Response(`Erro ao atualizar: ${upErr.message}`, { status: 500, headers: corsHeaders });

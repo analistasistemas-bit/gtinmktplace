@@ -76,6 +76,12 @@ describe('CampoModelo', () => {
     expect(screen.getByLabelText('MODELO · TERMOS DE BUSCA')).toHaveAttribute('readonly');
   });
 
+  it('família em erro sem item no ML pede reprocesso para editar', () => {
+    render(<CampoModelo familia={familia({ status: 'erro', anuncios: [], mlItemId: null } as Partial<Familia>)} titulo={TITULO} />);
+    expect(screen.getByLabelText('MODELO · TERMOS DE BUSCA')).toHaveAttribute('readonly');
+    expect(screen.getByText('Família com erro: reprocesse para editar o Modelo.')).toBeInTheDocument();
+  });
+
   it('Sugerir de novo espera o salvamento do blur terminar', async () => {
     let soltar!: () => void;
     salvarMock.mockImplementation(() => new Promise<void>((r) => { soltar = r; }));

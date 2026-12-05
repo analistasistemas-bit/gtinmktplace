@@ -108,6 +108,12 @@ Codex gpt-6.2-sol (high, só leitura) recomendou devolver o ADR. Resumo e destin
   vivo do irmão (ficha não lida → 503, retenta); edição só com `pronto`/`erro`, sem item no ML, com UPDATE
   condicional ao status e à categoria; reprocesso e troca de categoria de CREATE parcial mantêm o Modelo;
   troca de categoria recalcula o Modelo; cache do schema `v3` (`maxLength`).
+- Rodada 3 Codex: o Modelo só é editado com a família em `pronto` (em `erro` um CREATE parcial pode ter criado
+  item sem o vínculo gravado; o reprocesso devolve a `pronto` e mantém o Modelo travado); troca de categoria é
+  recusada (409) em família publicando ou com item no ML, e grava só se não entrou em publicação; a publicação
+  não revalida o Modelo de CREATE parcial; o UPDATE por planilha herda `modelo_busca`.
+- Troca de categoria com schema ilegível: a família fica sem Modelo de busca (`modelo_busca` null) e segue o
+  comportamento anterior ao ADR (nome da planilha), como qualquer família antiga.
 - Kit com variação mantém o fallback para o título quando tirar a cor esvazia o Modelo (o kit é família nova,
   todos os membros recebem o mesmo valor).
 - Limitação conhecida (decisão 10): o valor aceito pelo ML não é gravado; só o ajuste feito na publicação vai

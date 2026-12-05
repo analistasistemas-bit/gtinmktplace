@@ -140,7 +140,9 @@ Deno.serve(async (req) => {
     const { data: externos, error: extErr } = await sb.from('anuncios_externos').select('id')
       .eq('codigo_pai', familia.codigo_pai as string).eq('canal', 'mercado_livre').limit(1);
     if (extErr) return new Response(`Erro ao conferir anúncio: ${extErr.message}`, { status: 500, headers: corsHeaders });
-    const editavel = (familia.status === 'pronto' || familia.status === 'erro') && familia.operacao !== 'UPDATE'
+    // Só 'pronto' (revisão Codex r3): em 'erro' um CREATE parcial pode já ter criado item sem o vínculo
+    // gravado ainda. Família em erro volta a 'pronto' pelo reprocesso, que mantém o Modelo se travada.
+    const editavel = familia.status === 'pronto' && familia.operacao !== 'UPDATE'
       && !familia.ml_item_id && !ehFamiliaDeKit(familia) && (externos ?? []).length === 0;
     if (!editavel) {
       return new Response('O Modelo deste anúncio não pode mudar agora: ele já foi (ou está sendo) enviado ao Mercado Livre.', { status: 409, headers: corsHeaders });
@@ -177,7 +179,7 @@ Deno.serve(async (req) => {
       atributos_ml: aplicarModelo(atuais, valor),
       modelo_busca: { ...modeloBusca, max },
       ...(custo > 0 ? { custo_centavos: Number(familia.custo_centavos ?? 0) + custo } : {}),
-    }).eq('id', familia.id).in('status', ['pronto', 'erro']).is('ml_item_id', null)
+    }).eq('id', familia.id).eq('status', 'pronto').is('ml_item_id', null)
       .eq('categoria_ml_id', familia.categoria_ml_id).select('id');
     if (!upErr && (gravadas ?? []).length === 0) {
       return new Response('A família mudou enquanto o Modelo era salvo (publicação ou categoria). Recarregue.', { status: 409, headers: corsHeaders });
