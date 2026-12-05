@@ -56,6 +56,8 @@ const FORA = {
   cores: 'Anúncio com mais de uma cor não entra no pedido de preço.',
   semCasamento: 'Não foi possível casar as cores do anúncio com o cadastro.',
   atacado: 'Anúncio com atacado não entra no pedido de preço.',
+  atacadoNoML: 'O anúncio tem preço de atacado no Mercado Livre.',
+  atacadoInconclusivo: 'Não foi possível conferir o atacado no Mercado Livre.',
 };
 
 /** Uma leitura por chave na instância; falha fica memorizada (a chamada inteira desiste). */
@@ -64,7 +66,7 @@ function memo<T>() {
   return (k: string, f: () => Promise<T>) => { let p = m.get(k); if (!p) m.set(k, p = f()); return p; };
 }
 
-/** `cota` null = sem débito (abertura e aprovação no app). Com cota: 1 leitura por GET no ML (item, vivo, ofertas,
+/** `cota` null = sem débito (abertura e aprovação no app). Com cota: 1 leitura por GET no ML (item, vivo, ofertas, faixas,
  *  preço do comprador) e 2 tarifas por cor a cada `margemNoPreco`, como a simulação. Reserva antes de tocar o token. */
 export function criarDepsPedido(admin: SupabaseClient, orgId: string, conexao: ConexaoAgente, cota: CotaML | null = null): DepsPedidoML {
   // Pedido, conexão e operação sempre com o mesmo org_id (ADR §4).
@@ -142,6 +144,11 @@ export function criarDepsPedido(admin: SupabaseClient, orgId: string, conexao: C
       // Atacado do produto ou da cor; cor com `[]` explícito é "sem atacado".
       const config = await configAtacado(admin, orgId, [...new Set(linhas.map((l) => l.variacao_id as string))]);
       if (config.divergente || (config.faixas?.length ?? 0) > 0) return FORA.atacado;
+      // Atacado criado direto no ML não está na configuração local: as faixas vivas decidem (mesmo leitor do executor).
+      await reservar('leituras', 1);
+      const vivas = await (await doML()).reajuste.lerFaixas(mlb);
+      if (vivas == null) return FORA.atacadoInconclusivo;
+      if (vivas.length > 0) return FORA.atacadoNoML;
       return null;
     },
 

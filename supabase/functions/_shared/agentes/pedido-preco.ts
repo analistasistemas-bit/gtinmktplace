@@ -26,12 +26,14 @@ export interface DepsPedido {
   /** null = leitura inconclusiva. */
   ofertasAoVivo(mlb: string): Promise<OfertaVigente[] | null>;
   margemNoPreco(mlb: string, preco: number, opts: { fresca: boolean }): Promise<Margem | { motivo: string }>;
-  preparar(mlb: string, preco: number, foto: FotoPedido): Promise<{ pedido_id: string; estado: string; expira_em: string }>;
+  /** `sem_permissao`: a RPC, depois da trava, viu a chave revogada, vencida ou sem `pedir_preco`/`margens`. */
+  preparar(mlb: string, preco: number, foto: FotoPedido):
+    Promise<{ pedido_id: string; estado: string; expira_em: string } | { estado: 'sem_permissao' }>;
 }
 
 type Ponto = { preco_brl: number; margem_pct: number | null; roas_minimo: number | null };
 export type RespostaPedido =
-  | { estado: 'alvo_nao_mlb' | 'preco_invalido' | 'limite_pedidos' | 'anuncio_indisponivel' | 'sem_alteracao' }
+  | { estado: 'alvo_nao_mlb' | 'preco_invalido' | 'limite_pedidos' | 'anuncio_indisponivel' | 'sem_alteracao' | 'sem_permissao' }
   | { estado: 'fora_do_escopo' | 'sem_numero'; motivo: string }
   | { estado: 'indisponivel'; motivo?: string }
   | { estado: 'em_promocao'; promocao_fim: string | null }
@@ -42,8 +44,11 @@ export type RespostaPedido =
   };
 
 const centavos = (x: number) => Math.round(x * 100);
-const fimMaisTardio = (os: OfertaVigente[]) =>
-  os.reduce<string | null>((m, o) => (o.fim && (m == null || Date.parse(o.fim) > Date.parse(m)) ? o.fim : m), null);
+/** Só datas válidas; a mais tardia em ISO, ou null. */
+const fimMaisTardio = (os: OfertaVigente[]) => {
+  const t = os.map((o) => (o.fim ? Date.parse(o.fim) : NaN)).filter(Number.isFinite);
+  return t.length ? new Date(Math.max(...t)).toISOString() : null;
+};
 
 /** Ordem da ADR §2; o primeiro portão que falha responde e nada é gravado. Formato inválido não consome o teto;
  *  qualquer recusa depois dele consome (o pedido não vira simulador sem cota). */
@@ -73,6 +78,7 @@ export async function prepararPedido(args: { mlb: unknown; preco_brl: unknown },
   // Mesma dep e mesmo caminho de leitura no ML; sem número no preço atual não barra o pedido.
   const atual = await d.margemNoPreco(mlb, foto.preco_comprador, { fresca: false });
   const p = await d.preparar(mlb, preco, foto);
+  if (!('pedido_id' in p)) return { estado: 'sem_permissao' };
   return {
     estado: 'pendente', pedido_id: p.pedido_id, mlb,
     antes: {
@@ -97,8 +103,9 @@ export type PedidoParaAgente = {
 const DO_ITEM: Record<string, string> = {
   aplicado: 'confirmado_no_ml', erro: 'erro_no_ml', mudou: 'desatualizado', bloqueado: 'nao_executado',
 };
-/** Motivo sem número, para chave sem `margens` (ADR §2). */
+/** Texto fixo por estado: o único motivo para chave sem `margens` (ADR §2) e o padrão de terminal sem motivo gravado. */
 const GENERICO: Record<string, string> = {
+  confirmado_no_ml: 'O preço foi aplicado no Mercado Livre.',
   expirado: 'O pedido venceu sem decisão de um administrador.',
   desatualizado: 'O anúncio mudou desde o pedido (preço, promoção, custos ou margem zero ou negativa).',
   nao_executado: 'O anúncio deixou de poder ser alterado por este caminho.',
@@ -108,8 +115,9 @@ const GENERICO: Record<string, string> = {
   substituido: 'Um pedido mais novo para o mesmo anúncio substituiu este.',
 };
 
-/** Estado que o agente vê. Só campos listados (nunca `foto` nem `decidido_por`); sem `margens`, o motivo não leva
- *  número. `aprovado` se desdobra pelo item do Reajustar (`operacao_id`), sem estado gravado. */
+/** Estado que o agente vê. Só campos listados (nunca `foto` nem `decidido_por`); sem `margens`, o motivo é sempre o
+ *  texto fixo do estado (texto livre pode trazer valor por extenso). `aprovado` se desdobra pelo item do Reajustar
+ *  (`operacao_id`), sem estado gravado. */
 export function estadoParaAgente(
   linha: LinhaPedido, itemOperacao: { status: string; mensagem: string | null } | null, temMargens: boolean, agora: Date,
 ): PedidoParaAgente {
@@ -120,9 +128,9 @@ export function estadoParaAgente(
     motivo = GENERICO.expirado;
   } else if (estado === 'aprovado' && itemOperacao && DO_ITEM[itemOperacao.status]) {
     estado = DO_ITEM[itemOperacao.status];
-    motivo = itemOperacao.mensagem ?? GENERICO[estado];
+    motivo = itemOperacao.mensagem;
   }
-  if (!temMargens && motivo != null && /\d/.test(motivo)) motivo = GENERICO[estado] ?? 'Sem detalhes.';
+  motivo = temMargens ? motivo ?? GENERICO[estado] ?? null : GENERICO[estado] ?? null;
   return {
     pedido_id: linha.id, mlb: linha.ml_item_id, preco_pedido: linha.preco_pedido, estado,
     criado_em: linha.criado_em, expira_em: linha.expira_em, decidido_em: linha.decidido_em, motivo,

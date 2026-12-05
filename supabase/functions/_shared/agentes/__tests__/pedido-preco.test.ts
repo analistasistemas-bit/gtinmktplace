@@ -111,9 +111,18 @@ describe('prepararPedido: recusas na ordem da ADR §2', () => {
     const d = deps({
       ofertasAoVivo: vi.fn(async () => [oferta('started', '2026-12-10T00:00:00Z'), oferta('pending', '2026-12-20T00:00:00Z'), oferta('pending', null)]),
     });
-    expect(await prepararPedido(args, d)).toEqual({ estado: 'em_promocao', promocao_fim: '2026-12-20T00:00:00Z' });
+    expect(await prepararPedido(args, d)).toEqual({ estado: 'em_promocao', promocao_fim: '2026-12-20T00:00:00.000Z' });
     expect(d.margemNoPreco).not.toHaveBeenCalled();
     expect(d.preparar).not.toHaveBeenCalled();
+  });
+
+  it('promocao_fim: data inválida é ignorada; a mais tardia válida sai em ISO', async () => {
+    const d = deps({
+      ofertasAoVivo: vi.fn(async () => [oferta('started', 'amanhã'), oferta('pending', '2026-12-20T00:00:00-03:00'), oferta('pending', 'zzz')]),
+    });
+    expect(await prepararPedido(args, d)).toEqual({ estado: 'em_promocao', promocao_fim: '2026-12-20T03:00:00.000Z' });
+    const so = deps({ ofertasAoVivo: vi.fn(async () => [oferta('started', 'não é data')]) });
+    expect(await prepararPedido(args, so)).toEqual({ estado: 'em_promocao', promocao_fim: null });
   });
 
   it('oferta sem fim → em_promocao com promocao_fim null', async () => {
@@ -175,6 +184,13 @@ describe('prepararPedido: recusas na ordem da ADR §2', () => {
     const r = [];
     for (let i = 0; i < 21; i++) r.push((await prepararPedido(args, d)).estado);
     expect(r).toEqual([...Array(20).fill('pendente'), 'limite_pedidos']);
+  });
+});
+
+describe('prepararPedido: permissão removida durante a preparação', () => {
+  it('RPC devolve sem_permissao → sem_permissao, sem números', async () => {
+    const d = deps({ preparar: vi.fn(async () => ({ estado: 'sem_permissao' as const })) });
+    expect(await prepararPedido(args, d)).toEqual({ estado: 'sem_permissao' });
   });
 });
 
@@ -247,9 +263,18 @@ describe('estadoParaAgente', () => {
     }
   });
 
-  it('sem margens: motivo sem dígito fica', () => {
-    const r = estadoParaAgente(linha({ estado: 'recusado', motivo: 'preço fora da estratégia' }), null, false, agora);
-    expect(r.motivo).toBe('preço fora da estratégia');
+  it('sem margens: motivo é sempre o texto fixo do estado (número por extenso não vaza)', () => {
+    const r = estadoParaAgente(linha({ estado: 'recusado', motivo: 'custo de oitenta reais, margem de dez por cento' }), null, false, agora);
+    expect(r.motivo).toBe('Um administrador recusou o pedido.');
+    const m = estadoParaAgente(linha({ estado: 'aprovado' }), { status: 'mudou', mensagem: 'Frete mudou de dez para vinte' }, false, agora);
+    expect(m.motivo).toBe('O anúncio mudou desde o pedido (preço, promoção, custos ou margem zero ou negativa).');
+    expect(estadoParaAgente(linha(), null, false, agora).motivo).toBeNull();
+  });
+
+  it.each([true, false])('terminal sem motivo gravado recebe o texto padrão (margens=%s)', (temMargens) => {
+    expect(estadoParaAgente(linha({ estado: 'recusado' }), null, temMargens, agora).motivo).toBe('Um administrador recusou o pedido.');
+    const c = estadoParaAgente(linha({ estado: 'aprovado' }), { status: 'aplicado', mensagem: null }, temMargens, agora);
+    expect(c).toMatchObject({ estado: 'confirmado_no_ml', motivo: expect.any(String) });
   });
 });
 

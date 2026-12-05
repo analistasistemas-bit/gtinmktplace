@@ -393,6 +393,7 @@ describe('autenticação e auditoria', () => {
     expect(await criadorAdminAtivo(admin, ORG, 'u1')).toBe(esperado);
     expect(chamadas[0].tabela).toBe('profiles');
     expect(tem(chamadas[0], 'eq', 'id', 'u1')).toBe(true);
+    expect(tem(chamadas[0], 'eq', 'org_id', ORG)).toBe(true);
   });
 
   it('criadorAdminAtivo: criador nulo → false sem consultar; erro de leitura → false', async () => {
@@ -657,6 +658,12 @@ describe('pedido de preço (ADR-0214)', () => {
       { user_id: 'u1', org_id: ORG, categoria: 'integracao', texto },
       { user_id: 'u5', org_id: ORG, categoria: 'integracao', texto },
     ])).toBe(true);
+  });
+
+  it('preparar sem_permissao (chave mudou durante a trava): não notifica', async () => {
+    const { admin, chamadas } = fake({ [RPC]: [ok({ estado: 'sem_permissao' })] });
+    expect(await chamarPreparar(admin, ORG, 'c1', 'MLB1', 10, FOTO)).toEqual({ estado: 'sem_permissao' });
+    expect(chamadas.map((c) => c.tabela)).toEqual([RPC]);
   });
 
   it('preparar existente: não notifica', async () => {

@@ -355,7 +355,7 @@ export async function buscarConexaoPorHash(admin: SupabaseClient, hash: string):
 export async function criadorAdminAtivo(admin: SupabaseClient, orgId: string, criadaPor: string | null): Promise<boolean> {
   if (!criadaPor) return false;
   const { data, error } = await admin.from('profiles').select('org_id, is_active, is_admin')
-    .eq('id', criadaPor).maybeSingle() as Res<{ org_id: string | null; is_active: boolean | null; is_admin: boolean | null }>;
+    .eq('id', criadaPor).eq('org_id', orgId).maybeSingle() as Res<{ org_id: string | null; is_active: boolean | null; is_admin: boolean | null }>;
   if (error) console.warn('[agentes] criador: verificacao_falhou');
   return !error && !!data && data.org_id === orgId && data.is_active === true && data.is_admin === true;
 }
@@ -382,7 +382,9 @@ export async function gravarChamada(admin: SupabaseClient, c: {
 
 // ── Pedido de preço (ADR-0214): sempre pela org E pela conexão autenticadas. ──
 
-type Preparado = { pedido_id: string; estado: 'criado' | 'existente' | 'substituiu'; expira_em: string };
+type Preparado =
+  | { pedido_id: string; estado: 'criado' | 'existente' | 'substituiu'; expira_em: string }
+  | { estado: 'sem_permissao' }; // a RPC viu, depois da trava, a chave revogada, vencida ou sem a permissão
 const reais = (x: number) => x.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** Grava (ou devolve/substitui) o pedido pela RPC, com validade de 24 h. Pedido novo avisa no sino cada admin ativo da

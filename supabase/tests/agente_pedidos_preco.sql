@@ -12,27 +12,33 @@ insert into public.organizations (id, nome, slug) values
   ('98000000-0000-0000-0000-000000000001', 'Pedido preço', 'pedido-preco-test'),
   ('98000000-0000-0000-0000-000000000002', 'Outra pedido', 'outra-pedido-preco-test');
 insert into auth.users (id, email, raw_user_meta_data) values
-  ('98000000-0000-0000-0000-000000000101', 'pedido-preco@test.local', '{"org_id":"98000000-0000-0000-0000-000000000001"}'::jsonb);
-insert into public.profiles (id, org_id, is_active) values
-  ('98000000-0000-0000-0000-000000000101', '98000000-0000-0000-0000-000000000001', true)
-on conflict (id) do update set org_id = excluded.org_id, is_active = true;
+  ('98000000-0000-0000-0000-000000000101', 'pedido-preco@test.local', '{"org_id":"98000000-0000-0000-0000-000000000001"}'::jsonb),
+  ('98000000-0000-0000-0000-000000000102', 'pedido-preco-membro@test.local', '{"org_id":"98000000-0000-0000-0000-000000000001"}'::jsonb);
+-- 101 aprova (admin ativo); 102 é membro sem admin (F1: aprovador rebaixado).
+insert into public.profiles (id, org_id, is_active, is_admin) values
+  ('98000000-0000-0000-0000-000000000101', '98000000-0000-0000-0000-000000000001', true, true),
+  ('98000000-0000-0000-0000-000000000102', '98000000-0000-0000-0000-000000000001', true, false)
+on conflict (id) do update set org_id = excluded.org_id, is_active = true, is_admin = excluded.is_admin;
 insert into public.lotes (id, user_id, org_id, status, origem) values
   ('98000000-0000-0000-0000-000000000201', '98000000-0000-0000-0000-000000000101', '98000000-0000-0000-0000-000000000001', 'processando', 'manual');
 insert into public.familias (lote_id, user_id, org_id, codigo_pai, nome_pai, operacao, status, origem, chave_cadastro, ml_item_id, publicado_em)
 values ('98000000-0000-0000-0000-000000000201', '98000000-0000-0000-0000-000000000101', '98000000-0000-0000-0000-000000000001',
         '09800001', 'Produto Q1', 'CREATE', 'publicado', 'nacional', gen_random_uuid(), 'MLBQ1', now() - interval '1 day');
-insert into public.agente_conexoes (id, org_id, nome, prefixo, hash, criada_por, expira_em, revogada_em) values
+insert into public.agente_conexoes (id, org_id, nome, prefixo, hash, criada_por, expira_em, revogada_em, permissoes) values
   ('98000000-0000-0000-0000-000000000301', '98000000-0000-0000-0000-000000000001', 'A', 'pai_a', 'hash-pp-a',
-   '98000000-0000-0000-0000-000000000101', now() + interval '30 days', null),
+   '98000000-0000-0000-0000-000000000101', now() + interval '30 days', null, '{margens,pedir_preco}'),
   ('98000000-0000-0000-0000-000000000302', '98000000-0000-0000-0000-000000000001', 'B', 'pai_b', 'hash-pp-b',
-   '98000000-0000-0000-0000-000000000101', now() + interval '30 days', null),
+   '98000000-0000-0000-0000-000000000101', now() + interval '30 days', null, '{margens,pedir_preco}'),
   ('98000000-0000-0000-0000-000000000303', '98000000-0000-0000-0000-000000000001', 'Revogada', 'pai_r', 'hash-pp-r',
-   '98000000-0000-0000-0000-000000000101', now() + interval '30 days', now() - interval '1 hour'),
+   '98000000-0000-0000-0000-000000000101', now() + interval '30 days', now() - interval '1 hour', '{margens,pedir_preco}'),
   ('98000000-0000-0000-0000-000000000304', '98000000-0000-0000-0000-000000000002', 'Outra', 'pai_o', 'hash-pp-o',
-   '98000000-0000-0000-0000-000000000101', now() + interval '30 days', null),
+   '98000000-0000-0000-0000-000000000101', now() + interval '30 days', null, '{margens,pedir_preco}'),
   -- Sem validade (ADR-0210, Emenda 1): vale até ser revogada.
   ('98000000-0000-0000-0000-000000000305', '98000000-0000-0000-0000-000000000001', 'Sem validade', 'pai_n', 'hash-pp-n',
-   '98000000-0000-0000-0000-000000000101', null, null);
+   '98000000-0000-0000-0000-000000000101', null, null, '{margens,pedir_preco}'),
+  -- F2: `pedir_preco` sem `margens` não prepara.
+  ('98000000-0000-0000-0000-000000000306', '98000000-0000-0000-0000-000000000001', 'Sem margens', 'pai_s', 'hash-pp-s',
+   '98000000-0000-0000-0000-000000000101', now() + interval '30 days', null, '{pedir_preco}');
 -- Pedido de outra org: o membro da primeira não pode lê-lo.
 insert into public.agente_pedidos_preco (org_id, conexao_id, ml_item_id, preco_pedido, foto, expira_em) values
   ('98000000-0000-0000-0000-000000000002', '98000000-0000-0000-0000-000000000304', 'MLBQ1', 50, '{}', now() + interval '1 day');
@@ -60,6 +66,9 @@ declare
   v_n uuid := '98000000-0000-0000-0000-000000000305';
   v_rn jsonb;
   v_comum uuid := '98000000-0000-0000-0000-000000000504';
+  v_op5 uuid := '98000000-0000-0000-0000-000000000506';
+  v_membro uuid := '98000000-0000-0000-0000-000000000102';
+  v_sem_margens uuid := '98000000-0000-0000-0000-000000000306';
   v_r1 jsonb; v_r2 jsonb; v_r3 jsonb; v_rb jsonb; v_venc uuid; v_erro boolean;
 begin
   -- Dois preparar iguais → uma linha, 'existente'.
@@ -92,6 +101,11 @@ begin
     perform pg_temp.ok(v_erro, 'preparar com conexão inválida lança');
   end loop;
 
+  -- F2: chave sem `margens` (permissão removida) → sem_permissao, nada gravado.
+  perform pg_temp.ok(public.agente_pedido_preparar(v_org, v_sem_margens, 'MLBQ1', 100, '{}', '24 hours') = '{"estado":"sem_permissao"}'::jsonb,
+                     'sem margens → sem_permissao');
+  perform pg_temp.ok(not exists (select 1 from public.agente_pedidos_preco where conexao_id = v_sem_margens), 'sem margens → nada gravado');
+
   -- Pendente vencido é marcado expirado ao preparar de novo.
   update public.agente_pedidos_preco set expira_em = now() - interval '1 minute' where id = (v_rb->>'pedido_id')::uuid;
   v_r2 := public.agente_pedido_preparar(v_org, v_b, 'MLBQ1', 105, '{}', '24 hours');
@@ -114,6 +128,7 @@ begin
   perform pg_temp.ok((select estado = 'aprovado' and operacao_id = v_op1 and decidido_por = v_user and decidido_em is not null
                       from public.agente_pedidos_preco where id = (v_r3->>'pedido_id')::uuid), 'aprovado gravado');
   perform pg_temp.ok((select status = 'executando' from public.operacoes_massa where id = v_op1), 'operação executando');
+  perform pg_temp.ok((select criado_por = v_user from public.operacoes_massa where id = v_op1), 'F8: criado_por = quem aprovou');
   perform pg_temp.ok(public.reajuste_aprovar_pedido(v_org, (v_r3->>'pedido_id')::uuid, v_op1, v_user, '[]') = 'ja_aprovado', 'aprovar de novo');
   perform pg_temp.rascunho(v_op2, (v_r3->>'pedido_id')::uuid);
   perform pg_temp.ok(public.reajuste_aprovar_pedido(v_org, (v_r3->>'pedido_id')::uuid, v_op2, v_user, '[]') = 'ja_aprovado', 'outro rascunho');
@@ -144,6 +159,23 @@ begin
   perform pg_temp.rascunho(v_op4, (v_rn->>'pedido_id')::uuid);
   perform pg_temp.ok(public.reajuste_aprovar_pedido(v_org, (v_rn->>'pedido_id')::uuid, v_op4, v_user, '[]') = 'ok', 'sem validade → aprova');
   update public.operacoes_massa_itens set status = 'aplicado' where operacao_id = v_op4;
+
+  -- F1: aprovador que não é admin ativo da loja → sem_permissao, nada gravado.
+  v_rn := public.agente_pedido_preparar(v_org, v_n, 'MLBQ1', 150, '{}', '24 hours');
+  perform pg_temp.rascunho(v_op5, (v_rn->>'pedido_id')::uuid);
+  perform pg_temp.ok(public.reajuste_aprovar_pedido(v_org, (v_rn->>'pedido_id')::uuid, v_op5, v_membro, '[]') = 'sem_permissao',
+                     'membro → sem_permissao');
+  perform pg_temp.ok(public.reajuste_aprovar_pedido('98000000-0000-0000-0000-000000000002', (v_rn->>'pedido_id')::uuid, v_op5, v_user, '[]')
+                     = 'nao_encontrado', 'aprovar de outra org');
+  perform pg_temp.ok((select estado = 'pendente' and decidido_por is null from public.agente_pedidos_preco
+                      where id = (v_rn->>'pedido_id')::uuid), 'membro → pedido continua pendente');
+  perform pg_temp.ok((select status = 'rascunho' from public.operacoes_massa where id = v_op5), 'membro → rascunho intocado');
+
+  -- F3: vencido depois do início da transação (now() < expira_em <= clock_timestamp()) → expirado.
+  update public.agente_pedidos_preco set expira_em = now() + (clock_timestamp() - now()) / 2 where id = (v_rn->>'pedido_id')::uuid;
+  perform pg_temp.ok((select expira_em > now() from public.agente_pedidos_preco where id = (v_rn->>'pedido_id')::uuid), 'F3: guarda');
+  perform pg_temp.ok(public.reajuste_aprovar_pedido(v_org, (v_rn->>'pedido_id')::uuid, v_op5, v_user, '[]') = 'expirado',
+                     'vencido durante a transação → expirado (clock_timestamp)');
 
   -- Recusar.
   perform pg_temp.ok(public.reajuste_recusar_pedido(v_org, (v_r2->>'pedido_id')::uuid, v_user, ' caro ') = 'ok', 'recusar ok');
@@ -197,6 +229,13 @@ begin
       'public.reajuste_recusar_pedido(uuid,uuid,uuid,text)'::regprocedure,
       'public.reajuste_confirmar(uuid,uuid,jsonb)'::regprocedure,
       'public._reajuste_confirmar_nucleo(uuid,uuid,jsonb)'::regprocedure)), 'definer com search_path vazio');
+  -- F7: todo UPDATE de agente_pedidos_preco nas RPCs filtra org_id = p_org.
+  perform pg_temp.ok((select bool_and(
+      (select count(*) from regexp_matches(p.prosrc, 'update public\.agente_pedidos_preco', 'g'))
+      = (select count(*) from regexp_matches(p.prosrc, 'update public\.agente_pedidos_preco[^;]*where p\.org_id = p_org', 'g')))
+    from pg_proc p where p.oid in ('public.agente_pedido_preparar(uuid,uuid,text,numeric,jsonb,interval)'::regprocedure,
+      'public.reajuste_aprovar_pedido(uuid,uuid,uuid,uuid,jsonb)'::regprocedure,
+      'public.reajuste_recusar_pedido(uuid,uuid,uuid,text)'::regprocedure)), 'F7: updates filtram org_id');
 end $$;
 
 -- RLS: membro da org lê o pedido; de outra org, não.

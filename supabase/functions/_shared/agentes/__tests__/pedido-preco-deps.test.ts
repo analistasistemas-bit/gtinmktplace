@@ -3,14 +3,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // IO do ML e do banco trocados por mocks; a regra (exclusões, foto, cota) é a real.
 const io = vi.hoisted(() => ({
   conexao: vi.fn(), token: vi.fn(), lerPrecos: vi.fn(), flags: vi.fn(), config: vi.fn(), banco: vi.fn(),
-  lerVivo: vi.fn(), lerOfertas: vi.fn(), carregar: vi.fn(), aliquotas: vi.fn(), tarifaEm: vi.fn(), itens: vi.fn(),
+  lerVivo: vi.fn(), lerOfertas: vi.fn(), lerFaixas: vi.fn(), carregar: vi.fn(), aliquotas: vi.fn(), tarifaEm: vi.fn(), itens: vi.fn(),
   cadastro: vi.fn(), detalhe: vi.fn(),
 }));
 vi.mock('../../canais/conexao.ts', () => ({ resolverConexaoEstrita: io.conexao }));
 vi.mock('../../ml/token.ts', () => ({ getValidAccessTokenConexao: io.token }));
 vi.mock('../../ml/preco-comprador.ts', () => ({ criarLeitorPreco: () => ({ lerPrecos: io.lerPrecos }) }));
 vi.mock('../../operacoes/reajuste/deps.ts', () => ({ flagsDe: io.flags, configAtacado: io.config, ofertasBanco: io.banco }));
-vi.mock('../../operacoes/reajuste/ml.ts', () => ({ criarClienteReajusteML: () => ({ lerVivo: io.lerVivo, lerOfertas: io.lerOfertas }) }));
+vi.mock('../../operacoes/reajuste/ml.ts', () => ({ criarClienteReajusteML: () => ({ lerVivo: io.lerVivo, lerOfertas: io.lerOfertas, lerFaixas: io.lerFaixas }) }));
 vi.mock('../../promocoes/deps.ts', () => ({ carregarCadastro: io.carregar, lerAliquotas: io.aliquotas, criarTarifaEm: () => io.tarifaEm }));
 vi.mock('../../promocoes/ml.ts', () => ({ criarGetJson: () => vi.fn(), buscarItensML: io.itens }));
 vi.mock('../deps-banco.ts', () => ({ mlbsDoCadastro: io.cadastro }));
@@ -34,6 +34,7 @@ beforeEach(() => {
   io.lerVivo.mockResolvedValue(vivo());
   io.flags.mockResolvedValue(new Map([['MLB1', { ehKit: false, familiaPublicando: false, migracaoPxv: false }]]));
   io.config.mockResolvedValue({ faixas: null, divergente: false });
+  io.lerFaixas.mockResolvedValue([]);
   io.lerPrecos.mockResolvedValue(new Map([['MLB1', { preco: 89.9, precoTabela: 100, lidoEm: '2026-12-05T12:00:00Z' }]]));
   io.carregar.mockResolvedValue({ porId: new Map([['v1', { origem: 'importado' }]]) });
   io.aliquotas.mockResolvedValue({ nacional: 8, importado: 16 });
@@ -75,6 +76,17 @@ describe('criarDepsPedido', () => {
     expect(await criarDepsPedido(admin(), ORG, CX).elegibilidade('MLB1')).toMatch(/atacado/);
     io.config.mockResolvedValueOnce({ faixas: [], divergente: false, porCor: true });
     expect(await criarDepsPedido(admin(), ORG, CX).elegibilidade('MLB1')).toBeNull();
+  });
+
+  it('elegibilidade: atacado criado direto no ML (faixa viva) ou leitura inconclusiva → fora; leitura conta na cota', async () => {
+    const cota = { leituras: vi.fn(async () => 'ok' as const), tarifas: vi.fn(async () => 'ok' as const) };
+    io.lerFaixas.mockResolvedValueOnce([{ min_unidades: 3, preco: 90 }]);
+    expect(await criarDepsPedido(admin(), ORG, CX, cota).elegibilidade('MLB1')).toBe('O anúncio tem preço de atacado no Mercado Livre.');
+    expect(cota.leituras).toHaveBeenCalledTimes(2); // vivo + faixas
+    io.lerFaixas.mockResolvedValueOnce(null);
+    expect(await criarDepsPedido(admin(), ORG, CX).elegibilidade('MLB1')).toBe('Não foi possível conferir o atacado no Mercado Livre.');
+    expect(await criarDepsPedido(admin(), ORG, CX).elegibilidade('MLB1')).toBeNull();
+    expect(io.lerFaixas).toHaveBeenCalledWith('MLB1');
   });
 
   it('elegibilidade: família publicando dá o motivo dela (ofertas não decidem aqui)', async () => {

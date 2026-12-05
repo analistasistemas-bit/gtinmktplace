@@ -212,9 +212,18 @@ begin
   -- Trava pela chave: cobre o primeiro envio, quando ainda não há linha para `for update`.
   perform pg_advisory_xact_lock(hashtextextended(p_org::text || ':' || p_conexao::text || ':' || p_mlb, 0));
 
+  -- Depois da trava (a espera pode ser longa): a chave ainda vale e ainda tem `pedir_preco` e `margens`. `for share`
+  -- segura revogação e troca de permissões até o commit. `clock_timestamp()`, não `now()` (início da transação).
+  perform 1 from public.agente_conexoes c
+  where c.id = p_conexao and c.org_id = p_org and c.revogada_em is null
+    and (c.expira_em is null or c.expira_em > clock_timestamp())
+    and c.permissoes @> '{pedir_preco,margens}'::text[]
+  for share;
+  if not found then return jsonb_build_object('estado', 'sem_permissao'); end if;
+
   update public.agente_pedidos_preco p set estado = 'expirado', motivo = 'Pedido vencido (24 h)'
   where p.org_id = p_org and p.conexao_id = p_conexao and p.ml_item_id = p_mlb
-    and p.estado = 'pendente' and p.expira_em <= now();
+    and p.estado = 'pendente' and p.expira_em <= clock_timestamp();
   -- ponytail: a conexão que chama foi validada acima; "cancelar pendentes de conexão revogada" desta chave não ocorre aqui.
 
   -- Invariante: pedido decidido (aprovado/recusado/cancelado) nunca é sobrescrito. A trava consultiva só serializa
@@ -228,7 +237,7 @@ begin
       return jsonb_build_object('pedido_id', v_atual.id, 'estado', 'existente', 'expira_em', v_atual.expira_em);
     end if;
     update public.agente_pedidos_preco p set estado = 'substituido', motivo = 'Substituído por um pedido novo do agente'
-    where p.id = v_atual.id and p.estado = 'pendente';
+    where p.org_id = p_org and p.id = v_atual.id and p.estado = 'pendente';
     v_estado := 'substituiu';
   end if;
 
@@ -242,7 +251,8 @@ $$;
 -- 6. Aprovar (etapa `aprovar_pedido`, só administrador) -------------------------------------------------------------
 -- Retornos: o do núcleo ('ok', 'ja_confirmada', 'confirmacao_faltando:<mlb>', 'ocupado:<mlb>', 'familia_parcial:<id>',
 -- 'nenhum'; 'expirado' do núcleo vira 'rascunho_expirado'), 'ja_aprovado' (a operação é a gravada no pedido),
--- 'nao_encontrado', 'operacao_invalida', 'expirado', 'cancelado' ou o estado terminal do pedido.
+-- 'nao_encontrado', 'sem_permissao' (quem aprova não é admin ativo da loja), 'operacao_invalida', 'expirado', 'cancelado'
+-- ou o estado terminal do pedido.
 -- P0001 'sem_produto:'/'ocupado:' do núcleo desfazem tudo (pedido continua pendente).
 create or replace function public.reajuste_aprovar_pedido(
   p_org uuid, p_pedido uuid, p_operacao uuid, p_user uuid, p_confirmacoes jsonb)
@@ -257,19 +267,25 @@ declare
 begin
   select * into v_p from public.agente_pedidos_preco p where p.org_id = p_org and p.id = p_pedido for update;
   if not found then return 'nao_encontrado'; end if;
+  -- Aprovador rebaixado ou desativado durante a aprovação: confere na mesma transação, antes de qualquer escrita.
+  -- `for share` segura a troca de is_admin/is_active até o commit.
+  perform 1 from public.profiles u where u.id = p_user and u.org_id = p_org and u.is_active and u.is_admin for share;
+  if not found then return 'sem_permissao'; end if;
   -- Repetição (duas abas, clique duplo, fila falhando depois do commit): a mesma operação, lida em operacao_id.
   if v_p.estado = 'aprovado' then return 'ja_aprovado'; end if;
   if v_p.estado <> 'pendente' then return v_p.estado; end if;
 
   if not exists (select 1 from public.agente_conexoes c
-                 where c.org_id = p_org and c.id = v_p.conexao_id and c.revogada_em is null and (c.expira_em is null or c.expira_em > now())) then
+                 where c.org_id = p_org and c.id = v_p.conexao_id and c.revogada_em is null
+                   and (c.expira_em is null or c.expira_em > clock_timestamp())) then
     update public.agente_pedidos_preco p set estado = 'cancelado', motivo = 'Conexão do agente revogada ou vencida',
       decidido_em = now()
-    where p.id = p_pedido;
+    where p.org_id = p_org and p.id = p_pedido;
     return 'cancelado';
   end if;
-  if v_p.expira_em <= now() then
-    update public.agente_pedidos_preco p set estado = 'expirado', motivo = 'Pedido vencido (24 h)' where p.id = p_pedido;
+  if v_p.expira_em <= clock_timestamp() then
+    update public.agente_pedidos_preco p set estado = 'expirado', motivo = 'Pedido vencido (24 h)'
+    where p.org_id = p_org and p.id = p_pedido;
     return 'expirado';
   end if;
 
@@ -282,7 +298,9 @@ begin
   if v_r in ('ok', 'ja_confirmada') then
     update public.agente_pedidos_preco p
     set estado = 'aprovado', decidido_por = p_user, decidido_em = now(), operacao_id = p_operacao, motivo = null
-    where p.id = p_pedido;
+    where p.org_id = p_org and p.id = p_pedido;
+    -- `criado_por` = quem aprovou (ADR-0214, auditoria), não quem abriu o preview.
+    update public.operacoes_massa o set criado_por = p_user where o.org_id = p_org and o.id = p_operacao;
   elsif v_r = 'expirado' then
     return 'rascunho_expirado';
   end if;
@@ -305,12 +323,13 @@ begin
   if v_p.estado = 'recusado' then return 'ja_recusado'; end if;
   if v_p.estado <> 'pendente' then return v_p.estado; end if;
   if v_p.expira_em <= now() then
-    update public.agente_pedidos_preco p set estado = 'expirado', motivo = 'Pedido vencido (24 h)' where p.id = p_pedido;
+    update public.agente_pedidos_preco p set estado = 'expirado', motivo = 'Pedido vencido (24 h)'
+    where p.org_id = p_org and p.id = p_pedido;
     return 'expirado';
   end if;
   update public.agente_pedidos_preco p
   set estado = 'recusado', decidido_por = p_user, decidido_em = now(), motivo = nullif(btrim(p_motivo), '')
-  where p.id = p_pedido;
+  where p.org_id = p_org and p.id = p_pedido;
   return 'ok';
 end;
 $$;
