@@ -1,9 +1,9 @@
 // ADR-0203: painel da tela única. Mostra as 7 imagens possíveis de cada cor (ou de uma faixa por cor, em "Todas as
 // cores"), gera uma a uma ou todas, aprova e refaz. Toda geração passa pelo diálogo "N imagens · R$ X,XX".
-// Cobrança = exibição: a confirmação só sai depois que o <img> carregou e passou em `imagemValida` (no cartão); o poll de
-// 5 s repete a confirmação até o servidor responder ok ou dizer `exibida`, mesmo que a imagem saia do `listar` (vira
-// `desatualizada` com roteiro novo). Polling enquanto houver imagem aberta, conferência do texto pendente ou confirmação
-// pendente; para ao desmontar. Confirmações pendentes e pedido sem resposta sobrevivem à recarga (`pendencias.ts`).
+// Cobrança = exibição: só a imagem cujo <img> carregou e passou em `imagemValida` (no cartão) entra na fila de
+// confirmação do anúncio (`fila-exibicao.ts`), que confirma sozinha até ok, mesmo que a imagem saia do `listar` ou o
+// painel desmonte. Polling do `listar` enquanto houver imagem aberta, conferência do texto pendente ou confirmação
+// pendente; para ao desmontar. Pedido sem resposta sobrevive à recarga (`pendencias.ts`).
 // "Todas as cores": pedidos de até 5 cores, um depois do outro; a primeira recusa para a fila (os anteriores seguem).
 // Aprovar: recorta o arquivo final no navegador com URL fresca (sem compor texto), sobe pela URL assinada e aprova.
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -21,10 +21,8 @@ import {
 } from '@/lib/galeria/api';
 import { montarArquivoFinal } from '@/lib/galeria/final';
 import { emAndamento } from '@/lib/galeria/exibicao';
-import {
-  adicionarAConfirmar, apagarPedidoIncerto, apagarPedidosListados, guardarPedidoIncerto, lerAConfirmar, lerPedidosIncertos, removerAConfirmar,
-} from '@/lib/galeria/pendencias';
-import { confirmarUma, pararRetomada, retomarConfirmacoes, transitoria } from '@/lib/galeria/retomada';
+import { apagarPedidoIncerto, apagarPedidosListados, guardarPedidoIncerto, lerPedidosIncertos } from '@/lib/galeria/pendencias';
+import { adicionar, ouvir, pendentes, remover, retomarPausados } from '@/lib/galeria/fila-exibicao';
 import { CartaoImagem } from './cartao-imagem';
 
 const POLLING_MS = 5000;
@@ -120,17 +118,18 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
   const urls = useRef(new Map<string, string>());
   // Passaram em `imagemValida`: o poll repete a confirmação até o servidor dizer `exibida` (RPC idempotente).
   const validadas = useRef(new Set<string>());
-  // Validadas nesta aba e ainda sem confirmação ok: o poll repete todas, venham ou não no `listar` (espelho no sessionStorage).
-  const aConfirmar = useRef(new Set<string>());
-  // Montar assume a retomada de fora do React; desmontar com pendência a devolve (`retomada.ts`).
-  useEffect(() => {
-    pararRetomada(mlItemId);
-    aConfirmar.current = new Set(lerAConfirmar(mlItemId));
-    return () => { if (aConfirmar.current.size > 0) retomarConfirmacoes(mlItemId, aConfirmar.current); };
-  }, [mlItemId]);
   // Confirmadas ok nesta aba: um `listar` que saiu antes do ok e chega depois não desfaz o `exibida` local.
   const confirmadasOk = useRef(new Set<string>());
-  const emVoo = useRef(new Set<string>());
+  // A confirmação é da fila do anúncio (`fila-exibicao.ts`), monte ou desmonte o painel; ele só ouve o ok. Abrir a
+  // galeria retoma o que ficou pausado (4xx) ou guardado (recarga).
+  useEffect(() => {
+    const sair = ouvir(mlItemId, (id) => {
+      confirmadasOk.current.add(id);
+      setLista((l) => l && { ...l, imagens: l.imagens.map((i) => (i.id === id ? { ...i, exibida: true } : i)) });
+    });
+    retomarPausados(mlItemId);
+    return sair;
+  }, [mlItemId]);
   const reportadas = useRef(new Set<string>());
 
   // Nova rodada do `listar` daqui a 5 s (nunca em laço imediato: com CORS ausente toda carga falha).
@@ -140,24 +139,6 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
     if (proxima.current !== undefined) return;
     proxima.current = setTimeout(() => { proxima.current = undefined; setRodada((n) => n + 1); }, POLLING_MS);
   }, []);
-
-  const confirmar = useCallback((id: string) => {
-    if (emVoo.current.has(id)) return;
-    emVoo.current.add(id);
-    // Rede/5xx: o listar seguinte repete (nunca depois de desmontar: a retomada assume). Recusa definitiva (4xx): sai
-    // da memória e não rearma o poll; fica no storage para a próxima abertura. Ok: marca `exibida` na lista local,
-    // senão com o polling já parado o "Aprovar todas" só aparece ao recarregar a página.
-    // `confirmarUma`: a chamada em voo é a mesma do painel anterior ou da retomada (sem duplicar).
-    void confirmarUma(mlItemId, id).then((r) => {
-      if (!r.ok) {
-        if (!transitoria(r)) aConfirmar.current.delete(id);
-        else if (montado.current) agendarRodada();
-        return;
-      }
-      aConfirmar.current.delete(id); removerAConfirmar(mlItemId, id); confirmadasOk.current.add(id);
-      setLista((l) => l && { ...l, imagens: l.imagens.map((i) => (i.id === id ? { ...i, exibida: true } : i)) });
-    }).finally(() => emVoo.current.delete(id));
-  }, [mlItemId, agendarRodada]);
 
   /** Guarda a primeira URL de cada imagem e publica a lista. */
   const receber = useCallback((dados: RespostaListar): ImagemGaleria[] => {
@@ -183,27 +164,21 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
       if (!r.ok) {
         setErroLista(mensagemErro(r.erro));
         aoFalha?.(r.erro);
-        // Confirmar só resolve o anúncio (não exige família vigente): a pendência segue mesmo com a lista recusada.
-        aConfirmar.current.forEach(confirmar);
-        // Falha passageira (rede/5xx) reagenda; recusa (4xx) para, salvo cobrança pendente.
-        if (r.erro === 'rede' || r.status === 0 || r.status >= 500 || aConfirmar.current.size > 0) timer = setTimeout(rodar, POLLING_MS);
+        // Falha passageira (status 0/5xx) reagenda; recusa (4xx) para. A fila confirma por conta própria.
+        if (r.status === 0 || r.status >= 500) timer = setTimeout(rodar, POLLING_MS);
         return;
       }
       setErroLista(null);
       const todas = receber(r.dados);
-      todas.filter((i) => i.exibida && aConfirmar.current.has(i.id)).forEach((i) => { aConfirmar.current.delete(i.id); removerAConfirmar(mlItemId, i.id); });
-      aConfirmar.current.forEach(confirmar);
-      if (todas.some(emAndamento) || aConfirmar.current.size > 0) timer = setTimeout(rodar, POLLING_MS);
+      todas.filter((i) => i.exibida).forEach((i) => remover(mlItemId, i.id));
+      if (todas.some(emAndamento) || pendentes(mlItemId) > 0) timer = setTimeout(rodar, POLLING_MS);
     };
     void rodar();
     return () => { vivo = false; clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `aoLista`/`aoFalha` só informam a página; não reiniciam o polling
-  }, [mlItemId, rodada, confirmar]);
+  }, [mlItemId, rodada]);
 
-  const exibida = useCallback((id: string) => {
-    validadas.current.add(id); aConfirmar.current.add(id); adicionarAConfirmar(mlItemId, id);
-    confirmar(id);
-  }, [mlItemId, confirmar]);
+  const exibida = useCallback((id: string) => { validadas.current.add(id); adicionar(mlItemId, id); }, [mlItemId]);
 
   const invalida = useCallback((id: string) => {
     if (reportadas.current.has(id)) return;
@@ -236,7 +211,7 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
     if (!a.ok && a.erro === 'exibicao_pendente') {
       if (!validadas.current.has(i.id)) return 'A imagem ainda não terminou de carregar. Aguarde ela aparecer e aprove de novo.';
       const c = await confirmarExibicao(mlItemId, [i.id]);
-      if (c.ok) a = await aprovarFinal(mlItemId, i.id);
+      if (c.ok) { remover(mlItemId, i.id); a = await aprovarFinal(mlItemId, i.id); }
     }
     if (!a.ok) {
       return a.erro === 'arquivo_invalido'
@@ -329,7 +304,11 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
       });
       // Resposta definitiva encerra o registro. plano_desatualizado de pedido novo prova que não reservou (a troca guarda
       // de novo); numa repetição, o envio anterior (talvez com a troca confirmada) ainda pode reservar: mantém.
-      idRepetido.current = !r.ok && (INCERTO.has(r.erro) || (r.erro === 'plano_desatualizado' && repeticao));
+      const novo = r.ok ? undefined : r.corpo.unit_cents;
+      const precoNovo = !r.ok && r.erro === 'preco_mudou' && Number.isInteger(novo);
+      // preco_mudou numa repetição: o envio anterior pode ainda reservar (e a edge devolve as linhas sem checar preço):
+      // mesmo id e texto, só com o preço novo para confirmar.
+      idRepetido.current = !r.ok && (INCERTO.has(r.erro) || (repeticao && (r.erro === 'plano_desatualizado' || precoNovo)));
       if (!idRepetido.current) apagarPedidoIncerto(mlItemId, pedidoId);
       if (r.ok) { restantes = restantes.slice(1); ids.current.shift(); textoCongelado.current = null; continue; }
 
@@ -343,13 +322,13 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
         return;
       }
       if (r.erro === 'plano_desatualizado') { setTroca(Number(r.corpo.imagens) || 0); return; }
-      ids.current = []; textoCongelado.current = null;
-      const novo = r.corpo.unit_cents;
-      if (r.erro === 'preco_mudou' && Number.isInteger(novo)) {
+      if (precoNovo) {
+        if (!idRepetido.current) { ids.current = []; textoCongelado.current = null; }
         setUnit(novo as number);
-        setAviso({ texto: `${antes}O preço mudou para ${fmtBRL((novo as number) / 100)} por imagem. Confira o novo total e confirme de novo.`, bloqueia: false });
+        setAviso({ texto: `${antes}O preço mudou para ${fmtBRL((novo as number) / 100)} por imagem. Confira o novo total e confirme de novo.`, bloqueia: false, tentar: idRepetido.current });
         return;
       }
+      ids.current = []; textoCongelado.current = null;
       if (r.erro === 'posicao_indisponivel') { await relistarSemIndisponiveis(restantes, r.corpo.missoes, antes); return; }
       setAviso({ texto: antes + mensagemErro(r.erro), detalhe: detalheRecusa(r.corpo), bloqueia: !REFAZ_PEDIDO.has(r.erro) });
       return;

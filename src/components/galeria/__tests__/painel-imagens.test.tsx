@@ -5,7 +5,7 @@ import { PainelImagens } from '../painel-imagens';
 import { CartaoImagem } from '../cartao-imagem';
 import { imagemValida } from '@/lib/galeria/exibicao';
 import { COR_PRODUTO_UNICO } from '@/lib/galeria/api';
-import { pararRetomada, retomadaAtiva } from '@/lib/galeria/retomada';
+import { limparFilas } from '@/lib/galeria/fila-exibicao';
 import type { ImagemGaleria, PosicaoGaleria, RespostaListar, Res } from '@/lib/galeria/api';
 
 const api = vi.hoisted(() => ({
@@ -47,6 +47,7 @@ const confirmarGeracao = () => userEvent.click(within(dialogo()).getByRole('butt
 beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
+  limparFilas();
   valida.fn.mockReturnValue(true);
   api.listarImagens.mockResolvedValue(ok(lista()));
   api.confirmarExibicao.mockResolvedValue(ok({ cobradas: 1 }));
@@ -1056,12 +1057,16 @@ describe('PainelImagens: pedido incerto e cobrança pendente', () => {
   });
 
   it('listar com a imagem já exibida tira a pendência sem confirmar de novo', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     sessionStorage.setItem('galeria:exibir:MLB1', JSON.stringify(['i1']));
+    api.confirmarExibicao.mockResolvedValue(falha(503, 'falha_interna'));
     api.listarImagens.mockResolvedValue(ok(lista([imagem({ exibida: true })])));
     painel();
     await screen.findByAltText('Capa · Preto');
     await waitFor(() => expect(sessionStorage.getItem('galeria:exibir:MLB1')).toBeNull());
-    expect(api.confirmarExibicao).not.toHaveBeenCalled();
+    const n = api.confirmarExibicao.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
+    expect(api.confirmarExibicao).toHaveBeenCalledTimes(n);
   });
 
   it('imagem nunca validada (sem load ou rejeitada) nunca entra na pendência nem é confirmada', async () => {
@@ -1111,7 +1116,7 @@ describe('PainelImagens: pedido incerto e cobrança pendente', () => {
     expect(api.confirmarExibicao).toHaveBeenCalledTimes(2);
   });
 
-  it('achado 2b: desmontar com pendência → a retomada confirma e limpa; remontar cancela a retomada', async () => {
+  it('achado 2b: desmontar com pendência → a fila segue confirmando e limpa o storage', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     api.confirmarExibicao.mockResolvedValueOnce(falha(503, 'falha_interna')).mockResolvedValue(ok({ cobradas: 1 }));
     api.listarImagens.mockResolvedValue(ok(lista([imagem()])));
@@ -1119,15 +1124,10 @@ describe('PainelImagens: pedido incerto e cobrança pendente', () => {
     fireEvent.load(await screen.findByAltText('Capa · Preto'));
     await waitFor(() => expect(api.confirmarExibicao).toHaveBeenCalledTimes(1));
     p.unmount();
-    expect(retomadaAtiva('MLB1')).toBe(true);
-    const q = painel();
-    expect(retomadaAtiva('MLB1')).toBe(false);
-    q.unmount();
-    expect(retomadaAtiva('MLB1')).toBe(true);
     await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
     await waitFor(() => expect(sessionStorage.getItem('galeria:exibir:MLB1')).toBeNull());
-    expect(api.confirmarExibicao).toHaveBeenLastCalledWith('MLB1', ['i1']);
-    await waitFor(() => expect(retomadaAtiva('MLB1')).toBe(false));
+    expect(api.confirmarExibicao).toHaveBeenCalledTimes(2);
+    expect(api.listarImagens).toHaveBeenCalledTimes(1);
   });
 
   it('achado 3: o poll vê a reserva com o diálogo de recuperação aberto → clicar não reenvia o id velho', async () => {
@@ -1217,7 +1217,7 @@ describe('PainelImagens: pedido incerto e cobrança pendente', () => {
     expect(await screen.findByText(/O pedido anterior chegou ao servidor/)).toBeInTheDocument();
   });
 
-  it('r2 achado 2: sessionStorage sem gravar + 1ª confirmação 503 → a retomada usa os ids da memória', async () => {
+  it('sem storage + 503 + sair e voltar antes do timer → ainda confirma (uma vez só depois do ok)', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const grava = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('cota'); });
     try {
@@ -1227,15 +1227,17 @@ describe('PainelImagens: pedido incerto e cobrança pendente', () => {
       fireEvent.load(await screen.findByAltText('Capa · Preto'));
       await waitFor(() => expect(api.confirmarExibicao).toHaveBeenCalledTimes(1));
       p.unmount();
-      expect(retomadaAtiva('MLB1')).toBe(true);
-      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+      painel();
+      await screen.findByAltText('Capa · Preto');
       await waitFor(() => expect(api.confirmarExibicao).toHaveBeenCalledTimes(2));
       expect(api.confirmarExibicao).toHaveBeenLastCalledWith('MLB1', ['i1']);
-      await waitFor(() => expect(retomadaAtiva('MLB1')).toBe(false));
+      expect(await screen.findByRole('button', { name: 'Aprovar todas (1)' })).toBeInTheDocument();
+      await act(async () => { await vi.advanceTimersByTimeAsync(120000); });
+      expect(api.confirmarExibicao).toHaveBeenCalledTimes(2);
     } finally { grava.mockRestore(); }
   });
 
-  it('r2 achado 3: recusa definitiva (403) na confirmação não rearma o poll; a pendência fica para a próxima abertura', async () => {
+  it('recusa 4xx na confirmação pausa o id (sem laço nem poll); a próxima abertura da galeria tenta de novo', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     api.confirmarExibicao.mockResolvedValue(falha(403, 'modulo_desligado'));
     api.listarImagens.mockResolvedValue(ok(lista([imagem()])));
@@ -1247,7 +1249,10 @@ describe('PainelImagens: pedido incerto e cobrança pendente', () => {
     expect(api.confirmarExibicao).toHaveBeenCalledTimes(1);
     expect(JSON.parse(sessionStorage.getItem('galeria:exibir:MLB1')!)).toEqual(['i1']);
     p.unmount();
-    expect(retomadaAtiva('MLB1')).toBe(false);
+    api.confirmarExibicao.mockResolvedValue(ok({ cobradas: 1 }));
+    painel();
+    await waitFor(() => expect(api.confirmarExibicao).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(sessionStorage.getItem('galeria:exibir:MLB1')).toBeNull());
   });
 
   it('r2 achado 4a: confirmação em voo é compartilhada: o painel remontado não repete a chamada', async () => {
@@ -1267,17 +1272,32 @@ describe('PainelImagens: pedido incerto e cobrança pendente', () => {
     expect(await screen.findByRole('button', { name: 'Aprovar todas (1)' })).toBeInTheDocument();
   });
 
-  it('r2 achado 4b: falha da confirmação que chega depois de desmontar não agenda rodada', async () => {
+  it('falha da confirmação depois de desmontar: a fila repete, o painel desmontado não lista', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let liberar!: (r: Res<unknown>) => void;
-    api.confirmarExibicao.mockReturnValueOnce(new Promise((r) => { liberar = r; }));
+    api.confirmarExibicao.mockReturnValueOnce(new Promise((r) => { liberar = r; })).mockResolvedValue(ok({ cobradas: 1 }));
     api.listarImagens.mockResolvedValue(ok(lista([imagem()])));
     const p = painel();
     fireEvent.load(await screen.findByAltText('Capa · Preto'));
     p.unmount();
-    pararRetomada('MLB1');
-    const antes = vi.getTimerCount();
     await act(async () => { liberar(falha(503, 'falha_interna')); });
-    expect(vi.getTimerCount()).toBe(antes);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(api.confirmarExibicao).toHaveBeenCalledTimes(2);
+    expect(api.listarImagens).toHaveBeenCalledTimes(1);
+    expect(sessionStorage.getItem('galeria:exibir:MLB1')).toBeNull();
+  });
+
+  it('A: preco_mudou numa repetição mantém o MESMO pedido_id e o registro; pede nova confirmação com o preço novo', async () => {
+    api.gerarImagens.mockResolvedValueOnce(falha(0, 'rede')).mockResolvedValueOnce(falha(409, 'preco_mudou', { unit_cents: 80 }));
+    painel();
+    await gerarCapa();
+    await userEvent.click(await within(dialogo()).findByRole('button', { name: 'Tentar de novo' }));
+    expect(await within(dialogo()).findByText(/preço mudou para R\$\s0,80/i)).toBeInTheDocument();
+    expect(within(dialogo()).getByText('1 imagem · R$ 0,80')).toBeInTheDocument();
+    const id = api.gerarImagens.mock.calls[0][1].pedidoId;
+    expect(sessionStorage.getItem('galeria:pedido-incerto:MLB1')).toContain(id);
+    await userEvent.click(within(dialogo()).getByRole('button', { name: 'Tentar de novo' }));
+    await waitFor(() => expect(api.gerarImagens).toHaveBeenCalledTimes(3));
+    expect(api.gerarImagens.mock.calls[2][1]).toMatchObject({ pedidoId: id, unitCentsExibido: 80 });
   });
 });
