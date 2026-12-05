@@ -150,7 +150,8 @@ try { ({ orgId } = context = await requireUserOrg(req, { access: 'write' })); }
   // ADR-0216 (revisão Codex): categoria nova = schema novo. O Modelo é decidido de novo com o limite da
   // categoria nova (edição do operador da categoria antiga não vale). Kit, UPDATE ou schema não lido →
   // sem Modelo como termos de busca (coluna null: nada de limite velho).
-  let modeloBusca: ModeloBusca | null = null;
+  // undefined = não mexe (kit/UPDATE: a coluna protege a cor nova UP — revisão Codex r4).
+  let modeloBusca: ModeloBusca | null | undefined;
   const kit = familia.kit_multiplicador != null || familia.kit_variacao_pedido != null;
   if (!kit && familia.operacao !== 'UPDATE') {
     // Publicando ou CREATE parcial: o Modelo já foi (ou está indo) ao ML e não muda (PARENT_PK).
@@ -191,7 +192,7 @@ try { ({ orgId } = context = await requireUserOrg(req, { access: 'write' })); }
       atributos_ml: atributosMl,
       atributos_faltantes: atributosFaltantes,
       atributos_por_foto: null, // ADR-0202: categoria nova = schema novo; o que veio da foto não vale mais.
-      modelo_busca: modeloBusca,
+      ...(modeloBusca !== undefined ? { modelo_busca: modeloBusca } : {}),
     })
     .eq('id', body.familia_id).neq('status', 'publicando').select('id');
 
