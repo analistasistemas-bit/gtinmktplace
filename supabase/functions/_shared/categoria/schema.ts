@@ -16,6 +16,8 @@ export interface AtributoSchema {
   valores: { id: string; nome: string }[];
   allowedUnits: { id: string; nome: string }[];
   tags: string[]; // nomes das tags `true` (ex.: hidden, read_only, variation_attribute, multivalued)
+  // `value_max_length` do ML (texto livre). Opcional: entradas do cache v2 anteriores não têm (ADR-0216).
+  maxLength?: number;
 }
 
 export function parseAtributosSchema(body: unknown): AtributoSchema[] {
@@ -36,6 +38,7 @@ export function parseAtributosSchema(body: unknown): AtributoSchema[] {
         valores: parseLista(Array.isArray(a.values) ? a.values : []),
         allowedUnits: parseLista(Array.isArray(a.allowed_units) ? a.allowed_units : []),
         tags: Object.keys(tags).filter((k) => tags[k] === true),
+        ...(typeof a.value_max_length === 'number' ? { maxLength: a.value_max_length } : {}),
       };
     });
 }

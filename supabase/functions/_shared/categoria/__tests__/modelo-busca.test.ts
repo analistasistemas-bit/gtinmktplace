@@ -1,0 +1,148 @@
+import { describe, it, expect } from 'vitest';
+import {
+  limiteModelo, errosModelo, limparModelo, tituloSemMarca, gerarModeloBusca, aplicarModelo,
+  alternarBusca, estadoBusca, modeloParaPublicar,
+} from '../modelo-busca';
+import type { AtributoSchema } from '../schema';
+
+const A = (o: Partial<AtributoSchema> & { id: string }): AtributoSchema => ({
+  nome: o.id, required: false, conditionalRequired: false, valueType: 'string', valores: [], allowedUnits: [], tags: [], ...o,
+});
+
+const ctx = { titulo: 'Fita Natalina Aramada Búfalo 6,3cm X 9,14m Luxo', marcas: ['Búfalo', null, 'Avil'], max: 60 };
+
+describe('limiteModelo (decisão 7: schema vence)', () => {
+  it('MODEL texto livre editável → 60', () => {
+    expect(limiteModelo([A({ id: 'MODEL' })])).toBe(60);
+  });
+  it('value_max_length menor que 60 vence', () => {
+    expect(limiteModelo([A({ id: 'MODEL', maxLength: 40 })])).toBe(40);
+  });
+  it('sem MODEL, lista fechada, hidden, read_only ou fixed → null (não preenche)', () => {
+    expect(limiteModelo([A({ id: 'BRAND' })])).toBeNull();
+    expect(limiteModelo([A({ id: 'MODEL', valores: [{ id: '1', nome: 'X' }] })])).toBeNull();
+    expect(limiteModelo([A({ id: 'MODEL', valueType: 'list' })])).toBeNull();
+    for (const t of ['hidden', 'read_only', 'fixed']) expect(limiteModelo([A({ id: 'MODEL', tags: [t] })])).toBeNull();
+  });
+});
+
+describe('errosModelo (regras do texto)', () => {
+  it('válido', () => {
+    expect(errosModelo('Laço Árvore Guirlanda Enfeite', ctx)).toEqual([]);
+  });
+  it('palavra do título (sem acento/caixa)', () => {
+    expect(errosModelo('Laço Arvore Aramada Enfeite', ctx)).toContain("'Aramada' já está no título");
+  });
+  it('marca', () => {
+    expect(errosModelo('Laço Árvore Avil Enfeite', ctx)).toContain("Remova 'Avil': marca vai no campo Marca");
+  });
+  it('cor e medida', () => {
+    const e = errosModelo('Laço Vermelho Árvore 6cm', ctx);
+    expect(e).toContain("Remova 'Vermelho': cor fica na variação");
+    expect(e).toContain("Remova '6cm': medida não entra no modelo");
+  });
+  it('mínimo e máximo de termos (preposição não conta)', () => {
+    expect(errosModelo('Laço de Árvore', ctx)).toContain('Mínimo 3 termos');
+    expect(errosModelo('Laço Árvore Guirlanda Enfeite Decoração Presente', ctx)).toContain('Máximo 5 termos');
+    expect(errosModelo('Laço para Árvore de Enfeite', ctx)).toEqual([]);
+  });
+  it('limite de caracteres', () => {
+    expect(errosModelo('Laço Árvore Guirlanda', { ...ctx, max: 10 })).toContain('Máximo 10 caracteres');
+  });
+  it('vazio', () => {
+    expect(errosModelo('   ', ctx)).toEqual(['Informe os termos de busca']);
+  });
+});
+
+describe('limparModelo', () => {
+  it('tira proibidas, duplicadas, pontuação e corta em 5 termos', () => {
+    expect(limparModelo('laço, árvore, Aramada, Avil, vermelho, 6cm, laço, guirlanda, enfeite, decoração, presente', ctx))
+      .toBe('Laço Árvore Guirlanda Enfeite Decoração');
+  });
+  it('não deixa preposição sobrando na ponta', () => {
+    expect(limparModelo('Laço para Árvore de Aramada', ctx)).toBe('Laço para Árvore');
+  });
+});
+
+describe('tituloSemMarca (degrau 3)', () => {
+  it('remove a marca e respeita o limite em palavra inteira', () => {
+    expect(tituloSemMarca(ctx.titulo, ctx.marcas, 60)).toBe('Fita Natalina Aramada 6,3cm X 9,14m Luxo');
+    expect(tituloSemMarca(ctx.titulo, ctx.marcas, 22)).toBe('Fita Natalina Aramada');
+  });
+});
+
+describe('gerarModeloBusca (cascata, decisão 6)', () => {
+  const input = { nome: 'ART P/FES FITA ARM', descricao: 'fita para laço', titulo: ctx.titulo, buscas: ['laco arvore natal', 'fita cetim'] };
+  it('degrau 1: buscas + IA', async () => {
+    const llm = async () => JSON.stringify({ modelo: 'Laço Árvore Guirlanda Enfeite', buscas_relevantes: ['laco arvore natal', 'inventada'] });
+    const r = await gerarModeloBusca(input, ctx, llm);
+    expect(r).toEqual({ valor: 'Laço Árvore Guirlanda Enfeite', modeloBusca: { origem: 'buscas_ia', buscas: ['laco arvore natal'] } });
+  });
+  it('degrau 2: sem buscas → só IA', async () => {
+    const prompts: string[] = [];
+    const llm = async (p: string) => { prompts.push(p); return JSON.stringify({ modelo: 'Laço Árvore Guirlanda' }); };
+    const r = await gerarModeloBusca({ ...input, buscas: [] }, ctx, llm);
+    expect(r.modeloBusca).toEqual({ origem: 'ia', buscas: [] });
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).not.toContain('Buscas mais feitas');
+  });
+  it('degrau 1 ruim cai no 2, IA falhando cai no 3 (título sem marca)', async () => {
+    let n = 0;
+    const llm = async () => { n++; return n === 1 ? JSON.stringify({ modelo: 'Aramada Avil' }) : null; };
+    const r = await gerarModeloBusca(input, ctx, llm);
+    expect(n).toBe(2);
+    expect(r).toEqual({ valor: 'Fita Natalina Aramada 6,3cm X 9,14m Luxo', modeloBusca: { origem: 'titulo', buscas: [] } });
+  });
+  it('JSON inválido ou exceção da IA não derruba', async () => {
+    const r = await gerarModeloBusca(input, ctx, async () => { throw new Error('x'); });
+    expect(r.modeloBusca.origem).toBe('titulo');
+    const r2 = await gerarModeloBusca(input, ctx, async () => 'não é json');
+    expect(r2.modeloBusca.origem).toBe('titulo');
+  });
+});
+
+describe('aplicarModelo', () => {
+  it('troca o MODEL existente ou inclui', () => {
+    expect(aplicarModelo([{ id: 'BRAND', value_name: 'B' }, { id: 'MODEL', value_name: 'X', value_id: '9' }], 'Novo'))
+      .toEqual([{ id: 'BRAND', value_name: 'B' }, { id: 'MODEL', value_name: 'Novo' }]);
+    expect(aplicarModelo([], 'Novo')).toEqual([{ id: 'MODEL', value_name: 'Novo' }]);
+  });
+});
+
+describe('chips de busca', () => {
+  it('adiciona só as palavras novas permitidas e remove de volta', () => {
+    expect(alternarBusca('Guirlanda Enfeite', 'laço árvore natal', ctx)).toEqual({ valor: 'Guirlanda Enfeite Laço Árvore Natal' });
+    // 6 termos → bloqueia com motivo
+    expect(estadoBusca('Guirlanda Enfeite Presente', 'laço árvore natal', ctx)).toEqual({ estado: 'bloqueada', motivo: 'Passaria de 5 termos' });
+    expect(alternarBusca('Guirlanda Enfeite Presente', 'laço árvore natal', ctx)).toEqual({ motivo: 'Passaria de 5 termos' });
+  });
+  it('já no modelo → remove', () => {
+    expect(estadoBusca('Laço Árvore Natal Enfeite', 'laço árvore natal', ctx)).toEqual({ estado: 'no_modelo' });
+    expect(alternarBusca('Laço Árvore Natal Enfeite', 'laço árvore natal', ctx)).toEqual({ valor: 'Enfeite' });
+  });
+  it('tudo no título → bloqueada', () => {
+    expect(estadoBusca('Laço', 'fita aramada', ctx)).toEqual({ estado: 'bloqueada', motivo: 'Já está no título' });
+  });
+  it('disponível', () => {
+    expect(estadoBusca('Laço Árvore', 'enfeite guirlanda', ctx)).toEqual({ estado: 'disponivel' });
+  });
+});
+
+describe('modeloParaPublicar (decisão 10: revalida na publicação)', () => {
+  const attrs = [{ id: 'MODEL', value_name: 'Laço Árvore Aramada Enfeite' }];
+  it('sem modelo_busca (fluxo antigo) não mexe', () => {
+    expect(modeloParaPublicar(attrs, null, ctx)).toBe(attrs);
+  });
+  it('limpa palavra que passou a estar no título', () => {
+    expect(modeloParaPublicar(attrs, { origem: 'operador', buscas: [] }, ctx))
+      .toEqual([{ id: 'MODEL', value_name: 'Laço Árvore Enfeite' }]);
+  });
+  it('se não sobra o mínimo, cai no título sem marca', () => {
+    expect(modeloParaPublicar([{ id: 'MODEL', value_name: 'Aramada Laço' }], { origem: 'ia', buscas: [] }, ctx))
+      .toEqual([{ id: 'MODEL', value_name: 'Fita Natalina Aramada 6,3cm X 9,14m Luxo' }]);
+  });
+  it('origem título passa como está', () => {
+    const t = [{ id: 'MODEL', value_name: 'Fita Natalina Aramada' }];
+    expect(modeloParaPublicar(t, { origem: 'titulo', buscas: [] }, ctx)).toBe(t);
+  });
+});
