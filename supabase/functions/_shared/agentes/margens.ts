@@ -232,7 +232,7 @@ export function simularMargem(
 }
 
 /** O ML só aceita 2 casas: arredonda antes de validar, e `preco_brl` é exatamente o preço da conta. */
-function precoValido(p: unknown): number | null {
+export function precoValido(p: unknown): number | null {
   const preco = typeof p === 'number' && Number.isFinite(p) ? r2(p) : NaN;
   return preco > 0 && preco <= PRECO_MAX ? preco : null;
 }

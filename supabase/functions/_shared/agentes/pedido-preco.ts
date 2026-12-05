@@ -1,0 +1,127 @@
+// Pedido de preço por agente (ADR-0214, seção 2): núcleo puro. Todo IO chega pelas deps, já fechadas na organização
+// e na conexão (edge `agentes`); a permissão é checada antes, em `mcp.ts`.
+import type { OfertaVigente } from '../operacoes/reajuste/tipos.ts';
+import { precoValido } from './margens.ts';
+
+export const AVISO_CUPOM = 'O cupom do vendedor não entra nesta conta: uma venda com cupom rende menos e pode dar prejuízo.';
+export const ONDE_APROVAR = 'Um administrador da loja aprova ou recusa em Publicados › Pedidos de agentes.';
+const MLB_RE = /^MLB\d+$/;
+
+export type FotoPedido = {
+  preco_comprador: number; preco_base: number; status: string; lido_em: string;
+  cores: {
+    variacao_id: string; custo: number; origem: 'nacional' | 'importado'; aliquota_pct: number;
+    comissao: number; frete: number; margem_pct: number;
+  }[];
+};
+
+type Margem = { foto: FotoPedido; margem_pct: number; roas_minimo: number | null };
+
+export interface DepsPedido {
+  /** Teto diário da loja; `false` também quando o Redis falha (fecha). */
+  reservar(): Promise<boolean>;
+  doVendedor(mlb: string): Promise<boolean>;
+  /** Motivo pt-BR de inelegibilidade (Reajustar + exclusões do pedido), ou null. */
+  elegibilidade(mlb: string): Promise<string | null>;
+  /** null = leitura inconclusiva. */
+  ofertasAoVivo(mlb: string): Promise<OfertaVigente[] | null>;
+  margemNoPreco(mlb: string, preco: number, opts: { fresca: boolean }): Promise<Margem | { motivo: string }>;
+  preparar(mlb: string, preco: number, foto: FotoPedido): Promise<{ pedido_id: string; estado: string; expira_em: string }>;
+}
+
+type Ponto = { preco_brl: number; margem_pct: number | null; roas_minimo: number | null };
+export type RespostaPedido =
+  | { estado: 'alvo_nao_mlb' | 'preco_invalido' | 'limite_pedidos' | 'anuncio_indisponivel' | 'sem_alteracao' }
+  | { estado: 'fora_do_escopo' | 'sem_numero' | 'indisponivel'; motivo: string }
+  | { estado: 'em_promocao'; promocao_fim: string | null }
+  | { estado: 'margem_nao_positiva'; margem_pct: number }
+  | {
+    estado: 'pendente'; pedido_id: string; mlb: string; antes: Ponto; depois: Ponto; expira_em: string;
+    aviso_cupom: string; onde_aprovar: string;
+  };
+
+const centavos = (x: number) => Math.round(x * 100);
+const fimMaisTardio = (os: OfertaVigente[]) =>
+  os.reduce<string | null>((m, o) => (o.fim && (m == null || Date.parse(o.fim) > Date.parse(m)) ? o.fim : m), null);
+
+/** Ordem da ADR §2; o primeiro portão que falha responde e nada é gravado. Formato inválido não consome o teto;
+ *  qualquer recusa depois dele consome (o pedido não vira simulador sem cota). */
+export async function prepararPedido(args: { mlb: unknown; preco_brl: unknown }, d: DepsPedido): Promise<RespostaPedido> {
+  const { mlb } = args;
+  if (typeof mlb !== 'string' || !MLB_RE.test(mlb)) return { estado: 'alvo_nao_mlb' };
+  const preco = precoValido(args.preco_brl);
+  if (preco == null) return { estado: 'preco_invalido' };
+  if (!(await d.reservar())) return { estado: 'limite_pedidos' };
+  if (!(await d.doVendedor(mlb))) return { estado: 'anuncio_indisponivel' };
+  const motivo = await d.elegibilidade(mlb);
+  if (motivo != null) return { estado: 'fora_do_escopo', motivo };
+  const ofertas = await d.ofertasAoVivo(mlb);
+  if (ofertas == null) return { estado: 'indisponivel', motivo: 'Não foi possível conferir promoções.' };
+  const vivas = ofertas.filter((o) => o.status === 'started' || o.status === 'pending');
+  if (vivas.length) return { estado: 'em_promocao', promocao_fim: fimMaisTardio(vivas) };
+  const depois = await d.margemNoPreco(mlb, preco, { fresca: true });
+  if ('motivo' in depois) return { estado: 'sem_numero', motivo: depois.motivo };
+  if (!(depois.margem_pct > 0)) return { estado: 'margem_nao_positiva', margem_pct: depois.margem_pct };
+  const { foto } = depois;
+  if (centavos(preco) === centavos(foto.preco_comprador) && centavos(preco) === centavos(foto.preco_base)) {
+    return { estado: 'sem_alteracao' };
+  }
+  // ponytail: "antes" é só exibição, com tarifa do cache (fresca: false); a trava é a margem de "depois", fresca.
+  // Mesma dep e mesmo caminho de leitura no ML; sem número no preço atual não barra o pedido.
+  const atual = await d.margemNoPreco(mlb, foto.preco_comprador, { fresca: false });
+  const p = await d.preparar(mlb, preco, foto);
+  return {
+    estado: 'pendente', pedido_id: p.pedido_id, mlb,
+    antes: {
+      preco_brl: foto.preco_comprador,
+      margem_pct: 'motivo' in atual ? null : atual.margem_pct,
+      roas_minimo: 'motivo' in atual ? null : atual.roas_minimo,
+    },
+    depois: { preco_brl: preco, margem_pct: depois.margem_pct, roas_minimo: depois.roas_minimo },
+    expira_em: p.expira_em, aviso_cupom: AVISO_CUPOM, onde_aprovar: ONDE_APROVAR,
+  };
+}
+
+export type LinhaPedido = {
+  id: string; ml_item_id: string; preco_pedido: number; estado: string; criado_em: string; expira_em: string;
+  decidido_em: string | null; motivo: string | null;
+};
+export type PedidoParaAgente = {
+  pedido_id: string; mlb: string; preco_pedido: number; estado: string; criado_em: string; expira_em: string;
+  decidido_em: string | null; motivo: string | null;
+};
+
+const DO_ITEM: Record<string, string> = {
+  aplicado: 'confirmado_no_ml', erro: 'erro_no_ml', mudou: 'desatualizado', bloqueado: 'nao_executado',
+};
+/** Motivo sem número, para chave sem `margens` (ADR §2). */
+const GENERICO: Record<string, string> = {
+  expirado: 'O pedido venceu sem decisão de um administrador.',
+  desatualizado: 'O anúncio mudou desde o pedido (preço, promoção, custos ou margem zero ou negativa).',
+  nao_executado: 'O anúncio deixou de poder ser alterado por este caminho.',
+  erro_no_ml: 'O Mercado Livre recusou a alteração.',
+  recusado: 'Um administrador recusou o pedido.',
+  cancelado: 'O pedido foi cancelado.',
+  substituido: 'Um pedido mais novo para o mesmo anúncio substituiu este.',
+};
+
+/** Estado que o agente vê. Só campos listados (nunca `foto` nem `decidido_por`); sem `margens`, o motivo não leva
+ *  número. `aprovado` se desdobra pelo item do Reajustar (`operacao_id`), sem estado gravado. */
+export function estadoParaAgente(
+  linha: LinhaPedido, itemOperacao: { status: string; mensagem: string | null } | null, temMargens: boolean, agora: Date,
+): PedidoParaAgente {
+  let estado = linha.estado;
+  let motivo = linha.motivo;
+  if (estado === 'pendente' && Date.parse(linha.expira_em) <= agora.getTime()) {
+    estado = 'expirado';
+    motivo = GENERICO.expirado;
+  } else if (estado === 'aprovado' && itemOperacao && DO_ITEM[itemOperacao.status]) {
+    estado = DO_ITEM[itemOperacao.status];
+    motivo = itemOperacao.mensagem ?? GENERICO[estado];
+  }
+  if (!temMargens && motivo != null && /\d/.test(motivo)) motivo = GENERICO[estado] ?? 'Sem detalhes.';
+  return {
+    pedido_id: linha.id, mlb: linha.ml_item_id, preco_pedido: linha.preco_pedido, estado,
+    criado_em: linha.criado_em, expira_em: linha.expira_em, decidido_em: linha.decidido_em, motivo,
+  };
+}
