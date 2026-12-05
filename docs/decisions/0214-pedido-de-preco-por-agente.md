@@ -76,7 +76,7 @@ Ordem, cada recusa com `estado` próprio e `isError: true`, sem gravar pedido:
 
 Passou tudo: grava o pedido e responde `{ estado: "pendente", pedido_id, mlb, antes: { preco_brl, margem_pct, roas_minimo }, depois: { preco_brl, margem_pct, roas_minimo }, expira_em, aviso_cupom, onde_aprovar }`. `aviso_cupom` é fixo: "O cupom do vendedor não entra nesta conta: uma venda com cupom rende menos e pode dar prejuízo." `onde_aprovar` diz a tela, sem link que aprove.
 
-**`publiai_pedido_preco`** — argumento opcional `pedido_id`. Sem ele, os 10 pedidos mais recentes da conexão. Só lê. Pedido de outra conexão ou organização responde igual a inexistente. Devolve só estado, MLB, preço pedido, datas e o motivo em pt-BR; nunca a `foto` nem quem aprovou.
+**`publiai_pedido_preco`** — argumento opcional `pedido_id`. Sem ele, os 10 pedidos mais recentes da conexão. Só lê. Pedido de outra conexão ou organização responde igual a inexistente. Devolve só estado, MLB, preço pedido, datas e o motivo em pt-BR; nunca a `foto` nem quem aprovou. **Número financeiro (margem, ROAS mínimo, valor no motivo) só se a chave tiver `margens` vigente nessa chamada**; sem ela, o motivo sai sem número (ex.: "margem zero ou negativa").
 
 ### 3. Permissão por chave: `pedir_preco`
 
@@ -114,7 +114,7 @@ Regras:
   2. ofertas ao vivo: qualquer `started` ou `pending`, ou leitura inconclusiva → `desatualizado` ("entrou em promoção" ou "não foi possível conferir promoções");
   3. catálogo, atacado e número de cores de novo (seção 2, passo 5);
   4. margem do pedido recalculada **com tarifa fresca** (a mesma conta de contribuição da preparação, sem cache); qualquer insumo ausente (custo, origem, alíquota, dimensão, tarifa) bloqueia, sem inferência; preço do comprador, preço base ou insumo diferente da `foto` (centavos, por cor) → `desatualizado`, mostrando o que mudou; margem ≤ 0 → `desatualizado`, com o número;
-  5. sem mudança: `montarPreview` com `definir` no preço do pedido. O resultado tem de ser **exatamente um item elegível, sem linha-par, com um único passo `base`** (sem faixas, oferta ou saída); qualquer outra forma (o anúncio pode ter mudado entre a comparação e o preview) → `desatualizado`. O preço base que o próprio preview leu (`preco_anterior`) também é comparado com a `foto`: diferente → `desatualizado`, para o rascunho nunca adotar como referência um preço que ninguém validou. O rascunho nasce **ligado ao pedido** (`operacoes_massa.pedido_id`, coluna nova).
+  5. sem mudança: `montarPreview` com `definir` no preço do pedido. Os insumos que o próprio preview leu (custo, origem, alíquota, comissão e frete, por cor, em centavos) têm de ser **iguais aos da `foto` e aos do recálculo do passo 4**; diferente → `desatualizado`. Assim o rascunho, que é a referência do executor, guarda exatamente os números validados e mostrados ao administrador, e o executor (`mudouPrecos`) barra qualquer mudança depois disso. O resultado também tem de ser **exatamente um item elegível, sem linha-par, com um único passo `base`** (sem faixas, oferta ou saída); qualquer outra forma (o anúncio pode ter mudado entre a comparação e o preview) → `desatualizado`. O preço base que o próprio preview leu (`preco_anterior`) também é comparado com a `foto`: diferente → `desatualizado`, para o rascunho nunca adotar como referência um preço que ninguém validou. O rascunho nasce **ligado ao pedido** (`operacoes_massa.pedido_id`, coluna nova).
 - **Rascunho de pedido só se confirma pela aprovação.** A etapa `confirmar` genérica recusa operação com `pedido_id`; assim o suporte `full`, que confirma Reajustar comum, não aprova pedido por outra rota. `retomar` de operação com `pedido_id` também é só de administrador ativo, sem suporte, e roda os portões antes de republicar.
 - **Antes e depois na tela:** preço, margem do pedido e o semáforo do Reajustar (régua do piso da planilha, ADR-0212), com o aviso do cupom. 🔴 continua pedindo a confirmação de risco do Reajustar. ⚪ ainda pode aparecer com margem do pedido positiva, porque o semáforo depende do `PRECO` da planilha, que a margem de contribuição não usa: a tela diz "sem piso da planilha" e pede a confirmação `sem_dado` que a RPC já exige. Não bloqueia: a trava financeira do pedido é a margem.
 - **Aprovar:** etapa própria `aprovar_pedido` (só administrador ativo, sem suporte), que roda os portões e chama uma RPC. A RPC trava a linha do pedido (`for update`), confere `pendente`, validade e que o rascunho é o ligado ao pedido; aplica a mesma lógica de `reajuste_confirmar` (inclusive a reserva do MLB, que barra operação em andamento) e só então grava `aprovado`, `decidido_por` e `operacao_id`, tudo na mesma transação. Repetir (duas abas, clique duplo, falha da fila depois do commit) devolve a **mesma** operação e a reenfileira com o dedup que já existe; o segundo rascunho fica sem uso e vence.
@@ -188,7 +188,12 @@ Rodada 3, veredito REVISAR, incorporados:
 13. **Revogação durante as leituras no ML** → portões de novo logo antes do PUT.
 14. **Fila falhando depois do commit com a chave revogada** prendia a reserva → encerrar sem escrita e liberar; PUT incerto só é conferido.
 
-Sem rodada 4: o padrão das emendas anteriores é até 3 rodadas na proposta; o código passa por revisão independente própria antes do merge.
+Rodada 4 (ADR já aceita), "COM RESTRIÇÃO", incorporados sem mudar decisão do Diego:
+
+15. **Margem vazando pelo estado** numa chave que perdeu `margens` → número só com `margens` vigente.
+16. **Custo mudando entre o recálculo e o rascunho** → insumos do preview iguais aos da `foto` e do recálculo, senão `desatualizado`.
+
+Antes: o padrão das emendas anteriores é até 3 rodadas na proposta; o código passa por revisão independente própria antes do merge.
 
 ## Fora deste passo
 
