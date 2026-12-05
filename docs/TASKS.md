@@ -1,5 +1,10 @@
 # PubliAI — Tasks
 
+## Miniatura da foto no Publicados — 2026-12-05
+
+- [x] Miniatura 40px entre a seta e o título nas 3 linhas (normal, incompleta, kit virtual), clicável para a foto grande em Dialog (padrão da Revisão), sem abrir/fechar a linha. Foto pela regra do Estoque: família mais recente do `codigo_pai` (`criado_em`), capa → variação principal → 1ª variação; sem storage, a do ML pelo picture id. Kit virtual: foto própria. Só front, sem migration nem edge.
+- [x] Revisão Codex gpt-6.2-sol high: 2 achados baixos corrigidos (foco ao fechar, clique durante o carregamento); 2 médios mantidos por decisão — UPDATE em voo mostra a foto que está no ar; família mais recente sem foto nenhuma herda a da versão anterior em vez do ícone.
+
 ## Promoções: visão Todos e selo Preço livre / Preço do ML (emenda 2026-12-04 do ADR-0174) — 2026-12-05
 
 - [x] Detalhe da campanha abre em `Todos · Convidados · Participando`; no Todos cada linha leva o selo Convidado/Participando e a seleção mista mostra Aderir N + Sair N. Cada marcação grava a ação e o status do clique (sync que muda o status derruba a marcação). Confirmar leva para Operações e encerra a seleção; Simular no Todos só para quem adere (avisa participantes fora); Alterar preço só na aba Participando. Relâmpago com convite de outro horário conta como participando no Todos ("+ convite para outro horário").
