@@ -120,4 +120,46 @@ describe('GerarCapaKitVirtual', () => {
     await userEvent.click(botao()!);
     expect(await screen.findByText('Limite diário de gerações atingido: envie a foto manualmente.')).toBeInTheDocument();
   });
+
+  describe('correção do operador (ADR-0215)', () => {
+    const campo = () => screen.queryByLabelText('O que corrigir? (opcional)');
+    const comCorrecao = { ...aprovada, correcao: 'a tampa é branca' };
+
+    it('botão inicial não mostra o campo; "Gerar de novo" com texto manda correcao e correcaoDe da prévia', async () => {
+      edge.mockResolvedValueOnce(aprovada).mockResolvedValueOnce(comCorrecao);
+      render(<Harness />);
+      expect(campo()).toBeNull();
+      await userEvent.click(botao()!);
+      await screen.findByRole('button', { name: 'Gerar de novo a capa do kit' });
+      expect(edge.mock.calls[0][0].correcao).toBeUndefined();
+      await userEvent.type(campo()!, 'a tampa é branca');
+      await userEvent.click(screen.getByRole('button', { name: 'Gerar de novo a capa do kit' }));
+      await waitFor(() => expect(edge).toHaveBeenCalledTimes(2));
+      expect(edge.mock.calls[1][0]).toMatchObject({ correcao: 'a tampa é branca', correcaoDe: edge.mock.calls[0][0].requestId });
+      expect(edge.mock.calls[1][0].requestId).not.toBe(edge.mock.calls[0][0].requestId);
+    });
+
+    it('resposta com correcao pré-preenche o campo e mostra "Gerada com a correção"', async () => {
+      edge.mockResolvedValue(comCorrecao);
+      render(<Harness />);
+      await userEvent.click(botao()!);
+      expect(await screen.findByText('Gerada com a correção: a tampa é branca')).toBeInTheDocument();
+      expect(campo()).toHaveValue('a tampa é branca');
+    });
+
+    it('repetição após erro incerto manda o texto congelado', async () => {
+      edge.mockResolvedValueOnce(aprovada)
+        .mockResolvedValueOnce({ ok: false, motivo: 'indisponivel', mensagem: 'fora' })
+        .mockResolvedValueOnce(aprovada);
+      render(<Harness />);
+      await userEvent.click(botao()!);
+      await userEvent.type(await screen.findByLabelText('O que corrigir? (opcional)'), 'texto um');
+      await userEvent.click(screen.getByRole('button', { name: 'Gerar de novo a capa do kit' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Gerar capa do kit' }));
+      await waitFor(() => expect(edge).toHaveBeenCalledTimes(3));
+      expect(edge.mock.calls[2][0]).toMatchObject({
+        requestId: edge.mock.calls[1][0].requestId, correcao: 'texto um', correcaoDe: edge.mock.calls[0][0].requestId,
+      });
+    });
+  });
 });

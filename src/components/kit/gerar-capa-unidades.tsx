@@ -11,9 +11,10 @@ import { PreviaCapaUnidades } from './previa-capa-unidades';
 export type EstadoCapa =
   | { fase: 'idle' }
   | { fase: 'gerando'; tentativa: number }
-  | { fase: 'candidata'; path: string; url: string | null }
+  /** ADR-0215: `requestId` é a origem declarada de "Gerar de novo"; `correcao` é o texto com que esta prévia foi gerada. */
+  | { fase: 'candidata'; path: string; url: string | null; requestId: string; correcao: string | null }
   /** 3 reprovações (ou desfecho definitivo reprovado): só os motivos e "Gerar de novo". */
-  | { fase: 'reprovada'; motivos: string[]; url: string | null; falhaTecnica?: boolean }
+  | { fase: 'reprovada'; motivos: string[]; url: string | null; falhaTecnica?: boolean; requestId: string; correcao: string | null }
   | { fase: 'erro'; motivo?: string; mensagem: string };
 
 const IDLE: EstadoCapa = { fase: 'idle' };
@@ -22,9 +23,14 @@ const DEFINITIVAS = new Set(['imagem_inadequada', 'pedido_diferente', 'falha_sto
 const MSG_TETO = 'Limite diário de gerações atingido: envie a foto manualmente.';
 
 /** Estado por tamanho `n`, no dialog. `open` novo zera tudo; resultado de geração de uma sessão antiga é descartado. */
+/** Correção de um "Gerar de novo": o texto e o request_id da prévia refeita. */
+export type CorrecaoCapa = { texto: string; de: string };
+
 export function useCapasUnidades(familiaBaseId: string, open: boolean) {
   const [estados, setEstados] = useState<Record<number, EstadoCapa>>({});
   const ids = useRef<Record<number, string>>({});
+  /** ADR-0215: texto realmente enviado por request_id, congelado no 1º envio (repetição e `proxima` nunca leem o campo vivo). */
+  const congelado = useRef(new Map<string, { correcao: string; correcaoDe: string } | null>());
   /** Cadeado por n: guarda a geração vigente (token). Geração abandonada não solta o cadeado da nova. */
   const emVoo = useRef(new Map<number, number>());
   const seq = useRef(0);
@@ -41,7 +47,7 @@ export function useCapasUnidades(familiaBaseId: string, open: boolean) {
     setEstados({});
   }, [open]);
 
-  const gerar = useCallback(async (n: number) => {
+  const gerar = useCallback(async (n: number, c?: CorrecaoCapa) => {
     if (emVoo.current.has(n)) return;
     const token = ++seq.current;
     emVoo.current.set(n, token);
@@ -52,14 +58,20 @@ export function useCapasUnidades(familiaBaseId: string, open: boolean) {
     const set = (s: EstadoCapa) => { if (vivo()) setEstados((p) => ({ ...p, [n]: s })); };
     const id = (ids.current[n] ||= crypto.randomUUID());
     const definitivo = () => { if (vivo()) delete ids.current[n]; };
+    if (!congelado.current.has(id)) {
+      const t = c?.texto.trim();
+      congelado.current.set(id, t ? { correcao: t, correcaoDe: c!.de } : null);
+    }
+    const cf = congelado.current.get(id);
+    const pedido = { requestId: id, familiaBaseId, n, ...(cf ? { correcao: cf.correcao, correcaoDe: cf.correcaoDe } : {}) };
     set({ fase: 'gerando', tentativa: 1 });
     try {
-      let r = await gerarCapaUnidadesEdge({ requestId: id, familiaBaseId, n });
+      let r = await gerarCapaUnidadesEdge(pedido);
       // Reprovada com tentativa sobrando: o mesmo pedido gera a próxima com os motivos (teto da edge: 3).
       // Abandonada (arquivo manual, dialog reaberto): não chama a edge de novo (gastaria o teto).
       for (let i = 0; i < 3 && vivo() && r.ok && r.aprovado === false && r.proxima; i++) {
         set({ fase: 'gerando', tentativa: (r.tentativa ?? 1) + 1 });
-        r = await gerarCapaUnidadesEdge({ requestId: id, familiaBaseId, n });
+        r = await gerarCapaUnidadesEdge(pedido);
       }
       if (!r.ok) {
         // Falha definitiva: a edge repetiria o mesmo desfecho para este request_id; o próximo clique é pedido novo.
@@ -69,13 +81,13 @@ export function useCapasUnidades(familiaBaseId: string, open: boolean) {
         definitivo();
         set({
           fase: 'reprovada', motivos: r.motivos ?? r.verificacao?.motivos ?? [], url: r.previa_url ?? null,
-          falhaTecnica: r.falha_tecnica === true,
+          falhaTecnica: r.falha_tecnica === true, requestId: id, correcao: r.correcao ?? null,
         });
       } else if (!r.path) {
         set({ fase: 'erro', mensagem: 'Resposta sem a foto. Tente de novo.' });
       } else {
         definitivo();
-        set({ fase: 'candidata', path: r.path, url: r.url ?? null });
+        set({ fase: 'candidata', path: r.path, url: r.url ?? null, requestId: id, correcao: r.correcao ?? null });
       }
     } catch (err) {
       set({ fase: 'erro', mensagem: (err as Error).message });
@@ -100,7 +112,7 @@ export function GerarCapaUnidades({ n, temCapa, estado = IDLE, onGerar, onUsar }
   /** A base tem capa (`base.fotoPath`): é dela que a edge parte. */
   temCapa: boolean;
   estado?: EstadoCapa;
-  onGerar: () => void;
+  onGerar: (c?: CorrecaoCapa) => void;
   /** Aprovação humana: entrega o path da candidata. */
   onUsar: (path: string) => void;
 }) {
@@ -112,7 +124,8 @@ export function GerarCapaUnidades({ n, temCapa, estado = IDLE, onGerar, onUsar }
     return (
       <PreviaCapaUnidades
         n={n} url={estado.url} aprovada motivos={[]} gerando={false}
-        onUsar={() => onUsar(estado.path)} onGerarDeNovo={onGerar}
+        correcao={estado.correcao}
+        onUsar={() => onUsar(estado.path)} onGerarDeNovo={(texto) => onGerar({ texto, de: estado.requestId })}
       />
     );
   }
@@ -125,13 +138,14 @@ export function GerarCapaUnidades({ n, temCapa, estado = IDLE, onGerar, onUsar }
               ? 'Falha técnica na geração, tente de novo (ou envie a foto manualmente).'
               : `A IA não conseguiu uma capa fiel com ${n} unidades. Envie a foto manualmente ou tente de novo.`}
           </span>
-          <PreviaCapaUnidades n={n} url={estado.url} aprovada={false} motivos={estado.motivos} gerando={false} onGerarDeNovo={onGerar} />
+          <PreviaCapaUnidades n={n} url={estado.url} aprovada={false} motivos={estado.motivos} gerando={false} correcao={estado.correcao}
+            onGerarDeNovo={(texto) => onGerar({ texto, de: estado.requestId })} />
         </div>
       ) : (
         <>
           <Button
             type="button" size="sm" variant="outline" className="justify-self-start"
-            aria-label={`Gerar capa com ${n} unidades`} disabled={gerando} onClick={onGerar}
+            aria-label={`Gerar capa com ${n} unidades`} disabled={gerando} onClick={() => onGerar()}
           >
             {gerando ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
             {gerando

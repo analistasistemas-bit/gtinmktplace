@@ -4,11 +4,15 @@ import { invocar, type RespostaFotoKit } from '@/lib/kit-variacao-edge';
 
 export type ComponenteCapaKitVirtual = { userProductId: string; itemId: string; quantidade: number; rotulo: string };
 
-export function gerarCapaKitVirtualEdge(p: { requestId: string; componentes: ComponenteCapaKitVirtual[] }) {
+export function gerarCapaKitVirtualEdge(p: { requestId: string; componentes: ComponenteCapaKitVirtual[];
+  /** ADR-0215: correção do operador (≤ 300) e o request_id da prévia que ele está refazendo. */
+  correcao?: string | null; correcaoDe?: string | null;
+})  {
   return invocar<RespostaFotoKit>('gerar-capa-kit-virtual', {
     request_id: p.requestId,
     componentes: p.componentes.map((c) => ({
       user_product_id: c.userProductId, item_id: c.itemId, quantidade: c.quantidade, rotulo: c.rotulo,
     })),
+    ...(p.correcao ? { correcao: p.correcao, correcao_de: p.correcaoDe } : {}),
   });
 }

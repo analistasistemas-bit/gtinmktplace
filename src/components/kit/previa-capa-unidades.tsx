@@ -5,8 +5,9 @@ import { useState } from 'react';
 import { Check, Loader2, Sparkles, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { StatusPill } from '@/components/ui/status-pill';
+import { CampoCorrecaoIA, GeradaComCorrecao } from '@/components/kit/campo-correcao-ia';
 
-export function PreviaCapaUnidades({ n, url, aprovada, motivos, gerando, onUsar, onGerarDeNovo }: {
+export function PreviaCapaUnidades({ n, url, aprovada, motivos, gerando, correcao = null, onUsar, onGerarDeNovo }: {
   n: number;
   url: string | null;
   aprovada: boolean;
@@ -14,8 +15,11 @@ export function PreviaCapaUnidades({ n, url, aprovada, motivos, gerando, onUsar,
   gerando: boolean;
   /** Só para a aprovada. */
   onUsar?: () => void;
-  onGerarDeNovo: () => void;
+  /** Texto com que esta prévia foi gerada: pré-preenche o campo e aparece em "Gerada com a correção". */
+  correcao?: string | null;
+  onGerarDeNovo: (correcao: string) => void;
 }) {
+  const [texto, setTexto] = useState(correcao ?? '');
   const [carregada, setCarregada] = useState(false);
   const [erroImagem, setErroImagem] = useState(false);
   const id = `kit-${n}-capa-unidades`;
@@ -53,13 +57,15 @@ export function PreviaCapaUnidades({ n, url, aprovada, motivos, gerando, onUsar,
             {carregada ? `Confira se são mesmo ${n} produtos idênticos antes de usar.` :'A prévia precisa aparecer antes de usar a foto.'}
           </span>
         )}
+        <GeradaComCorrecao correcao={correcao} />
+        <CampoCorrecaoIA valor={texto} onChange={setTexto} disabled={gerando} />
         <div className="flex flex-wrap gap-1.5">
           {aprovada && onUsar && (
             <Button size="sm" aria-label={`Usar capa com ${n} unidades`} disabled={!carregada || gerando} onClick={onUsar}>
               Usar esta foto
             </Button>
           )}
-          <Button size="sm" variant="outline" aria-label={`Gerar de novo a capa com ${n} unidades`} disabled={gerando} onClick={onGerarDeNovo}>
+          <Button size="sm" variant="outline" aria-label={`Gerar de novo a capa com ${n} unidades`} disabled={gerando} onClick={() => onGerarDeNovo(texto)}>
             {gerando ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />} Gerar de novo
           </Button>
         </div>

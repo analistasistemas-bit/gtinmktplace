@@ -33,7 +33,7 @@ function Harness({ tamanhos = [3], temCapa = true, onUsar = vi.fn(), mostrar = t
       {mostrar && tamanhos.map((n) => (
         <GerarCapaUnidades
           key={n} n={n} temCapa={temCapa} estado={capas.estados[n]}
-          onGerar={() => void capas.gerar(n)} onUsar={(p) => { onUsar(n, p); capas.descartar(n); }}
+          onGerar={(c) => void capas.gerar(n, c)} onUsar={(p) => { onUsar(n, p); capas.descartar(n); }}
         />
       ))}
       <button onClick={() => capas.descartar(tamanhos[0])}>descartar</button>
@@ -256,5 +256,47 @@ describe('GerarCapaUnidades', () => {
     expect(botao()).toBeDisabled();
     await act(async () => { fimB(aprovada('b')); });
     expect(await screen.findByRole('button', { name: 'Usar capa com 3 unidades' })).toBeInTheDocument();
+  });
+
+  describe('correção do operador (ADR-0215)', () => {
+    const campo = () => screen.queryByLabelText('O que corrigir? (opcional)');
+    const gerarDeNovo = () => screen.getByRole('button', { name: 'Gerar de novo a capa com 3 unidades' });
+
+    it('botão inicial não mostra o campo; "Gerar de novo" com texto manda correcao e correcaoDe da prévia', async () => {
+      edge.mockResolvedValueOnce(aprovada('a')).mockResolvedValueOnce(aprovada('b'));
+      render(<Harness />);
+      expect(campo()).toBeNull();
+      await userEvent.click(botao()!);
+      await screen.findByRole('button', { name: 'Gerar de novo a capa com 3 unidades' });
+      expect(edge.mock.calls[0][0].correcao).toBeUndefined();
+      await userEvent.type(campo()!, 'faltou uma unidade');
+      await userEvent.click(gerarDeNovo());
+      await waitFor(() => expect(edge).toHaveBeenCalledTimes(2));
+      expect(edge.mock.calls[1][0]).toMatchObject({ correcao: 'faltou uma unidade', correcaoDe: edge.mock.calls[0][0].requestId });
+      expect(edge.mock.calls[1][0].requestId).not.toBe(edge.mock.calls[0][0].requestId);
+    });
+
+    it('resposta com correcao pré-preenche o campo e mostra "Gerada com a correção"', async () => {
+      edge.mockResolvedValue({ ...aprovada('a'), correcao: 'faltou uma unidade' });
+      render(<Harness />);
+      await userEvent.click(botao()!);
+      expect(await screen.findByText('Gerada com a correção: faltou uma unidade')).toBeInTheDocument();
+      expect(campo()).toHaveValue('faltou uma unidade');
+    });
+
+    it('repetição após erro incerto manda o texto congelado', async () => {
+      edge.mockResolvedValueOnce(aprovada('a'))
+        .mockResolvedValueOnce(falha('indisponivel', 'fora'))
+        .mockResolvedValueOnce(aprovada('b'));
+      render(<Harness />);
+      await userEvent.click(botao()!);
+      await userEvent.type(await screen.findByLabelText('O que corrigir? (opcional)'), 'texto um');
+      await userEvent.click(gerarDeNovo());
+      await userEvent.click(await screen.findByRole('button', { name: 'Gerar capa com 3 unidades' }));
+      await waitFor(() => expect(edge).toHaveBeenCalledTimes(3));
+      expect(edge.mock.calls[2][0]).toMatchObject({
+        requestId: edge.mock.calls[1][0].requestId, correcao: 'texto um', correcaoDe: edge.mock.calls[0][0].requestId,
+      });
+    });
   });
 });
