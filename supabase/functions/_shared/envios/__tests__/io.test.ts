@@ -1,0 +1,75 @@
+import { describe, expect, it, vi } from 'vitest';
+import { hashCurto, lerEnvio, type DepsEnvios, type RespostaML } from '../io.ts';
+
+const cand = (o: Record<string, unknown> = {}) => ({
+  shipping_id: 48719455551, shipping_status: 'ready_to_ship', shipping_substatus: 'printed', logistica: 'xd_drop_off',
+  tem_linha: false, prazo: null, sla_status: null, entregue_em: null, punido_em: null, detectada_em: null, ...o,
+});
+
+function deps(rotas: Record<string, RespostaML>) {
+  const mlGet = vi.fn(async (_t: string, path: string) => rotas[path.split('/').pop()!] ?? { status: 500, body: null });
+  return { mlGet, d: { mlGet } as unknown as DepsEnvios };
+}
+
+const ATIVADO = Date.parse('2026-12-05T20:00:00Z');
+
+describe('lerEnvio', () => {
+  it('caso real Hairfly: delayed → entrega pelo /history, punição pelo /delays, histórico se antes da ativação', async () => {
+    const { d, mlGet } = deps({
+      sla: { status: 200, body: { status: 'delayed', expected_date: '2026-12-04T15:00:00-03:00' } },
+      history: { status: 200, body: [{ date: '2026-12-04T15:16:16.765-04:00', status: 'ready_to_ship', substatus: 'dropped_off' }] },
+      delays: { status: 200, body: { delays: [{ type: 'sla_delayed', date: '2026-12-04T19:17:55Z' }] } },
+    });
+    const r = await lerEnvio(d, 'tk', cand(), new Date('2026-12-05T21:00:00Z'), ATIVADO);
+    expect(r).toMatchObject({
+      prazo: '2026-12-04T15:00:00-03:00', sla_status: 'delayed', entregue_em: '2026-12-04T19:16:16.765Z',
+      punido_em: '2026-12-04T19:17:55Z', historico: true, final: true, cancelado: false,
+    });
+    expect(mlGet).toHaveBeenCalledTimes(3);
+  });
+
+  it('punição depois da ativação não é histórico (vai para Telegram e badge)', async () => {
+    const { d } = deps({
+      sla: { status: 200, body: { status: 'delayed', expected_date: '2026-12-08T15:00:00-03:00' } },
+      history: { status: 200, body: [] },
+      delays: { status: 200, body: { delays: [{ type: 'sla_delayed', date: '2026-12-08T19:10:00Z' }] } },
+    });
+    const agora = new Date('2026-12-08T19:30:00Z');
+    const r = await lerEnvio(d, 'tk', cand(), agora, ATIVADO);
+    expect(r).toMatchObject({ historico: false, final: false, entregue_em: null, detectada_em: agora.toISOString() });
+  });
+
+  it('pendente no prazo: só o /sla, prazo provisório guardado', async () => {
+    const { d, mlGet } = deps({ sla: { status: 200, body: { status: 'on_time', expected_date: '2026-12-10T23:59:59-03:00' } } });
+    const r = await lerEnvio(d, 'tk', cand({ shipping_status: 'pending', shipping_substatus: 'buffered' }), new Date('2026-12-05T21:00:00Z'), ATIVADO);
+    expect(r).toMatchObject({ prazo: '2026-12-10T23:59:59-03:00', sla_status: 'on_time', final: false, detectada_em: null });
+    expect(mlGet).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancelado: 404 no /sla vira final', async () => {
+    const { d } = deps({ sla: { status: 404, body: { code: 'not_found' } } });
+    expect(await lerEnvio(d, 'tk', cand({ shipping_status: 'cancelled' }), new Date(), ATIVADO))
+      .toMatchObject({ cancelado: true, final: true });
+  });
+
+  it('falha transitória não grava nada', async () => {
+    const { d } = deps({ sla: { status: 429, body: null } });
+    expect(await lerEnvio(d, 'tk', cand(), new Date(), ATIVADO)).toBeNull();
+  });
+
+  it('detecção já registrada é preservada', async () => {
+    const { d } = deps({
+      sla: { status: 200, body: { status: 'delayed', expected_date: '2026-12-08T15:00:00-03:00' } },
+      history: { status: 200, body: [] },
+    });
+    const r = await lerEnvio(d, 'tk', cand({ detectada_em: '2026-12-08T19:00:00Z', punido_em: '2026-12-08T18:10:00Z' }), new Date('2026-12-08T20:00:00Z'), ATIVADO);
+    expect(r).toMatchObject({ detectada_em: '2026-12-08T19:00:00Z', punido_em: '2026-12-08T18:10:00Z' });
+  });
+});
+
+describe('hashCurto', () => {
+  it('estável e sensível à entrada', () => {
+    expect(hashCurto('1,2,3')).toBe(hashCurto('1,2,3'));
+    expect(hashCurto('1,2,3')).not.toBe(hashCurto('1,2,4'));
+  });
+});

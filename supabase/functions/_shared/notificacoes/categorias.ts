@@ -15,6 +15,7 @@ export const CATEGORIAS_NOTIFICACAO = [
   'vendas_gerencial',
   'resumo_diario',
   'reposicao',
+  'envios',
 ] as const;
 
 export type CategoriaNotificacao = (typeof CATEGORIAS_NOTIFICACAO)[number];

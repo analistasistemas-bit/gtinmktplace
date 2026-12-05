@@ -218,6 +218,9 @@ verify_jwt = false
 # ADR-0190 D-6: resumo diário às 08:00 BRT (schedule + job por org) — QStash.
 [functions.resumo-diario]
 verify_jwt = false
+# ADR-0217: agenda de despacho (07:00 BRT) e varredura horária de envios — QStash.
+[functions.envios-despacho]
+verify_jwt = false
 # ADR-0207: foto diária e resumo de reposição às 08:30 BRT — QStash.
 [functions.reposicao-diaria]
 verify_jwt = false

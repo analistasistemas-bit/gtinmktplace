@@ -1,6 +1,6 @@
 // Categorias de notificação Telegram — espelho de supabase/functions/_shared/notificacoes/categorias.ts.
 // Manter os dois em sincronia (o front e o Deno não compartilham módulo).
-export const CATEGORIAS_NOTIFICACAO = ['vendas', 'perguntas', 'pos_venda', 'financeiro', 'moderacao', 'mensagens', 'integracao', 'pulse', 'estoque', 'vendas_gerencial', 'resumo_diario', 'reposicao'] as const;
+export const CATEGORIAS_NOTIFICACAO = ['vendas', 'perguntas', 'pos_venda', 'financeiro', 'moderacao', 'mensagens', 'integracao', 'pulse', 'estoque', 'vendas_gerencial', 'resumo_diario', 'reposicao', 'envios'] as const;
 export type CategoriaNotificacao = (typeof CATEGORIAS_NOTIFICACAO)[number];
 
 // Gerenciais (ADR-0190): só admin assina e o Telegram exige chat privado (chat_id positivo).
@@ -24,6 +24,7 @@ export const CATEGORIA_LABEL: Record<CategoriaExibicao, string> = {
   vendas_gerencial: 'Vendas (gerencial)',
   resumo_diario: 'Resumo diário',
   reposicao: 'Reposição',
+  envios: 'Envios',
 };
 
 export const CATEGORIA_DESCRICAO: Record<CategoriaNotificacao, string> = {
@@ -39,4 +40,5 @@ export const CATEGORIA_DESCRICAO: Record<CategoriaNotificacao, string> = {
   vendas_gerencial: 'Total do carrinho, lucro e margem a cada venda. Só admin.',
   resumo_diario: 'Resultado do dia anterior às 8h. Só admin.',
   reposicao: 'Produtos que entraram em ruptura, vão faltar ou precisam de pedido; pedidos atrasados e rascunhos esperando aprovação.',
+  envios: 'Horário de despacho da semana, aviso 1 h antes do limite, vendas punidas por atraso e mudança de cor da reputação.',
 };
