@@ -124,6 +124,8 @@
 | **Líquido projetado** | O **líquido** (mesma conta do resto do app: preço − comissão − frete absorvido − imposto por origem) calculado **no preço promocional**, com custo e piso atuais da variação. Com o **Markup** (`calcularMarkup`), é o único número de resultado da Central — não existe "margem %" nem "lucro" nessa tela. |
 | **Até quanto descer** | Em campanha com faixa: o **menor preço promocional** cujo líquido projetado ainda fica ≥ **piso** (🟢). Se o mínimo da faixa já fica 🟢 → "qualquer preço da faixa"; se nem o máximo chega ao piso → **Piso fora da faixa**; com custo acima do piso, se nem o máximo cobre o custo → **Custo fora da faixa**. |
 | **Semáforo da promoção** | O `calcularSemaforo` de sempre (🟢 ≥ piso, 🟡 abaixo do mínimo, 🔴 < custo) aplicado ao líquido projetado. O anúncio mostra a **pior cor** (mesma regra família-level do ADR-0065); abrir o anúncio mostra cada cor. ⚪ = **sem líquido**: na maioria das vezes anúncio ou cor **sem custo no PubliAI** (publicado fora do app), mas também tarifa/frete que o ML não informou — o motivo aparece na cor. |
+| **Preço livre na adesão** | Campanha em que o vendedor escolhe o preço da oferta dentro da faixa do ML (`DEAL`, `LIGHTNING`). Só `DEAL` permite mudar o preço depois de aderir. Selo no cabeçalho da campanha. |
+| **Preço do ML** | Campanha em que o ML fixa o preço da oferta e o vendedor só aceita ou sai (`SMART`, `SMART_LIGHTNING`, `PRICE_MATCHING`). Quanto o ML banca é outra informação, por anúncio (`meli_percentage`, coluna "ML banca"). _Evitar_: co-participação como sinônimo. |
 | **Participando no prejuízo** | Anúncio **participando** com semáforo 🔴 (líquido projetado < custo). Dispara alerta. 🟡 não dispara. |
 
 ## Operações em massa (ADR-0174)
