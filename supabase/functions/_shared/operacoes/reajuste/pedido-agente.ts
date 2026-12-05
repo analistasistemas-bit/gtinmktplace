@@ -199,7 +199,8 @@ export function detalheDaFoto(foto: FotoPedido, preco: number): DetalhePonto | n
   const c = foto.cores[0];
   if (!c || ![c.custo, c.comissao, c.frete, c.aliquota_pct].every(Number.isFinite)) return null;
   const imposto = (preco * c.aliquota_pct) / 100;
-  const recebe = preco - c.comissao - imposto - c.frete;
+  // `liquido` exato da conta da margem: o sinal do lucro nunca diverge de `margem_pct` por ordem de soma.
+  const recebe = c.liquido != null && Number.isFinite(c.liquido) ? c.liquido : preco - c.comissao - imposto - c.frete;
   return { custo: c.custo, comissao: c.comissao, imposto, aliquota_pct: c.aliquota_pct, frete: c.frete, recebe, lucro: recebe - c.custo };
 }
 export type Abertura =

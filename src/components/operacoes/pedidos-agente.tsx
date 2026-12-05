@@ -52,7 +52,7 @@ function Recebe({ rotulo, p }: { rotulo: string; p: PontoPedido }) {
   return (
     <div className="flex-1">
       <p className="mb-1 text-xs text-muted-foreground">{rotulo}</p>
-      <DetalheRecebe r={r} preco={p.preco_brl} original={null} variasCores={false} rotuloPreco="preço" />
+      <DetalheRecebe r={r} preco={p.preco_brl} original={null} variasCores={false} rotuloPreco="preço" margemPctExata={p.margem_pct} />
     </div>
   );
 }

@@ -209,6 +209,16 @@ describe('abrirPedido (preview_pedido)', () => {
     expect(r.pedido.depois.detalhe).toMatchObject({ imposto: 7.2, frete: 20, custo: 13, aliquota_pct: 8 });
     expect(r.pedido.depois.detalhe!.comissao).toBeCloseTo(10.8, 6);
   });
+  it('detalhe usa o líquido exato: sinal do lucro = sinal da margem (R$ 39,90, 11 % + R$ 6, 9 %, frete 24,95, custo 0,97)', async () => {
+    const preco = 39.9, comissao = preco * 0.11 + 6, liquido = preco - comissao - 24.95 - (preco * 9) / 100;
+    const margem = ((liquido - 0.97) * 100) / preco;
+    const f = foto({ custo: 0.97, comissao, frete: 24.95, aliquota_pct: 9, margem_pct: margem, liquido });
+    const m = ml({ margemNoPreco: async () => ({ foto: f, margem_pct: margem, roas_minimo: 4 }) });
+    const r = await abrirPedido('P1', ORG, deps({ ml: m, pedido: pedido({ foto: f, preco_pedido: preco }), preview: preview([item({ preco, preco_anterior: 100, passos: [{ tipo: 'base', anterior: 100, alvo: preco, estado: 'pendente' }] }, cor({ custo: 0.97, comissao_pct: 11, comissao_fixa: 6, aliquota_pct: 9, frete: 24.95 }))]) }));
+    if (r.tipo !== 'ok') throw new Error('esperava ok: ' + JSON.stringify(r));
+    expect(Math.sign(r.pedido.depois.detalhe!.lucro)).toBe(Math.sign(margem));
+    expect(r.pedido.depois.detalhe!.lucro).toBeCloseTo(liquido - 0.97, 12);
+  });
   it('custo diferente da foto → desatualizado, nada gravado em operacoes_massa', async () => {
     const d = deps({ ml: ml({ margemNoPreco: async () => ({ foto: foto({ custo: 14 }), margem_pct: 25, roas_minimo: 4 }) }) });
     const r = await abrirPedido('P1', ORG, d);

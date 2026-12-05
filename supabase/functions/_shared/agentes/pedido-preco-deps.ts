@@ -274,7 +274,7 @@ export function criarDepsPedido(
         preco_comprador: lido.preco, preco_base: precoBase, status: v.status, lido_em: lido.lidoEm,
         cores: [{
           variacao_id: p.variacao_id, custo: p.custo, origem, aliquota_pct: aliq[origem], comissao: p.comissao,
-          frete: p.frete, margem_pct: p.margemPct,
+          frete: p.frete, margem_pct: p.margemPct, liquido: p.liquido,
         }],
       };
       return { foto, margem_pct: det.acosPct, roas_minimo: det.acosPct > 0 ? 100 / det.acosPct : null };

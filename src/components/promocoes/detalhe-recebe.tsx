@@ -8,10 +8,12 @@ import { cn } from '@/lib/utils';
 const pct = (n: number) => `${n.toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`;
 const pctInt = (n: number) => `${Math.round(n * 100)}%`;
 
-export function DetalheRecebe({ r, preco, original, listingType, variasCores, rotuloPreco = 'preço na campanha' }: {
+export function DetalheRecebe({ r, preco, original, listingType, variasCores, rotuloPreco = 'preço na campanha', margemPctExata }: {
   r: ResumoLucro; preco: number; original: number | null; listingType?: string | null; variasCores: boolean;
   /** Kit com variação (ADR-0200) reaproveita o card fora de campanha. */
   rotuloPreco?: string;
+  /** Margem em % já formatável, sem arredondar para inteiro (pedido de agente); sobrepõe `r.margem`. */
+  margemPctExata?: number | null;
 }) {
   const desconto = original != null && original > preco ? Math.round((1 - preco / original) * 100) : null;
   return (
@@ -33,8 +35,12 @@ export function DetalheRecebe({ r, preco, original, listingType, variasCores, ro
         </div>
         <p className={cn('mt-0.5 text-xs tabular-nums', r.lucro < 0 ? 'text-destructive' : 'text-success')}>
           {r.lucro < 0 ? 'prejuízo ' : 'lucro '}<span className="font-semibold">{fmtBRL(r.lucro)}</span>
-          {r.margem != null && <>{' · margem '}<span className="font-semibold">{pctInt(r.margem)}</span></>}
-          {' · markup '}<span className="font-semibold">{pctInt(r.markup)}</span>
+          <br />
+          {margemPctExata != null
+            ? <>{'margem '}<span className="font-semibold">{pct(margemPctExata)}</span></>
+            : r.margem != null && <>{'margem '}<span className="font-semibold">{pctInt(r.margem)}</span></>}
+          <br />
+          {'markup '}<span className="font-semibold">{pctInt(r.markup)}</span>
         </p>
       </div>
       <p className="mt-1.5 flex items-start gap-1 text-[11px] text-muted-foreground">

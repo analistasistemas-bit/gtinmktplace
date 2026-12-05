@@ -126,6 +126,16 @@ describe('BotaoPedidosAgentes', () => {
     expect(txt).toMatch(/lucro R\$ 4,90/);
     expect(txt).toMatch(/comissão −R\$ 5,99/);
   });
+  it('card do pedido mostra a margem exata do lado (0,49 %, não 0 %) e empilha lucro, margem e markup', async () => {
+    const r = resposta() as unknown as RespostaPreviewPedido;
+    r.pedido.depois = { preco_brl: 100, margem_pct: 0.49, roas_minimo: 200, detalhe: { custo: 50, comissao: 20, imposto: 8, aliquota_pct: 8, frete: 21.51, recebe: 50.49, lucro: 0.49 } };
+    abrir.mockResolvedValue(r);
+    montar([linha('P1')]);
+    await abrirPedido();
+    await screen.findByText(AVISO);
+    expect((document.body.textContent ?? '').replace(/\s/g, ' ')).toMatch(/margem 0,49%/);
+    expect(document.querySelectorAll('p.text-xs br')).toHaveLength(2);
+  });
   it('"antes" sem detalhe mostra só o card do depois', async () => {
     const r = resposta() as unknown as RespostaPreviewPedido;
     r.pedido.antes = { ...r.pedido.antes, detalhe: null };
