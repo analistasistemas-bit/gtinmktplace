@@ -46,6 +46,29 @@ organização) e não muda aqui.
 10. **Edição do operador revalidada no servidor** com as mesmas regras (5 e 7) na publicação. Ficam registrados
    a origem (degrau da cascata), o valor aprovado e o valor aceito pelo ML.
 
+## Tela da Revisão (aprovada pelo Diego em 05/12)
+
+Mesmo padrão do campo TÍTULO em `familia-expanded.tsx` (rótulo em caixa alta, `Input` que salva ao sair,
+`StatusInline`, contador `n/limite`, avisos em texto pequeno). Fica **entre TÍTULO e DESCRIÇÃO**.
+
+```
+MODELO · TERMOS DE BUSCA          ↻ Sugerir de novo   ✓ salvo   33/60
+[Laço Árvore Guirlanda Enfeite                          ]
+Buscas da categoria:  (laço árvore natal ✓) (+ decoração natalina) (fita aramada: já no título)
+Sugerido pela IA a partir das buscas da categoria.
+```
+
+- **Chips clicáveis:** clique adiciona o termo ou o remove, se já estiver no Modelo. Termo que quebra regra
+  (já no título, marca, limite de termos ou de caracteres) fica desabilitado com o motivo no tooltip. Acessível
+  por teclado, alvo ≥44px.
+- **Origem visível:** degrau 1 em cinza; degrau 2 ("Sem buscas da categoria: sugerido só pela IA. Confira.") e
+  degrau 3 ("IA indisponível: usando o título sem a marca.") em amarelo.
+- **Erro específico e acionável**, sem salvar até corrigir: "Remova 'Búfalo': marca vai no campo Marca",
+  "'Aramada' já está no título", "Máximo 5 termos". `aria-invalid` + `aria-describedby`.
+- **Gerando:** campo desabilitado e "Gerando termos…" no lugar do status.
+- **Categoria sem `MODEL` texto livre:** o bloco não aparece. **Kit derivado:** só leitura, "Herdado do produto
+  base". **Publicado:** só leitura com o valor vivo do ML (botão "Atualizar modelo" após o teste da decisão 3).
+
 ## Consequências
 
 - Mais alcance de busca sem mexer no título.
