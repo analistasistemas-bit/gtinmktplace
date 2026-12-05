@@ -200,6 +200,33 @@ describe('FotoCombinacao: verificação e prévia ampliada', () => {
       expect(p2.correcaoDe).toBeUndefined();
     });
 
+    for (const [nome, resposta, alt] of [
+      ['candidata', aprovada, 'Foto gerada Bege Cru e Cinza Escuro'],
+      ['não fiel', (id: string) => reprovada(id, 3), 'Foto reprovada Bege Cru e Cinza Escuro'],
+    ] as const) {
+      it(`${nome}: miniatura falha, mas a ampliada carrega → campo aparece (card e diálogo) e vale como origem`, async () => {
+        vi.mocked(gerarFotoKitEdge)
+          .mockImplementationOnce(async (p) => resposta(p.requestId))
+          .mockImplementation(async (p) => aprovada(p.requestId));
+        const user = userEvent.setup();
+        abrir();
+        await user.click(screen.getByRole('button', { name: 'Gerar foto Bege Cru e Cinza Escuro' }));
+        fireEvent.error(await screen.findByAltText(alt));
+        expect(screen.queryByLabelText(CAMPO)).toBeNull();
+        await user.click(screen.getByRole('button', { name: 'Ampliar Bege Cru e Cinza Escuro' }));
+        const d = await screen.findByRole('dialog');
+        expect(within(d).queryByLabelText(CAMPO)).toBeNull();
+        fireEvent.load(within(d).getByAltText('Foto gerada Bege Cru e Cinza Escuro, ampliada'));
+        await user.type(within(d).getByLabelText(CAMPO), 'mais luz');
+        await user.keyboard('{Escape}');
+        await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        expect(screen.getByLabelText(CAMPO)).toHaveValue('mais luz');
+        await user.click(screen.getByRole('button', { name: nome === 'candidata' ? 'Gerar outra Bege Cru e Cinza Escuro' : 'Gerar de novo Bege Cru e Cinza Escuro' }));
+        await vi.waitFor(() => expect(ids()).toHaveLength(2));
+        expect(vi.mocked(gerarFotoKitEdge).mock.calls[1][0]).toMatchObject({ correcao: 'mais luz', correcaoDe: ids()[0] });
+      });
+    }
+
     it('primeira geração (sem prévia) não mostra o campo', () => {
       abrir();
       expect(screen.queryByLabelText(CAMPO)).toBeNull();

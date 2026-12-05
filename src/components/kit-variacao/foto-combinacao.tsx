@@ -60,13 +60,15 @@ export function FotoCombinacao({ rotulo, titulo = rotulo, cores, familiaBaseId, 
   const [ampliar, setAmpliar] = useState(false);
   const [carregada, setCarregada] = useState(false);
   const [erroPrevia, setErroPrevia] = useState(false);
+  /** A imagem ampliada (mesmo request_id) carregou: também conta como prévia vista (ADR-0215). */
+  const [ampliadaOk, setAmpliadaOk] = useState(false);
   const requestId = useRef('');
   /** ADR-0215: texto do campo e o texto realmente enviado, congelado por request_id (repetição nunca lê o campo vivo). */
   const [correcao, setCorrecao] = useState('');
   const congelado = useRef(new Map<string, { correcao: string; correcaoDe: string } | null>());
   /** ADR-0215: a correção só vale para a imagem que o operador viu carregar (candidata ou não fiel). Sem imagem
    *  carregada não há campo nem origem: "Gerar de novo"/"Gerar outra" vai sem correção nova. */
-  const vista = carregada && !erroPrevia;
+  const vista = (carregada && !erroPrevia) || ampliadaOk;
   const origem = vista ? (candidata?.requestId ?? naoFiel?.requestId) : undefined;
   const gerar = useMutation({
     // `recarregar`: o mesmo pedido da candidata, só para obter a URL de novo (a edge devolve a geração existente).
@@ -103,7 +105,7 @@ export function FotoCombinacao({ rotulo, titulo = rotulo, cores, familiaBaseId, 
         // Desfecho definitivo da conferência: o próximo clique é pedido novo.
         if (id === requestId.current) requestId.current = '';
         setCandidata(null);
-        setCarregada(false); setErroPrevia(false);
+        setCarregada(false); setErroPrevia(false); setAmpliadaOk(false);
         setNaoFiel({ ...conferenciaDe(r), previaUrl: r.previa_url ?? null, requestId: id, correcao: r.correcao ?? null });
         if (novaPrevia) setCorrecao(r.correcao ?? '');
         return;
@@ -113,7 +115,7 @@ export function FotoCombinacao({ rotulo, titulo = rotulo, cores, familiaBaseId, 
         return;
       }
       if (id === requestId.current) requestId.current = '';
-      setCarregada(false); setErroPrevia(false); setNaoFiel(null);
+      setCarregada(false); setErroPrevia(false); setAmpliadaOk(false); setNaoFiel(null);
       setCandidata({ path: r.path, url: r.url ?? null, requestId: id, conferencia: conferenciaDe(r), vestida: r.vestida === true, correcao: r.correcao ?? null });
       if (novaPrevia) setCorrecao(r.correcao ?? '');
     },
@@ -218,7 +220,7 @@ export function FotoCombinacao({ rotulo, titulo = rotulo, cores, familiaBaseId, 
             </div>
             <PreviaAmpliada
               open={ampliar} onOpenChange={setAmpliar} rotulo={rotulo} url={candidata.url} aprovada
-              conferencia={candidata.conferencia} gerando={gerar.isPending || travado} correcao={correcao} onCorrecao={vista ? setCorrecao : undefined} onGerarDeNovo={() => gerar.mutate(gerarOutra)}
+              conferencia={candidata.conferencia} gerando={gerar.isPending || travado} correcao={correcao} onCorrecao={vista ? setCorrecao : undefined} onCarregada={() => setAmpliadaOk(true)} onGerarDeNovo={() => gerar.mutate(gerarOutra)}
               onUsar={() => void usar(candidata)}
             />
           </div>
@@ -250,7 +252,7 @@ export function FotoCombinacao({ rotulo, titulo = rotulo, cores, familiaBaseId, 
             </div>
             <PreviaAmpliada
               open={ampliar} onOpenChange={setAmpliar} rotulo={rotulo} url={naoFiel.previaUrl} aprovada={false}
-              conferencia={naoFiel} gerando={gerar.isPending || travado} correcao={correcao} onCorrecao={vista ? setCorrecao : undefined} onGerarDeNovo={() => gerar.mutate(gerarOutra)}
+              conferencia={naoFiel} gerando={gerar.isPending || travado} correcao={correcao} onCorrecao={vista ? setCorrecao : undefined} onCarregada={() => setAmpliadaOk(true)} onGerarDeNovo={() => gerar.mutate(gerarOutra)}
             />
           </div>
         ) : (

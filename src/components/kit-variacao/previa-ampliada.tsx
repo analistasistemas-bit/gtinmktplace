@@ -16,7 +16,7 @@ export interface ConferenciaFoto {
   originais: Array<{ cor: string; urls: string[] }>;
 }
 
-export function PreviaAmpliada({ open, onOpenChange, rotulo, url, aprovada, conferencia, onUsar, onGerarDeNovo, gerando, correcao, onCorrecao }: {
+export function PreviaAmpliada({ open, onOpenChange, rotulo, url, aprovada, conferencia, onUsar, onGerarDeNovo, gerando, correcao, onCorrecao, onCarregada }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   rotulo: string;
@@ -30,6 +30,8 @@ export function PreviaAmpliada({ open, onOpenChange, rotulo, url, aprovada, conf
   /** ADR-0215: campo de correção (mesmo texto do card). */
   correcao?: string;
   onCorrecao?: (v: string) => void;
+  /** ADR-0215: a ampliada carregou (vale como prévia vista no card). */
+  onCarregada?: () => void;
 }) {
   const [zoom, setZoom] = useState(false);
   const [carregada, setCarregada] = useState(false);
@@ -67,7 +69,7 @@ export function PreviaAmpliada({ open, onOpenChange, rotulo, url, aprovada, conf
               {url
                 ? <img
                     src={url} alt={`Foto gerada ${rotulo}, ampliada`}
-                    onLoad={() => setCarregada(true)} onError={() => setCarregada(false)}
+                    onLoad={() => { setCarregada(true); onCarregada?.(); }} onError={() => setCarregada(false)}
                     className={cn(
                       'mx-auto rounded-md',
                       zoom ? 'w-[200%] max-w-none' : 'max-h-[56vh] w-auto max-w-full object-contain lg:max-h-[70vh]',
