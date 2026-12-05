@@ -91,7 +91,13 @@ describe('atributosDivergentes (ADR-0157)', () => {
   it('ignora entrada malformada e atributo sem valor', () => {
     expect(atributosDivergentes([{ id: 'X' }, { value_name: 'sem id' }, null], NO_ML)).toEqual([]);
     expect(atributosDivergentes(null, NO_ML)).toEqual([]);
-    expect(atributosDivergentes(CORRIGIDO, null)).toHaveLength(6);
+    // 5, não 6: MODEL nunca entra no delta (ADR-0216 decisão 9).
+    expect(atributosDivergentes(CORRIGIDO, null)).toHaveLength(5);
+  });
+
+  it('MODEL diferente do ML nunca vai no PUT (PARENT_PK, ADR-0216)', () => {
+    const noMl = [{ id: 'MODEL', value_name: 'Outro Modelo' }];
+    expect(atributosDivergentes([{ id: 'MODEL', value_name: 'Laço Árvore Guirlanda' }], noMl)).toEqual([]);
   });
 
   it('não repete o mesmo id quando atributos_ml traz duplicata', () => {

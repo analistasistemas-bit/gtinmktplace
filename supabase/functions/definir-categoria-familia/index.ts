@@ -10,6 +10,10 @@ import { lerSchemaAtributos, ehCategoriaMlValida } from '../_shared/categoria/sc
 import { desempatarAtributosLLM } from '../_shared/ai/atributos-llm.ts';
 import { resolverModeloTexto } from '../_shared/ai/modelos.ts';
 import { lerMarcaOrg, marcaParaCriacao } from '../_shared/categoria/marca-org.ts';
+import { resolverModeloDaFamilia, type ModeloBusca } from '../_shared/categoria/modelo-busca.ts';
+import { lerBuscasCategoria } from '../_shared/ml/trends.ts';
+import { modeloBuscaLLM } from '../_shared/ai/modelo-busca-llm.ts';
+import type { AtributoML } from '../_shared/categoria/atributos.ts';
 
 // Seletor de categoria livre (ADR-0057, estende o escape hatch do ADR-0009/0022): o operador
 // escolhe qualquer categoria real do ML (busca em atributos-familia/buscar-categoria). Categoria
@@ -56,7 +60,7 @@ try { ({ orgId } = context = await requireUserOrg(req, { access: 'write' })); }
   // operação; qualquer membro define a categoria. Sem filtro por user.id.
   const { data: familia, error } = await sb
     .from('familias')
-    .select('id, user_id, nome_pai, descricao_pai, fornecedor, marca, kit_multiplicador, kit_base_codigo_pai')
+    .select('id, user_id, nome_pai, descricao_pai, fornecedor, marca, kit_multiplicador, kit_base_codigo_pai, kit_variacao_pedido, titulo_ml, operacao, atributos_ml, modelo_busca')
     .eq('id', body.familia_id)
     .maybeSingle();
 
@@ -143,6 +147,30 @@ try { ({ orgId } = context = await requireUserOrg(req, { access: 'write' })); }
     }
   }
 
+  // ADR-0216 (revisão Codex): categoria nova = schema novo. O Modelo é decidido de novo com o limite da
+  // categoria nova (edição do operador da categoria antiga não vale). Kit, UPDATE ou schema não lido →
+  // sem Modelo como termos de busca (coluna null: nada de limite velho).
+  let modeloBusca: ModeloBusca | null = null;
+  const kit = familia.kit_multiplicador != null || familia.kit_variacao_pedido != null;
+  if (!kit && familia.operacao !== 'UPDATE') {
+    const tokModelo = await obterToken();
+    const schemaModelo = tokModelo ? await lerSchemaAtributos(tokModelo, categoriaMlId).catch(() => null) : null;
+    const modelo = await resolverModeloDaFamilia({
+      schema: schemaModelo,
+      atributos: atributosMl as AtributoML[],
+      titulo: (familia.titulo_ml as string | null) ?? familia.nome_pai,
+      nome: familia.nome_pai,
+      descricao: familia.descricao_pai ?? undefined,
+      marcas: [familia.marca as string | null, familia.fornecedor as string | null, marcaPadrao],
+      anterior: { atributos: (familia.atributos_ml as AtributoML[] | null) ?? null, modeloBusca: (familia.modelo_busca as ModeloBusca | null) ?? null, mesmaCategoria: false },
+    }, {
+      buscas: () => (tokModelo ? lerBuscasCategoria(tokModelo, categoriaMlId) : Promise.resolve([])),
+      llm: modeloBuscaLLM(modeloTexto),
+    });
+    atributosMl = modelo.atributos;
+    modeloBusca = modelo.modeloBusca ?? null;
+  }
+
   const { error: upErr } = await sb
     .from('familias')
     .update({
@@ -153,6 +181,7 @@ try { ({ orgId } = context = await requireUserOrg(req, { access: 'write' })); }
       atributos_ml: atributosMl,
       atributos_faltantes: atributosFaltantes,
       atributos_por_foto: null, // ADR-0202: categoria nova = schema novo; o que veio da foto não vale mais.
+      modelo_busca: modeloBusca,
     })
     .eq('id', body.familia_id);
 

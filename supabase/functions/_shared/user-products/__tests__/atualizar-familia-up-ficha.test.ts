@@ -137,6 +137,15 @@ describe('atualizarFamiliaUP — cor nova herda a ficha do irmão (incidente do 
     await atualizarFamiliaUP(args());
     expect(atributosEnviados()).toContainEqual({ id: 'BRAND', value_name: 'BUFALO' });
   });
+
+  it('GET do irmão falhou em família com Modelo de busca (ADR-0216) → 503, nada criado', async () => {
+    globalThis.fetch = (async () => new Response('erro', { status: 500 })) as typeof fetch;
+    const base = args();
+    await expect(atualizarFamiliaUP(args({
+      familia: { ...(base.familia as object), modelo_busca: { origem: 'buscas_ia', buscas: [] } } as never,
+    }))).rejects.toMatchObject({ status: 503 });
+    expect(criarItemSpy).not.toHaveBeenCalled();
+  });
 });
 
 // Caracterização (Codex #12): payload COMPLETO que o código de ANTES da feature (ADR-0166

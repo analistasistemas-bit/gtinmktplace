@@ -58,7 +58,8 @@ const TTL_S = 30 * 24 * 60 * 60;
 // Versão do shape do schema cacheado. Bumpar quando parseAtributosSchema mudar de forma
 // (ex.: v2 = valueType/allowedUnits/tags, commit 047f3ae) — entradas do shape antigo ficam
 // órfãs e expiram sozinhas, em vez de serem lidas e estourarem TypeError em atributosAlvo.
-const CACHE_VER = 'v2';
+// v3 (ADR-0216): + maxLength (value_max_length); sem o bump o teto real ficaria 30 dias fora do cache.
+const CACHE_VER = 'v3';
 
 /** Id de categoria do ML: 'MLB' + dígitos, nada mais. Vale como guard de SSRF — o valor é
  *  interpolado num caminho de URL de uma requisição que leva o token do vendedor, e o parser

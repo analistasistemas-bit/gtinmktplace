@@ -62,6 +62,8 @@ export interface AtualizarFamiliaUPArgs {
     capa_ml_picture_id: string | null; capa2_ml_picture_id: string | null; capa3_ml_picture_id: string | null;
     atacado?: unknown; atacado_status?: string | null;
     genero?: string | null;
+    /** ADR-0216: presente = Modelo como termos de busca (pós-ADR); sem a ficha do irmão a cor nova não sai. */
+    modelo_busca?: unknown;
     /** ADR-0182 D2. null = família legada (inferência só Letras/Calçado). */
     grade_tamanho?: string | null;
     /** ADR-0200: embed `EMBED_MODULOS` da leitura da família; ausente = módulo desligado. */
@@ -230,6 +232,7 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
   // MLB7845606234 — colapsou espaço duplo e tirou a cor: "…Mauricinho  Preto" → "…Mauricinho").
   // A cor nova com o título cru da raiz abria family_id novo. Vem no mesmo GET da ficha.
   let familyNameVivo: string | null = null;
+  let fichaIrmaoFalhou = false;
   const lerFichaCrua = async (): Promise<unknown> => {
     if (fichaCrua !== undefined) return fichaCrua;
     const irmao = filhos.find((f) => !f.retirado && f.status === 'ativo' && f.item_externo_id);
@@ -244,6 +247,7 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
     } catch (e) {
       console.error('ficha_irmao_falhou', String(irmao.item_externo_id), String(e));
       fichaCrua = null;
+      fichaIrmaoFalhou = true;
     }
     return fichaCrua;
   };
@@ -317,6 +321,11 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
     const grid = chart && 'chartId' in chart ? chart : null;
     const linha = v.tamanho ? grid?.linhaPorTamanho.get(v.tamanho) ?? null : null;
     const atributosMesclados = mesclarAtributos(atributosFamiliaMl, await lerFichaDoIrmao());
+    // ADR-0216 (revisão Codex): sem a ficha viva do irmão, o MODEL local (PARENT_PK) poderia abrir
+    // família nova. Família pós-ADR retenta (503) em vez de seguir com o fallback local.
+    if (fichaIrmaoFalhou && familia.modelo_busca) {
+      throw Object.assign(new Error('Ficha do anúncio irmão indisponível no ML: a cor nova será criada na próxima tentativa.'), { status: 503 });
+    }
     // SIZE* vão por SKU em montarPayloadItem; se a família também os tiver em atributos_ml
     // (IA/Revisão) ou herdar do irmão, duplicariam — mesma limpeza de publicar-familia-up.ts
     // (IDS_SUBSTITUIDOS). GENDER: mesma regra do CREATE (publicar-familia-up.ts) —

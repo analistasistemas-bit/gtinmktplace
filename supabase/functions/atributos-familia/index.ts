@@ -41,7 +41,7 @@ Deno.serve(async (req) => {
 
   // RLS garante que só famílias visíveis ao usuário são lidas/escritas.
   const { data: familia, error } = await sb.from('familias')
-    .select('id, categoria_ml_id, atributos_ml, user_id, concorrencia_categoria_id, genero, marca, fornecedor, titulo_ml, nome_pai, descricao_pai, status, operacao, modelo_busca, custo_centavos, kit_multiplicador, kit_variacao_pedido')
+    .select('id, categoria_ml_id, atributos_ml, user_id, concorrencia_categoria_id, genero, marca, fornecedor, titulo_ml, nome_pai, descricao_pai, status, operacao, modelo_busca, custo_centavos, kit_multiplicador, kit_variacao_pedido, codigo_pai, ml_item_id')
     .eq('id', body.familia_id).maybeSingle();
   if (error || !familia) return new Response('Família não encontrada', { status: 404, headers: corsHeaders });
 
@@ -135,8 +135,15 @@ Deno.serve(async (req) => {
   // ADR-0216: Modelo como termos de busca. Publicado, UPDATE e kit são só leitura (decisões 3, 8 e 9):
   // mudar o MODEL de anúncio vivo pode desagrupar a família User Products.
   if (body.action === 'salvar-modelo' || body.action === 'sugerir-modelo') {
-    if (familia.status === 'publicado' || familia.operacao === 'UPDATE' || ehFamiliaDeKit(familia)) {
-      return new Response('O Modelo deste anúncio só muda pelo fluxo de anúncio publicado.', { status: 409, headers: corsHeaders });
+    // Só antes de qualquer item ir ao ML: 'pronto' ou 'erro' sem anúncio externo (CREATE parcial já
+    // criou o 1º item; trocar o Modelo agora faria a retomada criar o 2º com outro PARENT_PK).
+    const { data: externos, error: extErr } = await sb.from('anuncios_externos').select('id')
+      .eq('codigo_pai', familia.codigo_pai as string).eq('canal', 'mercado_livre').limit(1);
+    if (extErr) return new Response(`Erro ao conferir anúncio: ${extErr.message}`, { status: 500, headers: corsHeaders });
+    const editavel = (familia.status === 'pronto' || familia.status === 'erro') && familia.operacao !== 'UPDATE'
+      && !familia.ml_item_id && !ehFamiliaDeKit(familia) && (externos ?? []).length === 0;
+    if (!editavel) {
+      return new Response('O Modelo deste anúncio não pode mudar agora: ele já foi (ou está sendo) enviado ao Mercado Livre.', { status: 409, headers: corsHeaders });
     }
     const max = limiteModelo(schema);
     if (max == null) return new Response('Esta categoria não tem campo Modelo de texto livre.', { status: 422, headers: corsHeaders });

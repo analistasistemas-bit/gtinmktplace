@@ -65,7 +65,30 @@ describe('CampoModelo', () => {
     expect(screen.getByLabelText('MODELO · TERMOS DE BUSCA')).toHaveAttribute('readonly');
     expect(screen.queryByText('Sugerir de novo')).toBeNull();
     expect(screen.queryByText('Buscas da categoria:')).toBeNull();
-    expect(screen.getByText('Anúncio publicado: o Modelo não muda por aqui.')).toBeInTheDocument();
+    expect(screen.getByText('Enviado ao Mercado Livre: o Modelo não muda por aqui.')).toBeInTheDocument();
+  });
+
+  it('publicando ou CREATE parcial (já tem anúncio) também é só leitura', () => {
+    const { unmount } = render(<CampoModelo familia={familia({ status: 'publicando' })} titulo={TITULO} />);
+    expect(screen.getByLabelText('MODELO · TERMOS DE BUSCA')).toHaveAttribute('readonly');
+    unmount();
+    render(<CampoModelo familia={familia({ status: 'erro', anuncios: [{ particao: 1, permalink: 'x', titulo: 't' }] } as Partial<Familia>)} titulo={TITULO} />);
+    expect(screen.getByLabelText('MODELO · TERMOS DE BUSCA')).toHaveAttribute('readonly');
+  });
+
+  it('Sugerir de novo espera o salvamento do blur terminar', async () => {
+    let soltar!: () => void;
+    salvarMock.mockImplementation(() => new Promise<void>((r) => { soltar = r; }));
+    sugerirMock.mockResolvedValue({ valor: 'Enfeite Natal Guirlanda', modelo_busca: { origem: 'buscas_ia', buscas: [] } });
+    render(<CampoModelo familia={familia()} titulo={TITULO} />);
+    const input = screen.getByLabelText('MODELO · TERMOS DE BUSCA');
+    fireEvent.change(input, { target: { value: 'Laço Guirlanda Enfeite' } });
+    fireEvent.blur(input);
+    fireEvent.click(screen.getByText('Sugerir de novo'));
+    await waitFor(() => expect(salvarMock).toHaveBeenCalled());
+    expect(sugerirMock).not.toHaveBeenCalled();
+    soltar();
+    await waitFor(() => expect(sugerirMock).toHaveBeenCalled());
   });
 
   it('Sugerir de novo troca o valor pelo da IA', async () => {

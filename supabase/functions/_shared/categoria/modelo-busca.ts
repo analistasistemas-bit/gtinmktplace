@@ -26,8 +26,11 @@ const LIGACOES = new Set(['de', 'da', 'do', 'das', 'dos', 'para', 'pra', 'com', 
 const CORES = new Set(DICIONARIO_CORES.flatMap((c) => c.sinonimos).filter((s) => !s.includes(' ')).map(norm));
 
 function norm(s: string): string {
-  return s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  // Apóstrofos somem: "L’Oréal" e "L'Oréal" são a mesma marca (revisão Codex).
+  return s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/['’‘`´]/g, '');
 }
+/** Partes de palavra com hífen ("Anti-Idade" → anti, idade): o título indexa cada uma. */
+const partes = (p: string) => p.split('-').filter(Boolean).map(norm);
 function palavras(s: string): string[] {
   return s.split(/[\s,;|/]+/).map((p) => p.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')).filter(Boolean);
 }
@@ -52,7 +55,10 @@ function motivoPalavra(p: string, ctx: ContextoModelo): string | null {
   const marcas = new Set(ctx.marcas.flatMap((m) => (m ? palavras(m).map(norm) : [])));
   if (marcas.has(n)) return `Remova '${p}': marca vai no campo Marca`;
   if (CORES.has(n)) return `Remova '${p}': cor fica na variação`;
-  if (ehTermo(p) && palavras(ctx.titulo).some((t) => norm(t) === n)) return `'${p}' já está no título`;
+  if (ehTermo(p)) {
+    const doTitulo = new Set(palavras(ctx.titulo).flatMap(partes).filter((t) => !LIGACOES.has(t)));
+    if (partes(p).some((x) => doTitulo.has(x))) return `'${p}' já está no título`;
+  }
   return null;
 }
 
@@ -61,7 +67,11 @@ export function errosModelo(texto: string, ctx: ContextoModelo): string[] {
   const ps = palavras(texto);
   if (ps.length === 0) return ['Informe os termos de busca'];
   const erros = [...new Set(ps.map((p) => motivoPalavra(p, ctx)).filter((m): m is string => !!m))];
-  const n = contarTermos(ps);
+  const vistos = new Map<string, number>();
+  for (const p of ps.filter(ehTermo)) vistos.set(norm(p), (vistos.get(norm(p)) ?? 0) + 1);
+  const repetidas = ps.filter((p, i) => ehTermo(p) && vistos.get(norm(p))! > 1 && ps.findIndex((q) => norm(q) === norm(p)) === i);
+  erros.push(...repetidas.map((p) => `Termo repetido: '${p}'`));
+  const n = vistos.size; // termos distintos: "Festa Festa Festa" é 1 termo
   if (n < MODELO_MIN_TERMOS) erros.push(`Mínimo ${MODELO_MIN_TERMOS} termos`);
   if (n > MODELO_MAX_TERMOS) erros.push(`Máximo ${MODELO_MAX_TERMOS} termos`);
   if (texto.trim().length > ctx.max) erros.push(`Máximo ${ctx.max} caracteres`);
@@ -226,7 +236,13 @@ export async function resolverModeloDaFamilia(
   },
   deps: { buscas: () => Promise<string[]>; llm: LlmModelo },
 ): Promise<{ atributos: AtributoML[]; modeloBusca: ModeloBusca | null | undefined }> {
-  if (!a.schema) return { atributos: a.atributos, modeloBusca: undefined };
+  if (!a.schema) {
+    // Sem schema não dá para decidir; mantém o Modelo já gravado (senão o reprocessamento voltaria ao nome
+    // do ERP que montarAtributos* põe no MODEL) e preserva a coluna (revisão Codex).
+    const anterior = a.anterior.modeloBusca && a.anterior.mesmaCategoria
+      ? a.anterior.atributos?.find((x) => x.id === 'MODEL')?.value_name : undefined;
+    return { atributos: anterior ? aplicarModelo(a.atributos, anterior) : a.atributos, modeloBusca: undefined };
+  }
   const max = limiteModelo(a.schema);
   if (max == null) return { atributos: a.atributos, modeloBusca: null };
   const doOperador = a.anterior.modeloBusca?.origem === 'operador' && a.anterior.mesmaCategoria

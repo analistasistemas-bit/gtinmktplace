@@ -49,6 +49,19 @@ describe('errosModelo (regras do texto)', () => {
   it('limite de caracteres', () => {
     expect(errosModelo('Laço Árvore Guirlanda', { ...ctx, max: 10 })).toContain('Máximo 10 caracteres');
   });
+  it('termo repetido não conta duas vezes (revisão Codex)', () => {
+    expect(errosModelo('Festa Festa Festa', ctx)).toEqual(["Termo repetido: 'Festa'", 'Mínimo 3 termos']);
+  });
+  it('palavra dentro de termo com hífen do título conta como título (Anti-Idade)', () => {
+    const c = { ...ctx, titulo: 'Sérum Anti-Idade Facial 30ml' };
+    expect(errosModelo('Idade Rugas Pele', c)).toContain("'Idade' já está no título");
+    expect(errosModelo('Anti-Rugas Pele Noite', c)).toContain("'Anti-Rugas' já está no título");
+  });
+  it('marca com apóstrofo (L’Oréal) é reconhecida', () => {
+    const c = { ...ctx, titulo: 'Shampoo L’Oréal Elseve 400ml', marcas: ["L'Oréal"] };
+    expect(errosModelo('Cabelo L’Oréal Brilho', c)).toContain("Remova 'L’Oréal': marca vai no campo Marca");
+    expect(tituloSemMarca(c.titulo, c.marcas, 60)).toBe('Shampoo Elseve 400ml');
+  });
   it('vazio', () => {
     expect(errosModelo('   ', ctx)).toEqual(['Informe os termos de busca']);
   });
@@ -155,6 +168,13 @@ describe('resolverModeloDaFamilia (process-familia)', () => {
 
   it('sem schema lido → não mexe e preserva a coluna (undefined)', async () => {
     expect(await resolverModeloDaFamilia({ ...base, schema: null }, deps)).toEqual({ atributos, modeloBusca: undefined });
+  });
+  it('sem schema no reprocessamento mantém o Modelo já gravado (não volta ao nome do ERP)', async () => {
+    const r = await resolverModeloDaFamilia({
+      ...base, schema: null,
+      anterior: { atributos: [{ id: 'MODEL', value_name: 'Laço Árvore Guirlanda' }], modeloBusca: { origem: 'operador', buscas: [] }, mesmaCategoria: true },
+    }, deps);
+    expect(r).toEqual({ atributos: [atributos[0], { id: 'MODEL', value_name: 'Laço Árvore Guirlanda' }], modeloBusca: undefined });
   });
   it('categoria sem Modelo editável → limpa a coluna (null), atributos intactos', async () => {
     expect(await resolverModeloDaFamilia({ ...base, schema: [A({ id: 'MODEL', tags: ['hidden'] })] }, deps)).toEqual({ atributos, modeloBusca: null });

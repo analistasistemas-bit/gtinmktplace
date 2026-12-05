@@ -42,13 +42,17 @@ export function CampoModelo({ familia, titulo }: { familia: Familia; titulo: str
   const salvar = useSalvarModelo(familia.loteId);
   const sugerir = useSugerirModelo(familia.loteId);
   const timer = useRef<ReturnType<typeof setTimeout>>();
+  // Serializa salvar e sugerir: o blur que salva o digitado e o clique em Sugerir de novo não correm em paralelo.
+  const fila = useRef<Promise<unknown>>(Promise.resolve());
 
   useEffect(() => { if (!dirty.current) setValor(salvo); }, [salvo]);
   useEffect(() => () => clearTimeout(timer.current), []);
 
   if (!mb) return null;
   const id = `modelo-${familia.id}`;
-  const somenteLeitura = familia.status === 'publicado' || familia.operacao === 'UPDATE';
+  // Mesma trava da edge (409): nada muda depois que algum item foi (ou está sendo) enviado ao ML.
+  const somenteLeitura = !(familia.status === 'pronto' || familia.status === 'erro') || familia.operacao === 'UPDATE'
+    || !!familia.mlItemId || (familia.anuncios?.length ?? 0) > 0;
   const ctx = {
     titulo,
     marcas: marcasProibidas(familia.atributosMl, [familia.marca, familia.fornecedor]),
@@ -59,7 +63,13 @@ export function CampoModelo({ familia, titulo }: { familia: Familia; titulo: str
   const erros = errosServidor.length ? errosServidor : cobrar ? errosModelo(valor, ctx) : [];
   const gerando = sugerir.isPending;
 
-  async function gravar(novo: string) {
+  function gravar(novo: string) {
+    const p = fila.current.then(() => gravarAgora(novo));
+    fila.current = p.catch(() => {});
+    return p;
+  }
+
+  async function gravarAgora(novo: string) {
     if (novo === salvo || errosModelo(novo, ctx).length) return;
     setStatus('salvando');
     try {
@@ -89,6 +99,7 @@ export function CampoModelo({ familia, titulo }: { familia: Familia; titulo: str
 
   async function sugerirDeNovo() {
     setErrosServidor([]);
+    await fila.current;
     try {
       const r = await sugerir.mutateAsync(familia.id);
       dirty.current = false;
@@ -101,7 +112,7 @@ export function CampoModelo({ familia, titulo }: { familia: Familia; titulo: str
     }
   }
 
-  const origem = ORIGEM[mb.origem];
+  const origem = ORIGEM[mb.origem] ?? ORIGEM.operador;
   const excedeu = valor.length > ctx.max;
 
   return (
@@ -138,11 +149,11 @@ export function CampoModelo({ familia, titulo }: { familia: Familia; titulo: str
           {erros.map((e) => <li key={e}>{e}</li>)}
         </ul>
       )}
-      {!somenteLeitura && mb.buscas.length > 0 && (
+      {!somenteLeitura && (mb.buscas ?? []).length > 0 && (
         <div className="mt-2">
           <p className="mb-1 text-xs text-muted-foreground">Buscas da categoria:</p>
           <div className="flex flex-wrap gap-1.5">
-            {mb.buscas.map((b) => {
+            {(mb.buscas ?? []).map((b) => {
               const e = estadoBusca(valor, b, ctx);
               const bloqueada = e.estado === 'bloqueada';
               const rotulo = bloqueada ? `${b}: ${e.motivo}` : e.estado === 'no_modelo' ? `${b}: no modelo, clique para tirar` : `${b}: clique para adicionar`;
@@ -172,7 +183,7 @@ export function CampoModelo({ familia, titulo }: { familia: Familia; titulo: str
         </div>
       )}
       <p id={`${id}-origem`} className={cn('mt-1 text-xs', !somenteLeitura && origem.aviso ? 'text-warning' : 'text-muted-foreground')}>
-        {somenteLeitura ? 'Anúncio publicado: o Modelo não muda por aqui.' : origem.texto}
+        {somenteLeitura ? 'Enviado ao Mercado Livre: o Modelo não muda por aqui.' : origem.texto}
       </p>
     </div>
   );

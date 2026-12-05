@@ -89,6 +89,9 @@ export function atributosDivergentes(daFamilia: unknown, noMl: unknown): Atribut
 
   for (const cru of base) {
     const id = typeof cru?.id === 'string' ? cru.id : null;
+    // ADR-0216 decisão 9: MODEL é PARENT_PK (identidade da família UP) — anúncio no ar nunca tem o
+    // Modelo trocado pelo UPDATE; só o fluxo dedicado de anúncio publicado pode mudá-lo.
+    if (id === 'MODEL') continue;
     if (!id || POR_SKU.has(id) || id.startsWith(PREFIXO_PACOTE) || vistos.has(id)) continue;
     const nosso = { valueId: texto(cru.value_id), valueName: texto(cru.value_name) };
     if (!nosso.valueId && !nosso.valueName) continue;

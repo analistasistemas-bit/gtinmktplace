@@ -4,10 +4,13 @@
 alter table public.familias
   add column if not exists modelo_busca jsonb
   check (
-    modelo_busca is null or (
+    -- coalesce: chave ausente dá NULL, e NULL passaria no CHECK (revisão Codex).
+    modelo_busca is null or coalesce(
       jsonb_typeof(modelo_busca) = 'object'
       and modelo_busca->>'origem' in ('buscas_ia', 'ia', 'titulo', 'operador')
       and jsonb_typeof(modelo_busca->'buscas') = 'array'
+      and (modelo_busca->'max' is null or jsonb_typeof(modelo_busca->'max') = 'number'),
+      false
     )
   );
 
