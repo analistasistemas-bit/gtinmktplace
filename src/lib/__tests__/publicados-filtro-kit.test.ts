@@ -24,7 +24,8 @@ describe('filtro por kits', () => {
     ['qualquer', ['BASE', 'K4', 'VBASE', 'VKIT', 'kit-virtual:1', 'A']],
     ['vinculado', ['BASE', 'K4']],
     ['variacao', ['VBASE', 'VKIT']],
-    ['virtual', ['kit-virtual:1', 'A']],
+    ['virtual', ['kit-virtual:1']],
+    ['compoe_virtual', ['A']],
     ['sem', ['SOLO']],
   ] as const)('kit=%s', (kit, esperado) => {
     expect(filtrarPublicados(itens, { kit }, idx).map((i) => i.codigoPai)).toEqual(esperado);
@@ -36,6 +37,10 @@ describe('filtro por kits', () => {
     const p = estadoParaParams(estado({ kit: 'virtual' }));
     expect(p.toString()).toBe('comkit=virtual');
     expect(paramsParaEstado(p).filtro.kit).toBe('virtual');
+  });
+  it('URL: comkit=compoe_virtual vai e volta', () => {
+    const p = estadoParaParams(estado({ kit: 'compoe_virtual' }));
+    expect(paramsParaEstado(p).filtro.kit).toBe('compoe_virtual');
   });
   it('URL: comkit=1 antigo vira kit variacao', () => {
     expect(paramsParaEstado(new URLSearchParams('comkit=1')).filtro.kit).toBe('variacao');

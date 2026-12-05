@@ -2235,6 +2235,7 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
                   <SelectItem value="vinculado">Kit vinculado</SelectItem>
                   {temKitVariacao && <SelectItem value="variacao">Kit com variação</SelectItem>}
                   <SelectItem value="virtual">Kit virtual</SelectItem>
+                  <SelectItem value="compoe_virtual">Compõe kit virtual</SelectItem>
                   <SelectItem value="sem">Sem kit</SelectItem>
                 </SelectContent>
               </Select>
