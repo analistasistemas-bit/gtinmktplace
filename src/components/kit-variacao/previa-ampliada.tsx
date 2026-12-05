@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { Check, Loader2, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { CampoCorrecaoIA } from '@/components/kit/campo-correcao-ia';
 import { StatusPill } from '@/components/ui/status-pill';
 import type { ItemVerificado } from '@/lib/kit-variacao-edge';
 import { cn } from '@/lib/utils';
@@ -15,7 +16,7 @@ export interface ConferenciaFoto {
   originais: Array<{ cor: string; urls: string[] }>;
 }
 
-export function PreviaAmpliada({ open, onOpenChange, rotulo, url, aprovada, conferencia, onUsar, onGerarDeNovo, gerando }: {
+export function PreviaAmpliada({ open, onOpenChange, rotulo, url, aprovada, conferencia, onUsar, onGerarDeNovo, gerando, correcao, onCorrecao }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   rotulo: string;
@@ -26,6 +27,9 @@ export function PreviaAmpliada({ open, onOpenChange, rotulo, url, aprovada, conf
   onUsar?: () => void;
   onGerarDeNovo: () => void;
   gerando: boolean;
+  /** ADR-0215: campo de correção (mesmo texto do card). */
+  correcao?: string;
+  onCorrecao?: (v: string) => void;
 }) {
   const [zoom, setZoom] = useState(false);
   const [carregada, setCarregada] = useState(false);
@@ -118,6 +122,11 @@ export function PreviaAmpliada({ open, onOpenChange, rotulo, url, aprovada, conf
           </aside>
         </div>
 
+        {onCorrecao && (
+          <div className="border-t px-4 pt-3">
+            <CampoCorrecaoIA valor={correcao ?? ''} onChange={onCorrecao} disabled={gerando} />
+          </div>
+        )}
         <DialogFooter className="m-0 border-t p-4">
           <Button variant="outline" disabled={gerando} onClick={() => { onOpenChange(false); onGerarDeNovo(); }}>
             {gerando && <Loader2 className="size-3.5 animate-spin" />} Gerar de novo

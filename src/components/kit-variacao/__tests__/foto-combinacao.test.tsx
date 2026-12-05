@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { FotoCombinacao } from '../foto-combinacao';
+import { createRef } from 'react';
+import { act } from '@testing-library/react';
+import { FotoCombinacao, type ControleFoto } from '../foto-combinacao';
 
 vi.mock('@/lib/kit-variacao-edge', () => ({
   buscarKitVariacaoIgual: vi.fn(async () => null), gerarFotoKitEdge: vi.fn() }));
@@ -33,11 +35,11 @@ const reprovada = (id: string, tentativa: number) => ({
   previa_url: `https://x/${id}-t${tentativa}.png`, originais,
 });
 
-function abrir(onChange = vi.fn()) {
+function abrir(onChange = vi.fn(), controle?: React.Ref<ControleFoto>) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
-      <FotoCombinacao rotulo="Bege Cru e Cinza Escuro" cores={['Bege Cru', 'Cinza Escuro']} familiaBaseId="FAM" temImagemIA valor={undefined} onChange={onChange} />
+      <FotoCombinacao rotulo="Bege Cru e Cinza Escuro" cores={['Bege Cru', 'Cinza Escuro']} familiaBaseId="FAM" temImagemIA valor={undefined} onChange={onChange} controle={controle} />
     </QueryClientProvider>,
   );
   return onChange;
@@ -45,7 +47,8 @@ function abrir(onChange = vi.fn()) {
 const ids = () => vi.mocked(gerarFotoKitEdge).mock.calls.map((c) => c[0].requestId);
 
 describe('FotoCombinacao: verificação e prévia ampliada', () => {
-  beforeEach(() => vi.mocked(gerarFotoKitEdge).mockReset());
+  // Chaves: um beforeEach que devolve o mock o executaria como cleanup, sem argumentos.
+  beforeEach(() => { vi.mocked(gerarFotoKitEdge).mockReset(); });
 
   it('reprovada com nova tentativa: repete sozinho o mesmo request_id até aprovar', async () => {
     vi.mocked(gerarFotoKitEdge)
@@ -125,5 +128,77 @@ describe('FotoCombinacao: verificação e prévia ampliada', () => {
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Gerar de novo' }));
     await vi.waitFor(() => expect(ids()).toHaveLength(2));
     expect(ids()[0]).not.toBe(ids()[1]);
+  });
+
+  describe('correção do operador (ADR-0215)', () => {
+    const CAMPO = 'O que corrigir? (opcional)';
+    const gerarEOutra = async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.click(screen.getByRole('button', { name: 'Gerar foto Bege Cru e Cinza Escuro' }));
+      await screen.findByRole('button', { name: 'Gerar outra Bege Cru e Cinza Escuro' });
+    };
+
+    it('primeira geração (sem prévia) não mostra o campo', () => {
+      abrir();
+      expect(screen.queryByLabelText(CAMPO)).toBeNull();
+    });
+
+    it('"Gerar outra" com texto manda correcao e correcaoDe = request_id da candidata', async () => {
+      vi.mocked(gerarFotoKitEdge).mockImplementation(async (p) => aprovada(p.requestId));
+      const user = userEvent.setup();
+      abrir();
+      await gerarEOutra(user);
+      const primeiro = ids()[0];
+      await user.type(screen.getByLabelText(CAMPO), '  a tampa é branca ');
+      await user.click(screen.getByRole('button', { name: 'Gerar outra Bege Cru e Cinza Escuro' }));
+      await vi.waitFor(() => expect(ids()).toHaveLength(2));
+      const p2 = vi.mocked(gerarFotoKitEdge).mock.calls[1][0];
+      expect(p2.requestId).not.toBe(primeiro);
+      expect(p2.correcao).toBe('a tampa é branca');
+      expect(p2.correcaoDe).toBe(primeiro);
+    });
+
+    it('resposta com correcao pré-preenche o campo e mostra "Gerada com a correção"', async () => {
+      vi.mocked(gerarFotoKitEdge).mockImplementation(async (p) => { return ({ ...aprovada(p.requestId), correcao: 'faltou uma unidade' }); });
+      const user = userEvent.setup();
+      abrir();
+      await gerarEOutra(user);
+      expect(screen.getByLabelText(CAMPO)).toHaveValue('faltou uma unidade');
+      expect(screen.getByText('Gerada com a correção: faltou uma unidade')).toBeInTheDocument();
+    });
+
+    it('falha incerta e repetição: o 2º envio leva o texto do 1º mesmo após editar o campo', async () => {
+      vi.mocked(gerarFotoKitEdge)
+        .mockImplementationOnce(async (p) => aprovada(p.requestId))
+        .mockImplementationOnce(async () => ({ ok: false as const, motivo: 'rede', mensagem: 'sem rede' }))
+        .mockImplementation(async (p) => aprovada(p.requestId));
+      const user = userEvent.setup();
+      abrir();
+      await gerarEOutra(user);
+      await user.type(screen.getByLabelText(CAMPO), 'A');
+      await user.click(screen.getByRole('button', { name: 'Gerar outra Bege Cru e Cinza Escuro' }));
+      await vi.waitFor(() => expect(ids()).toHaveLength(2));
+      await user.clear(screen.getByLabelText(CAMPO));
+      await user.type(screen.getByLabelText(CAMPO), 'B');
+      await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Gerar outra Bege Cru e Cinza Escuro' })).toBeEnabled());
+      await user.click(screen.getByRole('button', { name: 'Gerar outra Bege Cru e Cinza Escuro' }));
+      await vi.waitFor(() => expect(ids()).toHaveLength(3));
+      const calls = vi.mocked(gerarFotoKitEdge).mock.calls.map((c) => c[0]);
+      expect(calls[2].requestId).toBe(calls[1].requestId);
+      expect(calls[2].correcao).toBe('A');
+      expect(calls[2].correcaoDe).toBe(calls[0].requestId);
+    });
+
+    it('o lote (controle.gerar) nunca manda correção, mesmo com texto no campo', async () => {
+      vi.mocked(gerarFotoKitEdge).mockImplementation(async (p) => aprovada(p.requestId));
+      const ref = createRef<ControleFoto>();
+      const user = userEvent.setup();
+      abrir(vi.fn(), ref);
+      await gerarEOutra(user);
+      await user.type(screen.getByLabelText(CAMPO), 'texto');
+      await act(async () => { await ref.current!.gerar(); });
+      const p2 = vi.mocked(gerarFotoKitEdge).mock.calls[1][0];
+      expect(p2.correcao).toBeUndefined();
+      expect(p2.correcaoDe).toBeUndefined();
+    });
   });
 });
