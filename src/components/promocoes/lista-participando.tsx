@@ -16,7 +16,7 @@ import { fmtBRL } from '@/lib/formato';
 import { formatarNomeProduto } from '@/lib/texto';
 import { cn } from '@/lib/utils';
 import {
-  URL_PROMOCOES_ML, agruparParticipacoes, aguardandoMl, descontoPct, mlbExibido, rotuloMlb, rotuloTipo, type GrupoParticipacao, type Participacao, type Promocao,
+  URL_PROMOCOES_ML, agruparParticipacoes, aguardandoMl, descontoPct, mlbExibido, rotuloMlb, rotuloTipo, seloPreco, type GrupoParticipacao, type Participacao, type Promocao,
 } from '@/lib/promocoes';
 import { SEMAFORO_UI } from './contagem-semaforo';
 import { PreviewOperacao } from './preview-operacao';
@@ -118,7 +118,7 @@ function BlocoCampanha({ grupo, visiveis, busca, selecionados, onSelecao }: {
               <Link to={`/promocoes/${encodeURIComponent(p.promocao_id)}`} className="hover:underline">{nome}</Link>
             </h3>
             <p className="text-xs text-muted-foreground">
-              {rotuloTipo(p.tipo)} · {itens.length} anúncio{itens.length > 1 ? 's' : ''}
+              {rotuloTipo(p.tipo)}{seloPreco(p.tipo) ? ` · ${seloPreco(p.tipo)}` : ''} · {itens.length} anúncio{itens.length > 1 ? 's' : ''}
               {p.fim ? ` · até ${new Date(p.fim).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}` : ''}
             </p>
           </div>

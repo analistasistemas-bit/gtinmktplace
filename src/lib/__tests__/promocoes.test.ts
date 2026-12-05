@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  abaDa, ateQuantoDaLinha, corDeReferencia, descontoPct, ehCupom, emLeitura, filtrarItens, prazoUrgente,
+  abaDa, acaoDaMarcacao, ateQuantoDaLinha, corDeReferencia, descontoPct, ehCupom, emLeitura, filtrarItens, marcacaoValida, prazoUrgente, seloPreco,
   avisoAtualizacao, rotuloSemLiquido, rotuloTipo, sincronizandoAgora, type CorProjetada, type ItemPromocao,
   agruparParticipacoes, rotuloMlb, type Participacao, type Promocao, aguardandoMl,
 } from '../promocoes';
@@ -89,10 +89,44 @@ describe('filtrarItens', () => {
   const it2 = (id: string, status: string, pior: ItemPromocao['pior_semaforo']) =>
     ({ ml_item_id: id, status, pior_semaforo: pior, projecao: [] }) as unknown as ItemPromocao;
   const itens = [it2('A', 'candidate', 'verde'), it2('B', 'started', 'vermelho'), it2('C', 'candidate', 'vermelho'), it2('D', 'pending', 'verde')];
-  it('convidados × participando e semáforo', () => {
-    expect(filtrarItens(itens, { semaforo: null, participando: false }).map((i) => i.ml_item_id)).toEqual(['A', 'C']);
-    expect(filtrarItens(itens, { semaforo: null, participando: true }).map((i) => i.ml_item_id)).toEqual(['B', 'D']);
-    expect(filtrarItens(itens, { semaforo: 'vermelho', participando: false }).map((i) => i.ml_item_id)).toEqual(['C']);
+  it('convidados × participando × todos e semáforo', () => {
+    expect(filtrarItens(itens, { semaforo: null, visao: 'convidados' }).map((i) => i.ml_item_id)).toEqual(['A', 'C']);
+    expect(filtrarItens(itens, { semaforo: null, visao: 'participando' }).map((i) => i.ml_item_id)).toEqual(['B', 'D']);
+    expect(filtrarItens(itens, { semaforo: 'vermelho', visao: 'convidados' }).map((i) => i.ml_item_id)).toEqual(['C']);
+    expect(filtrarItens(itens, { semaforo: null, visao: 'todos' }).map((i) => i.ml_item_id)).toEqual(['A', 'B', 'C', 'D']);
+    expect(filtrarItens(itens, { semaforo: 'vermelho', visao: 'todos' }).map((i) => i.ml_item_id)).toEqual(['B', 'C']);
+  });
+  it('todos: Relâmpago com convite de outro horário aparece uma vez; status fora da campanha fica de fora', () => {
+    const convite = { ...it2('E', 'pending', 'verde'), convite_aberto: true } as ItemPromocao;
+    const fora = it2('F', 'finished', 'verde');
+    expect(filtrarItens([convite, fora], { semaforo: null, visao: 'todos' }).map((i) => i.ml_item_id)).toEqual(['E']);
+  });
+});
+
+describe('acaoDaMarcacao', () => {
+  const st = (status: string, convite_aberto = false) => ({ status, convite_aberto }) as unknown as ItemPromocao;
+  it('a aba decide; no Todos o status decide e o convite de outro horário conta como participando', () => {
+    expect(acaoDaMarcacao(st('pending', true), 'convidados')).toBe('aderir');
+    expect(acaoDaMarcacao(st('pending', true), 'participando')).toBe('sair');
+    expect(acaoDaMarcacao(st('pending', true), 'todos')).toBe('sair');
+    expect(acaoDaMarcacao(st('candidate'), 'todos')).toBe('aderir');
+    expect(acaoDaMarcacao(st('started'), 'todos')).toBe('sair');
+  });
+  it('marcação vale enquanto o status permitir a ação', () => {
+    expect(marcacaoValida(st('candidate'), 'aderir')).toBe(true);
+    expect(marcacaoValida(st('pending', true), 'aderir')).toBe(true);
+    expect(marcacaoValida(st('pending'), 'aderir')).toBe(false);
+    expect(marcacaoValida(st('started'), 'sair')).toBe(true);
+    expect(marcacaoValida(st('candidate'), 'sair')).toBe(false);
+  });
+});
+
+describe('seloPreco', () => {
+  it('mapa explícito: só os tipos operáveis levam selo', () => {
+    expect(seloPreco('DEAL')).toBe('Preço livre na adesão');
+    expect(seloPreco('LIGHTNING')).toBe('Preço livre na adesão');
+    for (const t of ['SMART', 'SMART_LIGHTNING', 'PRICE_MATCHING']) expect(seloPreco(t)).toBe('Preço do ML');
+    for (const t of ['MARKETPLACE_CAMPAIGN', 'PRICE_DISCOUNT', 'VOLUME', 'SELLER_COUPON_CAMPAIGN', 'NOVO']) expect(seloPreco(t)).toBeNull();
   });
 });
 

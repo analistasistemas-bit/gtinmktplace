@@ -1,5 +1,12 @@
 # PubliAI — Tasks
 
+## Promoções: visão Todos e selo Preço livre / Preço do ML (emenda 2026-12-04 do ADR-0174) — 2026-12-05
+
+- [x] Detalhe da campanha abre em `Todos · Convidados · Participando`; no Todos cada linha leva o selo Convidado/Participando e a seleção mista mostra Aderir N + Sair N. Cada marcação grava a ação do clique (sync que tira a validade derruba a marcação). Confirmar uma ação limpa só o grupo enviado; Simular no Todos só para quem adere (avisa participantes fora); Alterar preço só na aba Participando. Relâmpago com convite de outro horário conta como participando no Todos ("+ convite para outro horário").
+- [x] Selo "Preço livre na adesão" (DEAL, LIGHTNING) / "Preço do ML" (SMART, SMART_LIGHTNING, PRICE_MATCHING) no cabeçalho da campanha e nos blocos de "Em promoção"; demais tipos sem selo. Só frontend.
+- [x] Desenho revisado pelo Codex gpt-6.2-sol high (5 achados incorporados); `pnpm preflight` verde; tela conferida com Playwright (dados de campanha simulados por route mock: conta de validação sem itens).
+- [ ] Conferir na conta real numa campanha com convidados e participantes (ex.: 12.12).
+
 ## Título de cosmético pelo nome da planilha (ADR-0213) — 2026-12-04
 
 - [x] `tituloBeleza` (`_shared/ai/titulo-beleza.ts`) + roteamento `ehRamoBeleza` em `process-familia` e `regenerar-copy-familia`; descrição 🧵→🧴 no ramo (não em grade); listas de cabeçalho intactas; texto de kit trata 🧴 como introdução só em base sem 🧵 (fora disso, idêntico ao anterior).

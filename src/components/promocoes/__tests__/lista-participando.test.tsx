@@ -77,6 +77,12 @@ describe('ListaParticipando', () => {
     expect(preview).toHaveBeenCalledWith(expect.objectContaining({ acao: 'sair', tipo: 'LIGHTNING', promocaoId: 'L' }));
   });
 
+  it('selo de preço no bloco: DEAL "Preço livre na adesão"; tipo não operável sem selo (emenda 2026-12-04)', () => {
+    renderLista();
+    expect(within(screen.getByRole('region', { name: '10.10' })).getByText(/Campanha · Preço livre na adesão · 2 anúncios/)).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Campanha do ML' })).queryByText(/Preço do ML|Preço livre/)).toBeNull();
+  });
+
   it('tipo que o app não opera: sem seleção, com link para o Seller Center', () => {
     renderLista();
     const bloco = screen.getByRole('region', { name: 'Campanha do ML' });
