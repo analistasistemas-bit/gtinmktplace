@@ -159,7 +159,13 @@ export function criarDepsPedido(admin: SupabaseClient, orgId: string, conexao: C
       if (!lido) return { motivo: SEM_PRECO_COMPRADOR };
       const precoBase = v.variacoes ? v.variacoes[0].preco : v.preco;
       if (precoBase == null || !Number.isFinite(precoBase) || !(precoBase >= 0.01)) return { motivo: SEM_ANUNCIO };
-      await reservar('tarifas', 2 * Math.max(1, it.variacoes.length));
+      try {
+        await reservar('tarifas', 2 * Math.max(1, it.variacoes.length));
+      } catch (e) {
+        // O "antes" é só exibição: sem cota ele fica sem número, o pedido já validado segue (Task 3).
+        if (!opts.fresca && e instanceof CotaEsgotada) return { motivo: SEM_NUMERO };
+        throw e;
+      }
       // Tarifa fresca na abertura (`fresca`); sem retentativa: 2 consultas por cor é teto real (ADR-0210).
       const bruta = comDiagnostico(criarTarifaEm((await doML()).cx, { fresco: opts.fresca, semRetentativa: true }));
       // Comissão ausente nunca vira zero (inflaria a margem): mesma guarda da simulação.
