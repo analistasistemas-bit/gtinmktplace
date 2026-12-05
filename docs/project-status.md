@@ -4,6 +4,24 @@
 
 **Ultima atualizacao:** 2026-12-05
 
+## Envios: prazo de despacho e reputação (ADR-0217): no ar desde 2026-12-05
+
+- **Aba Envios em Faturamento:**
+  - mostra o limite de hoje para levar à agência e a agenda da semana;
+  - cartão de reputação com as cores do ML;
+  - 6 filtros de situação do despacho, abrindo em "Vence hoje";
+  - aviso de atrasadas ainda não despachadas;
+  - badge pulsante de punições, por usuário, que some ao abrir a aba.
+- **Telegram (categoria Envios, para todos), via edge `envios-despacho`:**
+  - horário da semana na segunda às 07:00 e alerta quando o horário mudar;
+  - aviso 1 h antes do limite;
+  - punições agrupadas de hora em hora;
+  - mudança de cor da reputação.
+- **Escopo e carga inicial:**
+  - vale para todas as orgs com ML, só nos envios por Agências e Correios (Full e Coleta ficam fora);
+  - carga inicial de 60 dias: punições anteriores à ativação ficam na aba como histórico, sem Telegram e sem badge.
+- Pendente: aceite na Hairfly (mensagem de segunda e 1ª punição nova no Telegram) e Coleta (`cross_docking`).
+
 ## Modelo do anúncio como termos de busca (ADR-0216): no ar desde 2026-12-05
 
 - Família CREATE nova ganha o `MODEL` com 3–5 termos (buscas da categoria no ML + IA; cascata até o título sem marca), editável na Revisão ("Modelo · termos de busca", chips clicáveis). Coluna `familias.modelo_busca`.
