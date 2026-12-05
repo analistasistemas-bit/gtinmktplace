@@ -613,13 +613,14 @@ describe('gerar-capa-kit-unidades', () => {
       expect(f.rpcs).toHaveLength(0);
     });
 
-    it('origem de outra org, outra base, outro n ou não finalizada → 409 origem_invalida, sem foto, reserva nem IA', async () => {
+    it('origem de outra org, outra base, outro n, não finalizada ou sem imagem (falha técnica) → 409 origem_invalida, sem foto, reserva nem IA', async () => {
       const casos = [
         origem({ org_id: 'org-2' }),
         origem({ familia_base_id: OUTRA }),
         origem({ n: N + 1 }),
         origem({ status: 'pendente' }),
         origem({ status: 'pendente_upload' }),
+        origem({ status: 'recusada', verificacao: { aprovado: false, itens: [], motivos: ['x'], falha_tecnica: true } }),
       ];
       for (const c of casos) {
         f.linhas = [c];
@@ -635,7 +636,8 @@ describe('gerar-capa-kit-unidades', () => {
     });
 
     it('pedido novo com correção válida: reserva v2 com p_correcao, prompt com sugestao_operador, resposta com correcao', async () => {
-      f.linhas.push(origem({ status: 'recusada' }));
+      // Reprovada com prévia (o operador viu a imagem) é origem válida.
+      f.linhas.push(origem({ status: 'recusada', verificacao: { aprovado: false, itens: [], motivos: ['x'], previa_path: `org-1/kit-variacao-ia/${ORIG}-t1.png` } }));
       const r = await post({ ...comCorrecao, correcao: '  Fundo mais claro  ' });
       expect(r.status).toBe(200);
       expect(await r.json()).toMatchObject({ aprovado: true, correcao: 'Fundo mais claro' });

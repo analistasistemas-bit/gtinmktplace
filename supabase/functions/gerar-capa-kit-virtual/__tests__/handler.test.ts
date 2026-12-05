@@ -469,12 +469,15 @@ describe('gerar-capa-kit-virtual', () => {
       expect(f.rpcs).toHaveLength(0);
     });
 
-    it('origem de outra org, outra composição ou não finalizada → 409 origem_invalida, sem ML, reserva nem IA', async () => {
+    it('origem de outra org, outra composição, outras quantidades, não finalizada ou sem imagem (falha técnica) → 409 origem_invalida, sem ML, reserva nem IA', async () => {
       const casos = [
         origem({ org_id: 'org-2' }),
         origem({ composicao: chaveComposicao(['MLBU1', 'MLBU3']) }),
         origem({ status: 'pendente' }),
         origem({ status: 'pendente_upload' }),
+        origem({ status: 'recusada', verificacao: { aprovado: false, itens: [], motivos: ['x'], falha_tecnica: true } }),
+        // Mesma composição (mesmos produtos), quantidades diferentes: não é a capa que o operador viu.
+        origem({ pedido: [{ user_product_id: 'MLBU1', quantidade: 1 }, { user_product_id: 'MLBU2', quantidade: 3 }] }),
       ];
       for (const c of casos) {
         f.linhas = [c];
@@ -489,7 +492,8 @@ describe('gerar-capa-kit-virtual', () => {
     });
 
     it('pedido novo com correção válida: reserva v2 com p_correcao, prompt com sugestao_operador, resposta com correcao', async () => {
-      f.linhas.push(origem({ status: 'recusada' }));
+      // Reprovada com prévia (o operador viu a imagem) é origem válida.
+      f.linhas.push(origem({ status: 'recusada', verificacao: { aprovado: false, itens: [], motivos: ['x'], previa_path: `org-1/kit-virtual-ia/${ORIG}-t1.png` } }));
       const r = await post({ ...comCorrecao, correcao: '  Fundo mais claro  ' });
       expect(r.status).toBe(200);
       expect(await r.json()).toMatchObject({ aprovado: true, correcao: 'Fundo mais claro' });

@@ -741,13 +741,14 @@ describe('gerar-foto-kit', () => {
       expect(f.linhas).toHaveLength(0);
     });
 
-    it('origem de outra org, outra combinação ou não finalizada → 409 origem_invalida, sem reserva e sem IA', async () => {
+    it('origem de outra org, outra combinação, não finalizada ou sem imagem (falha técnica) → 409 origem_invalida, sem reserva e sem IA', async () => {
       const casos = [
         origem({ org_id: 'org-2' }),
         origem({ familia_base_id: 'fam-2' }),
         origem({ cores: ['Branco', 'Preto'] }),
         origem({ status: 'pendente' }),
         origem({ status: 'pendente_upload' }),
+        origem({ status: 'recusada', verificacao: { aprovado: false, itens: [], motivos: ['x'], falha_tecnica: true } }),
       ];
       for (const c of casos) {
         f.linhas = [c];
@@ -761,7 +762,8 @@ describe('gerar-foto-kit', () => {
     });
 
     it('pedido novo com correção válida: grava na reserva, vai ao prompt como sugestao_operador e volta na resposta', async () => {
-      f.linhas.push(origem({ status: 'recusada' }));
+      // Reprovada com prévia (o operador viu a imagem) é origem válida.
+      f.linhas.push(origem({ status: 'recusada', verificacao: { aprovado: false, itens: [], motivos: ['x'], previa_path: `org-1/kit-variacao-ia/${ORIG}-t1.png` } }));
       const r = await post({ ...comCorrecao, correcao: '  Manga mais curta  ' });
       expect(r.status).toBe(200);
       const j = await r.json();

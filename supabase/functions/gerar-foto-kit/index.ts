@@ -286,11 +286,12 @@ async function atender(req: Request, inicio: number): Promise<Response> {
     }
   }
   // ADR-0215: pedido novo com correção só parte de uma foto já gerada desta combinação, da própria org (antes da reserva e da IA).
+  // Origem com imagem que o operador viu: `gerada` ou reprovada com prévia (falha técnica não tem imagem).
   if (!ja && correcao !== null) {
-    const { data: origens, error: errOrigem } = await tabela().select('cores')
+    const { data: origens, error: errOrigem } = await tabela().select('cores, status, verificacao')
       .eq('org_id', orgId).eq('request_id', body.correcao_de as string).eq('familia_base_id', familiaBaseId).in('status', ['gerada', 'recusada']);
     if (errOrigem) return json({ error: 'Falha ao ler a geração. Tente novamente.' }, 500);
-    if (!(origens ?? []).some((o: { cores: unknown }) => JSON.stringify(o.cores) === JSON.stringify(cores))) {
+    if (!(origens ?? []).some((o: { status: unknown; verificacao: { previa_path?: unknown } | null; cores: unknown }) => (o.status === 'gerada' || (o.status === 'recusada' && !!o.verificacao?.previa_path)) && JSON.stringify(o.cores) === JSON.stringify(cores))) {
       return json({ error: 'A correção precisa partir de uma foto já gerada desta combinação.', motivo: 'origem_invalida' }, 409);
     }
   }

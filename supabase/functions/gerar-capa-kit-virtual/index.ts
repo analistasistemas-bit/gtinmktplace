@@ -293,12 +293,14 @@ async function atender(req: Request, inicio: number): Promise<Response> {
       tentativa = t + 1;
     }
   }
-  // ADR-0215: pedido novo com correção só parte de uma capa já gerada deste kit, da própria org (antes do ML, da reserva e da IA).
+  // ADR-0215: pedido novo com correção só parte de uma capa já gerada deste kit (mesmos produtos e quantidades), da
+  // própria org (antes do ML, da reserva e da IA).
+  // Origem com imagem que o operador viu: `gerada` ou reprovada com prévia (falha técnica não tem imagem).
   if (!ja && correcao !== null) {
-    const { data: origens, error: errOrigem } = await tabela().select('request_id')
+    const { data: origens, error: errOrigem } = await tabela().select('status, verificacao, pedido')
       .eq('org_id', orgId).eq('request_id', body.correcao_de as string).eq('composicao', composicao).in('status', ['gerada', 'recusada']);
     if (errOrigem) return json({ error: 'Falha ao ler a geração. Tente novamente.' }, 500);
-    if ((origens ?? []).length === 0) {
+    if (!(origens ?? []).some((o: { status: unknown; verificacao: { previa_path?: unknown } | null; pedido: unknown }) => (o.status === 'gerada' || (o.status === 'recusada' && !!o.verificacao?.previa_path)) && mesmoPedido(o.pedido, pedido))) {
       return json({ error: 'A correção precisa partir de uma capa já gerada deste kit.', motivo: 'origem_invalida' }, 409);
     }
   }
