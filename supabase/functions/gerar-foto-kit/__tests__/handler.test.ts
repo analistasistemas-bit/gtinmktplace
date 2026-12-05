@@ -39,6 +39,8 @@ const f = vi.hoisted(() => ({
   downloads: [] as string[],
   conteudos: {} as Record<string, string>,
   escritasProibidas: [] as string[],
+  /** Linha inserida por um pedido concorrente logo antes do insert da reserva (força 23505). */
+  corrida: null as Record<string, unknown> | null,
 }));
 
 vi.mock('../../_shared/cors.ts', () => ({ corsHeaders: {}, handleOptions: () => new Response() }));
@@ -147,6 +149,7 @@ function tabela(t: string) {
           return res({ data: casam().map((l) => ({ ...l })).sort((a, b) => Number(a.tentativa ?? 1) - Number(b.tentativa ?? 1)), error: null });
         }
         if (op === 'insert') {
+          if (f.corrida) { f.linhas.push(f.corrida); f.corrida = null; }
           // unique (org, request, tentativa) + índice único parcial: uma tentativa viva (fora de recusada) por pedido.
           const mesmo = f.linhas.filter((l) => l.org_id === payload.org_id && l.request_id === payload.request_id);
           if (mesmo.some((l) => Number(l.tentativa ?? 1) === Number(payload.tentativa ?? 1) || l.status !== 'recusada')) {
@@ -222,7 +225,7 @@ beforeEach(() => {
   f.uploadAtrasoMs = 0; f.objetos = new Set(); f.listaExiste = [];
   f.uploadErroVira = ''; f.leiturasImagens = 0; f.falhaLeituraN = 0; f.imagemB64 = PNG_VERTICAL; f.custo = 0.041; f.chamadasImagem = []; f.chamadasVisao = 0;
   f.chamadasFicha = 0; f.verificacoes = []; f.pedidosVerificacao = []; f.atrasoVerificacaoMs = 0;
-  f.linhas = []; f.uploads = []; f.downloads = []; f.conteudos = {}; f.escritasProibidas = [];
+  f.linhas = []; f.uploads = []; f.downloads = []; f.conteudos = {}; f.escritasProibidas = []; f.corrida = null;
   f.base = {
     nome_pai: 'Jaqueta', titulo_ml: 'Jaqueta Corta Vento',
     variacoes: [
@@ -720,6 +723,20 @@ describe('gerar-foto-kit', () => {
     });
     const comCorrecao = { ...ok, correcao: 'Manga mais curta', correcao_de: ORIG };
     const dadosDo = (i: number) => JSON.stringify(f.chamadasImagem[i].messages);
+    const CORRIDA_LINHA = { org_id: 'org-1', request_id: REQ, tentativa: 1, status: 'pendente', familia_base_id: 'fam-1', cores: ['Preto', 'Branco'], criado_em: new Date().toISOString() };
+    const semIA = () => { expect(f.chamadasImagem).toHaveLength(0); expect(f.chamadasVisao).toBe(0); };
+
+    it('23505 na reserva (corrida): releitura com outro texto → 409 pedido_diferente; mesmo texto → 409 em_andamento', async () => {
+      for (const [texto, motivo] of [['Outro texto', 'pedido_diferente'], [comCorrecao.correcao, 'em_andamento']] as const) {
+        f.linhas = [origem()];
+        f.corrida = { ...CORRIDA_LINHA, correcao_operador: texto };
+        const r = await post(comCorrecao);
+        expect(r.status).toBe(409);
+        expect((await r.json()).motivo).toBe(motivo);
+      }
+      semIA();
+    });
+
 
     it('correção acima de 300 caracteres ou não-texto → 400 correcao_invalida, sem IA', async () => {
       f.linhas.push(origem());

@@ -40,6 +40,8 @@ const f = vi.hoisted(() => ({
   uploads: [] as string[],
   downloads: [] as string[],
   escritasProibidas: [] as string[],
+  /** Linha gravada por um pedido concorrente: a RPC devolve 23505 depois de vê-la. */
+  corrida: null as Record<string, unknown> | null,
 }));
 
 vi.mock('../../_shared/cors.ts', () => ({ corsHeaders: {}, handleOptions: () => new Response() }));
@@ -152,6 +154,7 @@ async function rpc(nome: string, a: Record<string, unknown>) {
   f.rpcs.push(a);
   if (f.insertErro) return { data: null, error: { code: f.insertErro, message: 'x' } };
   if (f.reservaForcada) return { data: f.reservaForcada, error: null };
+  if (f.corrida) { f.linhas.push(f.corrida); f.corrida = null; return { data: null, error: { code: '23505', message: 'duplicate' } }; }
   const desde = new Date(Date.now() - 24 * 60 * 60_000).toISOString();
   const usadas = f.linhas.filter((l) => l.org_id === a.p_org_id && l.familia_base_id === a.p_familia_base_id
     && l.n === a.p_n && String(l.criado_em) >= desde).length;
@@ -206,7 +209,7 @@ const PATH = `org-1/kit-variacao-ia/${REQ}.png`;
 beforeEach(() => {
   f.admin = true; f.modulos = ['imagem_ia']; f.moderadas = []; f.moderacaoPedida = [];
   f.imagemFalha = false; f.erroImagem = 'provedor caiu'; f.codigoErro = undefined; f.objetos = new Set();
-  f.insertErro = ''; f.reservaForcada = ''; f.semUsage = false; f.downloadFalha = false; f.downloadTimeout = false; f.atrasoModeracaoMs = 0; f.deslocamento = 0; f.auditorias = []; f.listaErro = false; f.support = undefined; f.consultas = []; f.rpcs = []; f.imagemB64 = PNG_VERTICAL; f.custo = 0.041; f.chamadasImagem = []; f.chamadasVisao = 0;
+  f.insertErro = ''; f.reservaForcada = ''; f.corrida = null; f.semUsage = false; f.downloadFalha = false; f.downloadTimeout = false; f.atrasoModeracaoMs = 0; f.deslocamento = 0; f.auditorias = []; f.listaErro = false; f.support = undefined; f.consultas = []; f.rpcs = []; f.imagemB64 = PNG_VERTICAL; f.custo = 0.041; f.chamadasImagem = []; f.chamadasVisao = 0;
   f.verificacoes = []; f.pedidosVerificacao = []; f.linhas = []; f.uploads = []; f.downloads = []; f.escritasProibidas = [];
   f.base = { capa_storage_path: CAPA, variacoes: [{ imagem_path: 'org-1/lote/var.jpg' }] };
 });
@@ -592,6 +595,19 @@ describe('gerar-capa-kit-unidades', () => {
     const origem = (x: Record<string, unknown> = {}) => linhaUnidades({ request_id: ORIG, status: 'gerada', storage_path: `org-1/kit-variacao-ia/${ORIG}.png`, ...x });
     const comCorrecao = { ...ok, correcao: 'Fundo mais claro', correcao_de: ORIG };
     const dadosDo = (i: number) => JSON.stringify(f.chamadasImagem[i].messages);
+    const CORRIDA_LINHA = linhaUnidades({ request_id: REQ, status: 'pendente', criado_em: new Date().toISOString() });
+
+    it('23505 na reserva (corrida): releitura com outro texto → 409 pedido_diferente; mesmo texto → 409 em_andamento', async () => {
+      for (const [texto, motivo] of [['Outro texto', 'pedido_diferente'], [comCorrecao.correcao, 'em_andamento']] as const) {
+        f.linhas = [origem()];
+        f.corrida = { ...CORRIDA_LINHA, correcao_operador: texto };
+        const r = await post(comCorrecao);
+        expect(r.status).toBe(409);
+        expect((await r.json()).motivo).toBe(motivo);
+      }
+      semIA();
+    });
+
 
     it('correção acima de 300 caracteres ou não-texto → 400 correcao_invalida, sem reserva nem IA', async () => {
       f.linhas.push(origem());

@@ -341,7 +341,14 @@ async function atender(req: Request, inicio: number): Promise<Response> {
     p_modelo: modelo, p_criado_por: userId, p_correcao: correcao,
   });
   if (errReserva) {
-    if (errReserva.code === '23505') return json({ error: 'Esta foto ainda está sendo gerada.', motivo: 'em_andamento' }, 409);
+    if (errReserva.code === '23505') {
+      // ADR-0215: corrida no mesmo request_id. Outro texto gravado → pedido diferente; mesmo texto → em andamento.
+      const { data: vivas } = await tabela().select('correcao_operador').eq('org_id', orgId).eq('request_id', requestId);
+      if ((vivas ?? []).some((l: { correcao_operador?: string | null }) => (l.correcao_operador ?? null) !== correcao)) {
+        return json({ error: 'request_id já usado em outro pedido.', motivo: 'pedido_diferente' }, 409);
+      }
+      return json({ error: 'Esta foto ainda está sendo gerada.', motivo: 'em_andamento' }, 409);
+    }
     logErro('registro', errReserva);
     return json({ error: 'Falha ao registrar a geração. Tente novamente.' }, 500);
   }
