@@ -16,7 +16,7 @@ import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
 import { rotuloCombinacao } from '../_shared/kit-variacao/combinacoes.ts';
 import { adequadaAoML, dimensoesImagem, gerarImagem, resolverModeloImagem } from '../_shared/ai/imagem.ts';
 import {
-  avaliar, capaVestida, extrairFicha, type Ficha, type FotosDaCor, lerVerificacao, MAX_TENTATIVAS, montarPedidoFiel, reprovacao,
+  avaliar, capaVestida, extrairFicha, type Ficha, type FotosDaCor, lerCorrecao, lerVerificacao, MAX_TENTATIVAS, montarPedidoFiel, reprovacao,
   type Verificacao,
 } from '../_shared/ai/foto-kit-fiel.ts';
 import { fotoDaOrg } from '../criar-kit-variacao/processar.ts';
@@ -140,7 +140,7 @@ async function atender(req: Request, inicio: number): Promise<Response> {
     return json({ error: 'Geração de foto por IA não habilitada para esta organização.', motivo: 'modulo_desligado' }, 403);
   }
 
-  let body: { request_id?: unknown; familia_base_id?: unknown; cores?: unknown };
+  let body: { request_id?: unknown; familia_base_id?: unknown; cores?: unknown; correcao?: unknown; correcao_de?: unknown };
   try {
     const bruto: unknown = await req.json();
     if (bruto === null || typeof bruto !== 'object' || Array.isArray(bruto)) return json({ error: 'Corpo inválido.' }, 400);
@@ -154,6 +154,12 @@ async function atender(req: Request, inicio: number): Promise<Response> {
   if (!cores || cores.length < 2 || cores.length > 6 || cores.some((c) => !c) || new Set(cores).size !== cores.length) {
     return json({ error: 'cores deve ter de 2 a 6 cores distintas.' }, 400);
   }
+  // ADR-0215: correção do operador, só a partir de uma prévia existente (`correcao_de`). Nunca vai ao log.
+  const correcaoLida = lerCorrecao(body.correcao);
+  const correcaoInvalida = () => json({ error: 'A correção deve ter até 300 caracteres.', motivo: 'correcao_invalida' }, 400);
+  if (!correcaoLida.ok) return correcaoInvalida();
+  const correcao = correcaoLida.correcao;
+  if (correcao !== null && (typeof body.correcao_de !== 'string' || !UUID.test(body.correcao_de))) return correcaoInvalida();
   const rotulo = rotuloCombinacao(cores);
   const target = { type: 'familia', id: familiaBaseId };
   const tabela = () => admin.from('kit_variacao_imagens');
@@ -191,13 +197,14 @@ async function atender(req: Request, inicio: number): Promise<Response> {
     }
     return cs.map((c) => ({ cor: c.cor, urls: (c.fotos ?? []).map((p) => urls.get(p)).filter((u): u is string => !!u) }));
   };
-  type Linha = { tentativa: number; ficha?: Ficha | null; verificacao?: (Verificacao & { previa_path?: string }) | null };
+  type Linha = { tentativa: number; ficha?: Ficha | null; verificacao?: (Verificacao & { previa_path?: string }) | null; correcao_operador?: string | null };
   const entregar = async (l: Linha, path: string, custoUsd: number, existente: boolean) => {
     const url = await assinar(path);
     if (!existente) await auditar(target, 'succeeded');
     return json({
       request_id: requestId, tentativa: Number(l.tentativa), aprovado: true, proxima: false, path, url,
       custo_centavos: centavos(custoUsd), verificacao: l.verificacao ?? null, originais: await originais(l.ficha),
+      correcao: l.correcao_operador ?? null,
       // Emenda 18/11: capa vestida (4:5) → a tela recorta para 1200×1540 ao usar.
       ...(l.ficha?.vestida ? { vestida: true } : {}),
       ...(existente ? { existente: true } : {}),
@@ -211,6 +218,7 @@ async function atender(req: Request, inicio: number): Promise<Response> {
       request_id: requestId, tentativa: t, aprovado: false, proxima: t < MAX_TENTATIVAS,
       verificacao: { aprovado: false, itens: v.itens ?? [], motivos: v.motivos ?? [] }, motivos: v.motivos ?? [],
       previa_url: v.previa_path ? await assinar(v.previa_path) : null, originais: await originais(l.ficha),
+      correcao: l.correcao_operador ?? null,
       ...(existente ? { existente: true } : {}),
     });
   };
@@ -222,7 +230,7 @@ async function atender(req: Request, inicio: number): Promise<Response> {
   // Repetição do mesmo pedido: responde pelo estado gravado da última tentativa, sem IA. Reprovada com tentativas
   // sobrando segue para a próxima (é o que a tela pede ao repetir com `proxima: true`).
   const { data: linhas, error: errJa } = await tabela()
-    .select('tentativa, status, rotulo, familia_base_id, cores, storage_path, custo_usd, ficha, verificacao, criado_em, atualizado_em')
+    .select('tentativa, status, rotulo, familia_base_id, cores, storage_path, custo_usd, ficha, verificacao, correcao_operador, criado_em, atualizado_em')
     .eq('org_id', orgId).eq('request_id', requestId).order('tentativa', { ascending: true });
   if (errJa) return json({ error: 'Falha ao ler a geração. Tente novamente.' }, 500);
   const todas = (linhas ?? []) as Array<Record<string, unknown> & Linha>;
@@ -230,7 +238,9 @@ async function atender(req: Request, inicio: number): Promise<Response> {
   let tentativa = 1;
   if (ja) {
     // Mesmo pedido = mesma base e as mesmas cores na mesma ordem; senão nunca devolve a foto de outro produto.
-    if (ja.familia_base_id !== familiaBaseId || JSON.stringify(ja.cores) !== JSON.stringify(cores) || ja.rotulo !== rotulo) return json({ error: 'request_id já usado em outra combinação.', motivo: 'pedido_diferente' }, 409);
+    // ADR-0215: o texto da correção é parte do pedido (mesmo ID com outro texto nunca gera).
+    if (ja.familia_base_id !== familiaBaseId || JSON.stringify(ja.cores) !== JSON.stringify(cores) || ja.rotulo !== rotulo
+      || (ja.correcao_operador ?? null) !== correcao) return json({ error: 'request_id já usado em outra combinação.', motivo: 'pedido_diferente' }, 409);
     const n = Number(ja.tentativa);
     const limiteAbandono = new Date(Date.now() - ABANDONO_MS).toISOString();
     if (ja.status === 'pendente' && String(ja.criado_em) < limiteAbandono) {
@@ -273,6 +283,15 @@ async function atender(req: Request, inicio: number): Promise<Response> {
       }
       if (n >= MAX_TENTATIVAS) return await responderReprovada(ja, true);
       tentativa = n + 1;
+    }
+  }
+  // ADR-0215: pedido novo com correção só parte de uma foto já gerada desta combinação, da própria org (antes da reserva e da IA).
+  if (!ja && correcao !== null) {
+    const { data: origens, error: errOrigem } = await tabela().select('cores')
+      .eq('org_id', orgId).eq('request_id', body.correcao_de as string).eq('familia_base_id', familiaBaseId).in('status', ['gerada', 'recusada']);
+    if (errOrigem) return json({ error: 'Falha ao ler a geração. Tente novamente.' }, 500);
+    if (!(origens ?? []).some((o: { cores: unknown }) => JSON.stringify(o.cores) === JSON.stringify(cores))) {
+      return json({ error: 'A correção precisa partir de uma foto já gerada desta combinação.', motivo: 'origem_invalida' }, 409);
     }
   }
   // Tentativa anterior reprovada: dá a ficha (não recalcula) e os motivos a corrigir.
@@ -339,7 +358,7 @@ async function atender(req: Request, inicio: number): Promise<Response> {
   const modelo = await resolverModeloImagem(admin, orgId);
   const { error: errReserva } = await tabela().insert({
     org_id: orgId, request_id: requestId, tentativa, status: 'pendente', familia_base_id: familiaBaseId, cores, rotulo,
-    modelo, criado_por: userId,
+    modelo, criado_por: userId, correcao_operador: correcao,
   });
   if (errReserva) {
     if (errReserva.code === '23505') return json({ error: 'Esta foto ainda está sendo gerada.', motivo: 'em_andamento' }, 409);
@@ -380,7 +399,7 @@ async function atender(req: Request, inicio: number): Promise<Response> {
       custoUsd += lida.custoUsd;
     }
     // Vestida: 4:5 em 2K (ADR-0203); a tela recorta para 1200×1540 ao usar.
-    gerada = await gerarImagem(modelo, montarPedidoFiel({ ficha, grupos, motivos }), grupos.flatMap((g) => g.urls),
+    gerada = await gerarImagem(modelo, montarPedidoFiel({ ficha, grupos, motivos, sugestao: correcao }), grupos.flatMap((g) => g.urls),
       fatia(90_000, VERIFICACAO_MS + RESERVA_FINAL_MS), ficha.vestida ? { aspect_ratio: '4:5', image_size: '2K' } : {});
     custoUsd += gerada.custoUsd;
   } catch (e) {
@@ -423,11 +442,11 @@ async function atender(req: Request, inicio: number): Promise<Response> {
     catch (e) { logErro('registro', e); return incerto(); }
     await auditar(target, 'failed');
     if (final !== 'recusada') return incerto();
-    return await responderReprovada({ tentativa, ficha, verificacao: registro }, false);
+    return await responderReprovada({ tentativa, ficha, verificacao: registro, correcao_operador: correcao }, false);
   }
 
   // Aprovada, com custo real. Sem storage: registra o custo, fora da cobrança, e não entrega.
-  const linha: Linha = { tentativa, ficha, verificacao };
+  const linha: Linha = { tentativa, ficha, verificacao, correcao_operador: correcao };
   const path = `${orgId}/kit-variacao-ia/${requestId}.${gerada.ext}`;
   const recusar = async (de: string, msg: string, motivo: string) => {
     let final: string | null;
