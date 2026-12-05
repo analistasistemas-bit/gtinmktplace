@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Semaforo } from '../../promocoes/tipos.ts';
 import { conferir, executar, proximoIntervalo, type ItemRow, type OperacaoRow } from '../executar.ts';
-import { SemEscritaPromocoes, type ClienteML } from '../ml.ts';
+import { RecusaML, SemEscritaPromocoes, type ClienteML } from '../ml.ts';
 import type { ItemNaCampanha, OfertaNoItem } from '../tipos.ts';
 
 const RECONECTAR = 'Sem permissão de escrita em promoções — reconecte a conta do Mercado Livre em Canais';
@@ -972,6 +972,14 @@ describe('ofertas de preço fixo', () => {
       vi.mocked(ml.post).mockRejectedValue(new Error('ML 400: oferta inválida'));
       expect(await executar(SL, deps, OPTS)).toEqual({ processados: 1, continuou: false });
       expect(itens[0]).toMatchObject({ status: 'erro', mensagem: 'ML 400: oferta inválida', etapa: null });
+    });
+
+    it('recusa traduzida (RecusaML, sem prefixo ML 4xx) continua recusa clara → erro, não escrita incerta', async () => {
+      const itens = [item('MLB1', { preco: 64 })];
+      const { deps, ml } = montar(itens, { campanha: () => convSL() });
+      vi.mocked(ml.post).mockRejectedValue(new RecusaML(400, 'O Mercado Livre recusou o preço da oferta.'));
+      expect(await executar(SL, deps, OPTS)).toEqual({ processados: 1, continuou: false });
+      expect(itens[0]).toMatchObject({ status: 'erro', mensagem: 'O Mercado Livre recusou o preço da oferta.', etapa: null });
     });
 
     it('403 → RECONECTAR (fatal), como nos outros tipos', async () => {

@@ -6,6 +6,8 @@ import { caminhoMultiget, comoEnvelopeAntigo } from '../ml/multiget.ts';
 
 type Obj = Record<string, unknown>;
 export class SemEscritaPromocoes extends Error {}
+/** 4xx do ML já traduzido para pt-BR: a mensagem perde o prefixo `ML 4xx`, o status fica aqui. */
+export class RecusaML extends Error { constructor(public status: number, msg: string) { super(msg); } }
 export interface ClienteML {
   lerNaCampanha(promocaoId: string, tipo: TipoPromocao, itemId: string): Promise<ItemNaCampanha | null>;
   /** `offerId`: depois do POST, a oferta criada (a janela é a dela, não a de outro horário). */
@@ -31,6 +33,15 @@ const oferta = (x: unknown): string | null => {
   const s = str(x);
   return s && (s.startsWith('OFFER-') || s.startsWith('CANDIDATE-')) ? s : null;
 };
+// Hairfly 05/12: o ML compara o preço da oferta com o HISTÓRICO do anúncio, não só com a faixa que devolve.
+const CREDIBILIDADE: Record<string, string> = {
+  ERROR_CREDIBILITY_DISCOUNTED_PRICE: 'O Mercado Livre não considerou o preço da oferta um desconto real: ele compara com os preços '
+    + 'que este anúncio teve nas últimas semanas (inclusive em promoções). Se a campanha deixa você '
+    + 'escolher o preço, tente um menor; em oferta de preço fixo do ML não há o que ajustar.',
+  ERROR_CREDIBILITY_ORIGINAL_PRICE: 'O Mercado Livre não aceitou o preço cheio deste anúncio como referência para o desconto. '
+    + 'Isso costuma acontecer quando o preço subiu recentemente: confira o preço do anúncio e tente de novo depois de alguns '
+    + 'dias com ele estável.',
+};
 const dormir = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export function criarClienteML(token: string, f: typeof fetch = fetch, esperar: (ms: number) => Promise<void> = dormir): ClienteML {
@@ -44,7 +55,13 @@ export function criarClienteML(token: string, f: typeof fetch = fetch, esperar: 
   };
   const falha = async (r: Response): Promise<Error> => {
     const corpo = (await r.json().catch(() => null)) as Obj | null;
-    return new Error(`ML ${r.status}: ${(str(corpo?.message) ?? r.statusText ?? '').slice(0, 200)}`);
+    const msg = str(corpo?.message) ?? r.statusText ?? '';
+    const credibilidade = r.status === 400 ? Object.entries(CREDIBILIDADE).find(([codigo]) => msg.includes(codigo)) : undefined;
+    if (credibilidade) {
+      console.warn(`ML ${r.status}: ${msg.slice(0, 200)}`); // texto cru só no log (cliente vê pt-BR)
+      return new RecusaML(r.status, credibilidade[1]);
+    }
+    return new Error(`ML ${r.status}: ${msg.slice(0, 200)}`);
   };
   const multiget = async (xs: string[], atributos: string): Promise<Map<string, Obj>> => {
     // ponytail: um bloco só (limite de 20 ids do ML); relações de um item são 1–2 na prática.
