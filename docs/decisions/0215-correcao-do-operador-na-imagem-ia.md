@@ -1,6 +1,6 @@
 # ADR-0215 — Correção do operador na geração de imagem por IA
 
-**Status:** Proposto (2026-12-05). Decisões tomadas pelo Diego em sessão de grilling em 05/12; falta plano e implementação.
+**Status:** Proposto (2026-12-05). Decisões tomadas pelo Diego em sessão de grilling em 05/12; revisão Codex gpt-6.2-sol high em 3 rodadas (APROVAR COM RESSALVAS, ressalvas aplicadas); falta plano e implementação.
 **Decisores:** Diego
 **Refina:** [ADR-0200](0200-kit-com-variacao.md) (foto da combinação), [ADR-0201](0201-galeria-da-cor-por-ia.md) / [ADR-0203](0203-galeria-imagem-inteira-do-gerador.md) (galeria da cor), [ADR-0205](0205-kit-vinculado-capa-ia-n-unidades.md) (capa com N unidades), [ADR-0206](0206-kit-virtual-capa-ia-texto-recebe.md) (capa do kit virtual).
 **Classificação:** CRÍTICA (guardar a correção pede migration em tabelas ligadas à cobrança de imagem). Revisão independente obrigatória antes do merge.
@@ -47,14 +47,17 @@ dado (`motivos` / `motivosAnteriores` → `DATA.corrigir`); a galeria não tem n
     "Gerar outra" (galeria) e "Gerar de novo" (kits), já preenchido com o texto gravado naquela prévia e, na galeria,
     com a confirmação de preço de sempre. Sem campo em "Tentar de novo" após falha técnica (repete o pedido com o
     texto congelado) e em "Recarregar prévia" (recupera o mesmo pedido). Repetir o mesmo ID só serve quando o
-    resultado do envio é incerto (timeout, recarga); depois de falha terminal (`falhou`, `recusada` final) o mesmo ID
-    devolve a linha antiga sem gerar (`galeria_reservar_pedido` retorna as linhas existentes), então "Tentar de novo"
-    cria outro ID levando o texto congelado. Na API, a correção exige a imagem de origem
+    resultado do envio é incerto (timeout, recarga); na galeria, depois de falha terminal (`falhou`) o mesmo ID devolve a linha
+    antiga sem gerar (`galeria_reservar_pedido` retorna as linhas existentes); nas duas capas de kit, repetir o ID
+    após falha técnica pode avançar para outra tentativa do mesmo ID. Regra única para os quatro fluxos: "Tentar de
+    novo" após falha confirmada cria outro ID, levando o texto congelado. Na API, a correção exige a imagem de origem
     e valida organização, anúncio/composição, cor e posição; pedido com correção leva um único item.
 11. **Tetos e cobrança não mudam de chave.** Editar a correção não abre teto novo: seguem as 3 tentativas por pedido
     nos kits, as 6 reservas em 24 h por composição (capa virtual) e por base/`n` (capa com unidades), incluindo
     falhas, e as 3 gerações por roteiro/cor/posição na galeria. A plataforma absorve as tentativas descartadas (como
-    hoje). Na galeria, as regras de vaga da ADR-0201 não mudam; a regeração interna do OpenRouter por divergência de
+    hoje). Na galeria, o critério de vaga não muda: por roteiro/cor/posição, contam as linhas do gerador fora de `falhou`
+    mais as `falhou` com erro `imagem_invalida` (reportada pelo cliente, já paga ao provedor); as demais `falhou`
+    (falha técnica) não ocupam vaga; a regeração interna do OpenRouter por divergência de
     texto, na mesma linha, recebe a mesma correção e não ocupa vaga nova. Kit cobra ao gravar `gerada`, mesmo descartada pelo operador; galeria cobra uma vez na exibição confirmada,
     ao preço do pedido.
 12. **Quem lê o texto.** Uma coluna anulável por tabela: `kit_variacao_imagens` (sem leitura direta pelo cliente) e
