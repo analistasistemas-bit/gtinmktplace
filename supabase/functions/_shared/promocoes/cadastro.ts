@@ -15,7 +15,10 @@ export interface LinhaVariacao {
   comprimento_cm: unknown; atualizado_em: unknown;
   familias: LinhaFamilia | LinhaFamilia[] | null;
 }
-type LinhaFamilia = { ml_item_id: string | null; origem: string | null; kit_multiplicador?: number | null };
+type LinhaFamilia = {
+  ml_item_id: string | null; origem: string | null; kit_multiplicador?: number | null;
+  codigo_pai?: string | null; kit_base_codigo_pai?: string | null;
+};
 export interface LinhaItemUp { item_externo_id: string; variacao_id: string }
 
 export interface Cadastro {
@@ -54,6 +57,10 @@ export function montarCadastro(variacoes: LinhaVariacao[], itensUp: LinhaItemUp[
     if (vence) m.set(k, val);
   };
 
+  // Kit criado no PubliAI (kit_base_codigo_pai): a criação grava o PREÇO DE VENDA em variacoes.preco.
+  const basePorPai = new Map<string, Map<string, CadastroVariacao>>();
+  const kitsPubliai: { val: CadastroVariacao; base: string }[] = [];
+
   for (const r of variacoes) {
     const fam = Array.isArray(r.familias) ? r.familias[0] : r.familias;
     const custo = numOuNull(r.custo);
@@ -74,6 +81,12 @@ export function montarCadastro(variacoes: LinhaVariacao[], itensUp: LinhaItemUp[
       ml_item_id: fam?.ml_item_id ?? null,
     };
     quando.set(val, instante(r.atualizado_em));
+    if (val.kit > 1 && fam?.kit_base_codigo_pai) kitsPubliai.push({ val, base: fam.kit_base_codigo_pai.trim() });
+    else if (val.kit === 1 && fam?.codigo_pai) {
+      const m = basePorPai.get(fam.codigo_pai.trim()) ?? new Map<string, CadastroVariacao>();
+      recente(m, r.codigo ? normGtin(r.codigo.trim()) : `id:${r.id}`, val);
+      basePorPai.set(fam.codigo_pai.trim(), m);
+    }
     c.porId.set(r.id, val);
     if (r.ml_variation_id != null) recente(c.porVariacaoMl, String(r.ml_variation_id), val);
     if (r.codigo) recente(c.porCodigo, normGtin(r.codigo.trim()), val);
@@ -83,6 +96,16 @@ export function montarCadastro(variacoes: LinhaVariacao[], itensUp: LinhaItemUp[
       recente(m, r.codigo ? normGtin(r.codigo.trim()) : `id:${r.id}`, val);
       doItem.set(fam.ml_item_id, m);
     }
+  }
+  // ADR-0212 item 6: mínimo do kit de N = N × PRECO da base (mesma cor; sem casar a cor, só se todas
+  // as cores da base têm o mesmo PRECO). Sem base ou sem PRECO → null (⚪), nunca o preço de venda.
+  for (const { val, base } of kitsPubliai) {
+    const cores = [...(basePorPai.get(base)?.values() ?? [])];
+    const norm = (s: string | null) => (s ?? '').trim().toLowerCase();
+    const mesmaCor = cores.filter((b) => norm(b.cor) === norm(val.cor));
+    const precos = new Set(cores.map((b) => b.piso));
+    const unit = mesmaCor.length === 1 ? mesmaCor[0].piso : precos.size === 1 ? [...precos][0] : null;
+    val.piso = unit == null ? null : Math.round(unit * val.kit * 100) / 100;
   }
   for (const [item, m] of doItem) c.porItem.set(item, [...m.values()]);
   for (const u of itensUp) c.porItemUp.set(u.item_externo_id, u.variacao_id);

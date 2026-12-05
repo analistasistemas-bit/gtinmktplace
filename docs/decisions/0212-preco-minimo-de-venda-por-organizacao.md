@@ -136,6 +136,16 @@ E14. **Kit no resumo gerencial (substitui E7).** A venda não traz quantas unida
 - **E14 (simplifica).** Sem código de kit no resumo: venda de kit criado no PubliAI ou não acha o `PRECO`
   pelo código (sem 🟡), ou é comparada com o `PRECO` de uma unidade, menor que o preço de um kit de N. As
   duas formas só deixam de alertar, nunca alertam errado.
+- **Item 6 (emenda 2026-12-04, kit criado no PubliAI).** A criação de kit (vinculado, com variação, pack de N)
+  grava o **preço de venda** escolhido pelo operador em `variacoes.preco`, o mesmo campo do `PRECO` da
+  planilha. O cadastro das promoções tratava esse kit como "kit próprio" e usava o preço de venda como
+  mínimo (caso real: kit de 4 vendido a R$ 100 com mínimo R$ 100, quando a base tem `PRECO` R$ 6,92).
+  Agora, família com `kit_base_codigo_pai` e `kit_multiplicador` N ≥ 2 tem mínimo = N × `PRECO` da base
+  (`familias.codigo_pai` = `kit_base_codigo_pai`, mesma cor; sem casar a cor, só quando todas as cores da
+  base têm o mesmo `PRECO`). Base ausente ou sem `PRECO` → sem mínimo (⚪), nunca o preço de venda. Kit com
+  linha própria na planilha (sem `kit_base_codigo_pai`) segue com o próprio `PRECO`. Vale nos dois modos:
+  no `liquido`, o líquido mínimo do kit também era o preço de venda. Ponto único: `montarCadastro`
+  (`_shared/promocoes/cadastro.ts`), usado por promoções, operações em massa, Ads e margens do MCP.
 
 ## Fora do escopo (fica no líquido mesmo com o parâmetro ligado)
 

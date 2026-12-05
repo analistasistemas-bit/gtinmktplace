@@ -224,3 +224,35 @@ describe('resolverPack — anúncio próprio nunca escala (emenda ADR-0151, 2026
     expect(resolverPack(c, q({ item_id: 'MLBOUTRO', gtin: '3000024368251' }), 2, false, ['MLBQUALQUER'])).toMatchObject({ kit: 2 });
   });
 });
+
+describe('piso de kit criado no PubliAI (ADR-0212 item 6)', () => {
+  // Caso real: kit de 4 do pó 20g. A criação grava o preço de venda (100) em variacoes.preco;
+  // o mínimo é 4 × PRECO da base (6,92), não o preço de venda.
+  const fb = { ml_item_id: 'MLBBASE', origem: 'nacional', codigo_pai: '00119563' };
+  const base = v({ id: 'base', codigo: '00119563', preco: 6.92, custo: 1.06, familias: fb });
+  const kit = (o: Partial<LinhaVariacao> = {}) => v({ id: 'kit', codigo: '00151025', preco: 100, custo: 4.23,
+    familias: { ml_item_id: 'MLBKIT', origem: 'nacional', codigo_pai: '00151024', kit_multiplicador: 4, kit_base_codigo_pai: '00119563' }, ...o });
+  const piso = (linhas: LinhaVariacao[]) => montarCadastro(linhas, []).porId.get('kit')?.piso;
+
+  it('usa N × PRECO da base, não o preço de venda gravado no kit', () => {
+    expect(piso([base, kit()])).toBe(27.68);
+  });
+
+  it('base sem PRECO ou não encontrada → sem mínimo (⚪), nunca o preço de venda', () => {
+    expect(piso([{ ...base, preco: null }, kit()])).toBeNull();
+    expect(piso([kit()])).toBeNull();
+  });
+
+  it('base com cores: casa pela cor; sem casar, só vale se todas as cores têm o mesmo PRECO', () => {
+    const azul = v({ id: 'az', codigo: 'A1', cor: 'Azul', preco: 10, familias: fb });
+    const rosa = v({ id: 'ro', codigo: 'R1', cor: 'Rosa', preco: 12, familias: fb });
+    expect(piso([azul, rosa, kit({ cor: 'rosa' })])).toBe(48);
+    expect(piso([azul, rosa, kit({ cor: 'Azul/Rosa' })])).toBeNull();
+    expect(piso([azul, { ...rosa, preco: 10 }, kit({ cor: 'Azul/Rosa' })])).toBe(40);
+  });
+
+  it('kit com linha própria na planilha (sem kit_base_codigo_pai) mantém o PRECO da própria linha', () => {
+    const proprio = v({ id: 'p', preco: 59.9, familias: { ml_item_id: 'MLBP', origem: 'nacional', kit_multiplicador: 2 } });
+    expect(montarCadastro([proprio], []).porId.get('p')?.piso).toBe(59.9);
+  });
+});
