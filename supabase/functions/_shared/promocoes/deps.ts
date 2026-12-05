@@ -77,11 +77,13 @@ export async function carregarCadastro(admin: SupabaseClient, orgId: string, mod
     admin.from('kit_variacao_componentes').select('kit_sku_id, codigo, quantidade')
       .eq('org_id', orgId).order('kit_sku_id').order('codigo').range(de, ate) as never);
   const codigoDoSku = new Map(skus.map((s) => [s.id, s.codigo]));
-  const composicao: ComposicaoKit = new Map();
+  // Dedup por (kit, peça): paginação por offset pode repetir linha se houver inserção concorrente.
+  const porKit = new Map<string, Map<string, number>>();
   for (const p of comps) {
     const k = codigoDoSku.get(p.kit_sku_id);
-    if (k) composicao.set(k, [...(composicao.get(k) ?? []), { codigo: p.codigo, quantidade: Number(p.quantidade) }]);
+    if (k) porKit.set(k, (porKit.get(k) ?? new Map()).set(p.codigo, Number(p.quantidade)));
   }
+  const composicao: ComposicaoKit = new Map([...porKit].map(([k, m]) => [k, [...m].map(([codigo, quantidade]) => ({ codigo, quantidade }))]));
   return montarCadastro(variacoes, itensUp, modo, composicao);
 }
 
