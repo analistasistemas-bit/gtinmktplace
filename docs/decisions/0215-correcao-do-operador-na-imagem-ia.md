@@ -17,9 +17,8 @@ dado (`motivos` / `motivosAnteriores` → `DATA.corrigir`); a galeria não tem n
 
 1. **Correção do operador** (termo em `CONTEXT.md`): texto livre, até 300 caracteres, que o operador escreve ao
    pedir de novo uma imagem que não aprovou, dizendo o que corrigir. Vale nos quatro fluxos.
-2. **Só ajusta, nunca derruba regra.** Entra como dado ao lado dos motivos automáticos (nos kits, em
-   `DATA.corrigir`), dentro do bloco DATA. As regras fixas (produto fiel à referência, sem texto ou logo inventado,
-   fundo, plano da galeria) continuam vencendo.
+2. **Só ajusta, nunca derruba regra.** Entra como dado, dentro do bloco DATA, num campo próprio (ver 9). As regras
+   fixas (produto fiel à referência, sem texto ou logo inventado, fundo, plano da galeria) continuam vencendo.
 3. **Vida curta e visível.** Vale para a próxima geração, incluindo as tentativas automáticas do mesmo pedido
    (até 3 nos kits). Na rodada seguinte o campo abre com o último texto, que o operador mantém, edita ou apaga.
    Nada se acumula sem ele ver.
@@ -31,6 +30,32 @@ dado (`motivos` / `motivosAnteriores` → `DATA.corrigir`); a galeria não tem n
    correção: …".
 7. **Cobrança não muda.** Gerar de novo com correção cobra igual a gerar de novo sem ela: galeria cobra cada imagem
    exibida; nos kits, a reprovada pela verificação automática segue sem cobrança.
+
+## Regras de implementação (revisão Codex gpt-6.2-sol high, 2026-12-05)
+
+8. **Correção presa ao pedido.** O texto normalizado é gravado na reserva do pedido (`request_id` nos kits,
+   `pedido_id` na galeria, inclusive dentro da RPC sob lock). Mesmo ID com o mesmo texto retoma o pedido; mesmo ID
+   com texto diferente → `409`, sem gerar nem cobrar. A tela congela o texto nas retentativas e na recuperação da
+   prévia. No kit com variação, falha que apaga a reserva libera o ID: o próximo pedido nasce com o texto da tela.
+9. **Campo próprio, não `DATA.corrigir`.** Os prompts mandam corrigir *todos* os itens de `DATA.corrigir`; a
+   correção do operador vai num campo separado (`DATA.sugestao_operador`), com instrução explícita de atender só o
+   que não conflita com as regras fixas e ignorar o resto. Validação de tipo e tamanho no servidor. Na galeria, entra
+   na montagem do pedido (`_shared/galeria/plano.ts`). A precedência das regras é regra do pedido ao modelo; o
+   controle final é a aprovação humana (a galeria pula a conferência de texto quando o plano não pede texto).
+10. **Quais ações abrem o campo.** Só nova geração individual a partir de uma prévia existente, inclusive aprovada:
+    "Gerar outra" (galeria) e "Gerar de novo" (kits), já preenchido com o texto gravado naquela prévia e, na galeria,
+    com a confirmação de preço de sempre. Sem campo em "Tentar de novo" após falha técnica (repete o pedido com o
+    texto congelado) e em "Recarregar prévia" (recupera o mesmo pedido). Na API, a correção exige a imagem de origem
+    e valida organização, anúncio/composição, cor e posição; pedido com correção leva um único item.
+11. **Tetos e cobrança não mudam de chave.** Editar a correção não abre teto novo: seguem as 3 tentativas por pedido
+    nos kits, as 6 reservas em 24 h por composição (capa virtual) e por base/`n` (capa com unidades), incluindo
+    falhas, e as 3 gerações por roteiro/cor/posição na galeria. A plataforma absorve as tentativas descartadas (como
+    hoje). Kit cobra ao gravar `gerada`, mesmo descartada pelo operador; galeria cobra uma vez na exibição confirmada,
+    ao preço do pedido.
+12. **Quem lê o texto.** Uma coluna anulável por tabela: `kit_variacao_imagens` (sem leitura direta pelo cliente) e
+    `galeria_imagens` (SELECT para membros da org, que já guarda o prompt final). O texto tem a mesma leitura e a mesma
+    retenção da imagem e do prompt guardado. RPCs mantêm as assinaturas antigas durante o deploy (parâmetro novo com
+    default). Testes: isolamento entre orgs, zero entrega para reprovação e uma única entrega após repetição.
 
 ## Ordem de entrega
 
