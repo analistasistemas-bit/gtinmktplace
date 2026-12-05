@@ -76,8 +76,8 @@ const espaco = (m: number | null) => (m != null && m <= 0 ? 'sem_espaco_para_ads
 const naoNeg = (x: unknown) => typeof x === 'number' && Number.isFinite(x) && x >= 0;
 const utilizavel = (p: unknown): p is number => typeof p === 'number' && Number.isFinite(p) && p > 0;
 const obj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null;
-const aliquotasValidas = (a: unknown): a is Aliquotas => obj(a) && naoNeg(a.nacional) && naoNeg(a.importado);
-const tarifaValida = (t: unknown): t is Tarifa =>
+export const aliquotasValidas = (a: unknown): a is Aliquotas => obj(a) && naoNeg(a.nacional) && naoNeg(a.importado);
+export const tarifaValida = (t: unknown): t is Tarifa =>
   obj(t) && obj(t.comissao) && naoNeg(t.comissao.percentual) && naoNeg(t.comissao.fixa) && naoNeg(t.frete);
 
 /**

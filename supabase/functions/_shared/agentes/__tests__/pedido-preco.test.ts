@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { OfertaVigente } from '../../operacoes/reajuste/tipos.ts';
 import {
-  AVISO_CUPOM, type DepsPedido, estadoParaAgente, type FotoPedido, ONDE_APROVAR, prepararPedido,
+  AVISO_CUPOM, consultarPedidos, type DepsPedido, estadoParaAgente, type FotoPedido, type LinhaPedidoLida, ONDE_APROVAR,
+  prepararPedido,
 } from '../pedido-preco.ts';
 
 const foto = (over: Partial<FotoPedido> = {}): FotoPedido => ({
@@ -249,5 +250,37 @@ describe('estadoParaAgente', () => {
   it('sem margens: motivo sem dígito fica', () => {
     const r = estadoParaAgente(linha({ estado: 'recusado', motivo: 'preço fora da estratégia' }), null, false, agora);
     expect(r.motivo).toBe('preço fora da estratégia');
+  });
+});
+
+describe('consultarPedidos', () => {
+  const agora = new Date('2026-12-05T15:00:00.000Z');
+  const linha = (over: Partial<LinhaPedidoLida> = {}): LinhaPedidoLida => ({
+    id: 'ped-1', ml_item_id: 'MLB123', preco_pedido: 110, estado: 'pendente', criado_em: '2026-12-05T12:00:00.000Z',
+    expira_em: '2026-12-06T12:00:00.000Z', decidido_em: null, motivo: null, operacao_id: null, ...over,
+  });
+  const d = (linhas: LinhaPedidoLida[], item: { status: string; mensagem: string | null } | null = null) => ({
+    lerPedidos: vi.fn(async () => linhas), itemDaOperacao: vi.fn(async () => item), agora,
+  });
+
+  it('sem id: lista; com id inexistente (ou de outra conexão): nao_encontrado', async () => {
+    expect(await consultarPedidos(null, true, d([]))).toEqual({ estado: 'ok', pedidos: [] });
+    expect(await consultarPedidos('x', true, d([]))).toEqual({ estado: 'nao_encontrado' });
+    const r = await consultarPedidos(null, true, d([linha()]));
+    expect(r).toMatchObject({ estado: 'ok', pedidos: [{ pedido_id: 'ped-1', estado: 'pendente' }] });
+  });
+
+  it('aprovado: lê o item do Reajustar só com operacao_id; erro do ML nunca repassa o texto cru', async () => {
+    const dep = d([linha({ estado: 'aprovado', operacao_id: 'op1' }), linha({ id: 'ped-2' })], { status: 'erro', mensagem: 'Item has invalid price' });
+    const r = await consultarPedidos(null, true, dep);
+    expect(dep.itemDaOperacao).toHaveBeenCalledTimes(1);
+    expect(dep.itemDaOperacao).toHaveBeenCalledWith('op1', 'MLB123');
+    expect(JSON.stringify(r)).not.toContain('invalid');
+    expect(r).toMatchObject({ pedidos: [{ estado: 'erro_no_ml', motivo: 'O Mercado Livre recusou a alteração.' }, { pedido_id: 'ped-2' }] });
+  });
+
+  it('aprovado e mudou: motivo do app segue (com margens)', async () => {
+    const r = await consultarPedidos(null, true, d([linha({ estado: 'aprovado', operacao_id: 'op1' })], { status: 'mudou', mensagem: 'Entrou em promoção' }));
+    expect(r).toMatchObject({ pedidos: [{ estado: 'desatualizado', motivo: 'Entrou em promoção' }] });
   });
 });

@@ -128,3 +128,25 @@ export function estadoParaAgente(
     criado_em: linha.criado_em, expira_em: linha.expira_em, decidido_em: linha.decidido_em, motivo,
   };
 }
+
+export type LinhaPedidoLida = LinhaPedido & { operacao_id: string | null };
+export interface DepsConsulta {
+  /** Já fechada na org e na conexão; com id, no máximo uma linha. */
+  lerPedidos(id: string | null): Promise<LinhaPedidoLida[]>;
+  itemDaOperacao(operacaoId: string, mlb: string): Promise<{ status: string; mensagem: string | null } | null>;
+  agora: Date;
+}
+
+/** `publiai_pedido_preco`: id de outra conexão ou org some no filtro e responde igual a inexistente. */
+export async function consultarPedidos(
+  id: string | null, temMargens: boolean, d: DepsConsulta,
+): Promise<{ estado: 'ok'; pedidos: PedidoParaAgente[] } | { estado: 'nao_encontrado' }> {
+  const linhas = await d.lerPedidos(id);
+  if (id != null && !linhas.length) return { estado: 'nao_encontrado' };
+  const pedidos = await Promise.all(linhas.map(async (l) => {
+    const item = l.estado === 'aprovado' && l.operacao_id ? await d.itemDaOperacao(l.operacao_id, l.ml_item_id) : null;
+    // `erro` pode guardar a `message` crua do ML (executor do Reajustar): ao agente vai só o texto genérico.
+    return estadoParaAgente(l, item?.status === 'erro' ? { ...item, mensagem: null } : item, temMargens, d.agora);
+  }));
+  return { estado: 'ok', pedidos };
+}

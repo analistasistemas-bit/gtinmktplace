@@ -158,7 +158,7 @@ export function criarAvaliador(admin: SupabaseClient, cx: Cx): (mlItemId: string
 type Flags = Pick<AlvoExpandido, 'ehKit' | 'familiaPublicando' | 'migracaoPxv' | 'titulo'>;
 
 /** Fatos de bloqueio por MLB, em lote. */
-async function flagsDe(admin: SupabaseClient, orgId: string, alvos: { ml: string; pai: string }[]): Promise<Map<string, Flags>> {
+export async function flagsDe(admin: SupabaseClient, orgId: string, alvos: { ml: string; pai: string }[]): Promise<Map<string, Flags>> {
   const mls = [...new Set(alvos.map((a) => a.ml))];
   const pais = [...new Set(alvos.map((a) => a.pai).filter(Boolean))];
   const kits = new Set<string>(), pxv = new Set<string>();
@@ -336,7 +336,7 @@ async function linhasDoProduto(admin: SupabaseClient, orgId: string, pais: strin
 }
 
 /** Cor sem configuração própria herda a do produto. */
-async function configAtacado(admin: SupabaseClient, orgId: string, variacaoIds: string[]): Promise<ConfigMlb> {
+export async function configAtacado(admin: SupabaseClient, orgId: string, variacaoIds: string[]): Promise<ConfigMlb> {
   const cores: { atacado: unknown; familias: { codigo_pai: string } }[] = [];
   for (const b of blocos(variacaoIds)) {
     const { data, error } = await admin.from('variacoes').select('atacado, familias!inner(codigo_pai)').eq('org_id', orgId).in('id', b);

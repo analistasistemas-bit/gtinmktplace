@@ -573,3 +573,96 @@ describe('tratarMcp — Ads (Emenda 8)', () => {
     expect(txt).toContain('A lista grupos traz os abaixo e sem_espaco_para_ads e, separados, os sem_numero (com motivo: margem não calculada, cadastro a corrigir ou fora do PubliAI) e os nao_avaliado (não couberam no teto, no prazo ou na cota do dia; a resposta não diz qual); cite cada um pela classe, sem misturar.');
   });
 });
+
+describe('pedido de preço (ADR-0214)', () => {
+  const PEDE = ['publiai_pedir_preco', 'publiai_pedido_preco'];
+  const UUID = '0b5c1d9e-2f3a-4b5c-8d7e-6f5a4b3c2d1e';
+  const fsPed = (o: Partial<Ferramentas> = {}) => fs({
+    pedirPreco: vi.fn(async () => ({ estado: 'pendente', pedido_id: UUID, mlb: 'MLB1' })),
+    pedidoPreco: vi.fn(async () => ({ estado: 'ok', pedidos: [] })),
+    ...o,
+  });
+  const lista = async (p: readonly Permissao[]) =>
+    ((await tratarMcp(rpc('tools/list'), fsPed(), vi.fn(), p)).corpo as { result: { tools: { name: string; description: string }[] } })
+      .result.tools;
+
+  it('tools/list: sem pedir_preco nenhuma das duas; com pedir_preco sem margens só publiai_pedido_preco; com as duas, ambas', async () => {
+    expect((await lista(['margens', 'catalogo', 'vendas', 'ads'])).map((t) => t.name).filter((n) => PEDE.includes(n))).toEqual([]);
+    expect((await lista(['pedir_preco'])).map((t) => t.name)).toEqual(['publiai_loja', 'publiai_pedido_preco']);
+    expect((await lista(['pedir_preco', 'margens'])).map((t) => t.name).filter((n) => PEDE.includes(n))).toEqual(PEDE);
+    expect(FERRAMENTAS.publiai_pedir_preco.permissao).toEqual(['pedir_preco', 'margens']);
+    expect(FERRAMENTAS.publiai_pedido_preco.permissao).toEqual(['pedir_preco']);
+  });
+
+  it('descrição de publiai_pedir_preco: prepara, não publica; aviso uma vez só, no fim', async () => {
+    const d = (await lista(['pedir_preco', 'margens'])).find((t) => t.name === 'publiai_pedir_preco')!.description;
+    expect(d).toContain('Prepara, não publica. Só MLB escolhido pelo usuário; anúncio em promoção é recusado.');
+    expect(d.endsWith(AVISO)).toBe(true);
+    expect(d.split(AVISO).length).toBe(2);
+  });
+
+  it('initialize cita as duas ferramentas e a frase da aprovação', async () => {
+    const txt = ((await tratarMcp(rpc('initialize', {}), fs(), vi.fn(), TODAS)).corpo as { result: { instructions: string } }).result.instructions;
+    expect(txt).toContain('publiai_pedir_preco');
+    expect(txt).toContain('publiai_pedido_preco');
+    expect(txt).toContain('Nada muda no Mercado Livre até um administrador aprovar no app');
+    expect(txt).toContain("'Deixe este anúncio a R$ X' ou 'prepare o preço': `publiai_pedir_preco` com o MLB escolhido. Nada muda no Mercado Livre até um administrador aprovar no app; diga isso. Estado depois: `publiai_pedido_preco`.");
+  });
+
+  it('pedir: repassa mlb e preço; auditoria alvo = MLB, resultado = estado, nunca o preço', async () => {
+    const f = fsPed();
+    const auditar = vi.fn(async () => {});
+    const r = await tratarMcp(chamar('publiai_pedir_preco', { mlb: 'MLB1', preco_brl: 87.9 }), f, auditar, ['pedir_preco', 'margens']);
+    expect(texto(r).isError).toBe(false);
+    expect(f.pedirPreco).toHaveBeenCalledWith('MLB1', 87.9);
+    expect(auditar).toHaveBeenCalledWith('publiai_pedir_preco', 'MLB1', 'pendente');
+    expect(JSON.stringify(auditar.mock.calls)).not.toContain('87');
+  });
+
+  it('pedir: toda recusa do núcleo sai com isError true; alvo que não é MLB audita texto_livre', async () => {
+    for (const estado of ['alvo_nao_mlb', 'limite_pedidos', 'em_promocao', 'margem_nao_positiva', 'sem_numero', 'sem_alteracao', 'fora_do_escopo']) {
+      const auditar = vi.fn(async () => {});
+      const f = fsPed({ pedirPreco: vi.fn(async () => ({ estado })) });
+      const r = await tratarMcp(chamar('publiai_pedir_preco', { mlb: 'camiseta azul', preco_brl: 10 }), f, auditar, ['pedir_preco', 'margens']);
+      expect(texto(r)).toEqual({ isError: true, json: { estado } });
+      expect(auditar).toHaveBeenCalledWith('publiai_pedir_preco', 'texto_livre', estado);
+    }
+  });
+
+  it('pedir: argumento fora do tipo → argumento_invalido sem chamar; sem margens → sem_permissao', async () => {
+    const f = fsPed();
+    expect(texto(await tratarMcp(chamar('publiai_pedir_preco', { mlb: 'MLB1', preco_brl: '10' }), f, vi.fn(async () => {}), ['pedir_preco', 'margens'])))
+      .toEqual({ isError: true, json: { erro: 'argumento_invalido' } });
+    expect(texto(await tratarMcp(chamar('publiai_pedir_preco', { mlb: 'MLB1', preco_brl: 10 }), f, vi.fn(async () => {}), ['pedir_preco'])))
+      .toEqual({ isError: true, json: { estado: 'sem_permissao' } });
+    expect(f.pedirPreco).not.toHaveBeenCalled();
+  });
+
+  it('pedir: exceção da dep → indisponivel, sem a mensagem', async () => {
+    const f = fsPed({ pedirPreco: vi.fn(async () => { throw new Error('ML disse: item xyz'); }) });
+    const r = await tratarMcp(chamar('publiai_pedir_preco', { mlb: 'MLB1', preco_brl: 10 }), f, vi.fn(async () => {}), ['pedir_preco', 'margens']);
+    expect(texto(r)).toEqual({ isError: true, json: { erro: 'indisponivel' } });
+  });
+
+  it('pedido: sem id lista (alvo null); com id repassa temMargens e audita o MLB do pedido; id não-uuid → argumento_invalido', async () => {
+    const f = fsPed({
+      pedidoPreco: vi.fn(async (id: string | null) => (id ? { estado: 'ok', pedidos: [{ pedido_id: id, mlb: 'MLB7' }] } : { estado: 'ok', pedidos: [] })),
+    });
+    const auditar = vi.fn(async () => {});
+    expect(texto(await tratarMcp(chamar('publiai_pedido_preco', {}), f, auditar, ['pedir_preco'])).isError).toBe(false);
+    expect(f.pedidoPreco).toHaveBeenLastCalledWith(null, false);
+    expect(auditar).toHaveBeenLastCalledWith('publiai_pedido_preco', null, 'ok');
+    await tratarMcp(chamar('publiai_pedido_preco', { pedido_id: UUID }), f, auditar, ['pedir_preco', 'margens']);
+    expect(f.pedidoPreco).toHaveBeenLastCalledWith(UUID, true);
+    expect(auditar).toHaveBeenLastCalledWith('publiai_pedido_preco', 'MLB7', 'ok');
+    expect(texto(await tratarMcp(chamar('publiai_pedido_preco', { pedido_id: "1' or 1=1" }), f, auditar, ['pedir_preco'])))
+      .toEqual({ isError: true, json: { erro: 'argumento_invalido' } });
+    expect(f.pedidoPreco).toHaveBeenCalledTimes(2);
+  });
+
+  it('pedido: inexistente sai com isError true', async () => {
+    const f = fsPed({ pedidoPreco: vi.fn(async () => ({ estado: 'nao_encontrado' })) });
+    expect(texto(await tratarMcp(chamar('publiai_pedido_preco', { pedido_id: UUID }), f, vi.fn(async () => {}), ['pedir_preco'])))
+      .toEqual({ isError: true, json: { estado: 'nao_encontrado' } });
+  });
+});

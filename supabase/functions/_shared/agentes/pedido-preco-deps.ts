@@ -1,0 +1,189 @@
+// Pedido de preço por agente (ADR-0214, Ruling R3): IO real de `DepsPedido`, sem conta própria. A abertura e a aprovação
+// (edge `operacoes-massa`) reusam as mesmas quatro deps, sem cota (`cota` null: roda na sessão do administrador, §6).
+// Tudo fechado na org: service role, RLS não protege. Uma instância = uma chamada; ML, item, vivo, preço do comprador
+// e cadastro são lidos uma vez (o núcleo chama `margemNoPreco` duas vezes: depois e antes).
+import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
+import { detalheEquilibrioDoMlb } from '../ads/campanhas.ts';
+import { resolverConexaoEstrita } from '../canais/conexao.ts';
+import { criarLeitorPreco, type PrecoComprador } from '../ml/preco-comprador.ts';
+import { getValidAccessTokenConexao } from '../ml/token.ts';
+import { configAtacado, flagsDe, ofertasBanco } from '../operacoes/reajuste/deps.ts';
+import { motivoInelegivel } from '../operacoes/reajuste/elegibilidade.ts';
+import { criarClienteReajusteML } from '../operacoes/reajuste/ml.ts';
+import { unirOfertas } from '../operacoes/reajuste/ofertas.ts';
+import type { VivoItem } from '../operacoes/reajuste/tipos.ts';
+import type { Cadastro } from '../promocoes/cadastro.ts';
+import { carregarCadastro, criarTarifaEm, lerAliquotas } from '../promocoes/deps.ts';
+import { buscarItensML, criarGetJson } from '../promocoes/ml.ts';
+import type { QueryTarifa } from '../promocoes/sincronizar.ts';
+import type { Aliquotas, ItemML, Tarifa } from '../promocoes/tipos.ts';
+import type { LinhaConexao } from './credencial.ts';
+import { mlbsDoCadastro } from './deps-banco.ts';
+import { comDiagnostico } from './diagnostico-tarifa.ts';
+import { aliquotasValidas, tarifaValida } from './margens.ts';
+import type { DepsPedido, FotoPedido } from './pedido-preco.ts';
+import { soDoVendedor } from './so-do-vendedor.ts';
+
+/** A org não tem conta ML conectada: a edge responde `sem_conexao_ml`. */
+export class SemConexaoML extends Error {}
+/** Cota diária do agente esgotada (ou Redis fora): a edge responde o estado, como nas ferramentas de margem. */
+export class CotaEsgotada extends Error {
+  constructor(readonly estado: 'limite_leituras' | 'limite_tarifas' | 'indisponivel') { super(estado); }
+}
+type Reserva = 'ok' | 'limite' | 'falha';
+export type CotaML = { leituras(n: number): Promise<Reserva>; tarifas(n: number): Promise<Reserva> };
+export type ConexaoAgente = Pick<LinhaConexao, 'id' | 'org_id' | 'criada_por' | 'permissoes'>;
+export type DepsPedidoML = Omit<DepsPedido, 'reservar' | 'preparar'>;
+
+const MOTIVO: Record<string, string> = {
+  sem_cadastro: 'Anúncio sem cadastro no PubliAI.',
+  pacote_a_conferir: 'Pacote (kit) com custo a conferir no cadastro.',
+  sem_custo: 'Custo do produto ausente no cadastro.',
+  sem_origem: 'Origem (nacional ou importado) ausente no cadastro.',
+  sem_dimensao: 'Dimensões ou peso ausentes no cadastro.',
+  sem_preco: 'Preço inválido.',
+  sem_categoria: 'Categoria ou tipo do anúncio não lidos do Mercado Livre.',
+  erro_tarifa: 'Não foi possível consultar comissão e frete no Mercado Livre.',
+};
+const SEM_NUMERO = 'Margem não calculada.';
+const SEM_ALIQUOTA = 'Alíquotas de imposto da loja não confirmadas.';
+const SEM_PRECO_COMPRADOR = 'Não foi possível ler o preço que o comprador paga.';
+const SEM_ANUNCIO = 'Não foi possível ler o anúncio no Mercado Livre.';
+const FORA = {
+  semProduto: 'Anúncio sem produto no cadastro.',
+  catalogo: 'Anúncio de catálogo ou com par de catálogo não entra no pedido de preço.',
+  cores: 'Anúncio com mais de uma cor não entra no pedido de preço.',
+  semCasamento: 'Não foi possível casar as cores do anúncio com o cadastro.',
+  atacado: 'Anúncio com atacado não entra no pedido de preço.',
+};
+
+/** Uma leitura por chave na instância; falha fica memorizada (a chamada inteira desiste). */
+function memo<T>() {
+  const m = new Map<string, Promise<T>>();
+  return (k: string, f: () => Promise<T>) => { let p = m.get(k); if (!p) m.set(k, p = f()); return p; };
+}
+
+/** `cota` null = sem débito (abertura e aprovação no app). Com cota: 1 leitura por GET no ML (item, vivo, ofertas,
+ *  preço do comprador) e 2 tarifas por cor a cada `margemNoPreco`, como a simulação. Reserva antes de tocar o token. */
+export function criarDepsPedido(admin: SupabaseClient, orgId: string, conexao: ConexaoAgente, cota: CotaML | null = null): DepsPedidoML {
+  // Pedido, conexão e operação sempre com o mesmo org_id (ADR §4).
+  if (conexao.org_id !== orgId) throw new Error('agentes.pedido.org_divergente');
+  const reservar = async (tipo: 'leituras' | 'tarifas', n: number) => {
+    if (!cota) return;
+    const r = await cota[tipo](n);
+    if (r !== 'ok') throw new CotaEsgotada(r === 'limite' ? `limite_${tipo}` : 'indisponivel');
+  };
+  type ML = {
+    cx: { orgId: string; mlUserId: string; token: string }; vendedor: ReturnType<typeof soDoVendedor>;
+    preco: ReturnType<typeof criarLeitorPreco>; reajuste: ReturnType<typeof criarClienteReajusteML>;
+  };
+  let ml: Promise<ML> | null = null;
+  // Mesmo getter de token da edge (`depsMargens`): nada muda na renovação.
+  const doML = () => ml ??= (async () => {
+    const c = await resolverConexaoEstrita(admin, orgId, 'mercado_livre');
+    if (!c?.contaExternaId) throw new SemConexaoML();
+    const token = await getValidAccessTokenConexao(c);
+    return {
+      cx: { orgId, mlUserId: c.contaExternaId, token }, vendedor: soDoVendedor(criarGetJson(token), c.contaExternaId),
+      preco: criarLeitorPreco(token), reajuste: criarClienteReajusteML(token),
+    };
+  })();
+  let base: Promise<[Cadastro, Aliquotas | null]> | null = null;
+  const cadastro = () => base ??= Promise.all([carregarCadastro(admin, orgId), lerAliquotas(admin, orgId)]);
+
+  const itens = memo<ItemML | null>();
+  /** Item pelo `get` que confere o vendedor (emenda 2): só MLB da conta da conexão. */
+  const item = (mlb: string) => itens(mlb, async () => {
+    await reservar('leituras', 1);
+    return (await buscarItensML((await doML()).vendedor, [mlb])).get(mlb) ?? null;
+  });
+  const vivos = memo<VivoItem>();
+  /** Mesma leitura do preview do Reajustar: o preço base daqui é o `preco_anterior` que a abertura compara. */
+  const vivo = (mlb: string) => vivos(mlb, async () => {
+    await reservar('leituras', 1);
+    return (await doML()).reajuste.lerVivo(mlb);
+  });
+  const precos = memo<PrecoComprador | null>();
+  const precoComprador = (mlb: string) => precos(mlb, async () => {
+    await reservar('leituras', 1);
+    return (await (await doML()).preco.lerPrecos([mlb])).get(mlb) ?? null;
+  });
+
+  return {
+    async doVendedor(mlb) {
+      // Banco antes do ML: MLB que o PubliAI não publica na org nunca toca token nem cota.
+      if (!(await mlbsDoCadastro(admin, orgId, [mlb])).has(mlb)) return false;
+      return (await item(mlb)) != null;
+    },
+
+    async elegibilidade(mlb) {
+      const v = await vivo(mlb);
+      const { data: pai, error } = await admin.rpc('reajuste_codigo_pai', { p_org: orgId, p_ml_item: mlb });
+      if (error) throw new Error('agentes.pedido.codigo_pai');
+      const codigoPai = typeof pai === 'string' && pai ? pai : null;
+      const f = (await flagsDe(admin, orgId, [{ ml: mlb, pai: codigoPai ?? '' }])).get(mlb)!;
+      // ponytail: ofertas `[]` aqui de propósito — com null `motivoInelegivel` diria "inconclusiva" antes de família e
+      // migração; quem decide oferta é o passo seguinte do núcleo (`ofertasAoVivo`).
+      const motivo = motivoInelegivel({
+        vivo: v, ehKit: f.ehKit, ofertas: [], familiaPublicando: f.familiaPublicando, migracaoPxv: f.migracaoPxv,
+      });
+      if (motivo) return motivo;
+      if (!codigoPai) return FORA.semProduto;
+      // `motivoInelegivel` aceita catálogo e par único (ADR-0196); o pedido não.
+      if (v.catalog_listing || v.relacoes.length > 0) return FORA.catalogo;
+      if ((v.variacoes?.length ?? 0) > 1) return FORA.cores;
+      const { data: casadas, error: e2 } = await admin.rpc('reajuste_variacoes_do_mlb', {
+        p_org: orgId, p_codigo_pai: codigoPai, p_ml_item: mlb, p_ml_variation_ids: v.variacoes ? v.variacoes.map((x) => x.id) : [],
+      });
+      if (e2) throw new Error('agentes.pedido.variacoes');
+      const linhas = (casadas ?? []) as { variacao_id: string | null }[];
+      if (!linhas.length || linhas.some((l) => !l.variacao_id)) return FORA.semCasamento;
+      // Atacado do produto ou da cor; cor com `[]` explícito é "sem atacado".
+      const config = await configAtacado(admin, orgId, [...new Set(linhas.map((l) => l.variacao_id as string))]);
+      if (config.divergente || (config.faixas?.length ?? 0) > 0) return FORA.atacado;
+      return null;
+    },
+
+    async ofertasAoVivo(mlb) {
+      await reservar('leituras', 1);
+      const [doMl, banco] = await Promise.all([(await doML()).reajuste.lerOfertas(mlb), ofertasBanco(admin, orgId, [mlb])]);
+      return unirOfertas([doMl, banco.get(mlb) ?? null]);
+    },
+
+    async margemNoPreco(mlb, preco, opts) {
+      const it = await item(mlb);
+      if (!it) return { motivo: SEM_ANUNCIO };
+      const [v, lido, [cad, aliq]] = await Promise.all([vivo(mlb), precoComprador(mlb), cadastro()]);
+      if (!aliquotasValidas(aliq)) return { motivo: SEM_ALIQUOTA };
+      // Nunca o `price` do item no lugar do preço do comprador (ADR-0210, emenda 5).
+      if (!lido) return { motivo: SEM_PRECO_COMPRADOR };
+      const precoBase = v.variacoes ? v.variacoes[0].preco : v.preco;
+      if (precoBase == null || !Number.isFinite(precoBase) || !(precoBase >= 0.01)) return { motivo: SEM_ANUNCIO };
+      await reservar('tarifas', 2 * Math.max(1, it.variacoes.length));
+      // Tarifa fresca na abertura (`fresca`); sem retentativa: 2 consultas por cor é teto real (ADR-0210).
+      const bruta = comDiagnostico(criarTarifaEm((await doML()).cx, { fresco: opts.fresca, semRetentativa: true }));
+      // Comissão ausente nunca vira zero (inflaria a margem): mesma guarda da simulação.
+      const tarifa = async (q: QueryTarifa): Promise<Tarifa> => {
+        const t = await bruta(q);
+        if (!tarifaValida(t)) throw new Error('tarifa_invalida');
+        return t;
+      };
+      const det = await detalheEquilibrioDoMlb(it, preco, cad, aliq, tarifa);
+      const p = det.pior;
+      if (det.motivo || !p || det.acosPct == null) return { motivo: MOTIVO[det.motivo ?? ''] ?? SEM_NUMERO };
+      // Origem nunca presumida: a da variação que o cálculo usou.
+      const origem = cad.porId.get(p.variacao_id)?.origem ?? null;
+      if (!origem) return { motivo: MOTIVO.sem_origem };
+      if (![det.acosPct, p.custo, p.comissao, p.frete].every(Number.isFinite)) return { motivo: SEM_NUMERO };
+      // Uma cor só (elegibilidade): a pior é a única.
+      const foto: FotoPedido = {
+        preco_comprador: lido.preco, preco_base: precoBase, status: v.status, lido_em: lido.lidoEm,
+        cores: [{
+          variacao_id: p.variacao_id, custo: p.custo, origem, aliquota_pct: aliq[origem], comissao: p.comissao,
+          frete: p.frete, margem_pct: p.margemPct,
+        }],
+      };
+      return { foto, margem_pct: det.acosPct, roas_minimo: det.acosPct > 0 ? 100 / det.acosPct : null };
+    },
+  };
+}
