@@ -53,7 +53,7 @@ describe('CampoModelo', () => {
 
   it('degrau 3 avisa em amarelo e não cobra a regra do título enquanto o operador não mexe', () => {
     render(<CampoModelo familia={familia({
-      atributosMl: [{ id: 'MODEL', value_name: 'Fita Natalina Aramada' }],
+      atributosMl: [{ id: 'MODEL', value_name: 'Fita Natalina Aramada', value_id: null }],
       modeloBusca: { origem: 'titulo', buscas: [], max: 60 },
     })} titulo={TITULO} />);
     expect(screen.queryByRole('alert')).toBeNull();
