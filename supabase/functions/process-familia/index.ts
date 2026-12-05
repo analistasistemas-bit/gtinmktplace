@@ -718,12 +718,11 @@ Deno.serve(async (req) => {
       ?? (token && categoriaMlId ? await lerSchemaAtributos(token, categoriaMlId).catch(() => null) : null);
     const tokenModelo = token;
     // CREATE parcial (revisão Codex): item já criado no ML → o Modelo não muda no reprocesso, senão a
-    // retomada criaria o próximo item com outro PARENT_PK. Erro na consulta conta como travado. Só família
-    // que já tem Modelo de busca: nas anteriores o MODEL é o nome, que o reprocesso remonta igual.
-    const { data: externos, error: extErr } = claimed.modelo_busca
-      ? await admin.from('anuncios_externos').select('id')
-        .eq('org_id', orgId).eq('canal', 'mercado_livre').eq('codigo_pai', claimed.codigo_pai as string).limit(1)
-      : { data: [], error: null };
+    // retomada criaria o próximo item com outro PARENT_PK. Erro na consulta conta como travado.
+    // Vale também p/ família antiga: o 1º item pode ter saído com o MODEL do ERP (Codex r4).
+    const { data: externos, error: extErr } = await (async () => await admin.from('anuncios_externos').select('id')
+      .eq('org_id', orgId).eq('canal', 'mercado_livre').eq('codigo_pai', claimed.codigo_pai as string).limit(1))()
+      .catch((e: unknown) => ({ data: null, error: e }));
     const modelo = await resolverModeloDaFamilia({
       schema: schemaModelo,
       atributos: atributosMl,

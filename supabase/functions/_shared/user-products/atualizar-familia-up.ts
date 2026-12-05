@@ -327,7 +327,8 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
     if (fichaIrmaoFalhou && familia.modelo_busca) {
       throw Object.assign(new Error('Ficha do anúncio irmão indisponível no ML: a cor nova será criada na próxima tentativa.'), { status: 503 });
     }
-    const semModeloLocal = familia.modelo_busca && Array.isArray(fichaCrua) && !fichaIrmao.some((a) => a.id === 'MODEL');
+    // Sem irmão ativo ou ficha sem MODEL (Codex r4): nunca o local — se o ML exigir, falha visível em vez de PARENT_PK novo.
+    const semModeloLocal = familia.modelo_busca && !fichaIrmao.some((a) => a.id === 'MODEL');
     const atributosMesclados = mesclarAtributos(
       semModeloLocal && Array.isArray(atributosFamiliaMl)
         ? (atributosFamiliaMl as { id?: string }[]).filter((a) => a.id !== 'MODEL')

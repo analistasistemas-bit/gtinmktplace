@@ -114,6 +114,11 @@ Codex gpt-6.2-sol (high, só leitura) recomendou devolver o ADR. Resumo e destin
   não revalida o Modelo de CREATE parcial; o UPDATE por planilha herda `modelo_busca`.
 - Troca de categoria com schema ilegível: a família fica sem Modelo de busca (`modelo_busca` null) e segue o
   comportamento anterior ao ADR (nome da planilha), como qualquer família antiga.
+- Rodada 4 Codex: reprocesso confere item no ML em toda família (inclusive antiga); cor nova de família
+  pós-ADR nunca usa o MODEL local (sem irmão ativo ou ficha sem MODEL → vai sem; se o ML exigir, falha visível);
+  troca de categoria não apaga `modelo_busca` de kit/UPDATE.
+- Limitação aceita (só qualidade, sem risco de família): o split (`publicar-split-ml`) e a publicação com falha
+  na consulta de `anuncios_externos` não revalidam o Modelo contra o título editado depois.
 - Kit com variação mantém o fallback para o título quando tirar a cor esvazia o Modelo (o kit é família nova,
   todos os membros recebem o mesmo valor).
 - Limitação conhecida (decisão 10): o valor aceito pelo ML não é gravado; só o ajuste feito na publicação vai
