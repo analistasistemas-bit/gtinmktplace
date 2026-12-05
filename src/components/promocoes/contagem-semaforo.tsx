@@ -4,6 +4,7 @@ import type { StatusTone } from '@/components/ui/status-pill';
 import { fmtInt } from '@/lib/formato';
 import { cn } from '@/lib/utils';
 import type { ContagemPromo, SemaforoPromo } from '@/lib/promocoes';
+import type { PisoPlanilha } from '@/lib/semaforo';
 
 // Mesmos tons/ícones do SemaforoPreco (src/components/semaforo-preco.tsx).
 export const SEMAFORO_UI: Record<SemaforoPromo, { tone: StatusTone; label: string; Icon: typeof CircleCheck; dot: string; text: string }> = {
@@ -13,6 +14,18 @@ export const SEMAFORO_UI: Record<SemaforoPromo, { tone: StatusTone; label: strin
   indisponivel: { tone: 'neutral', label: 'Sem líquido', Icon: CircleHelp, dot: 'bg-muted-foreground/40', text: 'text-muted-foreground' },
 };
 export const ORDEM: SemaforoPromo[] = ['verde', 'amarelo', 'vermelho', 'indisponivel'];
+
+/**
+ * Rótulo do semáforo no modo da org (ADR-0212): com a coluna PRECO como preço mínimo de venda, 🟡 é
+ * "abaixo do mínimo" e ⚪ junta sem PRECO, sem custo e sem tarifa ("sem dados"). Só texto: a cor vem da projeção.
+ */
+export function rotuloSemaforo(s: SemaforoPromo, modo?: PisoPlanilha): string {
+  if (modo === 'preco_venda') {
+    if (s === 'amarelo') return 'Abaixo do mínimo';
+    if (s === 'indisponivel') return 'Sem dados';
+  }
+  return SEMAFORO_UI[s].label;
+}
 
 const CHIP_CLASS = 'min-h-11 inline-flex items-center gap-2 rounded-lg border bg-card px-3 text-sm shadow-xs transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-primary/60 aria-pressed:bg-primary/5 aria-pressed:ring-1 aria-pressed:ring-primary/40 disabled:opacity-50';
 
@@ -56,14 +69,15 @@ export function DistribuicaoSemaforo({ contagem }: { contagem: Record<SemaforoPr
 }
 
 /** Filtro por semáforo (detalhe): cada semáforo é um chip `aria-pressed`. */
-export function ContagemSemaforo({ contagem, ativo, onFiltro }: {
-  contagem: ContagemPromo; ativo?: SemaforoPromo | null; onFiltro?: (s: SemaforoPromo | null) => void;
+export function ContagemSemaforo({ contagem, ativo, onFiltro, modo }: {
+  contagem: ContagemPromo; ativo?: SemaforoPromo | null; onFiltro?: (s: SemaforoPromo | null) => void; modo?: PisoPlanilha;
 }) {
   // Fragmento: os chips entram no mesmo flex-wrap do "Todos" (sem grupo aninhado quebrando linha sozinho).
   return (
     <>
       {ORDEM.map((s) => {
-        const { label, Icon, text } = SEMAFORO_UI[s];
+        const { Icon, text } = SEMAFORO_UI[s];
+        const label = rotuloSemaforo(s, modo);
         const n = contagem[s];
         const isAtivo = ativo === s;
         const conteudo = (

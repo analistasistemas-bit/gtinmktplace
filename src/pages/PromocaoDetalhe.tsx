@@ -28,7 +28,9 @@ import {
   URL_PROMOCOES_ML, aguardandoMl, ehOfertaFixa, ehTipoSoSellerCenter, emPrecoMinimoVenda, ateQuantoDaLinha, convidadoAbaixoDoPiso, corDeReferencia, descontoPct, emLeitura, filtrarItens, mlbExibido, rotuloMlb, rotuloSemLiquido, rotuloTipo,
   type ItemPromocao, type PaiDoItem, type Promocao, type SemaforoPromo,
 } from '@/lib/promocoes';
-import { ChipFiltro, ContagemSemaforo, SEMAFORO_UI } from '@/components/promocoes/contagem-semaforo';
+import { ChipFiltro, ContagemSemaforo, SEMAFORO_UI, rotuloSemaforo } from '@/components/promocoes/contagem-semaforo';
+import { usePisoPlanilha } from '@/hooks/useConfiguracoes';
+import type { PisoPlanilha } from '@/lib/semaforo';
 import { SheetCores } from '@/components/promocoes/sheet-cores';
 import { BarraSelecao } from '@/components/promocoes/barra-selecao';
 import { PreviewOperacao } from '@/components/promocoes/preview-operacao';
@@ -114,6 +116,8 @@ export default function PromocaoDetalhe() {
   const promoAtual = promocoes.data?.find((p) => p.promocao_id === promocaoId);
   const itens = useItensPromocao(promocaoId, promoAtual ? emLeitura(promoAtual, Date.now()) : false);
   const [semaforo, setSemaforo] = useState<SemaforoPromo | null>(null);
+  // Só rótulos (ADR-0212): a cor de cada linha vem da projeção gravada.
+  const modoPiso = usePisoPlanilha().data;
   const [participando, setParticipando] = useState(false);
   const [aberto, setAberto] = useState<ItemPromocao | null>(null);
   const [selecionados, setSelecionados] = useState<Set<string>>(new Set());
@@ -250,10 +254,11 @@ export default function PromocaoDetalhe() {
       sortValue: (r) => PESO[r.pior_semaforo],
       cell: (r) => {
         const ui = SEMAFORO_UI[r.pior_semaforo];
+        const label = rotuloSemaforo(r.pior_semaforo, modoPiso);
         return (
-          <span title={ui.label} className="inline-flex">
+          <span title={label} className="inline-flex">
             <ui.Icon className={cn('size-4', ui.text)} aria-hidden />
-            <span className="sr-only">{ui.label}</span>
+            <span className="sr-only">{label}</span>
           </span>
         );
       },
@@ -339,7 +344,7 @@ export default function PromocaoDetalhe() {
             <span className="font-semibold tabular-nums">{daAba.length}</span>
             <span className="text-muted-foreground">Todos</span>
           </ChipFiltro>
-          <ContagemSemaforo contagem={contagem} ativo={semaforo} onFiltro={setSemaforo} />
+          <ContagemSemaforo contagem={contagem} ativo={semaforo} onFiltro={setSemaforo} modo={modoPiso} />
         </div>
         <Tabs value={participando ? 'participando' : 'convidados'}
           onValueChange={(v) => { setParticipando(v === 'participando'); setSemaforo(null); setPai(null); limparSimulacao(); }}>
@@ -446,7 +451,7 @@ export default function PromocaoDetalhe() {
           <ListaMobile
             linhas={linhasMobile} onAbrir={setAberto} simInfo={simInfo} codigoInterno={codigoInterno}
             podeSelecionar={podeSelecionar} selecionados={selecionados} onToggle={alternarItem}
-            participando={participando} campanha={promo}
+            participando={participando} campanha={promo} modoPiso={modoPiso}
           />
         </div>
         </>)}
@@ -479,7 +484,8 @@ export default function PromocaoDetalhe() {
 }
 
 /** Cartões abaixo de `md` — a DataTable estoura a largura e some preço/líquido/markup no scroll horizontal. */
-function ListaMobile({ linhas, onAbrir, podeSelecionar, selecionados, onToggle, simInfo, codigoInterno, participando, campanha }: {
+function ListaMobile({ linhas, onAbrir, podeSelecionar, selecionados, onToggle, simInfo, codigoInterno, participando, campanha, modoPiso }: {
+  modoPiso?: PisoPlanilha;
   codigoInterno: (r: ItemPromocao) => string;
   participando: boolean; campanha: Pick<Promocao, 'status' | 'tipo'> | null;
   linhas: ItemPromocao[]; onAbrir: (r: ItemPromocao) => void;
@@ -509,9 +515,9 @@ function ListaMobile({ linhas, onAbrir, podeSelecionar, selecionados, onToggle, 
               className={cn('w-full rounded-xl p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', podeSelecionar && 'pl-10')}>
               <div className={cn('flex min-w-0 items-center gap-3 pr-9', r.pior_semaforo === 'indisponivel' && 'text-muted-foreground')}>
                 {r.thumbnail && <img src={r.thumbnail} alt="" className="size-12 shrink-0 rounded object-cover" loading="lazy" />}
-                <span title={ui.label} className="inline-flex shrink-0">
+                <span title={rotuloSemaforo(r.pior_semaforo, modoPiso)} className="inline-flex shrink-0">
                   <ui.Icon className={cn('size-4', ui.text)} aria-hidden />
-                  <span className="sr-only">{ui.label}</span>
+                  <span className="sr-only">{rotuloSemaforo(r.pior_semaforo, modoPiso)}</span>
                 </span>
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium">{formatarNomeProduto(r.titulo) || r.ml_item_id}</p>
