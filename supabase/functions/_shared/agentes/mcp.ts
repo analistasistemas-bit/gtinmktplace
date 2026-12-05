@@ -37,7 +37,7 @@ const INSTRUCOES = [
     'retorno de Ads → publiai_ads_periodo; onde o Ads está abaixo do mínimo → publiai_ads_abaixo_do_minimo; Ads de um ' +
     'anúncio → publiai_ads_anuncio; margem de um produto → publiai_margem_anuncio; lista ou loja inteira → ' +
     'publiai_margens_catalogo.',
-  'PubliAI, somente leitura: margem de contribuição e ROAS mínimo dos anúncios do Mercado Livre de uma única loja.',
+  'PubliAI: margem de contribuição e ROAS mínimo dos anúncios do Mercado Livre de uma única loja. As ferramentas só leem; a única exceção é publiai_pedir_preco, que apenas prepara um pedido de preço que um administrador aprova no app.',
   'Pergunta sobre um produto: use publiai_margem_anuncio (aceita MLB, MLBU, número da família do painel de Ads, SKU ' +
     'ou palavras do nome, cor, estampa ou tamanho; texto devolve candidatos para o usuário escolher, nunca escolha ' +
     'sozinho, nem com um só). Depois consulte com o MLB escolhido. Com lista_cortada verdadeiro, há mais resultados: ' +
@@ -55,7 +55,7 @@ const INSTRUCOES = [
   '"Entre A, B e C, qual deixa X%": use publiai_comparar_precos e escolha o menor preço cuja referencia.margem_pct seja maior ou igual a X, comparando o número sem arredondar; com referencia.motivo anuncio_sem_numero, não escolha preço. alvo_grande: peça um MLB só.',
   'Ao listar, separe anúncios active dos paused ou closed.',
   'sem_permissao: a chave não pode usar essa ferramenta; avise o usuário, sem tentar outra ferramenta para obter o mesmo dado.',
-  'ROAS mínimo = 100 ÷ margem de agora: abaixo dele, no preço de agora, o Ads não se paga. Nada aqui altera preço, anúncio ou campanha.',
+  'ROAS mínimo = 100 ÷ margem de agora: abaixo dele, no preço de agora, o Ads não se paga. Nenhuma ferramenta altera preço, anúncio ou campanha direto.',
   '"O que merece minha atenção hoje" ou "como foi ontem": use publiai_meu_dia. Mostre os cartões com estado ok e quantidade maior que zero, na ordem recebida, sem criar seção; cartão indisponivel: diga que aquela parte não pôde ser lida.',
   '"Como estão as vendas hoje / no mês": use publiai_vendas e diga com o que está comparando (rotulo da comparacao).',
   'Lucro null: falta confirmar a alíquota da loja. Cobertura com valores: diga quanto ficou de fora e por quê; nunca estime.',

@@ -6,10 +6,10 @@
 
 ## 1. Visão geral
 
-A API de agentes é um servidor **MCP** (Model Context Protocol) remoto, público, **somente leitura**, que devolve a margem de contribuição e o ROAS mínimo dos anúncios do Mercado Livre de **uma** organização do PubliAI.
+A API de agentes é um servidor **MCP** (Model Context Protocol) remoto, público, que devolve a margem de contribuição e o ROAS mínimo dos anúncios do Mercado Livre de **uma** organização do PubliAI.
 
 - **Uma organização por chave.** A organização vem só do registro da conexão (chave); nenhuma ferramenta recebe organização como argumento.
-- **Somente leitura.** Não há ferramenta que publique, altere preço, pause ou mexa em promoção. A simulação e a comparação de preços (`publiai_simular_margem`, `publiai_comparar_precos`) não gravam nada e não alteram o Mercado Livre. Efeitos colaterais internos: uma linha de auditoria por chamada de ferramenta, `ultimo_uso_em` da conexão, contadores de limite no Redis e, eventualmente, a renovação do token do Mercado Livre da organização (a mesma que o app faz).
+- **Leitura, com uma exceção.** Não há ferramenta que publique, altere preço no canal, pause ou mexa em promoção. A única que grava algo além da auditoria é `publiai_pedir_preco` (5.9, ADR-0214): prepara um pedido de preço na tabela `agente_pedidos_preco`, que só um administrador aprova no app. A simulação e a comparação de preços (`publiai_simular_margem`, `publiai_comparar_precos`) não gravam nada e não alteram o Mercado Livre. Efeitos colaterais internos: uma linha de auditoria por chamada de ferramenta, `ultimo_uso_em` da conexão, contadores de limite no Redis e, eventualmente, a renovação do token do Mercado Livre da organização (a mesma que o app faz).
 - **Cálculo.** A margem é a do ACOS de equilíbrio da aba Campanhas do `/ads` (`detalheEquilibrioDoMlb`), sem fórmula própria.
 - **Estado atual.** Em produção desde 2026-11-22 (fatia 1 da ADR-0210), em piloto numa organização. Fatias 2 (OAuth) e 3 (chave de plataforma) não existem.
 - **Transporte.** MCP sobre HTTP, JSON-RPC 2.0, um `POST` por mensagem, resposta sempre `application/json` (nunca SSE), sem sessão.
@@ -447,7 +447,7 @@ Uma consulta por família devolve cada anúncio com o seu número. `referencia` 
 
 ### Permissões por chave
 
-Cada ferramenta exige uma permissão da chave (ADR-0210, Emenda 6): `margens` (`publiai_margem_anuncio`, `publiai_simular_margem`, `publiai_comparar_precos`), `catalogo` (`publiai_margens_catalogo`), `vendas` (`publiai_meu_dia`, `publiai_vendas`; Emenda 7) ou `ads` (Emenda 8; ver 5.8: as ferramentas de Ads exigem `ads` **e** a permissão da tabela). `publiai_loja` vale para toda chave. A chave guarda uma lista com ao menos uma das quatro; lista vazia, valor desconhecido ou que não seja lista não libera nada. `tools/list` mostra só o permitido. Em `tools/call` a ordem é: ferramenta existe (senão `-32602`) → chave tem a permissão → argumentos e cursor → negócio; assim uma chave sem `catalogo` não usa o cursor para testar nada. Sem permissão: `{ "estado": "sem_permissao" }` com `isError: true` (não é `401`: a chave é válida), auditado com `resultado: sem_permissao`. A mudança vale na chamada seguinte. `catalogo` impede a varredura da loja em poucas chamadas, mas uma chave só com `margens` ainda lê custo e margem de anúncios por MLB, SKU ou palavra (até 60 por alvo) e gasta a mesma cota diária. A edge `agente-conexoes` aceita `{ acao: 'criar', nome, dias, permissoes? }` (omitir `permissoes` = `margens` e `catalogo`, **nunca** `vendas` nem `ads`; `null` → 400) e `{ acao: 'permissoes', id, permissoes }` (`{ ok: true }`, 400 `Escolha ao menos uma permissão válida.`, 404 para inexistente, de outra organização ou revogada); `listar` devolve `permissoes` por conexão.
+Cada ferramenta exige uma permissão da chave (ADR-0210, Emenda 6): `margens` (`publiai_margem_anuncio`, `publiai_simular_margem`, `publiai_comparar_precos`), `catalogo` (`publiai_margens_catalogo`), `vendas` (`publiai_meu_dia`, `publiai_vendas`; Emenda 7) ou `ads` (Emenda 8; ver 5.8: as ferramentas de Ads exigem `ads` **e** a permissão da tabela) ou `pedir_preco` (ADR-0214; ver 5.9: pedir exige `pedir_preco` **e** `margens`; consultar, só `pedir_preco`). `publiai_loja` vale para toda chave. A chave guarda uma lista com ao menos uma das cinco; lista vazia, valor desconhecido ou que não seja lista não libera nada. `tools/list` mostra só o permitido. Em `tools/call` a ordem é: ferramenta existe (senão `-32602`) → chave tem a permissão → argumentos e cursor → negócio; assim uma chave sem `catalogo` não usa o cursor para testar nada. Sem permissão: `{ "estado": "sem_permissao" }` com `isError: true` (não é `401`: a chave é válida), auditado com `resultado: sem_permissao`. A mudança vale na chamada seguinte. `catalogo` impede a varredura da loja em poucas chamadas, mas uma chave só com `margens` ainda lê custo e margem de anúncios por MLB, SKU ou palavra (até 60 por alvo) e gasta a mesma cota diária. A edge `agente-conexoes` aceita `{ acao: 'criar', nome, dias, permissoes? }` (omitir `permissoes` = `margens` e `catalogo`, **nunca** `vendas` nem `ads`; `null` → 400) e `{ acao: 'permissoes', id, permissoes }` (`{ ok: true }`, 400 `Escolha ao menos uma permissão válida.`, 404 para inexistente, de outra organização ou revogada); `listar` devolve `permissoes` por conexão.
 
 **`vendas` revalidada a cada requisição:** além de constar na lista da chave, quem criou a chave (`criada_por`) precisa continuar administrador ativo da mesma loja (suporte não conta). A conferência roda antes de `tools/list` e de `tools/call` e, falhando ou negando, a chave segue sem `vendas` (`sem_permissao`); as outras permissões não mudam. Em `tools/call`, a permissão é conferida antes de qualquer acerto de cache.
 
@@ -669,6 +669,23 @@ Comum às três respostas `ok`: `periodo` (`desde`, `ate`), `fonte`, `coletado_e
 
 **Permissão `ads`:** desmarcada na criação e nunca dada por omissão (`permissoes` omitido = `margens` e `catalogo`). Revalidada a cada requisição como `vendas`: só vale enquanto quem criou a chave continuar administrador ativo da loja; a conferência roda antes de `tools/list`, dos argumentos e do cache. Sem todas as permissões exigidas, a ferramenta some de `tools/list` e a chamada responde `sem_permissao` antes de ler argumentos.
 
+### 5.9 Pedido de preço (permissão `pedir_preco`, ADR-0214)
+
+Única escrita da API, e só no PubliAI: grava um pedido que **não** altera o Mercado Livre. Guia com a tabela de recusas e os estados: [acesso-de-agentes.md](acesso-de-agentes.md).
+
+| Ferramenta | Permissões exigidas (todas) | Argumentos | Resposta |
+|---|---|---|---|
+| `publiai_pedir_preco` | `pedir_preco`, `margens` | `mlb` (obrigatório, `MLB` + dígitos), `preco_brl` (obrigatório, número) | `pendente`: `pedido_id`, `mlb`, `antes` e `depois` (`preco_brl`, `margem_pct`, `roas_minimo`), `expira_em`, `aviso_cupom`, `onde_aprovar` |
+| `publiai_pedido_preco` | `pedir_preco` | `pedido_id` (opcional, UUID) | `ok`: `pedidos[]` (`pedido_id`, `mlb`, `preco_pedido`, `estado`, `criado_em`, `expira_em`, `decidido_em`, `motivo`); ou `nao_encontrado` |
+
+- **Ordem das recusas** de `publiai_pedir_preco`: `sem_permissao` → `alvo_nao_mlb` → `preco_invalido` → `limite_pedidos` → `anuncio_indisponivel` → `fora_do_escopo` → `em_promocao` (ou `indisponivel` se as promoções não puderam ser conferidas) → `sem_numero` → `margem_nao_positiva` → `sem_alteracao`. Nenhuma grava pedido; só `pendente` é sucesso. `pedido_id` que não é UUID → `argumento_invalido`.
+- **Idempotência por conexão:** mesmo MLB e mesmo preço da mesma conexão devolve o pedido pendente existente; preço diferente o substitui (`substituido`).
+- **Estados de `publiai_pedido_preco`:** `pendente`, `substituido`, `expirado`, `cancelado`, `recusado`, `desatualizado`, `aprovado`, `confirmado_no_ml`, `erro_no_ml`, `nao_executado`. "Confirmado no Mercado Livre" não é gravado: vem do item do Reajustar gerado na aprovação.
+- **Número financeiro** (margem, ROAS, valores no `motivo`) só com `margens` vigente; sem ela o motivo sai genérico.
+- **Teto:** 20 pedidos por dia por loja (contador `agt:`, dia de Brasília; fecha se o Redis falhar; recusa depois do formato válido também conta). Validade: 24 h; vencido vira `expirado` na leitura, sem tarefa agendada.
+- **Auditoria:** `ferramenta`, `alvo` = MLB canônico (nunca o preço nem o título) e `resultado` = o estado devolvido.
+- **O que não protege:** a margem do pedido é sem cupom do vendedor; não há piso de margem (só margem ≤ 0 recusa); quem tem a chave pode ocupar a fila de aprovação até o teto.
+
 ## 6. Modelo de dados da resposta
 
 ### Campos comuns de `ok`
@@ -735,6 +752,8 @@ Regras de leitura dos números:
 | `candidatos` | margem, simular | Busca por palavras; nada foi calculado | Mostrar ao usuário, que escolhe; consultar de novo por um dos MLBs. `lista_cortada`: pedir mais detalhes |
 | `nao_encontrado` | margem, simular | Nada publicado nesta organização com esse identificador (alvo de outra organização responde igual) | Conferir o identificador; não insistir |
 | `alvo_grande` | margem, simular, comparar | O alvo resolve para mais de 60 anúncios; na comparação, também quando passa de 100 consultas de tarifa (preços × anúncios ou cores × 2) | Consultar por MLB (comparação: um MLB só) ou usar o catálogo |
+| `pendente`, `limite_pedidos`, `anuncio_indisponivel`, `fora_do_escopo`, `em_promocao`, `sem_alteracao`, `margem_nao_positiva` | pedir preço | Ver 5.9; só `pendente` é sucesso, as demais chegam com `isError: true` | Mostrar o motivo ao usuário; não repetir sem mudar o pedido |
+| `alvo_nao_mlb` | pedir preço | `mlb` não é `MLB` + dígitos | Resolver o MLB com `publiai_margem_anuncio` |
 | `sem_permissao` | todas menos `publiai_loja` | A chave não tem a permissão da ferramenta (`isError: true`). Auditado com `resultado: sem_permissao` | Avisar o usuário; não tentar outra ferramenta para o mesmo dado |
 | `cursor_invalido` | catálogo | Cursor mal formado, de outra organização ou com filtro diferente do gravado nele | Recomeçar da primeira página (sem `cursor`) |
 | `preco_invalido` | simular, comparar | Preço fora de (0, 1.000.000] depois do arredondamento a 2 casas (comparação: também lista fora de 2 a 5 preços) | Corrigir o valor |
@@ -785,6 +804,7 @@ Todos os contadores ficam no Redis, com incremento e conferência de teto numa �
 
 | Limite | Valor | Janela | Escopo | Ao atingir |
 |---|---|---|---|---|
+| Pedidos de preço | 20 | Dia civil de `America/Sao_Paulo` | Loja (todas as chaves) | Estado `limite_pedidos` (`isError: true`) |
 | Chamadas HTTP autenticadas | 60 | Minuto UTC (`yyyymmddhhmm`) | Conexão (chave) | `429` `{"erro":"limite"}`, `Retry-After: 60` |
 | Credenciais recusadas | 20 | Minuto UTC | IP do cliente | O `401` vira `429` com `Retry-After: 60` |
 | Consultas de tarifa ao Mercado Livre | 5.000 | Dia civil de `America/Sao_Paulo` | Organização | Estado `limite_tarifas` (`isError: false`) |
@@ -859,7 +879,7 @@ O que **não existe**:
 
 | Não existe | Detalhe |
 |---|---|
-| Escrita | Nenhuma ferramenta altera preço, pausa, promoção ou publica. O escopo de escrita nem existe no banco |
+| Escrita no canal | Nenhuma ferramenta altera preço no Mercado Livre, pausa, mexe em promoção ou publica. `publiai_pedir_preco` só grava um pedido no PubliAI; quem aprova é um administrador no app (ADR-0214) |
 | OAuth | Fatia 2, não implementada. Só chave fixa em `Authorization`. Sem `/.well-known/*`, sem `resource_metadata` no `WWW-Authenticate` |
 | Chave multi-loja ou de plataforma | Fatia 3, não implementada; uma chave, uma organização |
 | REST / OpenAPI | Só MCP/JSON-RPC; nenhum esquema OpenAPI é publicado |
@@ -868,7 +888,7 @@ O que **não existe**:
 | Sessões MCP | Sem `Mcp-Session-Id` |
 | Lotes JSON-RPC | Array → `-32600` |
 | CORS | Nenhum cabeçalho; chamada de navegador não funciona |
-| Idempotência | Não aplicável: toda ferramenta é leitura; não há chave de idempotência. Nas ferramentas de margem não há cache de resposta: a repetição consome limite e cota de novo. Em `publiai_meu_dia` e `publiai_vendas` há cache de 10 min (inclusive de `volume_alto`): a repetição dentro dele não gasta recálculo. Toda chamada conta nas 60 por minuto e grava nova linha de auditoria |
+| Idempotência | `publiai_pedir_preco` é idempotente por conexão, MLB e preço (5.9). Nas demais não se aplica: são leitura; não há chave de idempotência. Nas ferramentas de margem não há cache de resposta: a repetição consome limite e cota de novo. Em `publiai_meu_dia` e `publiai_vendas` há cache de 10 min (inclusive de `volume_alto`): a repetição dentro dele não gasta recálculo. Toda chamada conta nas 60 por minuto e grava nova linha de auditoria |
 | Versionamento da API | Não definido (sem versão na URL; `serverInfo.version` = `"1"`) |
 | Limite de tamanho da resposta | Não definido no código; o máximo prático é 60 anúncios por alvo ou 50 por página |
 | Tempo máximo de resposta | Não definido no código (sem timeout próprio além dos 10 s de leitura do corpo) |

@@ -133,7 +133,7 @@ export function SecaoAgentes() {
 
       <SettingsGroup
         titulo="Conexões de agentes"
-        descricao="Cada conexão dá a um agente de IA (Claude, ChatGPT e afins) acesso de leitura às margens desta loja."
+        descricao="Cada conexão dá a um agente de IA (Claude, ChatGPT e afins) acesso de leitura às margens desta loja e, se a chave permitir, a preparar pedidos de preço para um administrador aprovar."
       >
         {isLoading && <LinhasCarregando linhas={2} />}
         {isError && <p className="px-4 py-3.5 text-sm text-destructive">Não foi possível carregar as conexões.</p>}

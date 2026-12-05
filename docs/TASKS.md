@@ -1,5 +1,11 @@
 # PubliAI — Tasks
 
+## Pedido de preço por agente (ADR-0214) — 2026-12-05
+
+- [x] Tasks 1 a 7 na branch `worktree-adr-pedido-de-preco`: migration `agente_pedidos_preco`, permissão `pedir_preco`, ferramentas `publiai_pedir_preco` e `publiai_pedido_preco`, etapas de aprovação em `operacoes-massa`, regra do pedido no executor, tela "Pedidos de agentes" em Publicados.
+- [x] Task 8, Step 1 (docs): guias `acesso-de-agentes.md` e `api-agentes.md`, `edge-functions.md`, `CONTEXT.md`; instruções do `initialize` e descrição da seção de conexões deixam de dizer "somente leitura".
+- [ ] Task 8, Steps 2 a 4: revisão independente do diff, deploy (migration → `agentes` → `agente-conexoes` → `operacoes-massa` → demais importadores) com OK, aceite pela edge real. Status: implementado na branch, aguardando deploy e aceite.
+
 ## Título de cosmético pelo nome da planilha (ADR-0213) — 2026-12-04
 
 - [x] `tituloBeleza` (`_shared/ai/titulo-beleza.ts`) + roteamento `ehRamoBeleza` em `process-familia` e `regenerar-copy-familia`; descrição 🧵→🧴 no ramo (não em grade); listas de cabeçalho intactas; texto de kit trata 🧴 como introdução só em base sem 🧵 (fora disso, idêntico ao anterior).

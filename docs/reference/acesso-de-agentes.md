@@ -4,9 +4,9 @@
 
 ## O que é
 
-Um servidor **MCP remoto, somente leitura**, que deixa um assistente de IA consultar a margem dos anúncios do Mercado Livre de **uma** loja do PubliAI. O caso de uso é definir orçamento e ROAS no Mercado Ads sem passar da margem do produto.
+Um servidor **MCP remoto** que deixa um assistente de IA consultar a margem dos anúncios do Mercado Livre de **uma** loja do PubliAI. O caso de uso é definir orçamento e ROAS no Mercado Ads sem passar da margem do produto.
 
-O agente não altera nada: não publica, não muda preço, não pausa, não mexe em promoção. A margem é a mesma da aba Campanhas do `/ads` (função `detalheEquilibrioDoMlb`), sem fórmula própria.
+As ferramentas só leem, com uma exceção: `publiai_pedir_preco` (permissão `pedir_preco`, ADR-0214) **prepara** um pedido de mudança de preço, que só um administrador aprova no app. O agente não publica, não muda preço no canal, não pausa, não mexe em promoção. A margem é a mesma da aba Campanhas do `/ads` (função `detalheEquilibrioDoMlb`), sem fórmula própria.
 
 ## Como ligar
 
@@ -22,9 +22,10 @@ O agente não altera nada: não publica, não muda preço, não pausa, não mexe
 | `margens` | `publiai_margem_anuncio`, `publiai_simular_margem`, `publiai_comparar_precos` |
 | `catalogo` | `publiai_margens_catalogo` (com ou sem filtro): a varredura da loja inteira |
 | `vendas` | `publiai_meu_dia`, `publiai_vendas`: faturamento, lucro e o resumo do dia (Emenda 7) |
+| `pedir_preco` | `publiai_pedir_preco` (com `margens`, porque a resposta mostra margem) e `publiai_pedido_preco`: o agente prepara um pedido de preço; um administrador aprova no app (ADR-0214) |
 | `ads` | `publiai_ads_periodo`; `publiai_ads_anuncio` (com `margens`) e `publiai_ads_abaixo_do_minimo` (com `catalogo`): gasto, receita atribuída e ROAS do Ads (Emenda 8) |
 
-`publiai_loja` vale para toda chave. Nenhuma permissão dá escrita. O administrador altera as permissões de uma chave ativa pelo botão **Permissões** da lista; a mudança vale na chamada seguinte. Chave criada antes da Emenda 6 tem `margens` e `catalogo`.
+`publiai_loja` vale para toda chave. Nenhuma permissão escreve no Mercado Livre; `pedir_preco` só grava um pedido no PubliAI. O administrador altera as permissões de uma chave ativa pelo botão **Permissões** da lista; a mudança vale na chamada seguinte. Chave criada antes da Emenda 6 tem `margens` e `catalogo`.
 
 Sem a permissão, `tools/list` esconde a ferramenta e a chamada responde `{ "estado": "sem_permissao" }` com `isError: true`. O agente deve avisar o usuário, sem tentar outra ferramenta para obter o mesmo dado.
 
@@ -33,6 +34,8 @@ Sem a permissão, `tools/list` esconde a ferramenta e a chamada responde `{ "est
 **`vendas` (Emenda 7):** a caixa "Vendas e lucro (faturamento, lucro e o resumo do dia)" vem **desmarcada** e nunca é dada por omissão (chave criada sem informar permissões = `margens` e `catalogo`). Ela é **revalidada a cada requisição**: só vale enquanto quem criou a chave continuar administrador ativo da loja (mesma loja, ativo; suporte não conta). Se deixar de ser, a chave perde `vendas` na chamada seguinte (`tools/list` esconde as ferramentas e a chamada responde `sem_permissao`); as outras permissões seguem. A conferência falhar também tira `vendas` (fecha, não abre). Numa edge antiga (rollback), uma chave com `vendas` é lida como inválida e só usa `publiai_loja`.
 
 **`ads` (Emenda 8):** a caixa "Ads (gasto, retorno e ROAS mínimo)" vem **desmarcada** e nunca é dada por omissão. Libera gasto e receita atribuída do Ads, que são dados financeiros. Cada ferramenta exige **todas** as permissões listadas (um anúncio: `ads` + `margens`, porque o ROAS mínimo revela a margem; a varredura: `ads` + `catalogo`). Revalidada a cada requisição como `vendas`: só vale enquanto quem criou a chave continuar administrador ativo da loja. Numa edge antiga (rollback), uma chave com `ads` é lida como inválida e só usa `publiai_loja`.
+
+**`pedir_preco` (ADR-0214):** a quinta caixa, "Pedir mudança de preço (o agente prepara; um administrador aprova no app)", vem **desmarcada** e nunca é dada por omissão. Para **pedir** exige também `margens` (a resposta mostra margem e ROAS mínimo); para **consultar** os pedidos basta `pedir_preco`. Revalidada a cada requisição como `vendas` e `ads`: só vale enquanto quem criou a chave continuar administrador ativo da loja. Numa edge antiga (rollback), uma chave com `pedir_preco` é lida como inválida e só usa `publiai_loja`.
 
 A chave tem o formato `pai_<8 hex>_<43 caracteres base64url>` e identifica a conexão e, por ela, a organização. Nenhuma ferramenta recebe organização como argumento.
 
@@ -94,6 +97,37 @@ Somente leitura. Os números de Ads vêm da **coleta diária** no banco (`coleta
 - **Auditoria:** `alvo` = `periodo` em `publiai_ads_periodo` e `publiai_ads_abaixo_do_minimo`; em `publiai_ads_anuncio`, o alvo canônico do identificador, como na margem.
 - **Medido × inferência (M2, 30/11, Zaven):** medido, na janela de 1 a 28/11, gasto (R$ 657,78), receita total (R$ 4.138,06) e receita direta (R$ 3.692,71) da coleta iguais às da leitura ao vivo do Mercado Ads, sem diferença em nenhum dos 28 dias. **Inferência:** uma loja, uma janela, n = 1: isso **não** é garantia de paridade com o topo do painel, que é ao vivo. Custos de cota e tempo da varredura acima são pela fórmula; o tempo de ~231 margens numa chamada, na edge, fica para o aceite.
 - **Trava de liberação:** nenhuma chave deve ter `ads` até a medição na edge (M3) passar.
+
+### `publiai_pedir_preco` e `publiai_pedido_preco` (permissão `pedir_preco`, ADR-0214)
+
+Pedido: "deixe este anúncio a R$ 49,90". O agente **prepara**; nada muda no Mercado Livre até um administrador aprovar em **Publicados › Pedidos de agentes**. Só MLB exato escolhido pelo usuário (busca por palavras nunca vira alvo: resolva com `publiai_margem_anuncio`).
+
+**`publiai_pedir_preco`** (`mlb`, `preco_brl`; exige `pedir_preco` e `margens`). Recusas, na ordem, todas com `isError: true` e sem gravar pedido:
+
+| Ordem | `estado` | Quando |
+|---|---|---|
+| 1 | `sem_permissao` | falta `pedir_preco` ou `margens` |
+| 2 | `alvo_nao_mlb` | `mlb` fora de `MLB` + dígitos (SKU, MLBU, família e texto são recusados) |
+| 2 | `preco_invalido` | preço fora de (0, 1.000.000] com 2 casas |
+| 3 | `limite_pedidos` | teto de 20 pedidos por dia por loja (recusados também contam) |
+| 4 | `anuncio_indisponivel` | MLB que não é da conta da conexão ou não foi publicado pelo PubliAI na organização |
+| 5 | `fora_do_escopo` (com `motivo`) | anúncio moderado ou encerrado, Kit Virtual, família publicando, migração; par de catálogo ou catálogo; atacado; mais de uma cor no MLB |
+| 6 | `em_promocao` (com `promocao_fim`) | qualquer oferta `started` ou `pending`, lida ao vivo; leitura inconclusiva → `indisponivel` ("Não foi possível conferir promoções.") |
+| 7 | `sem_numero` (com `motivo`) | falta custo, origem, alíquota, dimensão ou tarifa; origem nunca é presumida |
+| 7 | `margem_nao_positiva` (com `margem_pct`) | margem de contribuição no preço pedido ≤ 0 |
+| 8 | `sem_alteracao` | preço pedido igual ao atual |
+
+Passou tudo: `{ estado: "pendente", pedido_id, mlb, antes: { preco_brl, margem_pct, roas_minimo }, depois: { … }, expira_em, aviso_cupom, onde_aprovar }`. `aviso_cupom` é fixo (o cupom do vendedor não entra na conta; uma venda com cupom rende menos e pode dar prejuízo); `onde_aprovar` diz a tela e nunca traz link que aprove. A trava usa a margem do pedido com tarifa fresca; `antes` é só exibição (tarifa do cache) e pode vir `null`. Repetir o mesmo MLB e o mesmo preço pela mesma conexão devolve o mesmo `pedido_id`; outro preço **substitui** o anterior (que vira `substituido`). Pedido de outra conexão para o mesmo MLB nunca é devolvido nem substituído.
+
+**`publiai_pedido_preco`** (`pedido_id` opcional; exige `pedir_preco`). Só lê. Sem `pedido_id`, os 10 mais recentes **da própria conexão**; pedido de outra conexão ou organização responde `nao_encontrado`, igual a inexistente. Devolve `{ estado: "ok", pedidos: [{ pedido_id, mlb, preco_pedido, estado, criado_em, expira_em, decidido_em, motivo }] }`, nunca a foto do pedido nem quem decidiu. O número financeiro no `motivo` (margem, ROAS, valores) só aparece se a chave tiver `margens` vigente na chamada; sem ela o motivo sai sem número.
+
+**Estados do pedido:** `pendente`, `substituido`, `expirado` (24 h sem decisão), `cancelado` (chave revogada ou vencida, permissão perdida, módulo desligado ou MLB que saiu da conta), `recusado`, `desatualizado` (o anúncio mudou desde o pedido: entrou em promoção, preço ou custo diferente, margem zero ou negativa), `aprovado` (na fila do Reajustar) e, depois dele, lidos do item do Reajustar: `confirmado_no_ml`, `erro_no_ml` (mensagem genérica em pt-BR, sem texto cru do ML), `nao_executado`. O agente deve dizer ao usuário que `aprovado` ainda não é `confirmado_no_ml`.
+
+**Aprovação:** só administrador ativo da loja, em Publicados › Pedidos de agentes (suporte é recusado). Ao abrir, o app recalcula tudo ao vivo (promoção, catálogo, atacado, margem com tarifa fresca, insumos iguais aos do pedido) e mostra antes e depois; aprovar gera um Reajustar ligado ao pedido, e o executor reaplica a regra do pedido imediatamente antes do PUT. Não há aprovação pelo agente nem por link.
+
+**Limites:** 20 pedidos por dia por loja (todas as chaves somadas, dia de Brasília); validade de 24 h; a preparação consome a cota de leituras e tarifas do agente, como `publiai_simular_margem`.
+
+**O que `pedir_preco` não protege:** a margem do pedido é **sem cupom do vendedor**, então uma venda com cupom pode dar prejuízo mesmo com margem positiva; não há piso de margem (só margem zero ou negativa recusa); o administrador pode aprovar um preço ruim; uma chave com `pedir_preco` e `margens` ainda enche a fila de pendentes até o teto de 20 por dia (não escreve no canal, mas gasta a atenção do administrador). Fora do escopo neste passo: anúncio em promoção, par de catálogo, atacado, Kit Virtual, MLB com mais de uma cor, pedido em lote, pausar ou reativar.
 
 ### `publiai_loja`
 
