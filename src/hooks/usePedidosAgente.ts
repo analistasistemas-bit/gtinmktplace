@@ -10,7 +10,11 @@ export interface PedidoAgenteLinha {
   id: string; ml_item_id: string; preco_pedido: number; estado: string; motivo: string | null;
   criado_em: string; expira_em: string; conexao_nome: string | null;
 }
-export interface PontoPedido { preco_brl: number; margem_pct: number | null; roas_minimo: number | null }
+/** "Você recebe por venda" no preço do ponto (R$); null = sem número. */
+export interface DetalhePontoPedido {
+  custo: number; comissao: number; imposto: number; aliquota_pct: number; frete: number; recebe: number; lucro: number;
+}
+export interface PontoPedido { preco_brl: number; margem_pct: number | null; roas_minimo: number | null; detalhe?: DetalhePontoPedido | null }
 export interface RespostaPreviewPedido {
   operacao_id: string; itens: ItemPreview[]; expira_em: string;
   pedido: { id: string; mlb: string; preco_pedido: number; antes: PontoPedido; depois: PontoPedido; aviso_cupom: string };

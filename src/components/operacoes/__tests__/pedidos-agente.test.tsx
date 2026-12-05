@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { RespostaPreviewPedido } from '@/hooks/usePedidosAgente';
 import { BotaoPedidosAgentes } from '../pedidos-agente';
 import { useProfile } from '@/hooks/useProfile';
 import { useSupportStore } from '@/stores/support-store';
@@ -106,6 +107,34 @@ describe('BotaoPedidosAgentes', () => {
     expect(screen.getByText(/30%/)).toBeTruthy();
     expect(screen.getByText(/18,5%/)).toBeTruthy();
     expect(screen.getAllByText(/margem do pedido/i)).toHaveLength(2);
+  });
+
+  const detalhe = (preco: number, comissao: number, lucro: number) => ({
+    custo: 20, comissao, imposto: preco * 0.08, aliquota_pct: 8, frete: 15, recebe: lucro + 20, lucro,
+  });
+  it('mostra "Você recebe por venda" antes e depois, lado a lado', async () => {
+    const r = resposta() as unknown as RespostaPreviewPedido;
+    r.pedido.antes = { ...r.pedido.antes, detalhe: detalhe(59.9, 7.19, 12.1) };
+    r.pedido.depois = { ...r.pedido.depois, detalhe: detalhe(49.9, 5.99, 4.9) };
+    abrir.mockResolvedValue(r);
+    montar([linha('P1')]);
+    await abrirPedido();
+    await screen.findByText(AVISO);
+    expect(screen.getAllByText('Você recebe por venda')).toHaveLength(2);
+    const txt = (document.body.textContent ?? '').replace(/\s/g, ' ');
+    expect(txt).toMatch(/lucro R\$ 12,10/);
+    expect(txt).toMatch(/lucro R\$ 4,90/);
+    expect(txt).toMatch(/comissão −R\$ 5,99/);
+  });
+  it('"antes" sem detalhe mostra só o card do depois', async () => {
+    const r = resposta() as unknown as RespostaPreviewPedido;
+    r.pedido.antes = { ...r.pedido.antes, detalhe: null };
+    r.pedido.depois = { ...r.pedido.depois, detalhe: detalhe(49.9, 5.99, 4.9) };
+    abrir.mockResolvedValue(r);
+    montar([linha('P1')]);
+    await abrirPedido();
+    await screen.findByText(AVISO);
+    expect(screen.getAllByText('Você recebe por venda')).toHaveLength(1);
   });
 
   it('desatualizado mostra o motivo e não mostra Aprovar', async () => {

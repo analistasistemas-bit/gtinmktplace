@@ -182,8 +182,8 @@ describe('abrirPedido (preview_pedido)', () => {
       tipo: 'ok', operacao_id: 'OP1', expira_em: '2026-12-05T12:30:00Z', itens: preview().itens,
       pedido: {
         id: 'P1', mlb: 'MLB1', preco_pedido: 90,
-        antes: { preco_brl: 100, margem_pct: 30, roas_minimo: 4 },
-        depois: { preco_brl: 90, margem_pct: 25, roas_minimo: 4 },
+        antes: { preco_brl: 100, margem_pct: 30, roas_minimo: 4, detalhe: expect.any(Object) },
+        depois: { preco_brl: 90, margem_pct: 25, roas_minimo: 4, detalhe: expect.any(Object) },
         aviso_cupom: expect.stringContaining('cupom'),
       },
     });
@@ -191,7 +191,23 @@ describe('abrirPedido (preview_pedido)', () => {
   it('"antes" sem número não barra', async () => {
     const m = ml({ margemNoPreco: async (_m, preco) => (preco === 90 ? { foto: foto(), margem_pct: 25, roas_minimo: 4 } : { motivo: 'x' }) });
     const r = await abrirPedido('P1', ORG, deps({ ml: m }));
-    expect(r).toMatchObject({ tipo: 'ok', pedido: { antes: { preco_brl: 100, margem_pct: null, roas_minimo: null } } });
+    expect(r).toMatchObject({ tipo: 'ok', pedido: { antes: { preco_brl: 100, margem_pct: null, roas_minimo: null, detalhe: null }, depois: { detalhe: expect.any(Object) } } });
+  });
+  it('detalhe "você recebe" nos dois lados e reconcilia com a margem (lucro ÷ preço)', async () => {
+    // Fotos coerentes por preço: comissão 12 %, alíquota 8 %, frete 20, custo 13.
+    const margem = (preco: number) => ((preco - (preco * 0.12) - preco * 0.08 - 20 - 13) * 100) / preco;
+    const fotoEm = (preco: number) => foto({ comissao: preco * 0.12, margem_pct: margem(preco) });
+    const m = ml({ margemNoPreco: async (_m, preco) => ({ foto: fotoEm(preco), margem_pct: margem(preco), roas_minimo: 4 }) });
+    const r = await abrirPedido('P1', ORG, deps({ ml: m, pedido: pedido({ foto: fotoEm(90) }) }));
+    if (r.tipo !== 'ok') throw new Error('esperava ok');
+    for (const pt of [r.pedido.antes, r.pedido.depois]) {
+      const d = pt.detalhe!;
+      expect(d.recebe).toBeCloseTo(pt.preco_brl - d.comissao - d.imposto - d.frete, 6);
+      expect(d.lucro).toBeCloseTo(d.recebe - d.custo, 6);
+      expect(Math.abs((d.lucro / pt.preco_brl) * 100 - pt.margem_pct!)).toBeLessThan(0.01);
+    }
+    expect(r.pedido.depois.detalhe).toMatchObject({ imposto: 7.2, frete: 20, custo: 13, aliquota_pct: 8 });
+    expect(r.pedido.depois.detalhe!.comissao).toBeCloseTo(10.8, 6);
   });
   it('custo diferente da foto → desatualizado, nada gravado em operacoes_massa', async () => {
     const d = deps({ ml: ml({ margemNoPreco: async () => ({ foto: foto({ custo: 14 }), margem_pct: 25, roas_minimo: 4 }) }) });

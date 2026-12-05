@@ -189,7 +189,19 @@ export interface DepsAbrir extends DepsPortoes {
   gravarRascunho(r: Extract<Preview, { ok: true }>, pedidoId: string): Promise<{ operacao_id: string; expira_em: string }>;
 }
 
-type Ponto = { preco_brl: number; margem_pct: number | null; roas_minimo: number | null };
+/** "Você recebe por venda" no preço do ponto (R$). Mesma conta de `detalheEquilibrioDoMlb`: comissão já inclui a fixa,
+ *  imposto = preço × alíquota, recebe = preço − comissão − imposto − frete, lucro = recebe − custo (margem = lucro ÷ preço). */
+export type DetalhePonto = { custo: number; comissao: number; imposto: number; aliquota_pct: number; frete: number; recebe: number; lucro: number };
+type Ponto = { preco_brl: number; margem_pct: number | null; roas_minimo: number | null; detalhe: DetalhePonto | null };
+
+/** Uma cor só (elegibilidade); foto sem cor ou com campo não finito → null (nunca zero). */
+export function detalheDaFoto(foto: FotoPedido, preco: number): DetalhePonto | null {
+  const c = foto.cores[0];
+  if (!c || ![c.custo, c.comissao, c.frete, c.aliquota_pct].every(Number.isFinite)) return null;
+  const imposto = (preco * c.aliquota_pct) / 100;
+  const recebe = preco - c.comissao - imposto - c.frete;
+  return { custo: c.custo, comissao: c.comissao, imposto, aliquota_pct: c.aliquota_pct, frete: c.frete, recebe, lucro: recebe - c.custo };
+}
 export type Abertura =
   | { tipo: 'nao_encontrado' }
   | { tipo: 'fechado'; estado: string; motivo: string | null }
@@ -238,8 +250,9 @@ export async function abrirPedido(pedidoId: string, orgId: string, d: DepsAbrir)
       antes: {
         preco_brl: rc.foto.preco_comprador,
         margem_pct: 'motivo' in atual ? null : atual.margem_pct, roas_minimo: 'motivo' in atual ? null : atual.roas_minimo,
+        detalhe: 'motivo' in atual ? null : detalheDaFoto(atual.foto, rc.foto.preco_comprador),
       },
-      depois: { preco_brl: p.preco_pedido, margem_pct: rc.margem_pct, roas_minimo: rc.roas_minimo },
+      depois: { preco_brl: p.preco_pedido, margem_pct: rc.margem_pct, roas_minimo: rc.roas_minimo, detalhe: detalheDaFoto(rc.foto, p.preco_pedido) },
       aviso_cupom: AVISO_CUPOM,
     },
   };
