@@ -37,6 +37,7 @@ export function ThumbAmpliavel({ path, mlPictureId, titulo, size = 40 }: { path:
     <FotoAmpliavel
       temFoto={!!path || !!mlPictureId}
       urlGrande={urlStorage ?? urlFotoMl(mlPictureId, 'O')}
+      urlReserva={urlFotoMl(mlPictureId)}
       nome={formatarNomeProduto(titulo)}
     >
       <ThumbProduto path={path ?? null} urlFallback={urlFotoMl(mlPictureId)} titulo={titulo} size={size} />

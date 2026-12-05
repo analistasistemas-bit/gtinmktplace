@@ -361,6 +361,7 @@ export function ProdutoCard({
           <FotoAmpliavel
             temFoto={!!produto.capaStoragePath || !!produto.capaMlPictureId}
             urlGrande={capaUrl ?? urlFotoMl(produto.capaMlPictureId, 'O')}
+            urlReserva={capa}
             nome={nomePai}
           >
             <FotoCapaFamilia capaUrl={capa} tamanho="small" />

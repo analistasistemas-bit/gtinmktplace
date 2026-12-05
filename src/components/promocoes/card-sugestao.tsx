@@ -40,7 +40,7 @@ export function CardSugestao({ s, podeExecutar, comConversao, dispensada, ocupad
 
   return (
     <li className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:gap-4">
-      <div className="flex min-w-0 flex-1 gap-3">
+      <div className="flex min-w-0 flex-1 items-start gap-3">
         {s.thumbnail
           ? (
             <FotoAmpliavel temFoto urlGrande={urlMlGrande(s.thumbnail)} urlReserva={s.thumbnail} nome={s.titulo}>

@@ -135,7 +135,7 @@ function ItemBloco({ it, liquidoBruto, linkSku, destacado, rotulo }: {
   const nomeItem = formatarNomeProduto(it.titulo);
   const codigo = it.codigo?.trim();
   return (
-    <li className={cn('flex gap-3 py-2 text-xs first:pt-0 last:pb-0', destacado && 'rounded-md bg-primary/5 px-2')}>
+    <li className={cn('flex items-start gap-3 py-2 text-xs first:pt-0 last:pb-0', destacado && 'rounded-md bg-primary/5 px-2')}>
       <ThumbAmpliavel path={it.imagem_path} titulo={it.titulo} size={40} />
       <div className="min-w-0 flex-1 space-y-0.5">
         <div className="truncate text-sm font-medium" title={nomeItem}>{nomeItem || '—'}</div>

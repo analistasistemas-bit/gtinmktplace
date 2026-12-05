@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { FotoAmpliavel } from '../foto-ampliavel';
 import { urlMlGrande } from '@/lib/produtos-saldo';
@@ -49,6 +49,36 @@ describe('FotoAmpliavel', () => {
     expect(screen.queryByRole('button')).toBeNull();
     await userEvent.click(screen.getByText('ícone'));
     expect(onLinha).toHaveBeenCalledTimes(1);
+  });
+
+  it('toque no fundo (celular) fecha a foto sem disparar a linha', async () => {
+    const onLinha = vi.fn();
+    const user = userEvent.setup();
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
+    render(<div onClick={onLinha}><FotoAmpliavel temFoto urlGrande="https://cdn.test/g.jpg" nome="X">{miniatura}</FotoAmpliavel></div>);
+    await user.click(screen.getByRole('button', { name: /ampliar foto/i }));
+    const fundo = document.querySelector('[data-slot="dialog-overlay"]')!;
+    await user.pointer({ keys: '[TouchA]', target: fundo });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(onLinha).not.toHaveBeenCalled();
+  });
+
+  it('clique na própria foto ampliada não fecha', async () => {
+    const user = userEvent.setup();
+    render(<FotoAmpliavel temFoto urlGrande="https://cdn.test/g.jpg" nome="X">{miniatura}</FotoAmpliavel>);
+    await user.click(screen.getByRole('button', { name: /ampliar foto/i }));
+    await user.click(document.querySelector('[role="dialog"] img')!);
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  it('reserva também falha: avisa em vez de imagem quebrada', async () => {
+    render(<FotoAmpliavel temFoto urlGrande="https://x/a-O.jpg" urlReserva="https://x/a-I.jpg" nome="X">{miniatura}</FotoAmpliavel>);
+    await userEvent.click(screen.getByRole('button', { name: /ampliar foto/i }));
+    const grande = () => [...document.querySelectorAll('[role="dialog"] img')][0];
+    fireEvent.error(grande());
+    fireEvent.error(grande());
+    expect(screen.getByText('Foto indisponível')).toBeTruthy();
+    expect(grande()).toBeUndefined();
   });
 
   it('foto grande que falha volta para a reserva', async () => {

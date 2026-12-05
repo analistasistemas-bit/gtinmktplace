@@ -103,7 +103,7 @@ export function VariacaoEstoqueLinha({ variacao: v, precoMl, statusPublicacao, s
 
   return (
     <div className={cn(GRID_LINHA_VARIACAO, 'border-b px-3 py-2 hover:bg-muted/40')}>
-      <FotoAmpliavel temFoto={!!v.imagemPath || !!v.mlPictureId} urlGrande={url ?? urlFotoMl(v.mlPictureId, 'O')} nome={v.codigo}>
+      <FotoAmpliavel temFoto={!!v.imagemPath || !!v.mlPictureId} urlGrande={url ?? urlFotoMl(v.mlPictureId, 'O')} urlReserva={foto} nome={v.codigo}>
         <FotoCapaFamilia capaUrl={foto} tamanho="small" />
       </FotoAmpliavel>
 
