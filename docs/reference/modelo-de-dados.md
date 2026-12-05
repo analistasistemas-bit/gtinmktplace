@@ -2112,3 +2112,22 @@ Auditoria: uma linha por chamada de ferramenta.
 ### RLS sem policy (de propósito)
 
 Ambas têm RLS ligada, **nenhuma policy**, e `revoke all` de `anon` e `authenticated` (o default do Supabase concede ALL, inclusive `TRUNCATE`, que a RLS não cobre). Resultado: nenhum acesso pelo PostgREST com JWT de usuário. Só as edges `agentes` e `agente-conexoes` (service role) leem e gravam, e toda consulta delas leva o `org_id`. A tela do administrador lê pela edge, não pelo cliente Supabase.
+
+## Envios: prazo de despacho e reputação (ADR-0217)
+
+Escrita só pela edge `envios-despacho` (service role); leitura por membro da org (RLS `org_id = current_org_id()`).
+
+### `envios_despacho`
+1 linha por envio (`org_id, shipping_id` = pk). `prazo` (`expected_date` do `/sla`, provisório enquanto buffered), `sla_status` (sinal oficial: `delayed` = punido), `entregue_em` (`/history`), `punido_em` (`/delays`), `detectada_em`, `historico` (punição anterior a `envios_conta.ativado_em`: sem Telegram e sem badge), `notificado_em`, `cancelado`, `final` (sai da varredura).
+
+### `envios_conta`
+1 por org: `agenda`/`agenda_semana` (por dia da semana: `work`, `corte`, `limite`), `agenda_tipo`, `reputacao` (`level_id` + `metrics`), `reputacao_nivel`, `ativado_em`, `sincronizado_em`, `erro`.
+
+### `envios_visto`
+1 por usuário: `visto_em` da última abertura da aba Envios (badge por usuário).
+
+### RPCs
+- `envios_listar(p_desde)` (invoker): 1 linha por venda (Agências/Correios) com o estado do envio.
+- `envios_badge()` (invoker): vendas punidas não históricas detectadas depois do `visto_em` do usuário.
+- `envios_marcar_visto()` (definer): grava `now()` e devolve a visita anterior.
+- `envios_candidatos(p_org, p_limite)` (definer, só service role): envios de 60 dias sem linha ou não finais.

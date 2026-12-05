@@ -109,6 +109,7 @@
 | **Notificação gerencial e bot (ADR-0190)** ||||
 | notificar-carrinho | false | QStash worker (job `{orgId, chave}`) + schedule `*/5` com `{"varrer":true}` | sim (linha `notificacao_carrinho` + reserva por chave/chat; no máximo 1 mensagem por carrinho) |
 | resumo-diario | false | QStash schedule `0 11 * * *` (sem body) → 1 job `{orgId, dia}` por org | sim (chave por dia) |
+| envios-despacho | false | QStash schedule `0 10 * * *` `{tipo:'agenda'}` e `0 11-23,0,1 * * *` `{tipo:'varredura'}` (sem orgId) → 1 job `{orgId, tipo}` por org com ML; agenda/reputação/punições/aviso preventivo e categoria `envios` (ADR-0217) | sim (chaves `envios_agenda`, `envios_agenda_mudou`, `envios_punidas`, `envios_preventivo`, `envios_cor` por org) |
 | reposicao-diaria | false | QStash schedule `30 11 * * *` (sem body) → 1 job `{orgId, dia}` por org com módulo `reposicao`; grava `reposicao_fotos` e notifica `reposicao` (ADR-0207) | sim (pk da foto + chave `reposicao:<org>:<dia>`) |
 | telegram-bot | false | webhook do Telegram (header `X-Telegram-Bot-Api-Secret-Token`) + QStash worker + schedule `*/5` com `{"varrer":true}` | sim (PK `bot_id, update_id`; lease de 60 s) |
 | **Pulse (ADR-0119)** ||||
@@ -219,6 +220,8 @@ referência para auditar e recriar. Mantê-la atualizada ao mexer em qualquer cr
 | `reconciliar-faturamento` | `0 * * * *` | *(sem body)* | 3 |
 | `notificar-liberacao` | `0 11 * * *` | *(sem body)* | 3 |
 | `resumo-diario` (ADR-0190) | `0 11 * * *` | *(sem body)* | 1 — scheduleId: `scd_5BZmTcwbjRDRUsmaiUL28CDs27dg` |
+| `envios-despacho` (ADR-0217) | `0 10 * * *` | `{"tipo":"agenda"}` | 3 — scheduleId: pendente (criar no deploy) |
+| `envios-despacho` (ADR-0217) | `0 11-23,0,1 * * *` | `{"tipo":"varredura"}` | 3 — scheduleId: pendente (criar no deploy) |
 | `reposicao-diaria` (ADR-0207) | `30 11 * * *` | *(sem body)* | 3 — scheduleId: `scd_4p1BMbhgML2WiFa8eTb3Fq6CXC6b` |
 | `notificar-carrinho` (ADR-0190) | `*/5 * * * *` | `{"varrer":true}` | 1 — scheduleId: `scd_53L5dtdTKEUJGpP8rwkTGCyzqLc3` |
 | `telegram-bot` (ADR-0190) | `*/5 * * * *` | `{"varrer":true}` | 1 — scheduleId: `scd_51zTvvr5we53EmcYgemFDjUxntpR` |

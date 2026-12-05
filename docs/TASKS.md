@@ -1,5 +1,15 @@
 # PubliAI — Tasks
 
+## Envios: prazo de despacho, punição e reputação (ADR-0217) — 2026-12-05
+
+- [x] Migration `envios_despacho` (tabelas `envios_despacho`, `envios_conta`, `envios_visto`; RPCs `envios_listar`, `envios_badge`, `envios_marcar_visto`, `envios_candidatos`; categoria `envios` assinada por todo profile ativo).
+- [x] Regras puras `_shared/envios/regras.ts` (situação do despacho, final, agenda, mensagens) e orquestração `_shared/envios/io.ts`.
+- [x] Edge `envios-despacho` (agenda 07:00 BRT, varredura horária 08–22 BRT: punição, aviso 1 h antes, cor da reputação).
+- [x] Aba Envios em Faturamento (reputação, horário do dia, 6 filtros + punidas, badge pulsante por usuário; menu soma as punições).
+- [ ] Deploy: `supabase db push`, deploy da edge, schedules QStash `0 10 * * *` `{"tipo":"agenda"}` e `0 11-23,0,1 * * *` `{"tipo":"varredura"}`.
+- [ ] Aceite na Hairfly: 38 punidas na aba (histórico, sem Telegram), mensagem de segunda, 1ª punição nova no Telegram.
+- [ ] Coleta (`cross_docking`) depois de provar a semântica da agenda.
+
 ## Modelo do anúncio como termos de busca (ADR-0216) — 2026-12-05
 
 - [x] Módulo `_shared/categoria/modelo-busca.ts` (regras, cascata, chips, revalidação), `_shared/ml/trends.ts`, porta de IA, coluna `familias.modelo_busca`.
