@@ -18,8 +18,8 @@ export type FotoPedido = {
 type Margem = { foto: FotoPedido; margem_pct: number; roas_minimo: number | null };
 
 export interface DepsPedido {
-  /** Teto diário da loja; `false` também quando o Redis falha (fecha). */
-  reservar(): Promise<boolean>;
+  /** Teto diário da loja (`reservarPedidoPreco`); 'falha' = Redis fora (fecha). */
+  reservar(): Promise<'ok' | 'limite' | 'falha'>;
   doVendedor(mlb: string): Promise<boolean>;
   /** Motivo pt-BR de inelegibilidade (Reajustar + exclusões do pedido), ou null. */
   elegibilidade(mlb: string): Promise<string | null>;
@@ -32,7 +32,8 @@ export interface DepsPedido {
 type Ponto = { preco_brl: number; margem_pct: number | null; roas_minimo: number | null };
 export type RespostaPedido =
   | { estado: 'alvo_nao_mlb' | 'preco_invalido' | 'limite_pedidos' | 'anuncio_indisponivel' | 'sem_alteracao' }
-  | { estado: 'fora_do_escopo' | 'sem_numero' | 'indisponivel'; motivo: string }
+  | { estado: 'fora_do_escopo' | 'sem_numero'; motivo: string }
+  | { estado: 'indisponivel'; motivo?: string }
   | { estado: 'em_promocao'; promocao_fim: string | null }
   | { estado: 'margem_nao_positiva'; margem_pct: number }
   | {
@@ -51,7 +52,9 @@ export async function prepararPedido(args: { mlb: unknown; preco_brl: unknown },
   if (typeof mlb !== 'string' || !MLB_RE.test(mlb)) return { estado: 'alvo_nao_mlb' };
   const preco = precoValido(args.preco_brl);
   if (preco == null) return { estado: 'preco_invalido' };
-  if (!(await d.reservar())) return { estado: 'limite_pedidos' };
+  const reserva = await d.reservar();
+  if (reserva === 'limite') return { estado: 'limite_pedidos' };
+  if (reserva !== 'ok') return { estado: 'indisponivel' };
   if (!(await d.doVendedor(mlb))) return { estado: 'anuncio_indisponivel' };
   const motivo = await d.elegibilidade(mlb);
   if (motivo != null) return { estado: 'fora_do_escopo', motivo };

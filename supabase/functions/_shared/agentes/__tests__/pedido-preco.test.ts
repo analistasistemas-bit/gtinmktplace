@@ -16,7 +16,7 @@ const oferta = (status: 'started' | 'pending', fim: string | null): OfertaVigent
 
 function deps(over: Partial<DepsPedido> = {}): DepsPedido {
   return {
-    reservar: vi.fn(async () => true),
+    reservar: vi.fn(async () => 'ok' as const),
     doVendedor: vi.fn(async () => true),
     elegibilidade: vi.fn(async () => null),
     ofertasAoVivo: vi.fn(async () => []),
@@ -78,9 +78,16 @@ describe('prepararPedido: recusas na ordem da ADR §2', () => {
     expect(d.reservar).not.toHaveBeenCalled();
   });
 
-  it('teto: reservar false → limite_pedidos, nada mais chamado', async () => {
-    const d = deps({ reservar: vi.fn(async () => false) });
+  it('teto: reservar limite → limite_pedidos, nada mais chamado', async () => {
+    const d = deps({ reservar: vi.fn(async () => 'limite' as const) });
     expect(await prepararPedido(args, d)).toEqual({ estado: 'limite_pedidos' });
+    expect(d.doVendedor).not.toHaveBeenCalled();
+    expect(d.preparar).not.toHaveBeenCalled();
+  });
+
+  it('Redis fora: reservar falha → indisponivel, nada mais chamado', async () => {
+    const d = deps({ reservar: vi.fn(async () => 'falha' as const) });
+    expect(await prepararPedido(args, d)).toEqual({ estado: 'indisponivel' });
     expect(d.doVendedor).not.toHaveBeenCalled();
     expect(d.preparar).not.toHaveBeenCalled();
   });
@@ -163,7 +170,7 @@ describe('prepararPedido: recusas na ordem da ADR §2', () => {
 
   it('teto: 21º pedido → limite_pedidos', async () => {
     let n = 0;
-    const d = deps({ reservar: vi.fn(async () => ++n <= 20) });
+    const d = deps({ reservar: vi.fn(async () => (++n <= 20 ? 'ok' as const : 'limite' as const)) });
     const r = [];
     for (let i = 0; i < 21; i++) r.push((await prepararPedido(args, d)).estado);
     expect(r).toEqual([...Array(20).fill('pendente'), 'limite_pedidos']);
