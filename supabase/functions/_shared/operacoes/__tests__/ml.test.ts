@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { criarClienteML, SemEscritaPromocoes } from '../ml.ts';
+import { criarClienteML, RecusaML, SemEscritaPromocoes } from '../ml.ts';
 
 const API = 'https://api.mercadolibre.com';
 const resp = (status: number, corpo?: unknown) =>
@@ -256,6 +256,27 @@ describe('post', () => {
     expect(e).not.toBeInstanceOf(SemEscritaPromocoes);
     expect(e.message).toBe(`ML 400: ${'x'.repeat(200)}`);
     expect(e.message).not.toContain('segredo');
+  });
+
+  // Hairfly 05/12 (LGH-MLB1000): preço dentro da faixa, mas acima do histórico → o operador precisa saber o que fazer.
+  it('400 ERROR_CREDIBILITY_* → mensagem em pt-BR que diz o que fazer, sem o inglês do ML', async () => {
+    const f = vi.fn()
+      .mockResolvedValueOnce(resp(400, { message: 'Errors: ERROR_CREDIBILITY_DISCOUNTED_PRICE - The discounted price is not credible.' }))
+      .mockResolvedValueOnce(resp(400, { message: 'Errors: ERROR_CREDIBILITY_ORIGINAL_PRICE - The original price is not credible.' }));
+    const ml = criarClienteML('tok', f, semEspera());
+    const desconto = (await ml.post('MLB1', {}).catch((x) => x)).message;
+    expect(desconto).toMatch(/últimas semanas.*tente um menor/);
+    expect(desconto).not.toMatch(/credible/);
+    const original = (await ml.post('MLB1', {}).catch((x) => x)).message;
+    expect(original).toMatch(/preço cheio deste anúncio/);
+    expect(original).not.toMatch(/credible/);
+  });
+
+  it('503 com código de credibilidade não vira recusa traduzida (segue transitório)', async () => {
+    const f = vi.fn().mockResolvedValue(resp(503, { message: 'ERROR_CREDIBILITY_DISCOUNTED_PRICE' }));
+    const e = await criarClienteML('tok', f, semEspera()).post('MLB1', {}).catch((x) => x);
+    expect(e).not.toBeInstanceOf(RecusaML);
+    expect(e.message).toBe('ML 503: ERROR_CREDIBILITY_DISCOUNTED_PRICE');
   });
 });
 

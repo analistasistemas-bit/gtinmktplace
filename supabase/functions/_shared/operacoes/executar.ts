@@ -4,7 +4,7 @@ import { ehParticipando } from '../promocoes/projecao.ts';
 import type { Semaforo } from '../promocoes/tipos.ts';
 import { decidir, piorou } from './decidir.ts';
 import { agendarOuConcluir, FalhaPosEscrita, gravarPos, laco, mensagemDe, type DepsLaco } from './laco.ts';
-import { type ClienteML, SemEscritaPromocoes } from './ml.ts';
+import { type ClienteML, RecusaML, SemEscritaPromocoes } from './ml.ts';
 import { type Acao, type CamposItem, type ItemNaCampanha, type ItemRow, ofertaFixaNova, type TipoPromocao } from './tipos.ts';
 
 export type { CamposItem, ItemRow } from './tipos.ts';
@@ -92,7 +92,7 @@ const espelharPrecoSeguro = (deps: DepsExecutar, op: OperacaoRow, id: string, pr
 
 /** Recusa definitiva do ML (4xx que não é 429): nada foi escrito. */
 const recusaDefinitiva = (e: unknown) => {
-  const status = Number(/^ML (\d{3})/.exec(e instanceof Error ? e.message : '')?.[1]);
+  const status = e instanceof RecusaML ? e.status : Number(/^ML (\d{3})/.exec(e instanceof Error ? e.message : '')?.[1]);
   return status >= 400 && status < 500 && status !== 429;
 };
 /** Escrita de oferta fixa com etapa gravada: recusa clara vira erro. O resto é incerto: sem lançar, o item fica `enviando`,
