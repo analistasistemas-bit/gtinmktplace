@@ -92,7 +92,7 @@ beforeEach(() => {
     db.galeria_pedidos.push({ id: p.id, org_id: p.org_id, anuncio_externo_id: p.anuncio_externo_id, unit_cents: p.unit_cents, terms_id: p.terms_id, elegivel: p.elegivel })
     const linhas = p.itens.map((it, n) => ({
       id: `img${n}`, org_id: p.org_id, anuncio_externo_id: p.anuncio_externo_id, pedido_id: p.id, roteiro_id: p.roteiro_id,
-      cor: it.cor, missao: it.missao, geracao: 1, origem: it.origem, status: 'pendente',
+      cor: it.cor, missao: it.missao, geracao: 1, origem: it.origem, status: 'pendente', correcao_operador: p.correcao ?? null,
       alertas: null, fase: 0, tentativa: 0, despacho_seq: 0, publicado_em: null,
     }))
     db.galeria_imagens.push(...linhas)
@@ -416,6 +416,103 @@ describe('galeria-gerar', () => {
   it.each(['em_andamento', 'teto'])('corrida: a RPC recusa %s → 409', async (motivo) => {
     fake.respostasRpc.galeria_reservar_pedido = () => { throw { message: motivo, code: 'P0001' } }
     expect(await chamar(pedido())).toEqual({ status: 409, body: { error: motivo } })
+  })
+
+  describe('correção do operador (ADR-0215)', () => {
+    const ORIG = 'a1b2c3d4-8b4d-4c5e-9f60-718293a4b5c6'
+    const origem = (extra: Linha = {}) => db.galeria_imagens.push({
+      id: ORIG, org_id: 'org', anuncio_externo_id: 'an1', pedido_id: 'pVelho', roteiro_id: 'rotVelho', cor: 'Rosa', missao: 1,
+      geracao: 1, origem: 'gerador', status: 'aprovada', correcao_operador: null, ...extra,
+    })
+    const comCorrecao = (extra: Linha = {}) => pedido({ cores: ['Rosa'], missoes: [1], correcao: '  a tampa é branca \u0007 ', correcao_de: ORIG, ...extra })
+    const semRpcNemML = () => {
+      semCusto()
+      expect(fetchs.filter((u) => u.includes('mercadolibre'))).toEqual([])
+    }
+
+    it.each([
+      ['301 caracteres', { correcao: 'x'.repeat(301) }],
+      ['número', { correcao: 5 }],
+      ['sem correcao_de', { correcao_de: undefined }],
+      ['correcao_de não-UUID', { correcao_de: 'abc' }],
+      ['2 cores', { cores: ['Rosa', 'Azul'] }],
+      ['2 missões', { missoes: [1, 2] }],
+    ])('%s → 400 correcao_invalida, sem custo', async (_, extra) => {
+      origem()
+      expect(await chamar(comCorrecao(extra))).toEqual({ status: 400, body: { error: 'correcao_invalida' } })
+      semRpcNemML()
+    })
+
+    it.each([
+      ['outra org', { org_id: 'org2' }],
+      ['outro anúncio', { anuncio_externo_id: 'an9' }],
+      ['outra cor', { cor: 'Azul' }],
+      ['outra posição', { missao: 2 }],
+      ['origem recorte', { origem: 'recorte' }],
+      ['pendente', { status: 'pendente' }],
+      ['submetendo', { status: 'submetendo' }],
+      ['gerando', { status: 'gerando' }],
+      ['falhou com texto diferente', { status: 'falhou', correcao_operador: 'outra coisa' }],
+      ['falhou sem texto', { status: 'falhou', correcao_operador: null }],
+    ])('origem de %s → 409 origem_invalida, sem RPC e sem GET no ML', async (_, extra) => {
+      origem(extra)
+      expect(await chamar(comCorrecao())).toEqual({ status: 409, body: { error: 'origem_invalida' } })
+      semRpcNemML()
+    })
+
+    it('origem inexistente → 409 origem_invalida', async () => {
+      expect(await chamar(comCorrecao())).toEqual({ status: 409, body: { error: 'origem_invalida' } })
+      semRpcNemML()
+    })
+
+    it('origem aprovada (roteiro antigo) → segue e p_pedido.correcao leva o texto limpo', async () => {
+      origem()
+      const r = await chamar(comCorrecao())
+      expect(r.status).toBe(200)
+      expect(reserva().correcao).toBe('a tampa é branca')
+      expect(reserva().itens).toHaveLength(1)
+    })
+
+    it('origem falhou com o mesmo texto ("Tentar de novo") → segue', async () => {
+      origem({ status: 'falhou', correcao_operador: 'a tampa é branca' })
+      expect((await chamar(comCorrecao())).status).toBe(200)
+      expect(reserva().correcao).toBe('a tampa é branca')
+    })
+
+    it('só espaços → sem correção: sem chave no p_pedido e sem exigir correcao_de', async () => {
+      expect((await chamar(pedido({ correcao: '   ', correcao_de: undefined }))).status).toBe(200)
+      expect(reserva()).not.toHaveProperty('correcao')
+    })
+
+    it('sem correção → p_pedido sem a chave correcao (correcao_de sozinho é ignorado)', async () => {
+      expect((await chamar(pedido({ correcao_de: ORIG }))).status).toBe(200)
+      expect(Object.keys(reserva()).sort()).toEqual(['anuncio_externo_id', 'criado_por', 'elegivel', 'familia_id', 'id', 'itens', 'org_id', 'roteiro_id', 'terms_id', 'unit_cents'])
+    })
+
+    it('repetição com texto diferente → 409 pedido_diferente sem RPC; com o mesmo → devolve as linhas', async () => {
+      origem()
+      expect((await chamar(comCorrecao())).status).toBe(200)
+      const reservas = () => fake.rpcs.filter((x) => x.nome === 'galeria_reservar_pedido').length
+      expect(reservas()).toBe(1)
+      expect(await chamar(comCorrecao({ correcao: 'outro texto' }))).toEqual({ status: 409, body: { error: 'pedido_diferente' } })
+      expect(await chamar(pedido({ cores: ['Rosa'], missoes: [1] }))).toEqual({ status: 409, body: { error: 'pedido_diferente' } })
+      const r = await chamar(comCorrecao())
+      expect(r.status).toBe(200)
+      expect((r.body.imagens as Linha[]).map((i) => i.correcao_operador)).toEqual(['a tampa é branca'])
+      expect(reservas()).toBe(1)
+    })
+
+    it('repetição com correção de pedido que não tinha → 409 pedido_diferente', async () => {
+      origem()
+      expect((await chamar(pedido({ cores: ['Rosa'], missoes: [1] }))).status).toBe(200)
+      expect(await chamar(comCorrecao())).toEqual({ status: 409, body: { error: 'pedido_diferente' } })
+    })
+
+    it('RPC recusa pedido_diferente (corrida sob o lock) → 409', async () => {
+      origem()
+      fake.respostasRpc.galeria_reservar_pedido = () => { throw { message: 'pedido_diferente', code: 'P0001' } }
+      expect(await chamar(comCorrecao())).toEqual({ status: 409, body: { error: 'pedido_diferente' } })
+    })
   })
 
   it('roteiro_versao no corpo é ignorado', async () => {

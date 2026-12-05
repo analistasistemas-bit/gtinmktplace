@@ -5,6 +5,9 @@
 // reaproveita ou pede à IA) → posições indisponíveis → `galeria_reservar_pedido`. Nenhuma recusa reserva pedido; o plano
 // (IA paga) só é pedido depois de elegibilidade, preço e referências passarem. Depois da reserva publica um job por
 // imagem (otimização: o despachante retoma o que se perder). Só GET no ML; nunca escreve em anúncio.
+// ADR-0215 (correção do operador): + {correcao?, correcao_de?}. Correção não nula exige `correcao_de` (imagem gerador do
+// mesmo anúncio, mesma cor e posição, fora de geração; `falhou` só com o mesmo texto), 1 cor e 1 posição; viaja em
+// `p_pedido.correcao` e fica presa ao pedido (repetição com texto diferente → 409 `pedido_diferente`). Nunca vai ao log.
 import { corsHeaders, handleOptions } from '../_shared/cors.ts';
 import { adminClient } from '../_shared/supabase.ts';
 import { requireUserOrg } from '../_shared/auth.ts';
@@ -23,9 +26,11 @@ import { resolverConexaoEstrita } from '../_shared/canais/conexao.ts';
 import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
 import { buscarItemBackfill } from '../_shared/ml/buscar-item.ts';
 import { garantirFilaSerial, qstashClient } from '../_shared/queue.ts';
+import { lerCorrecao } from '../_shared/ai/foto-kit-fiel.ts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const COLUNAS_IMAGEM = 'id, cor, missao, geracao, status, origem, fase, tentativa, despacho_seq, request_id';
+const COLUNAS_IMAGEM = 'id, cor, missao, geracao, status, origem, fase, tentativa, despacho_seq, request_id, correcao_operador';
+const EM_GERACAO = new Set(['pendente', 'submetendo', 'gerando']);
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
@@ -82,6 +87,12 @@ Deno.serve(async (req) => {
     ? [...new Set(body.missoes as Missao[])].sort() : null;
   const exibido = Number.isInteger(body.unit_cents_exibido) && (body.unit_cents_exibido as number) >= 0 ? body.unit_cents_exibido as number : null;
   if (!pedidoId || !mlItemId || !cores || !missoes || exibido === null) return json({ error: 'pedido_invalido' }, 400);
+  // ADR-0215: vazio/espaços → sem correção (`correcao_de` então é ignorado).
+  const lida = lerCorrecao(body.correcao);
+  if (!lida.ok) return json({ error: 'correcao_invalida' }, 400);
+  const correcao = lida.correcao;
+  const correcaoDe = typeof body.correcao_de === 'string' && UUID.test(body.correcao_de) ? body.correcao_de.toLowerCase() : null;
+  if (correcao !== null && (!correcaoDe || cores.length !== 1 || missoes.length !== 1)) return json({ error: 'correcao_invalida' }, 400);
 
   try {
     const r = await resolverAnuncio(admin, orgId, mlItemId);
@@ -97,7 +108,24 @@ Deno.serve(async (req) => {
       if (existente.org_id !== orgId || existente.anuncio_externo_id !== a.anuncioId) return json({ error: 'pedido_de_outro_anuncio' }, 409);
       const { data, error } = await admin.from('galeria_imagens').select(COLUNAS_IMAGEM).eq('pedido_id', pedidoId).eq('org_id', orgId);
       if (error) throw new Error(error.message);
-      return json({ pedido_id: pedidoId, imagens: data ?? [] });
+      // ADR-0215: o texto é preso ao pedido; outro texto com o mesmo pedido_id não gera nem cobra.
+      const linhasPedido = (data ?? []) as Array<{ correcao_operador?: string | null }>;
+      if (linhasPedido.some((l) => (l.correcao_operador ?? null) !== correcao)) return json({ error: 'pedido_diferente' }, 409);
+      return json({ pedido_id: pedidoId, imagens: linhasPedido });
+    }
+
+    // ADR-0215: a correção só nasce de uma imagem do gerador deste anúncio, mesma cor e posição, fora de geração.
+    // `falhou` só com o mesmo texto ("Tentar de novo" leva o texto congelado). Roteiro da origem pode ser antigo.
+    // Antes de qualquer GET no ML ou custo.
+    if (correcao !== null) {
+      const { data: o, error: eO } = await admin.from('galeria_imagens').select('cor, missao, status, correcao_operador')
+        .eq('id', correcaoDe!).eq('org_id', orgId).eq('anuncio_externo_id', a.anuncioId).eq('origem', 'gerador').maybeSingle();
+      if (eO) throw new Error(eO.message);
+      const origem = o as { cor: string; missao: number; status: string; correcao_operador: string | null } | null;
+      if (!origem || origem.cor !== cores[0] || origem.missao !== missoes[0] || EM_GERACAO.has(origem.status)
+        || (origem.status === 'falhou' && (origem.correcao_operador ?? null) !== correcao)) {
+        return json({ error: 'origem_invalida' }, 409);
+      }
     }
 
     const doAnuncio = new Set(coresDoAnuncio(a));
@@ -195,10 +223,11 @@ Deno.serve(async (req) => {
     const { data: reservadas, error: eRes } = await admin.rpc('galeria_reservar_pedido', { p_pedido: {
       id: pedidoId, org_id: orgId, anuncio_externo_id: a.anuncioId, familia_id: a.vigente.id, roteiro_id: roteiroId,
       unit_cents: unitCents, terms_id: termosId, elegivel: termosId !== null, criado_por: userId, itens,
+      ...(correcao !== null ? { correcao } : {}),
     } });
     if (eRes) {
       // Corrida com outro pedido do mesmo anúncio (a RPC serializa e confere de novo).
-      if (eRes.code === 'P0001' && (eRes.message === 'em_andamento' || eRes.message === 'teto')) return json({ error: eRes.message }, 409);
+      if (eRes.code === 'P0001' && ['em_andamento', 'teto', 'pedido_diferente'].includes(eRes.message)) return json({ error: eRes.message }, 409);
       throw new Error(eRes.message);
     }
     const imagens = (reservadas ?? []) as Array<{ id: string; origem: string; status: string; fase: number; tentativa: number; despacho_seq: number }>;

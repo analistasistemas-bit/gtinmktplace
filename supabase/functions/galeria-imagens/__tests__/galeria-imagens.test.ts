@@ -113,8 +113,14 @@ describe('galeria-imagens — listar', () => {
     const r = await listar()
     expect(r.body).not.toHaveProperty('roteiro')
     expect(Object.keys((r.body.imagens as Linha[])[0]).sort()).toEqual([
-      'alertas', 'cor', 'erro', 'exibida', 'geracao', 'id', 'missao', 'pode_gerar_de_novo', 'roteiro_id', 'status', 'unit_cents', 'url',
+      'alertas', 'cor', 'correcao', 'erro', 'exibida', 'geracao', 'id', 'missao', 'pode_gerar_de_novo', 'roteiro_id', 'status', 'unit_cents', 'url',
     ])
+  })
+
+  it('cada imagem devolve a correção do operador (ADR-0215), null quando não há', async () => {
+    db.galeria_imagens.push(img(1), img(2, { missao: 2, correcao_operador: 'a tampa é branca' }))
+    const imgs = (await listar()).body.imagens as Linha[]
+    expect(imgs.map((i) => i.correcao)).toEqual([null, 'a tampa é branca'])
   })
 
   it('posição marcada no plano traz o motivo em indisponivel', async () => {

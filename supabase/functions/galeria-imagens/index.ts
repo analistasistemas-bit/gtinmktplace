@@ -30,6 +30,7 @@ const PENDENTES_DE_EXIBICAO = new Set(['gerada', 'aprovada']);
 
 interface LinhaImagem extends LinhaVaga {
   id: string; pedido_id: string; cena_path: string | null; alertas: unknown; erro: string | null; entregue_em: string | null;
+  correcao_operador: string | null;
 }
 
 Deno.serve(async (req) => {
@@ -93,7 +94,7 @@ Deno.serve(async (req) => {
 
     // Todas as linhas do anúncio: a geração aberta de qualquer roteiro bloqueia a (cor, missão), como na RPC.
     const { data: todas, error: eI } = await admin.from('galeria_imagens')
-      .select('id, pedido_id, roteiro_id, cor, missao, geracao, origem, status, cena_path, alertas, erro, entregue_em')
+      .select('id, pedido_id, roteiro_id, cor, missao, geracao, origem, status, cena_path, alertas, erro, entregue_em, correcao_operador')
       .eq('org_id', orgId).eq('anuncio_externo_id', r.anuncioId);
     if (eI) throw new Error(eI.message);
     const linhas = (todas ?? []) as LinhaImagem[];
@@ -130,6 +131,7 @@ Deno.serve(async (req) => {
       alertas: l.alertas ?? null, erro: l.erro, exibida: l.entregue_em !== null,
       unit_cents: precoPedido.get(l.pedido_id) ?? null,
       url: await assinar(l.cena_path), roteiro_id: l.roteiro_id,
+      correcao: l.correcao_operador ?? null, // ADR-0215: "Gerada com a correção: …"
       // Gerar novo só pelo plano vigente.
       pode_gerar_de_novo: planoId !== null && l.roteiro_id === planoId && l.origem === 'gerador'
         && bloqueioDaVaga(linhas, planoId, l.cor, l.missao, usaGerador.get(l.missao) ?? true) === null,
