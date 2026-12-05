@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  executarReajuste, MSG_COMPENSADO, MSG_PEDIDO_ILEGIVEL, MSG_JA_REPASSADO, MSG_PAR_MUDOU, MSG_PAR_NORMAL_MUDOU, MSG_PAR_CATALOGO_MUDOU, MSG_PAR_SINCRONIZADO, MSG_PROPAGOU, MSG_PROPAGOU_NORMAL, MSG_FAIXAS_MUDARAM, MSG_FAIXAS_NAO_RESTAURADAS, MSG_FAIXAS_PENDENTES, MSG_FINANCEIRO, MSG_NAO_APLICADO, MSG_SEM_CONFIRMACAO,
+  executarReajuste, MSG_COMPENSADO, MSG_PEDIDO_FORMA, MSG_PEDIDO_ILEGIVEL, MSG_JA_REPASSADO, MSG_PAR_MUDOU, MSG_PAR_NORMAL_MUDOU, MSG_PAR_CATALOGO_MUDOU, MSG_PAR_SINCRONIZADO, MSG_PROPAGOU, MSG_PROPAGOU_NORMAL, MSG_FAIXAS_MUDARAM, MSG_FAIXAS_NAO_RESTAURADAS, MSG_FAIXAS_PENDENTES, MSG_FINANCEIRO, MSG_NAO_APLICADO, MSG_SEM_CONFIRMACAO,
   type DepsReajuste, type ItemReajuste, type OperacaoReajusteRow, type ResultadoPersistir,
 } from '../executar.ts';
 import { resumir } from '../avaliacao.ts';
@@ -1591,8 +1591,8 @@ describe('executarReajuste — pedido de agente antes do PUT (ADR-0214 §5)', ()
   /** Regra real (`regraAntesDoPut`) sobre deps falsas; `ordem` registra escopo, margem, ofertas, portões e o PUT. */
   function comPedido(itens: Linha[], vivo: Record<string, VivoItem>, o: {
     revogarNa?: number; margem?: number; escopo?: string | null;
-  } = {}) {
-    const deps = montar(itens, vivo);
+  } = {}, atacado: Record<string, FaixaPreco[]> = {}) {
+    const deps = montar(itens, vivo, atacado);
     const ordem: string[] = [];
     let leiturasConexao = 0;
     const ml: DepsPedidoML = {
@@ -1674,6 +1674,25 @@ describe('executarReajuste — pedido de agente antes do PUT (ADR-0214 §5)', ()
     expect(deps.regraPedido).not.toHaveBeenCalled();
     expect(deps.ml.putPreco).not.toHaveBeenCalled();
     expect(itens[0].status).toBe('aplicado');
+  });
+
+  it('PUT pedido e não aplicado, chave revogada antes do novo envio → mudou, nenhuma escrita nova', async () => {
+    const itens = [item('A', { status: 'conferindo', etapa: 'escrita_pedida', proxima_conferencia: PASSADO, conferencias: 1 })];
+    const { deps } = comPedido(itens, { A: plano(100) }, { revogarNa: 1 });
+    await executarReajuste(OPP, deps, OPTS);
+    if (itens[0].status === 'pendente') await executarReajuste(OPP, deps, OPTS);
+    expect(deps.ml.putPreco).not.toHaveBeenCalled();
+    expect(resumo(itens[0])).toEqual({ status: 'mudou', etapa: null, mensagem: 'Conexão do agente revogada ou vencida' });
+  });
+
+  it('plano fora da forma do pedido (passo de faixas) → mudou, sem escrita nenhuma', async () => {
+    const f0 = [{ min_unidades: 3, preco: 90 }], f1 = [{ min_unidades: 3, preco: 95 }];
+    const itens = [item('A', { passos: [faixas(f0, f1)], avaliacoes: [precoFaixa(f1[0])] })];
+    const { deps } = comPedido(itens, { A: plano(100) }, {}, { A: f0 });
+    await executarReajuste(OPP, deps, OPTS);
+    expect(deps.ml.putPreco).not.toHaveBeenCalled();
+    expect(deps.ml.gravarFaixas).not.toHaveBeenCalled();
+    expect(resumo(itens[0])).toEqual({ status: 'mudou', etapa: null, mensagem: MSG_PEDIDO_FORMA });
   });
 
   it('regra lança (leitura falhou) → sem PUT, mensagem do app, nunca o texto cru', async () => {

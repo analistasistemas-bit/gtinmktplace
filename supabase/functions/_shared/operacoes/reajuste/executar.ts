@@ -83,6 +83,7 @@ export const MSG_PAR_CATALOGO_MUDOU = 'Par de catálogo: o preço do anúncio de
 export const MSG_PAR_SINCRONIZADO = (preco: number) => `O ML sincroniza o par: o catálogo acompanhou o normal (${brl(preco)})`;
 export const MSG_PROPAGOU = (irmao: string, preco: number) => `O ML levou o preço também para ${irmao} (${brl(preco)})`;
 export const MSG_PROPAGOU_NORMAL = (preco: number) => `O ML propagou o preço do catálogo para o anúncio normal (${brl(preco)}) — confira no ML`;
+export const MSG_PEDIDO_FORMA = 'O plano não é mais o do pedido do agente (um anúncio, só o preço)';
 export const MSG_PEDIDO_ILEGIVEL = 'Não foi possível conferir o pedido do agente — tente de novo';
 const MSG_NORMAL_ILEGIVEL = 'Não foi possível ler o anúncio do outro lado do par — tente de novo';
 
@@ -338,8 +339,10 @@ async function processar(op: OperacaoReajusteRow, ml: string, token: string, dep
     return null;
   };
 
-  /** Por último antes do PUT do base (depois das tarifas). Falha de leitura: retenta sem escrever; texto cru só no log. */
+  /** Por último antes de qualquer escrita (depois das tarifas). Plano fora da forma do pedido (um passo `base`, sem par)
+   *  nunca escreve. Falha de leitura: retenta sem escrever; texto cru só no log. */
   const regraDoPedido = async (): Promise<Reprovacao | null> => {
+    if (passos.length !== 1 || passos[0].tipo !== 'base' || item.par_de || item.par_irmao) return { status: 'mudou', mensagem: MSG_PEDIDO_FORMA };
     try {
       const motivo = await deps.regraPedido(op, ml);
       return motivo ? { status: 'mudou', mensagem: motivo } : null;
@@ -393,7 +396,7 @@ async function processar(op: OperacaoReajusteRow, ml: string, token: string, dep
         repassado = true;
         continue;
       }
-      const reprovada = await revalidarPasso(i) ?? (op.pedido_id && p.tipo === 'base' ? await regraDoPedido() : null);
+      const reprovada = await revalidarPasso(i) ?? (op.pedido_id ? await regraDoPedido() : null);
       if (reprovada) return reprovar(reprovada);
 
       await marcar(i, 'escrita_pedida');
