@@ -184,6 +184,15 @@
 | **ACOS de equilíbrio pelo preço** | Maior ACOS que um anúncio aguenta sem prejuízo **no preço atual** (preço vivo, com promoção ativa): (líquido − custo) ÷ preço, com comissão, frete absorvido e imposto por origem — a mesma projeção da Central de Promoções (ADR-0170). Por MLB vale a **pior variação**; a família mostra o pior MLB. Sem custo, origem ou comissão → sem referência, com motivo. No anúncio **próprio** do produto o custo cadastrado vale como está (a planilha traz o custo do pacote inteiro; emenda ADR-0151 de 2026-10-20); só em anúncio de outro produto casado pelo GTIN, escala a partir de cadastro sem kit próprio → **pacote a conferir**, sem número. Não depende de venda; difere do **ACOS de equilíbrio** (margem realizada no período). |
 | **ROAS objetivo acima da margem** | Alerta da aba Campanhas: 1 ÷ ROAS objetivo da campanha (5x = ACOS 20 %) maior que o ACOS de equilíbrio pelo preço da família — a campanha mira um ACOS que dá prejuízo nela. Campanha sem ROAS objetivo → não se aplica. |
 
+## Envios (prazo de despacho)
+
+| Termo | Definição |
+|---|---|
+| **Agenda de despacho** | Horários que o ML define **por dia da semana** para a conta (muda a cada semana, sem aviso): **corte** (venda paga até essa hora precisa sair no mesmo dia) e **limite** (hora até a qual o pacote precisa ser entregue na agência). Avisada na segunda às 07:00 (BRT); mudança no meio da semana gera alerta. Grilling 2026-12-05. |
+| **Prazo de despacho** | Data e hora-limite de **um envio** para chegar à agência, dada pelo ML. É a régua de todos os filtros da aba Envios. Diferente da agenda: a agenda é da conta, o prazo é do envio. |
+| **Envio punido** | Envio que o **ML** marcou como atrasado: é o que afeta a reputação. Só o sinal do ML conta como punição; o cálculo do PubliAI (fora do horário/dia) apenas explica o tipo de atraso. Um pedido de exclusão aceito pelo ML não é acompanhado nesta versão. |
+| **Situação do despacho** | Classificação de cada envio pelo prazo. Ainda com o vendedor: **no prazo**, **vence hoje**, **atrasado não despachado** (punição certa). Já entregue: **no prazo**, **fora do horário** (mesmo dia do limite, depois da hora), **fora do dia** (dia posterior ao limite). |
+
 ## Estados (enums)
 
 | Enum | Valores | Onde |
