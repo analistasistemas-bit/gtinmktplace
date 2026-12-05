@@ -22,6 +22,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { SEMAFORO_UI } from './contagem-semaforo';
 import { DetalheRecebe } from './detalhe-recebe';
 import { UnitarioKit } from './unitario-kit';
+import { InfoDica } from '@/components/vitrine/info-dica';
 
 type Exato = ResumoLucro & { preco: number; semaforo: LinhaPreview['semaforo'] };
 interface LinhaEditavel extends LinhaPreview {
@@ -343,7 +344,20 @@ export function PreviewOperacao({ acao, tipo, promocaoId, promocaoNome, itens, o
                     />
                     <div className="flex flex-wrap items-center gap-2">
                       {l.min != null && l.max != null && (
-                        <span className="text-xs text-muted-foreground">{fmtBRLSemSimbolo(l.min)} a {fmtBRLSemSimbolo(l.max)}</span>
+                        <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                          Faixa do ML: {fmtBRLSemSimbolo(l.min)} a {fmtBRLSemSimbolo(l.max)}
+                          <InfoDica titulo="Faixa de preço do ML" className="w-72">
+                            <div className="flex flex-col gap-2 text-muted-foreground">
+                              <p>Preços que o Mercado Livre aceita nesta campanha. Fora dela, o ML recusa a adesão. O máximo já fica abaixo do preço atual porque a campanha exige desconto.</p>
+                              <p className="font-medium text-foreground">Como escolher</p>
+                              <ul className="flex list-disc flex-col gap-1 pl-4">
+                                <li>Menor preço viável: o mais barato dentro da faixa que ainda {precoVenda ? 'respeita o seu preço mínimo de venda e cobre o custo' : 'garante o seu líquido mínimo cadastrado'}. Mais desconto, mais chance de vender.</li>
+                                <li>Quer mais lucro? Suba o preço até o máximo da faixa e confira o lucro no quadro abaixo.</li>
+                                <li>Abaixo do menor preço viável você vende abaixo do seu mínimo.</li>
+                              </ul>
+                            </div>
+                          </InfoDica>
+                        </span>
                       )}
                       {l.ateQuanto != null && (
                         <Button type="button" variant="outline" size="xs" onClick={() => usarAteQuanto(l.ml_item_id)}
