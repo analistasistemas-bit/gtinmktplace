@@ -11,6 +11,7 @@ import { toast } from 'sonner';
 import { BorderTrail } from '@/components/ui/border-trail';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { CampoCorrecaoIA } from '@/components/kit/campo-correcao-ia';
 import { CarregandoMarca } from '@/components/ui/carregando-marca';
 import { fmtBRL } from '@/lib/formato';
 import {
@@ -28,9 +29,10 @@ const ERRO_ARQUIVO: Record<string, string> = {
 };
 const FALHA_FINAL = 'Não foi possível preparar a imagem final. Tente aprovar de novo.';
 /** Recusas em que outra tentativa com pedido novo pode dar certo (as demais travam o Confirmar). */
-const REFAZ_PEDIDO = new Set(['plano_ia_falhou', 'plano_invalido']);
+const REFAZ_PEDIDO = new Set(['plano_ia_falhou', 'plano_invalido', 'pedido_diferente']);
 
-interface Pedido { cores: string[]; missoes: number[] }
+/** `correcao` (ADR-0215): `de` = imagem de origem; `editavel` = o diálogo mostra o campo (Gerar outra). */
+interface Pedido { cores: string[]; missoes: number[]; correcao?: { de: string; texto: string; editavel: boolean } }
 interface Aviso { texto: string; detalhe?: string; tentar?: boolean; bloqueia: boolean }
 
 const quantidade = (ps: Pedido[]) => ps.reduce((n, p) => n + p.cores.length * p.missoes.length, 0);
@@ -93,6 +95,9 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
   // Um pedido_id por pedido da fila: a repetição (ml_indisponivel) reusa; nova confirmação gera outros.
   const ids = useRef<string[]>([]);
   const trocaConfirmada = useRef(false);
+  // Texto do campo de correção e o que foi congelado junto com o pedido_id (a repetição manda o mesmo texto).
+  const [textoCorrecao, setTextoCorrecao] = useState('');
+  const textoCongelado = useRef<{ texto: string | null } | null>(null);
   // URL assinada muda a cada listar: a primeira fica (senão o <img> recarrega a cada poll); carga falha a descarta.
   const urls = useRef(new Map<string, string>());
   // Passaram em `imagemValida`: o poll repete a confirmação até o servidor dizer `exibida` (RPC idempotente).
@@ -222,12 +227,13 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
   }
 
   function fechar() {
-    ids.current = []; trocaConfirmada.current = false;
+    ids.current = []; trocaConfirmada.current = false; textoCongelado.current = null;
     setConfirmando(null); setTroca(null); setAviso(null);
   }
   function abrir(pedidos: Pedido[]) {
     if (pedidos.length === 0) return;
-    ids.current = []; trocaConfirmada.current = false;
+    ids.current = []; trocaConfirmada.current = false; textoCongelado.current = null;
+    setTextoCorrecao(pedidos[0].correcao?.editavel ? pedidos[0].correcao.texto : '');
     setBanner(null); setAviso(null); setTroca(null); setConfirmando({ pedidos });
   }
 
@@ -247,11 +253,17 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
     setOcupado(true); setAviso(null);
     while (restantes.length > 0) {
       const [ped] = restantes;
-      ids.current[0] ??= crypto.randomUUID();
+      if (!ids.current[0]) {
+        ids.current[0] = crypto.randomUUID();
+        const bruto = ped.correcao ? (ped.correcao.editavel ? textoCorrecao : ped.correcao.texto) : '';
+        textoCongelado.current = { texto: bruto.trim() || null };
+      }
+      const correcao = textoCongelado.current?.texto ?? null;
       const r = await gerarImagens(mlItemId, {
         pedidoId: ids.current[0], cores: ped.cores, missoes: ped.missoes, unitCentsExibido: unit, confirmarTroca: trocaConfirmada.current,
+        ...(correcao ? { correcao, correcaoDe: ped.correcao?.de } : {}),
       });
-      if (r.ok) { restantes = restantes.slice(1); ids.current.shift(); continue; }
+      if (r.ok) { restantes = restantes.slice(1); ids.current.shift(); textoCongelado.current = null; continue; }
 
       setOcupado(false);
       setConfirmando({ pedidos: restantes });
@@ -262,7 +274,7 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
         return;
       }
       if (r.erro === 'plano_desatualizado') { setTroca(Number(r.corpo.imagens) || 0); return; }
-      ids.current = [];
+      ids.current = []; textoCongelado.current = null;
       const novo = r.corpo.unit_cents;
       if (r.erro === 'preco_mudou' && Number.isInteger(novo)) {
         setUnit(novo as number);
@@ -316,7 +328,13 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
   const todas = montarPedidos(coresEscopo, disponiveis, faltaGerar);
   const nTodas = quantidade(todas);
   const nConfirmar = confirmando ? quantidade(confirmando.pedidos) : 0;
-  const gerarUma = (c: string, p: number) => abrir([{ cores: [c], missoes: [p] }]);
+  // ADR-0215: "Gerar outra" leva correção editável (pré-preenchida); "Tentar de novo" repete a gravada; "Gerar" não leva.
+  const gerarUma = (c: string, p: number, origem?: ImagemGaleria) => {
+    const correcao: Pedido['correcao'] = !origem ? undefined
+      : origem.status === 'falhou' ? (origem.correcao ? { de: origem.id, texto: origem.correcao, editavel: false } : undefined)
+        : { de: origem.id, texto: origem.correcao ?? '', editavel: true };
+    abrir([{ cores: [c], missoes: [p], ...(correcao ? { correcao } : {}) }]);
+  };
 
   // Aprovar em massa: só a imagem à mostra, pronta, sem nenhum aviso, já exibida (cobrada) e da versão vigente.
   const prontas = coresEscopo.flatMap((c) => lista.posicoes.flatMap((p) => {
@@ -371,7 +389,7 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
                 <CartaoImagem key={p.posicao} nome={p.nome} cor={c} preco={precoTxt} imagem={atual} indisponivel={p.indisponivel}
                   antiga={!!atual && atual.roteiro_id !== lista.plano_id}
                   temAprovada={!!atual && gs.some((i) => i.status === 'aprovada' && i.id !== atual.id)}
-                  travado={trabalhando} onGerar={p.indisponivel && !atual ? undefined : () => gerarUma(c, p.posicao)}
+                  travado={trabalhando} onGerar={p.indisponivel && !atual ? undefined : (origem) => gerarUma(c, p.posicao, origem)}
                   onAprovar={aprovar} onExibida={exibida} onInvalida={invalida} onFalhaCarga={falhaCarga} />
               );
             })}
@@ -406,6 +424,11 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
             <p className="text-xs text-muted-foreground">Enviado em {confirmando!.pedidos.length} pedidos, um depois do outro.</p>
           )}
           <p className="text-xs text-muted-foreground">Cerca de 30 s por imagem. Cobrada quando aparece na tela.</p>
+          {confirmando?.pedidos[0].correcao?.editavel ? (
+            <CampoCorrecaoIA valor={textoCorrecao} onChange={setTextoCorrecao} disabled={ocupado || !!aviso?.tentar} />
+          ) : confirmando?.pedidos[0].correcao?.texto ? (
+            <p className="text-xs text-muted-foreground">Pedida com a correção: {confirmando.pedidos[0].correcao.texto}</p>
+          ) : null}
           {aviso && (
             <div role="alert" className="space-y-1 rounded-lg bg-destructive/10 p-2.5 text-xs ring-1 ring-destructive/25">
               <p>{aviso.texto}</p>

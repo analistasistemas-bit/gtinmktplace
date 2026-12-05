@@ -37,7 +37,7 @@ const falha = (status: number, erro: string, corpo: Record<string, unknown> = {}
 const NOMES = ['Capa', 'Em uso', 'Tira-dúvida', 'Benefícios', 'Ficha técnica', 'Como usar', 'Detalhes'];
 const imagem = (extra: Partial<ImagemGaleria> = {}): ImagemGaleria => ({
   id: 'i1', cor: 'Preto', missao: 1, geracao: 1, status: 'gerada', alertas: [], erro: null,
-  exibida: false, url: 'https://signed/i1.png', roteiro_id: 'P1', pode_gerar_de_novo: true, unit_cents: 50, ...extra,
+  exibida: false, url: 'https://signed/i1.png', roteiro_id: 'P1', pode_gerar_de_novo: true, unit_cents: 50, correcao: null, ...extra,
 });
 const lista = (imagens: ImagemGaleria[] = [], extra: Partial<RespostaListar> = {}): RespostaListar => ({
   titulo: 'FITAS VELUDO 16MM 25M | 100% POLIÉSTER', cores: ['Preto', 'Rosa'], moda: false, unit_cents: 50,

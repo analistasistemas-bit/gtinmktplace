@@ -8,6 +8,7 @@ import { Check, ImageOff, Loader2, RefreshCw } from 'lucide-react';
 import { BorderTrail } from '@/components/ui/border-trail';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { GeradaComCorrecao } from '@/components/kit/campo-correcao-ia';
 import { StatusPill } from '@/components/ui/status-pill';
 import { emAndamento, imagemValida } from '@/lib/galeria/exibicao';
 import { mensagemErro, rotuloCor, type AlertaImagem, type ImagemGaleria } from '@/lib/galeria/api';
@@ -59,8 +60,8 @@ export function CartaoImagem({ nome, cor, preco, imagem, indisponivel, antiga = 
   temAprovada?: boolean;
   /** Um pedido está em voo: nenhum botão de gerar vale. */
   travado?: boolean;
-  /** "Gerar", "Gerar outra" e "Tentar de novo". */
-  onGerar?: () => void;
+  /** "Gerar" (sem argumento), "Gerar outra" e "Tentar de novo" (com a imagem de origem, ADR-0215). */
+  onGerar?: (origem?: ImagemGaleria) => void;
   /** Compõe o arquivo final e aprova; devolve o motivo da recusa (null = aprovada). */
   onAprovar?: (imagem: ImagemGaleria) => Promise<string | null>;
   onExibida?: (id: string) => void;
@@ -128,13 +129,15 @@ export function CartaoImagem({ nome, cor, preco, imagem, indisponivel, antiga = 
       {antiga && estado === 'pronta' && <p className="text-xs text-warning">Imagem de uma versão anterior. Gere de novo.</p>}
       {temAprovada && estado !== 'aprovada' && <p className="text-xs text-muted-foreground">Existe uma versão aprovada desta imagem.</p>}
       <Alertas alertas={alertas} />
+      {(estado === 'pronta' || estado === 'aprovada') && <GeradaComCorrecao correcao={imagem?.correcao} />}
+      {estado === 'falhou' && imagem?.correcao && <p className="text-xs text-muted-foreground">Pedida com a correção: {imagem.correcao}</p>}
 
       <div className="mt-auto flex flex-col gap-2">
         {estado === 'vazio' && onGerar && (
-          <Button className="h-10 w-full px-3" disabled={travado} onClick={onGerar}>Gerar · {preco}</Button>
+          <Button className="h-10 w-full px-3" disabled={travado} onClick={() => onGerar()}>Gerar · {preco}</Button>
         )}
         {estado === 'falhou' && podeRefazer && (
-          <Button variant="outline" className="h-10 w-full px-3" disabled={travado} onClick={onGerar}>
+          <Button variant="outline" className="h-10 w-full px-3" disabled={travado} onClick={() => onGerar(imagem)}>
             <RefreshCw aria-hidden />Tentar de novo
           </Button>
         )}
@@ -144,7 +147,7 @@ export function CartaoImagem({ nome, cor, preco, imagem, indisponivel, antiga = 
           </Button>
         )}
         {(estado === 'pronta' || estado === 'aprovada') && gerarOutra && (
-          <Button variant="outline" className="h-10 w-full px-3" disabled={travado} onClick={onGerar}>
+          <Button variant="outline" className="h-10 w-full px-3" disabled={travado} onClick={() => onGerar(imagem)}>
             <RefreshCw aria-hidden />Gerar outra
           </Button>
         )}

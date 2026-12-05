@@ -28,6 +28,8 @@ export interface ImagemGaleria {
   pode_gerar_de_novo: boolean;
   /** Preço congelado no pedido desta imagem (o que a RPC cobra ao exibir). */
   unit_cents: number | null;
+  /** ADR-0215: correção que o operador pediu nesta geração (null = nenhuma). */
+  correcao: string | null;
 }
 export interface PosicaoGaleria { posicao: number; nome: string; indisponivel?: string }
 /** `unit_cents` = preço do mês, só para pedido novo. `plano_id` = roteiro aprovado em formato 2 (null = ainda sem plano). */
@@ -46,11 +48,12 @@ export const confirmarExibicao = (mlItemId: string, imagemIds: string[]) =>
   chamar<{ cobradas: number }>('galeria-imagens', { acao: 'confirmar_exibicao', ml_item_id: mlItemId, imagem_ids: imagemIds });
 export const reportarInvalida = (mlItemId: string, imagemId: string) =>
   chamar<{ reportada: boolean }>('galeria-imagens', { acao: 'reportar_invalida', ml_item_id: mlItemId, imagem_id: imagemId });
-export const gerarImagens = (mlItemId: string, p: { pedidoId: string; cores: string[]; missoes: number[]; unitCentsExibido: number; confirmarTroca?: boolean }) =>
+export const gerarImagens = (mlItemId: string, p: { pedidoId: string; cores: string[]; missoes: number[]; unitCentsExibido: number; confirmarTroca?: boolean; correcao?: string | null; correcaoDe?: string | null }) =>
   chamar<{ pedido_id: string; imagens: unknown[] }>('galeria-gerar', {
     pedido_id: p.pedidoId, ml_item_id: mlItemId, cores: p.cores, missoes: p.missoes,
     unit_cents_exibido: p.unitCentsExibido,
     ...(p.confirmarTroca ? { confirmar_troca: true } : {}),
+    ...(p.correcao?.trim() ? { correcao: p.correcao.trim(), correcao_de: p.correcaoDe } : {}),
   });
 
 // Aba "Imagens IA" de Publicados: o que está pronto e ainda não foi aplicado (edge `galeria-pendentes`, só leitura).
@@ -163,6 +166,9 @@ const MENSAGENS: Record<string, string> = {
   item_ocupado: 'Outra operação está mexendo neste anúncio. Tente em alguns minutos.',
   escrita_pendente: 'Há uma atualização do anúncio aguardando. Tente em alguns minutos.',
   reversao_incompleta: 'A reversão deste anúncio ficou incompleta. Confira as fotos no Mercado Livre.',
+  correcao_invalida: 'A correção deve ter até 300 caracteres.',
+  origem_invalida: 'Esta imagem mudou. Atualize a página e tente de novo.',
+  pedido_diferente: 'Este pedido já foi enviado com outra correção. Feche e gere de novo.',
   falha_interna: 'Erro interno. Tente de novo.',
   rede: 'Sem conexão com o servidor.',
 };

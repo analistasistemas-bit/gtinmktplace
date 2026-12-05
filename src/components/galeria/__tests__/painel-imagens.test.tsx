@@ -26,7 +26,7 @@ const posicoes = (indisponiveis: Record<number, string> = {}): PosicaoGaleria[] 
   NOMES.map((nome, k) => ({ posicao: k + 1, nome, ...(indisponiveis[k + 1] ? { indisponivel: indisponiveis[k + 1] } : {}) }));
 const imagem = (extra: Partial<ImagemGaleria> = {}): ImagemGaleria => ({
   id: 'i1', cor: 'Preto', missao: 1, geracao: 1, status: 'gerada', alertas: [], erro: null,
-  exibida: false, url: 'https://signed/i1.png', roteiro_id: 'P1', pode_gerar_de_novo: true, unit_cents: 50, ...extra,
+  exibida: false, url: 'https://signed/i1.png', roteiro_id: 'P1', pode_gerar_de_novo: true, unit_cents: 50, correcao: null, ...extra,
 });
 const lista = (imagens: ImagemGaleria[] = [], extra: Partial<RespostaListar> = {}): RespostaListar =>
   ({ titulo: 'Fita', cores: ['Preto'], moda: false, unit_cents: 50, posicoes: posicoes(), plano_id: 'P1', imagens, ...extra });
@@ -758,4 +758,85 @@ describe('imagemValida', () => {
     expect(() => f(img())).toThrow();
   });
   it('é a função usada pelo cartão (mock só neste arquivo)', () => { expect(imagemValida).toBe(valida.fn); });
+});
+
+describe('PainelImagens: correção do operador (ADR-0215)', () => {
+  const CAMPO = /O que corrigir/;
+  const abrirOutra = async (extra: Partial<ImagemGaleria> = {}) => {
+    api.listarImagens.mockResolvedValue(ok(lista([imagem({ id: 'orig', correcao: 'tampa branca', ...extra })])));
+    painel();
+    await userEvent.click(await screen.findByRole('button', { name: 'Gerar outra' }));
+  };
+
+  it('"Gerar outra" abre o diálogo com o preço e o campo pré-preenchido; envia correcao e correcaoDe', async () => {
+    await abrirOutra();
+    expect(within(dialogo()).getByText('1 imagem · R$ 0,50')).toBeInTheDocument();
+    expect(within(dialogo()).getByLabelText(CAMPO)).toHaveValue('tampa branca');
+    await confirmarGeracao();
+    await waitFor(() => expect(api.gerarImagens).toHaveBeenCalledTimes(1));
+    expect(api.gerarImagens.mock.calls[0][1]).toMatchObject({ correcao: 'tampa branca', correcaoDe: 'orig' });
+  });
+
+  it('erro de rede e "Tentar de novo": mesmo pedidoId e texto do 1º envio, campo desabilitado', async () => {
+    api.gerarImagens.mockResolvedValueOnce(falha(0, 'rede'));
+    await abrirOutra();
+    await confirmarGeracao();
+    await within(dialogo()).findByText(/Mercado Livre indisponível/);
+    const campo = within(dialogo()).getByLabelText(CAMPO);
+    expect(campo).toBeDisabled();
+    fireEvent.change(campo, { target: { value: 'outro texto' } });
+    await confirmarGeracao();
+    await waitFor(() => expect(api.gerarImagens).toHaveBeenCalledTimes(2));
+    const [a, b] = api.gerarImagens.mock.calls.map((c) => c[1]);
+    expect(b.pedidoId).toBe(a.pedidoId);
+    expect(b).toMatchObject({ correcao: 'tampa branca', correcaoDe: 'orig' });
+  });
+
+  it('campo só com espaços: envia sem correcao', async () => {
+    await abrirOutra();
+    fireEvent.change(within(dialogo()).getByLabelText(CAMPO), { target: { value: '   ' } });
+    await confirmarGeracao();
+    await waitFor(() => expect(api.gerarImagens).toHaveBeenCalledTimes(1));
+    expect(api.gerarImagens.mock.calls[0][1].correcao).toBeUndefined();
+    expect(api.gerarImagens.mock.calls[0][1].correcaoDe).toBeUndefined();
+  });
+
+  it('"Gerar todas" não mostra o campo nem manda correcao', async () => {
+    painel();
+    await userEvent.click(await screen.findByRole('button', { name: /^Gerar todas/ }));
+    expect(within(dialogo()).queryByLabelText(CAMPO)).toBeNull();
+    await confirmarGeracao();
+    await waitFor(() => expect(api.gerarImagens).toHaveBeenCalledTimes(1));
+    expect(api.gerarImagens.mock.calls[0][1].correcao).toBeUndefined();
+  });
+
+  it('"Gerar · R$" de um cartão vazio não mostra o campo nem manda correcao', async () => {
+    painel();
+    await userEvent.click(within(await esperaCartao('Capa')).getByRole('button', { name: GERAR }));
+    expect(within(dialogo()).queryByLabelText(CAMPO)).toBeNull();
+    await confirmarGeracao();
+    await waitFor(() => expect(api.gerarImagens).toHaveBeenCalledTimes(1));
+    expect(api.gerarImagens.mock.calls[0][1].correcao).toBeUndefined();
+  });
+
+  it('cartão pronta mostra "Gerada com a correção: …"', async () => {
+    api.listarImagens.mockResolvedValue(ok(lista([imagem({ correcao: 'tampa branca' })])));
+    painel();
+    expect(await screen.findByText('Gerada com a correção: tampa branca')).toBeInTheDocument();
+  });
+
+  it('"Tentar de novo" de falhou com correção: manda o texto gravado, sem campo editável, pedidoId novo', async () => {
+    api.listarImagens.mockResolvedValue(ok(lista([imagem({ id: 'f1', status: 'falhou', url: null, erro: 'timeout', correcao: 'tampa branca' })])));
+    painel();
+    const c = await esperaCartao('Capa');
+    expect(within(c).getByText('Pedida com a correção: tampa branca')).toBeInTheDocument();
+    await userEvent.click(within(c).getByRole('button', { name: 'Tentar de novo' }));
+    expect(within(dialogo()).queryByLabelText(CAMPO)).toBeNull();
+    expect(within(dialogo()).getByText('Pedida com a correção: tampa branca')).toBeInTheDocument();
+    await confirmarGeracao();
+    await waitFor(() => expect(api.gerarImagens).toHaveBeenCalledTimes(1));
+    const p = api.gerarImagens.mock.calls[0][1];
+    expect(p).toMatchObject({ correcao: 'tampa branca', correcaoDe: 'f1' });
+    expect(p.pedidoId).toMatch(/^[0-9a-f-]{36}$/);
+  });
 });

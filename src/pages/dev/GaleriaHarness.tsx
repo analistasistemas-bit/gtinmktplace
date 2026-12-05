@@ -23,7 +23,7 @@ const POSICOES = [
 const PLANO = 'P1';
 const imagem = (id: string, cor: string, missao: number, extra: Partial<ImagemGaleria> = {}): ImagemGaleria => ({
   id, cor, missao, geracao: 1, status: 'gerada', alertas: [], erro: null, exibida: true,
-  url: svg('#e9e9f0', cor === 'Preto' ? '#3a3a44' : '#fbfbf7'), roteiro_id: PLANO, pode_gerar_de_novo: true, unit_cents: 50, ...extra,
+  url: svg('#e9e9f0', cor === 'Preto' ? '#3a3a44' : '#fbfbf7'), roteiro_id: PLANO, pode_gerar_de_novo: true, unit_cents: 50, correcao: null, ...extra,
 });
 
 /** Branco: aprovada, pronta com versão aprovada mais antiga, pronta com os 3 alertas, gerando, falhou, indisponível (5), vazio (7 sem imagem). */
