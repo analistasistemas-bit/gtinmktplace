@@ -85,10 +85,12 @@ export function CartaoImagem({ nome, cor, preco, imagem, indisponivel, antiga = 
   }
 
   function carregou(img: HTMLImageElement) {
-    if (imagem?.url) setUrlCarregada(imagem.url);
-    if (!imagem || imagem.exibida) return;
+    if (!imagem) return;
+    // ADR-0215: só prévia que o operador viu de verdade (já exibida ou válida agora) vira origem de correção.
+    if (imagem.exibida) { if (imagem.url) setUrlCarregada(imagem.url); return; }
     let valida: boolean;
     try { valida = imagemValida(img); } catch { return; }
+    if (valida && imagem.url) setUrlCarregada(imagem.url);
     if (valida) onExibida?.(imagem.id); else onInvalida?.(imagem.id);
   }
 

@@ -271,8 +271,9 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
       setConfirmando({ pedidos: restantes });
       const enviados = confirmando.pedidos.length - restantes.length;
       const antes = enviados > 0 ? `${enviados === 1 ? 'O 1º pedido já foi enviado e segue gerando' : `Os ${enviados} primeiros pedidos já foram enviados e seguem gerando`}. ` : '';
-      if (r.erro === 'ml_indisponivel' || r.erro === 'rede') {
-        setAviso({ texto: antes + mensagemErro('ml_indisponivel'), tentar: true, bloqueia: false });
+      // Resultado incerto (500 pode ter reservado): repete o mesmo pedido_id e o texto congelado (idempotente na edge e na RPC).
+      if (r.erro === 'ml_indisponivel' || r.erro === 'rede' || r.erro === 'falha_interna') {
+        setAviso({ texto: antes + mensagemErro(r.erro === 'falha_interna' ? r.erro : 'ml_indisponivel'), tentar: true, bloqueia: false });
         return;
       }
       if (r.erro === 'plano_desatualizado') { setTroca(Number(r.corpo.imagens) || 0); return; }

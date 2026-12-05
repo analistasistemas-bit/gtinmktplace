@@ -872,4 +872,33 @@ describe('PainelImagens: correção do operador (ADR-0215)', () => {
     expect(api.gerarImagens.mock.calls[0][1].correcao).toBeUndefined();
     expect(api.gerarImagens.mock.calls[0][1].correcaoDe).toBeUndefined();
   });
+
+  it('falha_interna (500) com correção: "Tentar de novo" repete o mesmo pedidoId e o texto do 1º envio, mesmo após editar', async () => {
+    api.gerarImagens.mockResolvedValueOnce(falha(500, 'falha_interna'));
+    await abrirOutra();
+    await confirmarGeracao();
+    await within(dialogo()).findByRole('button', { name: 'Tentar de novo' });
+    const campo = within(dialogo()).getByLabelText(CAMPO);
+    expect(campo).toBeDisabled();
+    fireEvent.change(campo, { target: { value: 'outro texto' } });
+    await userEvent.click(within(dialogo()).getByRole('button', { name: 'Tentar de novo' }));
+    await waitFor(() => expect(api.gerarImagens).toHaveBeenCalledTimes(2));
+    const [a, b] = api.gerarImagens.mock.calls.map((c) => c[1]);
+    expect(a).toMatchObject({ correcao: 'tampa branca', correcaoDe: 'orig' });
+    expect(b.pedidoId).toBe(a.pedidoId);
+    expect(b).toMatchObject({ correcao: 'tampa branca', correcaoDe: 'orig' });
+  });
+
+  it('não exibida cujo load é rejeitado por imagemValida: "Gerar outra" abre sem o campo; exibida + load válido: com o campo', async () => {
+    valida.fn.mockReturnValue(false);
+    await abrirOutra({ exibida: false });
+    expect(within(dialogo()).queryByLabelText(CAMPO)).toBeNull();
+    expect(api.reportarInvalida).toHaveBeenCalledWith('MLB1', 'orig');
+    await userEvent.click(within(dialogo()).getByRole('button', { name: 'Cancelar' }));
+  });
+
+  it('exibida com load: o campo aparece', async () => {
+    await abrirOutra({ exibida: true });
+    expect(within(dialogo()).getByLabelText(CAMPO)).toHaveValue('tampa branca');
+  });
 });
