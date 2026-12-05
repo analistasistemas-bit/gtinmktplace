@@ -6,7 +6,7 @@
 - [x] Regras puras `_shared/envios/regras.ts` (situação do despacho, final, agenda, mensagens) e orquestração `_shared/envios/io.ts`.
 - [x] Edge `envios-despacho` (agenda 07:00 BRT, varredura horária 08–22 BRT: punição, aviso 1 h antes, cor da reputação).
 - [x] Aba Envios em Faturamento (reputação, horário do dia, 6 filtros + punidas, badge pulsante por usuário; menu soma as punições).
-- [ ] Deploy: `supabase db push`, deploy da edge, schedules QStash `0 10 * * *` `{"tipo":"agenda"}` e `0 11-23,0,1 * * *` `{"tipo":"varredura"}`.
+- [ ] Deploy: `supabase db push`, deploy da edge, schedules QStash `0 10 * * *` `{"tipo":"agenda"}` e `0 11-23,0,1 * * *` `{"tipo":"varredura"}` (`scripts/qstash-agendar-envios.ts`).
 - [ ] Aceite na Hairfly: 38 punidas na aba (histórico, sem Telegram), mensagem de segunda, 1ª punição nova no Telegram.
 - [ ] Coleta (`cross_docking`) depois de provar a semântica da agenda.
 
