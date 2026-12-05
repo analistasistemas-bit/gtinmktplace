@@ -8,7 +8,7 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 const KIT_LABEL: Record<string, string> = {
-  qualquer: 'qualquer', vinculado: 'vinculado', variacao: 'com variação', virtual: 'virtual', sem: 'sem kit',
+  qualquer: 'qualquer', vinculado: 'vinculado', variacao: 'com variação', virtual: 'virtual', compoe_virtual: 'compõe kit virtual', sem: 'sem kit',
 };
 
 export type ChaveFiltro = 'busca' | 'fornecedor' | 'status' | 'tipo' | 'kit' | 'atacado';

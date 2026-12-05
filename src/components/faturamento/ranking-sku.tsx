@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 import { Table, TableHeader, TableBody, TableHead, TableRow, TableCell } from '@/components/ui/table';
 import { StatusPill } from '@/components/ui/status-pill';
 import { ALERTA, TENDENCIA } from '@/components/faturamento/rotulos-sku';
-import { ThumbProduto } from '@/components/faturamento/pilha-thumbs';
+import { ThumbAmpliavel } from '@/components/faturamento/pilha-thumbs';
 import { fmtBRL, fmtBRLSinal, fmtInt, fmtMarkup } from '@/lib/formato';
 import {
   SEM_CODIGO, nomeSku, type LinhaSku, type LinhaFamilia, type Tendencia, type Alerta, type Cobertura, type ClasseAbc,
@@ -142,7 +142,7 @@ function Nome({ l, recuo = false, selos }: { l: LinhaSku; recuo?: boolean; selos
   const nome = (recuo || l.codigo === SEM_CODIGO ? formatarNomeProduto(l.titulo) : nomeSku(l)) || NADA;
   return (
     <div className={cn('flex min-w-0 items-center gap-2.5', recuo && 'pl-6')}>
-      <ThumbProduto path={l.imagemPath} titulo={nome} size={32} />
+      <ThumbAmpliavel path={l.imagemPath} titulo={nome} size={32} />
       <div className="min-w-0">
         {l.codigo === SEM_CODIGO
           ? <div className={TITULO} data-testid="sku-titulo" title={nome}>{nome}</div>
@@ -290,7 +290,7 @@ export function RankingSku({ linhas, familias, tendencias, coberturas, alertas, 
                   <TableCell className="w-8"><Alternar aberto={exp} rotulo={`Mostrar variações de ${nome}`} onClick={() => alternarFamilia(chave)} /></TableCell>
                   <TableCell>
                     <div className="flex min-w-0 items-center gap-2.5">
-                      <ThumbProduto path={f.filhos[0].imagemPath} titulo={nome} size={32} />
+                      <ThumbAmpliavel path={f.filhos[0].imagemPath} titulo={nome} size={32} />
                       <div className="min-w-0">
                         {/* Visual: nome em até 2 linhas e a contagem na sub-linha, onde nunca é cortada. O leitor
                             de tela recebe o nome inteiro uma vez só (sr-only), sem a versão partida. */}

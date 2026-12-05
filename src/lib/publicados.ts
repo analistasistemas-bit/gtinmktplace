@@ -61,6 +61,11 @@ export interface PublicadoItem {
    *  o mesmo sinal que `criar-kit-vinculado` usa pra `base_multivariacao` (D-10). Não confundir
    *  com `qtdVariacoes` (só as publicadas no ML): o gating de "Criar kit" precisa do total. */
   qtdVariacoesFamilia?: number;
+  /** Foto da miniatura (mesma regra do Estoque): storage path da família mais recente do codigo_pai —
+   *  capa, senão foto da variação; no kit virtual, a foto própria. */
+  capaPath?: string | null;
+  /** Picture id do ML (mesma ordem): fallback da miniatura quando não há foto no storage. */
+  capaMlPictureId?: string | null;
   /** Alguma variação/item publicado sem vínculo de catálogo num estado que o botão ↻ reavalia:
    *  `erro`, `nao_elegivel`, `sem_produto` ou `pendente` (ver STATUS_CATALOGO_RETENTAVEL). */
   catalogRetentavel?: boolean;
@@ -307,7 +312,8 @@ export interface FiltroPublicados {
 
 export type FiltroAtacado = 'com' | 'sem';
 
-export type FiltroKit = 'qualquer' | TipoKit | 'sem';
+/** 'virtual' = o próprio kit virtual; 'compoe_virtual' = produto que é componente de um kit virtual. */
+export type FiltroKit = 'qualquer' | TipoKit | 'compoe_virtual' | 'sem';
 
 /** Anúncio encalhado: ativo e sem nenhuma venda no período. */
 export function ehEncalhado(i: PublicadoItem): boolean {
@@ -505,6 +511,8 @@ export function filtrarPublicados(
       const marcas = kits.get(i.codigoPai) ?? [];
       const ok = f.kit === 'sem' ? marcas.length === 0
         : f.kit === 'qualquer' ? marcas.length > 0
+        : f.kit === 'compoe_virtual' ? marcas.some((m) => m.tipo === 'virtual' && m.papel === 'tem')
+        : f.kit === 'virtual' ? marcas.some((m) => m.tipo === 'virtual' && m.papel === 'e')
         : marcas.some((m) => m.tipo === f.kit);
       if (!ok) return false;
     }

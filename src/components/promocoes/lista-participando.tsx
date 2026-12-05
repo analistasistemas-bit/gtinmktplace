@@ -9,6 +9,8 @@ import { Pagination } from '@/components/ui/pagination';
 import { usePaginacao } from '@/hooks/usePaginacao';
 import { filtrarPorBusca } from '@/lib/promocao-simulacao';
 import { Checkbox } from '@/components/ui/checkbox';
+import { FotoAmpliavel } from '@/components/foto-ampliavel';
+import { urlMlGrande } from '@/lib/produtos-saldo';
 import { EmptyState } from '@/components/ui/empty-state';
 import { CarregandoMarca } from '@/components/ui/carregando-marca';
 import { useParticipacoes, usePromocoes } from '@/hooks/usePromocoes';
@@ -16,7 +18,7 @@ import { fmtBRL } from '@/lib/formato';
 import { formatarNomeProduto } from '@/lib/texto';
 import { cn } from '@/lib/utils';
 import {
-  URL_PROMOCOES_ML, agruparParticipacoes, aguardandoMl, descontoPct, mlbExibido, rotuloMlb, rotuloTipo, type GrupoParticipacao, type Participacao, type Promocao,
+  URL_PROMOCOES_ML, agruparParticipacoes, aguardandoMl, descontoPct, mlbExibido, rotuloMlb, rotuloTipo, seloPreco, type GrupoParticipacao, type Participacao, type Promocao,
 } from '@/lib/promocoes';
 import { SEMAFORO_UI } from './contagem-semaforo';
 import { PreviewOperacao } from './preview-operacao';
@@ -118,7 +120,7 @@ function BlocoCampanha({ grupo, visiveis, busca, selecionados, onSelecao }: {
               <Link to={`/promocoes/${encodeURIComponent(p.promocao_id)}`} className="hover:underline">{nome}</Link>
             </h3>
             <p className="text-xs text-muted-foreground">
-              {rotuloTipo(p.tipo)} · {itens.length} anúncio{itens.length > 1 ? 's' : ''}
+              {rotuloTipo(p.tipo)}{seloPreco(p.tipo) ? ` · ${seloPreco(p.tipo)}` : ''} · {itens.length} anúncio{itens.length > 1 ? 's' : ''}
               {p.fim ? ` · até ${new Date(p.fim).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}` : ''}
             </p>
           </div>
@@ -165,7 +167,11 @@ function LinhaParticipacao({ r, campanha, operavel, marcado, onToggle }: {
   return (
     <li className="flex items-center gap-3 p-3 sm:px-4">
       {operavel && <Checkbox aria-label={`Selecionar ${mlb}`} checked={marcado} onCheckedChange={() => onToggle(r.ml_item_id)} />}
-      {r.thumbnail && <img src={r.thumbnail} alt="" className="size-10 shrink-0 rounded object-cover" loading="lazy" />}
+      {r.thumbnail && (
+        <FotoAmpliavel temFoto urlGrande={urlMlGrande(r.thumbnail)} urlReserva={r.thumbnail} nome={formatarNomeProduto(r.titulo) || mlb}>
+          <img src={r.thumbnail} alt="" className="size-10 shrink-0 rounded object-cover" loading="lazy" />
+        </FotoAmpliavel>
+      )}
       <div className={cn('min-w-0 flex-1', r.pior_semaforo === 'indisponivel' && 'text-muted-foreground')}>
         <p className="truncate text-sm" title={formatarNomeProduto(r.titulo) || r.ml_item_id}>{formatarNomeProduto(r.titulo) || r.ml_item_id}</p>
         <p className="truncate text-xs text-muted-foreground">{rotuloMlb(r)}{r.status !== 'pending' ? '' : aguardandoMl(r, campanha) ? ' · aguardando o ML' : ' · começa depois'}</p>

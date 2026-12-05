@@ -15,6 +15,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Skeleton } from '@/components/ui/skeleton';
 import { CanalBadge } from '@/components/canal-badge';
 import { FotoCapaFamilia } from '@/components/foto-capa-familia';
+import { FotoAmpliavel } from '@/components/foto-ampliavel';
 import { MovimentosEstoque } from '@/components/movimentos-estoque';
 import {
   VariacaoEstoqueLinha, CabecalhoVariacoes, PillSaldo, type StatusPublicacaoLinha,
@@ -356,6 +357,15 @@ export function ProdutoCard({
       <div className={cn(GRID_LINHA_PRODUTO, 'px-3 py-2')}>
         <div className="min-w-0">
           <div className="flex min-w-0 items-center gap-2">
+          {/* Fora do botão do card: o gatilho de ampliar também é <button>, e botão dentro de botão é HTML inválido. */}
+          <FotoAmpliavel
+            temFoto={!!produto.capaStoragePath || !!produto.capaMlPictureId}
+            urlGrande={capaUrl ?? urlFotoMl(produto.capaMlPictureId, 'O')}
+            urlReserva={capa}
+            nome={nomePai}
+          >
+            <FotoCapaFamilia capaUrl={capa} tamanho="small" />
+          </FotoAmpliavel>
           <button
             type="button"
             aria-expanded={aberto}
@@ -364,7 +374,6 @@ export function ProdutoCard({
             className="flex min-w-0 flex-1 items-center gap-3 rounded-md py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <ChevronRight className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', aberto && 'rotate-90')} />
-            <FotoCapaFamilia capaUrl={capa} tamanho="small" />
             <div className="min-w-0">
               <div className="truncate text-sm font-medium leading-tight">{nomePai}</div>
               <div className="truncate font-mono text-xs leading-tight text-muted-foreground">{produto.codigoPai}</div>
@@ -414,9 +423,9 @@ export function ProdutoCard({
             </Button>
           )}
           </div>
-          {/* Celular: o selo desce para baixo do nome, senão espreme o nome até sobrar uma letra. ml-20 = seta (1rem) +
-              foto small (2,5rem) + 2 gaps de 0,75rem: alinha com o texto do nome. */}
-          {seloUrgencia('ml-20 flex w-fit sm:hidden')}
+          {/* Celular: o selo desce para baixo do nome, senão espreme o nome até sobrar uma letra. ml-[4.75rem] = foto small
+              (2,5rem) + gap 0,5rem + seta (1rem) + gap 0,75rem: alinha com o texto do nome. */}
+          {seloUrgencia('ml-[4.75rem] flex w-fit sm:hidden')}
         </div>
 
         <div className={cn(CELULA_MD, 'text-right text-sm tabular-nums text-muted-foreground')}>

@@ -32,6 +32,12 @@ export function urlFotoMl(pictureId: string | null | undefined, variante: 'V' | 
   return pictureId ? `https://http2.mlstatic.com/D_${pictureId}-${variante}.jpg` : null;
 }
 
+/** Miniatura do ML (`…-I.jpg`, ~90px) → variante original (`…-O.jpg`) para a foto ampliada.
+ *  URL fora do padrão volta como veio. */
+export function urlMlGrande(url: string | null | undefined): string | null {
+  return url ? url.replace(/-[A-Z]\.(jpe?g|png|webp)$/i, '-O.$1') : null;
+}
+
 /** Kit vinculado ativo sob este produto-base (ADR-0151 D-13). Saldo virtual calculado ao
  *  vivo pela RPC — nunca espelhado numa coluna (ADR-0129). */
 export interface KitVinculado {

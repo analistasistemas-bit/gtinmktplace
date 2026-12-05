@@ -26,7 +26,8 @@ import { formatarNomeProduto } from '@/lib/texto';
 import { ehTipoOperavel, type AcaoPromocao } from '@/lib/operacoes';
 import {
   URL_PROMOCOES_ML, aguardandoMl, ehOfertaFixa, ehTipoSoSellerCenter, emPrecoMinimoVenda, ateQuantoDaLinha, convidadoAbaixoDoPiso, corDeReferencia, descontoPct, emLeitura, filtrarItens, mlbExibido, rotuloMlb, rotuloSemLiquido, rotuloTipo,
-  type ItemPromocao, type PaiDoItem, type Promocao, type SemaforoPromo,
+  marcacaoValida, marcar, seloPreco,
+  type ItemPromocao, type Marcacao, type PaiDoItem, type Promocao, type SemaforoPromo, type VisaoParticipacao,
 } from '@/lib/promocoes';
 import { ChipFiltro, ContagemSemaforo, SEMAFORO_UI, rotuloSemaforo } from '@/components/promocoes/contagem-semaforo';
 import { usePisoPlanilha } from '@/hooks/useConfiguracoes';
@@ -118,12 +119,13 @@ export default function PromocaoDetalhe() {
   const [semaforo, setSemaforo] = useState<SemaforoPromo | null>(null);
   // Só rótulos (ADR-0212): a cor de cada linha vem da projeção gravada.
   const modoPiso = usePisoPlanilha().data;
-  const [participando, setParticipando] = useState(false);
+  const [visao, setVisao] = useState<VisaoParticipacao>('todos');
+  const participando = visao === 'participando';
   const [aberto, setAberto] = useState<ItemPromocao | null>(null);
-  const [selecionados, setSelecionados] = useState<Set<string>>(new Set());
-  // Convite de outro horário (Relâmpago) está nas duas abas: vale a aba em que foi marcado (revisão Gemini) — marcado
-  // em Convidados é Aderir, em Participando é Sair; trocar de aba nunca troca a ação.
-  const [convitesMarcados, setConvitesMarcados] = useState<Set<string>>(new Set());
+  // Cada marcação guarda a ação do clique (ADR-0174, emenda 2026-12-04, revisão Codex): a aba decide; no Todos, o
+  // status. Convite de outro horário (Relâmpago) marcado em Convidados é Aderir, nas outras visões é Sair; trocar de
+  // aba nunca troca a ação, e o sync que tira a validade derruba a marcação.
+  const [selecionados, setSelecionados] = useState<Map<string, Marcacao>>(new Map());
   const [preview, setPreview] = useState<{ acao: AcaoPromocao; itens: ItemPromocao[] } | null>(null);
   const [busca, setBusca] = useState('');
   const [pai, setPai] = useState<string | null>(null);
@@ -138,13 +140,14 @@ export default function PromocaoDetalhe() {
 
   const promo = promocoes.data?.find((p) => p.promocao_id === promocaoId) ?? null;
   // Trocar de campanha (navegação entre detalhes) não deve arrastar a seleção anterior.
-  useEffect(() => { setSelecionados(new Set()); setPreview(null); setBusca(''); setPai(null); limparSimulacao(); }, [promocaoId]);
+  useEffect(() => { setSelecionados(new Map()); setPreview(null); setBusca(''); setPai(null); limparSimulacao(); }, [promocaoId]);
 
   const podeSelecionar = promo != null && ehTipoOperavel(promo.tipo) && promo.status !== 'finished';
   // Preço escolhido: convidados de DEAL/Relâmpago (aderir) e participantes de DEAL (alterar preço — emenda 2026-11-03).
   // SMART: preço do ML; Relâmpago participando: o ML exige sair e entrar de novo.
   const podeSimular = podeSelecionar && (participando ? promo.tipo === 'DEAL' : promo.tipo === 'DEAL' || promo.tipo === 'LIGHTNING');
-  const podeAlterar = podeSelecionar && promo.tipo === 'DEAL';
+  // Alterar preço só na aba Participando (revisão Codex 04/12): no Todos a simulação é preço de adesão.
+  const podeAlterar = podeSelecionar && participando && promo.tipo === 'DEAL';
   const precoFixo = promo?.tipo === 'SMART' || ehOfertaFixa(promo?.tipo);
   // Achado Codex (diff): sobre o item ATUAL (refetch traz status/faixa/reserva novos), só preço, projeção e semáforo
   // simulados — e só enquanto o item mantém o status de quando foi simulado (mudou → a simulação não vale mais).
@@ -155,19 +158,25 @@ export default function PromocaoDetalhe() {
   }), [itens.data, simulacao]);
   const mapaPais = paisPorItem.data ?? SEM_PAIS;
   // Opções do filtro de produto seguem o chip de semáforo ativo (chip com 0 no PAI escolhido fica desabilitado: o PAI nunca some).
-  const opcoesDePai = useMemo(() => opcoesPai(filtrarItens(itensVisao, { semaforo, participando }), mapaPais), [itensVisao, semaforo, participando, mapaPais]);
-  const daAba = useMemo(() => filtrarPorPai(filtrarPorBusca(filtrarItens(itensVisao, { semaforo: null, participando }), busca), mapaPais, pai), [itensVisao, participando, busca, mapaPais, pai]);
-  const linhas = useMemo(() => filtrarPorPai(filtrarPorBusca(filtrarItens(itensVisao, { semaforo, participando }), busca), mapaPais, pai), [itensVisao, semaforo, participando, busca, mapaPais, pai]);
+  const opcoesDePai = useMemo(() => opcoesPai(filtrarItens(itensVisao, { semaforo, visao }), mapaPais), [itensVisao, semaforo, visao, mapaPais]);
+  const daAba = useMemo(() => filtrarPorPai(filtrarPorBusca(filtrarItens(itensVisao, { semaforo: null, visao }), busca), mapaPais, pai), [itensVisao, visao, busca, mapaPais, pai]);
+  const linhas = useMemo(() => filtrarPorPai(filtrarPorBusca(filtrarItens(itensVisao, { semaforo, visao }), busca), mapaPais, pai), [itensVisao, semaforo, visao, busca, mapaPais, pai]);
   const linhasMobile = useMemo(() => [...linhas].sort((a, b) => PESO[a.pior_semaforo] - PESO[b.pior_semaforo]), [linhas]);
 
-  const selecionadosItens = useMemo(() => itensVisao.filter((i) => selecionados.has(i.ml_item_id)), [itensVisao, selecionados]);
-  // Convite de outro horário (Relâmpago) está nas duas abas: conta como convidado em Convidados e como participante
-  // em Participando, nunca nos dois (o mesmo clique não oferece Aderir e Sair).
-  const convidadosSelecionados = selecionadosItens.filter((i) => i.status === 'candidate' || convitesMarcados.has(i.ml_item_id));
-  const participandoSelecionados = selecionadosItens.filter((i) => (i.status === 'started' || i.status === 'pending') && !convitesMarcados.has(i.ml_item_id));
+  // O sync que muda o status derruba a marcação que perdeu a validade (nunca troca aderir por sair).
+  useEffect(() => {
+    const porId = new Map((itens.data ?? []).map((i) => [i.ml_item_id, i]));
+    setSelecionados((prev) => {
+      const validos = [...prev].filter(([id, m]) => { const i = porId.get(id); return i != null && marcacaoValida(i, m); });
+      return validos.length === prev.size ? prev : new Map(validos);
+    });
+  }, [itens.data]);
+  const convidadosSelecionados = useMemo(() => itensVisao.filter((i) => { const m = selecionados.get(i.ml_item_id); return m?.acao === 'aderir' && marcacaoValida(i, m); }), [itensVisao, selecionados]);
+  const participandoSelecionados = useMemo(() => itensVisao.filter((i) => { const m = selecionados.get(i.ml_item_id); return m?.acao === 'sair' && marcacaoValida(i, m); }), [itensVisao, selecionados]);
   const todosMarcadosNoFiltro = linhas.length > 0 && linhas.every((r) => selecionados.has(r.ml_item_id));
-  // A simulação age sobre o grupo da aba: convidados (aderir) ou participantes (alterar preço).
+  // A simulação age sobre o grupo da aba: participantes (alterar preço) ou, em Convidados e Todos, quem vai aderir.
   const alvoSimulacao = participando ? participandoSelecionados : convidadosSelecionados;
+  const foraDaSimulacao = visao === 'todos' ? participandoSelecionados.length : 0;
 
   const valor = parsePreco(valorTexto);
   async function simularSelecionados() {
@@ -197,29 +206,22 @@ export default function PromocaoDetalhe() {
     }
   }
 
-  function marcarConvites(ids: string[], marcar: boolean) {
-    const convites = ids.filter((id) => itensVisao.some((i) => i.ml_item_id === id && i.convite_aberto));
-    if (!convites.length) return;
-    setConvitesMarcados((prev) => {
-      const novo = new Set(prev);
-      for (const id of convites) { if (marcar && !participando) novo.add(id); else novo.delete(id); }
-      return novo;
-    });
-  }
   function alternarItem(id: string) {
-    marcarConvites([id], !selecionados.has(id));
+    const r = itensVisao.find((i) => i.ml_item_id === id);
     setSelecionados((prev) => {
-      const novo = new Set(prev);
-      if (novo.has(id)) novo.delete(id); else novo.add(id);
+      const novo = new Map(prev);
+      if (novo.has(id)) novo.delete(id); else if (r) novo.set(id, marcar(r, visao));
       return novo;
     });
   }
-  function alternarTodos(marcar: boolean) {
-    // Só quem muda de estado: o convite já marcado na outra aba mantém a ação dela (revisão Grok).
-    marcarConvites(linhas.filter((r) => marcar !== selecionados.has(r.ml_item_id)).map((r) => r.ml_item_id), marcar);
+  function alternarTodos(ligar: boolean) {
+    // Só quem muda de estado: o já marcado (inclusive em outra aba) mantém a ação dele (revisão Grok).
     setSelecionados((prev) => {
-      const novo = new Set(prev);
-      for (const r of linhas) { if (marcar) novo.add(r.ml_item_id); else novo.delete(r.ml_item_id); }
+      const novo = new Map(prev);
+      for (const r of linhas) {
+        if (!ligar) novo.delete(r.ml_item_id);
+        else if (!novo.has(r.ml_item_id)) novo.set(r.ml_item_id, marcar(r, visao));
+      }
       return novo;
     });
   }
@@ -265,13 +267,15 @@ export default function PromocaoDetalhe() {
     },
     {
       key: 'anuncio', header: 'Anúncio',
+      sortValue: (r) => formatarNomeProduto(r.titulo) || r.ml_item_id,
       cell: (r) => (
         <div className={`flex min-w-0 items-center gap-3 ${r.pior_semaforo === 'indisponivel' ? 'text-muted-foreground' : ''}`}>
           {r.thumbnail && <img src={r.thumbnail} alt="" className="size-10 shrink-0 rounded object-cover" loading="lazy" />}
           <div className="min-w-0 max-w-[14rem] 2xl:max-w-[24rem]">
             <p className="truncate" title={formatarNomeProduto(r.titulo) || r.ml_item_id}>{formatarNomeProduto(r.titulo) || r.ml_item_id}</p>
             <p className="whitespace-normal text-xs text-muted-foreground">{rotuloMlb(r)}{codigoInterno(r)}{r.estoque_min != null ? ` · Estoque mín. ${r.estoque_min}` : ''}</p>
-            {r.convite_aberto && <p className="text-xs text-info">{participando ? 'Convite aberto para outro horário' : 'Já participa em outro horário'}</p>}
+            {visao === 'todos' && <SeloStatus r={r} />}
+            {r.convite_aberto && <p className="text-xs text-info">{avisoConvite(visao)}</p>}
             {promo && aguardandoMl(r, promo) && <p className="text-xs text-warning">Aguardando o ML ativar</p>}
           </div>
         </div>
@@ -284,6 +288,7 @@ export default function PromocaoDetalhe() {
     },
     {
       key: 'banca', header: 'ML banca', className: 'text-right tabular-nums',
+      sortValue: (r) => r.ml_pct || null,
       cell: (r) => r.ml_pct ? (
         <Tooltip>
           <TooltipTrigger className="underline decoration-dotted">{fmtPct(r.ml_pct)}</TooltipTrigger>
@@ -303,6 +308,8 @@ export default function PromocaoDetalhe() {
     },
     {
       key: 'ate', header: 'Até quanto descer', className: 'whitespace-normal w-40 text-right leading-tight',
+      // "Qualquer preço da faixa" desce até o mínimo da faixa; sem número (piso/custo fora, preço fixo) vai para o fim.
+      sortValue: (r) => { const a = ateQuantoDaLinha(r); return a.valor ?? (a.motivo === 'qualquer' ? r.preco_min : null); },
       cell: (r) => ateQuanto(r, { tooltip: true, precoFixo }),
     },
     {
@@ -330,7 +337,7 @@ export default function PromocaoDetalhe() {
       <Breadcrumbs items={[{ label: 'Promoções', to: '/promocoes' }, { label: promo?.nome ?? promocaoId }]} />
       <PageHeader
         title={promo?.nome ?? promocaoId}
-        subtitle={promo ? `${rotuloTipo(promo.tipo)}${promo.prazo_adesao ? ` · adesão até ${new Date(promo.prazo_adesao).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ''}` : undefined}
+        subtitle={promo ? `${rotuloTipo(promo.tipo)}${seloPreco(promo.tipo) ? ` · ${seloPreco(promo.tipo)}` : ''}${promo.prazo_adesao ? ` · adesão até ${new Date(promo.prazo_adesao).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ''}` : undefined}
         actions={<Button asChild variant="outline"><a href={URL_PROMOCOES_ML} target="_blank" rel="noreferrer">Abrir no Seller Center <ExternalLink className="size-4" aria-hidden /></a></Button>}
       />
       {promo && ehTipoSoSellerCenter(promo.tipo) && (
@@ -346,9 +353,10 @@ export default function PromocaoDetalhe() {
           </ChipFiltro>
           <ContagemSemaforo contagem={contagem} ativo={semaforo} onFiltro={setSemaforo} modo={modoPiso} />
         </div>
-        <Tabs value={participando ? 'participando' : 'convidados'}
-          onValueChange={(v) => { setParticipando(v === 'participando'); setSemaforo(null); setPai(null); limparSimulacao(); }}>
+        <Tabs value={visao}
+          onValueChange={(v) => { setVisao(v as VisaoParticipacao); setSemaforo(null); setPai(null); limparSimulacao(); }}>
           <TabsList aria-label="Filtrar por participação">
+            <TabsTrigger value="todos">Todos</TabsTrigger>
             <TabsTrigger value="convidados">Convidados</TabsTrigger>
             <TabsTrigger value="participando">Participando</TabsTrigger>
           </TabsList>
@@ -358,7 +366,7 @@ export default function PromocaoDetalhe() {
         <div className="flex w-full flex-col gap-3 sm:flex-row lg:max-w-2xl">
         <Select value={pai ?? TODOS_PAIS} onValueChange={(v) => {
           // Revisão Grok: seleção de outro PAI ficaria fora da tela mas dentro da operação.
-          setPai(v === TODOS_PAIS ? null : v); setSelecionados(new Set()); setPreview(null);
+          setPai(v === TODOS_PAIS ? null : v); setSelecionados(new Map()); setPreview(null);
         }} disabled={opcoesDePai.length === 0}>
           <SelectTrigger className="w-full sm:w-72" aria-label="Filtrar por produto PAI">
             <SelectValue />
@@ -406,6 +414,11 @@ export default function PromocaoDetalhe() {
             </Button>
             {simulacao && <Button variant="ghost" onClick={limparSimulacao}>Limpar simulação</Button>}
             {descontoInvalido(modo, valor) && <p className="w-full text-xs text-danger">{AVISO_DESCONTO}</p>}
+            {foraDaSimulacao > 0 && (
+              <p className="w-full text-xs text-muted-foreground">
+                {foraDaSimulacao} participante{foraDaSimulacao === 1 ? ' marcado fica' : 's marcados ficam'} fora da simulação (ela é preço de adesão).
+              </p>
+            )}
           </div>
         )}
       </div>
@@ -451,7 +464,7 @@ export default function PromocaoDetalhe() {
           <ListaMobile
             linhas={linhasMobile} onAbrir={setAberto} simInfo={simInfo} codigoInterno={codigoInterno}
             podeSelecionar={podeSelecionar} selecionados={selecionados} onToggle={alternarItem}
-            participando={participando} campanha={promo} modoPiso={modoPiso}
+            visao={visao} campanha={promo} modoPiso={modoPiso}
           />
         </div>
         </>)}
@@ -468,14 +481,15 @@ export default function PromocaoDetalhe() {
           if (simularM.isPending) { toast.info('Aguarde a simulação terminar.'); return; }
           setPreview({ acao: 'alterar_preco', itens: participandoSelecionados });
         } : undefined}
-        onLimpar={() => setSelecionados(new Set())}
+        onLimpar={() => setSelecionados(new Map())}
       />
       <SheetCores item={aberto} simulado={aberto != null && (simulacao?.precos.has(aberto.ml_item_id) ?? false)} onClose={() => setAberto(null)} />
       <PreviewOperacao
         acao={preview?.acao ?? 'aderir'} tipo={ehTipoOperavel(promo?.tipo) ? promo.tipo : 'DEAL'}
         promocaoId={promocaoId} promocaoNome={promo?.nome ?? promocaoId} itens={preview?.itens ?? []}
         aberto={preview != null} onClose={() => setPreview(null)}
-        onSucesso={() => { setSelecionados(new Set()); limparSimulacao(); }}
+        // Confirmar leva para a aba Operações (o detalhe desmonta): a seleção inteira encerra (revisão Grok).
+        onSucesso={() => { setSelecionados(new Map()); limparSimulacao(); }}
         simulados={simulacao?.precos}
       />
     </div>
@@ -483,14 +497,28 @@ export default function PromocaoDetalhe() {
   );
 }
 
+const avisoConvite = (visao: VisaoParticipacao) =>
+  (visao === 'convidados' ? 'Já participa em outro horário' : visao === 'participando' ? 'Convite aberto para outro horário' : '+ convite para outro horário');
+
+/** Selo da linha no Todos. Relâmpago com convite de outro horário conta como participando. */
+function SeloStatus({ r }: { r: ItemPromocao }) {
+  const participa = r.status === 'started' || r.status === 'pending';
+  return (
+    <span className={cn('mt-0.5 inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide',
+      participa ? 'bg-success/15 text-success' : 'bg-info/15 text-info')}>
+      {participa ? 'Participando' : 'Convidado'}
+    </span>
+  );
+}
+
 /** Cartões abaixo de `md` — a DataTable estoura a largura e some preço/líquido/markup no scroll horizontal. */
-function ListaMobile({ linhas, onAbrir, podeSelecionar, selecionados, onToggle, simInfo, codigoInterno, participando, campanha, modoPiso }: {
+function ListaMobile({ linhas, onAbrir, podeSelecionar, selecionados, onToggle, simInfo, codigoInterno, visao, campanha, modoPiso }: {
   modoPiso?: PisoPlanilha;
   codigoInterno: (r: ItemPromocao) => string;
-  participando: boolean; campanha: Pick<Promocao, 'status' | 'tipo'> | null;
+  visao: VisaoParticipacao; campanha: Pick<Promocao, 'status' | 'tipo'> | null;
   linhas: ItemPromocao[]; onAbrir: (r: ItemPromocao) => void;
   simInfo: (r: ItemPromocao) => { aviso: string | null } | undefined;
-  podeSelecionar: boolean; selecionados: Set<string>; onToggle: (id: string) => void;
+  podeSelecionar: boolean; selecionados: ReadonlyMap<string, Marcacao>; onToggle: (id: string) => void;
 }) {
   if (linhas.length === 0) {
     return <p className="py-8 text-center text-sm text-muted-foreground">Nenhum anúncio neste filtro.</p>;
@@ -522,7 +550,8 @@ function ListaMobile({ linhas, onAbrir, podeSelecionar, selecionados, onToggle, 
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium">{formatarNomeProduto(r.titulo) || r.ml_item_id}</p>
                   <p className="text-xs text-muted-foreground">{rotuloMlb(r)}{codigoInterno(r)}{r.estoque_min != null ? ` · Estoque mín. ${r.estoque_min}` : ''}</p>
-            {r.convite_aberto && <p className="text-xs text-info">{participando ? 'Convite aberto para outro horário' : 'Já participa em outro horário'}</p>}
+            {visao === 'todos' && <SeloStatus r={r} />}
+            {r.convite_aberto && <p className="text-xs text-info">{avisoConvite(visao)}</p>}
             {campanha && aguardandoMl(r, campanha) && <p className="text-xs text-warning">Aguardando o ML ativar</p>}
                 </div>
               </div>

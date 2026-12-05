@@ -180,6 +180,24 @@ _Evitar_: preço de tabela, preço mínimo líquido.
 Venda ou preço abaixo do mínimo da organização (líquido mínimo ou preço mínimo de venda) cujo líquido ainda cobre o custo. Se o líquido não cobre o custo, é prejuízo.
 _Evitar_: prejuízo como sinônimo.
 
+## Participação em promoções
+
+**Convidado**:
+Anúncio que o Mercado Livre chamou para uma campanha e que ainda não aderiu. Pode aderir ou ignorar o convite.
+_Evitar_: candidato, elegível.
+
+**Participando**:
+Anúncio que já aderiu à campanha, com a oferta ativa ou programada para começar. Pode sair, e em algumas campanhas pode mudar o preço da oferta.
+_Evitar_: em promoção como sinônimo (que também inclui ofertas de outras campanhas).
+
+**Preço livre**:
+Campanha em que o vendedor escolhe o preço da oferta dentro da faixa que o Mercado Livre permite. Vale para todos os anúncios da campanha.
+_Evitar_: desconto do vendedor como sinônimo de desconto próprio (que é outra campanha, criada pelo vendedor).
+
+**Preço do ML**:
+Campanha em que o Mercado Livre fixa o preço da oferta: o vendedor só aceita ou sai. Quanto o Mercado Livre banca do desconto é outra informação, medida por anúncio.
+_Evitar_: co-participação como sinônimo (co-participação é um dos tipos de campanha com preço do ML, não todos).
+
 ## Sugestões de promoção
 
 **Quase vendendo**:

@@ -12,7 +12,7 @@ export interface EstadoPublicados {
 
 const STATUSES: StatusPublicado[] = ['ativo', 'pausado', 'encerrado', 'moderado', 'inativo', 'indisponivel'];
 const STATUS_PARAM_VALIDOS: string[] = [...STATUSES, 'problema'];
-const KITS_VALIDOS: string[] = ['qualquer', 'vinculado', 'variacao', 'virtual', 'sem'];
+const KITS_VALIDOS: string[] = ['qualquer', 'vinculado', 'variacao', 'virtual', 'compoe_virtual', 'sem'];
 const COLUNAS: ColunaOrdenavel[] = [
   'titulo', 'fornecedor', 'tipo', 'precoPublicacao', 'estoque', 'precoAtual',
   'unidadesVendidas', 'valorVendido', 'status', 'publicadoEm',

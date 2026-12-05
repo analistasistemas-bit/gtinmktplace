@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react';
 import { CardFila } from '@/components/faturamento/posvenda/lista-reclamacoes';
 import type { Devolucao } from '@/lib/devolucoes';
 
-vi.mock('@/components/faturamento/pilha-thumbs', () => ({ ThumbProduto: () => null }));
+vi.mock('@/components/faturamento/pilha-thumbs', () => ({ ThumbAmpliavel: () => null }));
 
 const agora = new Date('2026-11-09T12:00:00Z');
 const base = { claim_id: 1, order_id: null, type: 'mediations', status: 'opened', vez_de: 'vendedor' } as unknown as Devolucao;

@@ -192,10 +192,41 @@ export const aguardandoMl = (i: Pick<ItemPromocao, 'status'>, p: Pick<Promocao, 
 
 /** Convidado = `candidate` (ou participando com convite de outro horário); participando = `started` ou `pending`
  *  (inscrito em campanha futura); outro status não aparece. */
-export function filtrarItens(itens: ItemPromocao[], f: { semaforo: SemaforoPromo | null; participando: boolean }): ItemPromocao[] {
-  return itens.filter((i) => (f.participando ? i.status === 'started' || i.status === 'pending' : i.status === 'candidate' || i.convite_aberto)
-    && (f.semaforo == null || i.pior_semaforo === f.semaforo));
+/** Alternador do detalhe da campanha (ADR-0174, emenda 2026-12-04): abre em Todos. */
+export type VisaoParticipacao = 'todos' | 'convidados' | 'participando';
+export type AcaoMarcada = 'aderir' | 'sair';
+const participa = (i: Pick<ItemPromocao, 'status'>) => i.status === 'started' || i.status === 'pending';
+const convidado = (i: Pick<ItemPromocao, 'status' | 'convite_aberto'>) => i.status === 'candidate' || !!i.convite_aberto;
+
+export function filtrarItens(itens: ItemPromocao[], f: { semaforo: SemaforoPromo | null; visao: VisaoParticipacao }): ItemPromocao[] {
+  const daVisao = f.visao === 'participando' ? participa : f.visao === 'convidados' ? convidado : (i: ItemPromocao) => participa(i) || convidado(i);
+  return itens.filter((i) => daVisao(i) && (f.semaforo == null || i.pior_semaforo === f.semaforo));
 }
+
+/** Ação gravada no clique (revisão Codex 04/12): a aba decide; no Todos o status decide, e o convite de outro horário
+ * da Relâmpago conta como participando (aderir a ele é pela aba Convidados). */
+export function acaoDaMarcacao(i: Pick<ItemPromocao, 'status' | 'convite_aberto'>, visao: VisaoParticipacao): AcaoMarcada {
+  if (visao === 'convidados') return 'aderir';
+  if (visao === 'participando') return 'sair';
+  return participa(i) ? 'sair' : 'aderir';
+}
+
+/** Marcação: a ação e o status do anúncio no clique. */
+export interface Marcacao { acao: AcaoMarcada; status: string }
+export const marcar = (i: Pick<ItemPromocao, 'status' | 'convite_aberto'>, visao: VisaoParticipacao): Marcacao =>
+  ({ acao: acaoDaMarcacao(i, visao), status: i.status });
+
+/** A marcação cai quando o sync muda o status do anúncio (revisão Grok: candidate que vira participante com convite
+ * de outro horário não pode seguir como Aderir) — nunca troca de ação sozinha. */
+export const marcacaoValida = (i: Pick<ItemPromocao, 'status' | 'convite_aberto'>, m: Marcacao) =>
+  i.status === m.status && (m.acao === 'aderir' ? convidado(i) : participa(i));
+
+/** Quem define o preço da oferta: mapa explícito, só tipos operáveis (os demais ficam só com o rótulo do tipo). */
+const SELO_PRECO: Record<string, string> = {
+  DEAL: 'Preço livre na adesão', LIGHTNING: 'Preço livre na adesão',
+  SMART: 'Preço do ML', SMART_LIGHTNING: 'Preço do ML', PRICE_MATCHING: 'Preço do ML',
+};
+export const seloPreco = (tipo: string | null | undefined): string | null => (tipo ? SELO_PRECO[tipo] ?? null : null);
 
 const COLS_PROMO = 'promocao_id, tipo, nome, status, inicio, fim, prazo_adesao, beneficios, contagem, erro, itens_sincronizados_em, rodada_em_curso';
 const COLS_ITEM = 'ml_item_id, status, preco_original, preco_promo, preco_min, preco_max, preco_sugerido, preco_avaliado, ml_pct, estoque_min, titulo, thumbnail, permalink, projecao, pior_semaforo, anuncio_normal_id, listing_type_id, convite_aberto';

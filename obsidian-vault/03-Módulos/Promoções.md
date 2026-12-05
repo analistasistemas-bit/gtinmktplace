@@ -122,6 +122,13 @@ acesso/sem promoções/erro (dados injetados); 4 defeitos visuais achados e corr
 - ML 500 na adesão é transitório (Regata, 2 de 17): readerir resolveu. Não há retry automático de 5xx no aderir.
 - Publicados: selo "Em promoção · X de Y variações · N sem estoque" — SKU UP zerado é pausado pelo ML e não entra em campanha (fica convidado).
 
+### Visão Todos e selo de preço (emenda 2026-12-04 — no ar 2026-12-05, main `38ac8462`, só front)
+
+- Detalhe da campanha abre em **Todos · Convidados · Participando**. No Todos cada linha tem o selo Convidado/Participando; chips, filtro de produto e busca contam os dois grupos.
+- Seleção mista mostra **Aderir N** e **Sair N** juntos. Cada marcação guarda a ação e o status do clique; sync que muda o status derruba a marcação (a ação nunca troca sozinha). Confirmar leva para Operações e encerra a seleção.
+- No Todos, Simular vale só para quem adere (avisa participantes marcados fora); **Alterar preço** só na aba Participando. Relâmpago com convite de outro horário conta como participando ("+ convite para outro horário").
+- Selo de preço no cabeçalho da campanha e em cada bloco de **Em promoção**: "Preço livre na adesão" (DEAL, Relâmpago) ou "Preço do ML" (Co-participação, Relâmpago co-participação, Preço competitivo). Outros tipos ficam sem selo. Quanto o ML banca segue por anúncio (coluna "ML banca").
+
 ### Busca + mesmo preço/desconto por produto (emenda 2026-11-03)
 
 - Campo de busca no detalhe da campanha (título, MLB ou SKU, sem acento/caixa); "Selecionar todos" marca só o resultado — atalho para "o produto e todas as variações".

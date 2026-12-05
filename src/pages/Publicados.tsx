@@ -54,6 +54,7 @@ import { ListaOperacoes } from '@/components/operacoes/lista-operacoes';
 import { ListaPendentesGaleria } from '@/components/galeria/lista-pendentes';
 import { useGaleriaPendentes } from '@/hooks/useGaleriaPendentes';
 import { CanalBadge } from '@/components/canal-badge';
+import { ThumbAmpliavel } from '@/components/faturamento/pilha-thumbs';
 import { BadgesKit } from '@/components/badge-kit';
 import { useKitsVinculadosOrg } from '@/hooks/useKitsVinculadosOrg';
 import type { EstadoKit, FiltroAtacado, FiltroKit, MarcaKit } from '@/lib/publicados';
@@ -563,7 +564,7 @@ function LinhaTabela({
         />
       </TableCell>
       <TableCell className="whitespace-normal sticky left-0 z-10 bg-background sm:static sm:z-auto sm:bg-transparent">
-        <div className="flex items-start gap-1.5">
+        <div className="flex items-start gap-2">
           <button
             type="button"
             onClick={(e) => { e.stopPropagation(); setAberto((a) => !a); }}
@@ -573,6 +574,7 @@ function LinhaTabela({
           >
             <ChevronRight className={cn('h-4 w-4 motion-safe:transition-transform duration-(--motion-duration-state) ease-reversible', aberto && 'rotate-90')} />
           </button>
+          <ThumbAmpliavel path={item.capaPath} mlPictureId={item.capaMlPictureId} titulo={item.titulo} />
           <div className="max-w-[260px]">
             <p className="text-sm font-medium break-words">{formatarNomeProduto(item.titulo)}</p>
             <p className="mt-0.5 text-xs text-muted-foreground">{item.codigoPai}</p>
@@ -986,15 +988,19 @@ function LinhaIncompleta({ item, temFiscal, onRemover, removendo }: LinhaIncompl
     <TableRow className="bg-destructive/5 hover:bg-destructive/10">
       <TableCell />
       <TableCell className="whitespace-normal sticky left-0 z-10 bg-background sm:static sm:z-auto sm:bg-transparent">
-        <div className="max-w-[260px]">
-          <StatusPill tone="danger" className="mb-1 w-fit">
-            <AlertTriangle className="h-3 w-3" />
-            Publicação incompleta
-          </StatusPill>
-          <p className="text-sm font-medium break-words">{formatarNomeProduto(item.titulo)}</p>
-          <p className="mt-0.5 text-xs text-destructive">
-            O anúncio está no Mercado Livre, mas o app não concluiu a publicação — remova para encerrá-lo lá (se não teve venda) e refazer.
-          </p>
+        {/* pl-7 = seta ▸ (20px) + gap-2 da linha normal: as miniaturas ficam na mesma coluna. */}
+        <div className="flex items-start gap-2 pl-7">
+          <ThumbAmpliavel path={item.capaPath} mlPictureId={item.capaMlPictureId} titulo={item.titulo} />
+          <div className="max-w-[260px]">
+            <StatusPill tone="danger" className="mb-1 w-fit">
+              <AlertTriangle className="h-3 w-3" />
+              Publicação incompleta
+            </StatusPill>
+            <p className="text-sm font-medium break-words">{formatarNomeProduto(item.titulo)}</p>
+            <p className="mt-0.5 text-xs text-destructive">
+              O anúncio está no Mercado Livre, mas o app não concluiu a publicação — remova para encerrá-lo lá (se não teve venda) e refazer.
+            </p>
+          </div>
         </div>
       </TableCell>
       <TableCell className="text-sm tabular-nums">{fmtBRL(item.precoPublicacao)}</TableCell>
@@ -1092,18 +1098,21 @@ function LinhaKitVirtual({ item, isAdmin, temFiscal, onRefazer, onEncerrar, refa
     <TableRow data-ml-item-id={item.mlItemId} tabIndex={-1} className={cn('outline-none', destacada && CLASSE_DESTAQUE)}>
       <TableCell />
       <TableCell className="whitespace-normal sticky left-0 z-10 bg-background sm:static sm:z-auto sm:bg-transparent">
-        <div className="max-w-[260px]">
-          {popoverComponentes(
-            <button
-              type="button"
-              className="mb-1 inline-flex w-fit cursor-pointer items-center gap-1 rounded-full border border-info/20 bg-info/10 px-2 py-0.5 text-xs font-medium text-info outline-none hover:bg-info/20 focus-visible:ring-[3px] focus-visible:ring-ring/50"
-            >
-              <Package aria-hidden className="h-3 w-3" />
-              Kit Virtual
-              <ChevronRight aria-hidden className="-mr-0.5 h-3 w-3" />
-            </button>,
-          )}
-          <p className="text-sm font-medium break-words">{formatarNomeProduto(item.titulo)}</p>
+        <div className="flex items-start gap-2 pl-7">
+          <ThumbAmpliavel path={item.capaPath} mlPictureId={item.capaMlPictureId} titulo={item.titulo} />
+          <div className="max-w-[260px]">
+            {popoverComponentes(
+              <button
+                type="button"
+                className="mb-1 inline-flex w-fit cursor-pointer items-center gap-1 rounded-full border border-info/20 bg-info/10 px-2 py-0.5 text-xs font-medium text-info outline-none hover:bg-info/20 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+              >
+                <Package aria-hidden className="h-3 w-3" />
+                Kit Virtual
+                <ChevronRight aria-hidden className="-mr-0.5 h-3 w-3" />
+              </button>,
+            )}
+            <p className="text-sm font-medium break-words">{formatarNomeProduto(item.titulo)}</p>
+          </div>
         </div>
       </TableCell>
       <TableCell className="text-sm tabular-nums">—</TableCell>
@@ -2233,6 +2242,7 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
                   <SelectItem value="vinculado">Kit vinculado</SelectItem>
                   {temKitVariacao && <SelectItem value="variacao">Kit com variação</SelectItem>}
                   <SelectItem value="virtual">Kit virtual</SelectItem>
+                  <SelectItem value="compoe_virtual">Compõe kit virtual</SelectItem>
                   <SelectItem value="sem">Sem kit</SelectItem>
                 </SelectContent>
               </Select>

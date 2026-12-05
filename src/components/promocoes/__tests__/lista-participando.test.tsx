@@ -50,6 +50,17 @@ describe('ListaParticipando', () => {
     expect(await screen.findByRole('status', { name: 'Carregando' })).toHaveTextContent('Lendo os anúncios em promoção…');
   });
 
+  it('miniatura amplia a foto original do ML; sem miniatura, nada para ampliar', async () => {
+    vi.mocked(useParticipacoes).mockReturnValue({ data: [
+      part({ promocao_id: 'D', ml_item_id: 'MLB8', titulo: 'Shampoo', thumbnail: 'https://http2.mlstatic.com/D_9-MLB8_012024-I.jpg' }),
+      part({ promocao_id: 'D', ml_item_id: 'MLB7', titulo: 'Máscara' }),
+    ], isLoading: false } as never);
+    renderLista();
+    expect(screen.getAllByRole('button', { name: /ampliar foto/i })).toHaveLength(1);
+    await userEvent.click(screen.getByRole('button', { name: /ampliar foto de shampoo/i }));
+    expect(within(screen.getByRole('dialog')).getByRole('img').getAttribute('src')).toBe('https://http2.mlstatic.com/D_9-MLB8_012024-O.jpg');
+  });
+
   it('um bloco por campanha; par de catálogo aparece com o MLB do normal', () => {
     renderLista();
     expect(screen.getByRole('heading', { name: '10.10' })).toBeTruthy();
@@ -75,6 +86,12 @@ describe('ListaParticipando', () => {
     await userEvent.click(within(bloco).getByRole('checkbox', { name: 'Selecionar MLB3' }));
     await userEvent.click(within(bloco).getByRole('button', { name: 'Sair 1' }));
     expect(preview).toHaveBeenCalledWith(expect.objectContaining({ acao: 'sair', tipo: 'LIGHTNING', promocaoId: 'L' }));
+  });
+
+  it('selo de preço no bloco: DEAL "Preço livre na adesão"; tipo não operável sem selo (emenda 2026-12-04)', () => {
+    renderLista();
+    expect(within(screen.getByRole('region', { name: '10.10' })).getByText(/Campanha · Preço livre na adesão · 2 anúncios/)).toBeTruthy();
+    expect(within(screen.getByRole('region', { name: 'Campanha do ML' })).queryByText(/Preço do ML|Preço livre/)).toBeNull();
   });
 
   it('tipo que o app não opera: sem seleção, com link para o Seller Center', () => {

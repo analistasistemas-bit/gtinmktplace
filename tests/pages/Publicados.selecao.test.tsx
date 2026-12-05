@@ -22,6 +22,7 @@ const useModulosHabilitadosMock = vi.fn();
 const useKitsDoProdutoMock = vi.fn();
 const useEncerrarKitVirtualMock = vi.fn();
 
+vi.mock('@/hooks/useImageUrl', () => ({ useImageUrl: () => ({ data: null }) }));
 vi.mock('@/hooks/usePublicados', () => ({
   usePublicados: () => usePublicadosMock(),
 }));

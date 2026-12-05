@@ -14,7 +14,7 @@ import { fmtBRL } from '@/lib/formato';
 import { tempoRelativo } from '@/lib/sonar-buscas-recentes';
 import { urlVendaML } from '@/lib/ml-status';
 import { QK_POSVENDA, useProdutosPedidos } from '@/hooks/usePosvenda';
-import { ThumbProduto } from '@/components/faturamento/pilha-thumbs';
+import { ThumbAmpliavel } from '@/components/faturamento/pilha-thumbs';
 import { fmtDataHora, MSG_TRAVA, PainelReclamacao } from './detalhe-reclamacao';
 
 /** `null` = ainda não sabemos quais ações estão em andamento (carregando/erro): tudo indisponível. */
@@ -66,7 +66,7 @@ export function CardFila({ d, travas, agora, produto, acaoPrimaria }: {
   return (
     <div className="flex flex-col gap-3 rounded-lg border bg-card p-3 sm:flex-row sm:items-center" data-classe={classe}>
       <div className="flex min-w-0 flex-1 gap-3">
-        <ThumbProduto path={produto?.fotoPath ?? null} titulo={produto?.titulo ?? null} size={44} />
+        <ThumbAmpliavel path={produto?.fotoPath ?? null} titulo={produto?.titulo ?? null} size={44} />
         <div className="min-w-0">
           <div className="truncate text-sm font-medium">{produto?.titulo ?? (d.order_id ? `Pedido #${d.order_id}` : `Reclamação ${d.claim_id}`)}</div>
           {produto && (

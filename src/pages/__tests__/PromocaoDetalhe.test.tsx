@@ -120,12 +120,13 @@ describe('PromocaoDetalhe', () => {
     expect(screen.queryByText('Preço fixo')).toBeNull();
   });
 
-  it('Relâmpago: participando com convite de outro horário aparece em Convidados com o aviso (emenda 2026-11-08 (2))', () => {
+  it('Relâmpago: participando com convite de outro horário aparece em Convidados com o aviso (emenda 2026-11-08 (2))', async () => {
     vi.mocked(usePromocoes).mockReturnValue({ data: [{ ...promo, tipo: 'LIGHTNING' }], isLoading: false } as never);
     const comConvite = { ...item, ml_item_id: 'MLB9', titulo: 'Máscara', status: 'pending', convite_aberto: true } as ItemPromocao;
     const soParticipa = { ...item, ml_item_id: 'MLB8', titulo: 'Shampoo', status: 'pending' } as ItemPromocao;
     vi.mocked(useItensPromocao).mockReturnValue({ data: [comConvite, soParticipa, item], isLoading: false } as never);
     renderDetalhe();
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'Convidados' }));
     expect(screen.getAllByText('Máscara').length).toBeGreaterThan(0);
     expect(screen.queryByText('Shampoo')).toBeNull();
     expect(screen.getAllByText('Já participa em outro horário').length).toBeGreaterThan(0);
@@ -138,6 +139,7 @@ describe('PromocaoDetalhe', () => {
     const outro = { ...item, ml_item_id: 'MLB8', titulo: 'Shampoo', status: 'pending' } as ItemPromocao;
     vi.mocked(useItensPromocao).mockReturnValue({ data: [comConvite, outro], isLoading: false } as never);
     renderDetalhe();
+    await user.click(screen.getByRole('tab', { name: 'Convidados' }));
     await user.click(screen.getAllByRole('checkbox', { name: /Selecionar.*MLB9/ })[0]);
     expect(screen.getByRole('button', { name: /Aderir 1/ })).toBeInTheDocument();
     await user.click(screen.getByRole('tab', { name: 'Participando' }));
@@ -355,6 +357,92 @@ describe('PromocaoDetalhe', () => {
       await new Promise((r) => setTimeout(r, 0));
       expect(tabela.queryByText('simulado')).toBeNull();
       invoke.mockReset();
+    });
+  });
+
+  it('todas as colunas de dados ordenam; "Até quanto descer": valor, "qualquer" pelo mínimo da faixa, sem número no fim', async () => {
+    const user = userEvent.setup();
+    const cor = item.projecao[0];
+    const a = { ...item, ml_item_id: 'MLB1', titulo: 'Bota', ml_pct: null, projecao: [{ ...cor, ate_quanto: 85 }] } as ItemPromocao;
+    const b = { ...item, ml_item_id: 'MLB2', titulo: 'Anel', ml_pct: 5, preco_min: 72, projecao: [{ ...cor, ate_quanto: null, ate_quanto_motivo: 'qualquer' }] } as ItemPromocao;
+    const c = { ...item, ml_item_id: 'MLB3', titulo: 'Cinto', ml_pct: 2, projecao: [{ ...cor, ate_quanto: null, ate_quanto_motivo: 'nenhum' }] } as ItemPromocao;
+    vi.mocked(usePromocoes).mockReturnValue({ data: [promo], isLoading: false } as never);
+    vi.mocked(useItensPromocao).mockReturnValue({ data: [a, b, c], isLoading: false } as never);
+    renderDetalhe();
+    const tabela = within(screen.getByRole('region', { name: 'Tabela de dados' }));
+    for (const h of ['Semáforo', 'Anúncio', 'Preço na promoção', 'ML banca', 'Líquido', 'Markup', 'Até quanto descer']) {
+      expect(tabela.getByRole('columnheader', { name: h })).toHaveAttribute('aria-sort');
+    }
+    const ordem = () => tabela.getAllByRole('row').slice(1).map((r) => within(r).getByRole('checkbox').getAttribute('aria-label'));
+    await user.click(tabela.getByRole('button', { name: 'Anúncio' }));
+    expect(ordem()).toEqual(['Selecionar MLB2', 'Selecionar MLB1', 'Selecionar MLB3']);
+    await user.click(tabela.getByRole('button', { name: 'ML banca' }));
+    expect(ordem()).toEqual(['Selecionar MLB3', 'Selecionar MLB2', 'Selecionar MLB1']);
+    await user.click(tabela.getByRole('button', { name: 'Até quanto descer' }));
+    expect(ordem()).toEqual(['Selecionar MLB2', 'Selecionar MLB1', 'Selecionar MLB3']);
+  });
+
+  // Emenda ADR-0174 2026-12-04: visão Todos (padrão) e selo de preço livre / preço do ML.
+  describe('visão Todos', () => {
+    const participa = { ...item, ml_item_id: 'MLB2', status: 'started', titulo: 'Jaqueta participando' } as ItemPromocao;
+
+    it('abre em Todos com convidados e participantes, cada linha com o selo; cabeçalho mostra o selo de preço', () => {
+      vi.mocked(usePromocoes).mockReturnValue({ data: [promo], isLoading: false } as never);
+      vi.mocked(useItensPromocao).mockReturnValue({ data: [item, participa], isLoading: false } as never);
+      renderDetalhe();
+      expect(screen.getByRole('tab', { name: 'Todos', selected: true })).toBeInTheDocument();
+      const tabela = within(screen.getByRole('region', { name: 'Tabela de dados' }));
+      expect(tabela.getByText('Anúncio teste')).toBeTruthy();
+      expect(tabela.getByText('Jaqueta participando')).toBeTruthy();
+      expect(tabela.getByText('Convidado')).toBeTruthy();
+      expect(tabela.getByText('Participando')).toBeTruthy();
+      expect(screen.getByText(/Campanha · Preço livre na adesão/)).toBeInTheDocument();
+    });
+
+    it('seleção mista: Aderir 1 e Sair 1 juntos, sem Alterar preço; Simular avisa o participante fora', async () => {
+      const user = userEvent.setup();
+      vi.mocked(usePromocoes).mockReturnValue({ data: [promo], isLoading: false } as never);
+      vi.mocked(useItensPromocao).mockReturnValue({ data: [item, participa], isLoading: false } as never);
+      renderDetalhe();
+      const tabela = within(screen.getByRole('region', { name: 'Tabela de dados' }));
+      await user.click(tabela.getByLabelText('Selecionar MLB1'));
+      await user.click(tabela.getByLabelText('Selecionar MLB2'));
+      expect(screen.getByRole('button', { name: 'Aderir 1' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Sair 1' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Alterar preço/ })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Simular 1' })).toBeInTheDocument();
+      expect(screen.getByText(/1 participante marcado fica fora da simulação/)).toBeInTheDocument();
+    });
+
+    it('Relâmpago com convite de outro horário: no Todos marcar = Sair, com o aviso do convite', async () => {
+      const user = userEvent.setup();
+      vi.mocked(usePromocoes).mockReturnValue({ data: [{ ...promo, tipo: 'LIGHTNING' }], isLoading: false } as never);
+      const comConvite = { ...item, ml_item_id: 'MLB9', titulo: 'Máscara', status: 'pending', convite_aberto: true } as ItemPromocao;
+      vi.mocked(useItensPromocao).mockReturnValue({ data: [comConvite], isLoading: false } as never);
+      renderDetalhe();
+      expect(screen.getAllByText('+ convite para outro horário').length).toBeGreaterThan(0);
+      await user.click(screen.getAllByRole('checkbox', { name: /Selecionar.*MLB9/ })[0]);
+      expect(screen.getByRole('button', { name: 'Sair 1' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Aderir/ })).toBeNull();
+    });
+
+    it('sync muda o status do marcado: a marcação cai, a ação nunca troca sozinha', async () => {
+      const user = userEvent.setup();
+      vi.mocked(usePromocoes).mockReturnValue({ data: [promo], isLoading: false } as never);
+      vi.mocked(useItensPromocao).mockReturnValue({ data: [item], isLoading: false } as never);
+      renderDetalhe();
+      await user.click(within(screen.getByRole('region', { name: 'Tabela de dados' })).getByLabelText('Selecionar MLB1'));
+      expect(screen.getByRole('button', { name: 'Aderir 1' })).toBeInTheDocument();
+      vi.mocked(useItensPromocao).mockReturnValue({ data: [{ ...item, status: 'pending' }], isLoading: false } as never);
+      await user.type(screen.getByLabelText('Buscar anúncios da campanha'), 'a'); // força re-render com o dado novo
+      expect(screen.queryByRole('button', { name: /Aderir 1|Sair 1/ })).toBeNull();
+    });
+
+    it('campanha sem tipo operável não leva selo de preço', () => {
+      vi.mocked(usePromocoes).mockReturnValue({ data: [{ ...promo, tipo: 'PRICE_DISCOUNT' }], isLoading: false } as never);
+      vi.mocked(useItensPromocao).mockReturnValue({ data: [item], isLoading: false } as never);
+      renderDetalhe();
+      expect(screen.queryByText(/Preço do ML|Preço livre/)).toBeNull();
     });
   });
 });

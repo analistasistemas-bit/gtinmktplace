@@ -393,6 +393,42 @@ adesões pós-início apareceram `started` no sync do dia seguinte: é atraso do
    ativa. Relâmpago/SMART_LIGHTNING `pending` em campanha ativa é o horário agendado: segue "começa depois".
 3. O sync seguinte grava o estado real do ML (pode voltar a convidado enquanto o ML não ativa).
 
+## Emenda 2026-12-04 — visão "Todos" na campanha e selo de preço livre / preço do ML
+
+Pedido do Diego: ver convidados e participantes na mesma tela e saber, de quem participa, se o preço é dele ou do ML.
+
+1. **Alternador da campanha:** `Todos · Convidados · Participando`, abrindo em **Todos**. No Todos, cada linha leva o
+   selo Convidado ou Participando; chips de semáforo, filtro de produto e busca contam os dois grupos.
+2. **Ações no Todos:** seleção mista mostra "Aderir N" (convidados) e "Sair N" (participantes) juntos, cada um só com
+   o seu grupo. Simular vale só para os convidados marcados (é preço de adesão); com participante marcado a tela
+   avisa. Alterar preço (DEAL) segue na aba Participando.
+3. **Relâmpago com convite de outro horário (emenda 2026-11-08 (2)):** no Todos a linha aparece uma vez e conta como
+   participando (marcar = sair), com "+ convite para outro horário"; aderir a esse horário é pela aba Convidados.
+   Trocar de aba nunca troca a ação já marcada.
+4. **Selo de preço por campanha, não por linha:** "Preço livre" (DEAL, LIGHTNING: o vendedor escolhe dentro da faixa)
+   ou "Preço do ML" (SMART, SMART_LIGHTNING, PRICE_MATCHING: o ML fixa o preço). Vai no cabeçalho da campanha e no
+   cabeçalho de cada bloco da aba "Em promoção". Quanto o ML banca segue por anúncio (coluna "ML banca").
+5. Só frontend: nenhum dado novo, sem migration nem edge.
+6. **Revisão do desenho (Codex gpt-6.2-sol, 04/12):**
+   - **Intenção gravada na marcação:** cada anúncio marcado guarda aderir ou sair e o status do anúncio no momento
+     do clique (generaliza `convitesMarcados`). Se um sync mudar o status, a marcação cai — a ação nunca troca
+     sozinha (revisão Grok do diff: convidado marcado que vira participante com convite de outro horário não segue
+     como Aderir).
+   - **Seleção restante:** confirmar uma ação leva para a aba Operações e a seleção inteira encerra (revisão Grok do
+     diff: o detalhe desmonta). Para a outra ação, volte à campanha e marque de novo. Simular no Todos age só sobre a
+     intenção aderir e avisa quantos participantes ficaram de fora. "Alterar preço" só aparece na aba Participando.
+   - **Chips:** cada anúncio conta uma vez (Relâmpago com dois horários conta como participante), e a cor é a do preço
+     mostrado na linha: o da oferta para quem participa, o avaliado para convidado.
+   - **Selo de preço por mapa explícito:** só os 5 tipos operáveis levam selo ("Preço livre na adesão" em DEAL e
+     LIGHTNING; "Preço do ML" em SMART, SMART_LIGHTNING, PRICE_MATCHING). Os demais (Campanha do ML, Desconto
+     próprio, Volume, Cupom, desconhecidos) ficam só com o rótulo do tipo, nunca com "Preço do ML" por exclusão.
+   - **Testes:** os dois testes do detalhe que supõem abrir em Convidados passam a escolher a aba; teste novo cobre o
+     Todos como padrão e a seleção mista.
+
+Descartado: visão entre campanhas com os convites (lista enorme, simulação sem sentido); filtro de multisseleção
+(mesmo resultado do Todos com mais cliques); selo de preço por linha (repetiria o mesmo valor em toda a campanha);
+duas linhas para a Relâmpago com dois horários (seleção e contagem duplicadas).
+
 ## Alternativas descartadas
 
 - **V2 unitária antes, I5 depois:** retrabalho e inútil para 504 convidados.
