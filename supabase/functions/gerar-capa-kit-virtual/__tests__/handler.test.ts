@@ -84,7 +84,9 @@ function tabela(t: string) {
   let op: 'select' | 'update' = 'select';
   let payload: Record<string, unknown> = {};
   const casam = () => f.linhas.filter((l) => l.org_id === filtros.org_id && l.request_id === filtros.request_id
-    && (filtros.tentativa === undefined || Number(l.tentativa ?? 1) === filtros.tentativa));
+    && (filtros.tentativa === undefined || Number(l.tentativa ?? 1) === filtros.tentativa)
+    && (filtros.composicao === undefined || l.composicao === filtros.composicao)
+    && (filtros['status[]'] === undefined || (filtros['status[]'] as unknown[]).includes(l.status)));
   const achar = () => casam()[0];
   const q: Record<string, unknown> = {
     select: () => q,
@@ -124,9 +126,9 @@ function tabela(t: string) {
   return q;
 }
 
-// RPC `kit_capa_virtual_reservar` (migration 20261115211040): conta (org, composição) nas últimas 24 h e insere.
+// RPC `kit_capa_virtual_reservar_v2` (ADR-0215): conta (org, composição) nas últimas 24 h e insere, com `p_correcao`.
 async function rpc(nome: string, a: Record<string, unknown>) {
-  if (nome !== 'kit_capa_virtual_reservar') throw new Error(`rpc inesperada: ${nome}`);
+  if (nome !== 'kit_capa_virtual_reservar_v2') throw new Error(`rpc inesperada: ${nome}`);
   f.rpcs.push(a);
   if (f.insertErro) return { data: null, error: { code: f.insertErro, message: 'x' } };
   const desde = new Date(Date.now() - 24 * 60 * 60_000).toISOString();
@@ -139,7 +141,7 @@ async function rpc(nome: string, a: Record<string, unknown>) {
   f.linhas.push({
     org_id: a.p_org_id, request_id: a.p_request_id, tentativa: a.p_tentativa, status: 'pendente', familia_base_id: null,
     cores: null, rotulo: null, n: null, composicao: a.p_composicao, pedido: a.p_pedido, modelo: a.p_modelo,
-    criado_por: a.p_criado_por, criado_em: new Date(Date.now()).toISOString(),
+    criado_por: a.p_criado_por, correcao_operador: a.p_correcao ?? null, criado_em: new Date(Date.now()).toISOString(),
   });
   return { data: 'ok', error: null };
 }
@@ -269,7 +271,7 @@ describe('gerar-capa-kit-virtual', () => {
     expect(f.rpcs).toEqual([{
       p_org_id: 'org-1', p_request_id: REQ, p_tentativa: 1, p_composicao: COMPOSICAO,
       p_pedido: [{ user_product_id: 'MLBU1', quantidade: 1 }, { user_product_id: 'MLBU2', quantidade: 2 }],
-      p_modelo: 'google/gemini-nano-banana-2.1', p_criado_por: 'u1',
+      p_modelo: 'google/gemini-nano-banana-2.1', p_criado_por: 'u1', p_correcao: null,
     }]);
     expect(f.linhas[0]).toMatchObject({ status: 'gerada', storage_path: PATH, rotulo: null, cores: null, n: null, familia_base_id: null });
     expect(Number(f.linhas[0].custo_usd)).toBeCloseTo(0.046, 6);
@@ -426,5 +428,96 @@ describe('gerar-capa-kit-virtual', () => {
     spy.mockRestore();
     expect(saida).not.toMatch(/provedor caiu/);
     expect(saida).toMatch(/gerar-capa-kit-virtual/);
+  });
+
+  // ADR-0215: correção do operador na nova geração a partir de uma capa existente.
+  describe('correção do operador', () => {
+    const ORIG = '22222222-2222-4222-8222-222222222222';
+    const origem = (x: Record<string, unknown> = {}) => linhaComposicao({ request_id: ORIG, status: 'gerada', storage_path: `org-1/kit-virtual-ia/${ORIG}.png`, ...x });
+    const comCorrecao = { ...ok, correcao: 'Fundo mais claro', correcao_de: ORIG };
+    const dadosDo = (i: number) => JSON.stringify(f.chamadasImagem[i].messages);
+
+    it('correção acima de 300 caracteres ou não-texto → 400 correcao_invalida, sem leitura no ML, reserva nem IA', async () => {
+      f.linhas.push(origem());
+      for (const correcao of ['x'.repeat(301), 42]) {
+        const r = await post({ ...comCorrecao, correcao });
+        expect(r.status).toBe(400);
+        expect(await r.json()).toEqual({ error: 'A correção deve ter até 300 caracteres.', motivo: 'correcao_invalida' });
+      }
+      expect(f.rpcs).toHaveLength(0);
+      expect(f.multigets).toHaveLength(0);
+      semIA();
+    });
+
+    it('correção sem correcao_de UUID → 400 correcao_invalida', async () => {
+      for (const correcao_de of [undefined, 'x', 42]) {
+        const r = await post({ ...comCorrecao, correcao_de });
+        expect(r.status).toBe(400);
+        expect((await r.json()).motivo).toBe('correcao_invalida');
+      }
+      expect(f.rpcs).toHaveLength(0);
+    });
+
+    it('origem de outra org, outra composição ou não finalizada → 409 origem_invalida, sem ML, reserva nem IA', async () => {
+      const casos = [
+        origem({ org_id: 'org-2' }),
+        origem({ composicao: chaveComposicao(['MLBU1', 'MLBU3']) }),
+        origem({ status: 'pendente' }),
+        origem({ status: 'pendente_upload' }),
+      ];
+      for (const c of casos) {
+        f.linhas = [c];
+        const r = await post(comCorrecao);
+        expect(r.status).toBe(409);
+        expect(await r.json()).toEqual({ error: 'A correção precisa partir de uma capa já gerada deste kit.', motivo: 'origem_invalida' });
+        expect(f.linhas).toEqual([c]);
+      }
+      expect(f.rpcs).toHaveLength(0);
+      expect(f.multigets).toHaveLength(0);
+      semIA();
+    });
+
+    it('pedido novo com correção válida: reserva v2 com p_correcao, prompt com sugestao_operador, resposta com correcao', async () => {
+      f.linhas.push(origem({ status: 'recusada' }));
+      const r = await post({ ...comCorrecao, correcao: '  Fundo mais claro  ' });
+      expect(r.status).toBe(200);
+      expect(await r.json()).toMatchObject({ aprovado: true, correcao: 'Fundo mais claro' });
+      expect(f.rpcs[0]).toMatchObject({ p_correcao: 'Fundo mais claro' });
+      expect(f.linhas.find((l) => l.request_id === REQ)).toMatchObject({ status: 'gerada', correcao_operador: 'Fundo mais claro' });
+      expect(dadosDo(0)).toContain('sugestao_operador');
+      expect(dadosDo(0)).toContain('Fundo mais claro');
+      // Repetição com o mesmo texto devolve a capa gravada, com a correção.
+      expect(await (await post(comCorrecao)).json()).toMatchObject({ existente: true, correcao: 'Fundo mais claro' });
+      expect(f.chamadasImagem).toHaveLength(1);
+    });
+
+    it('sem correção: p_correcao null, prompt sem sugestao_operador, resposta correcao null', async () => {
+      const j = await (await post(ok)).json();
+      expect(j.correcao).toBeNull();
+      expect(f.rpcs[0].p_correcao).toBeNull();
+      expect(dadosDo(0)).not.toContain('sugestao_operador');
+    });
+
+    it('repetição do request_id com outro texto (ou sem texto) → 409 pedido_diferente, sem gerar', async () => {
+      f.linhas.push(origem());
+      expect((await post(comCorrecao)).status).toBe(200);
+      for (const b of [{ ...comCorrecao, correcao: 'Outra coisa' }, ok]) {
+        const r = await post(b);
+        expect(r.status).toBe(409);
+        expect((await r.json()).motivo).toBe('pedido_diferente');
+      }
+      expect(f.chamadasImagem).toHaveLength(1);
+    });
+
+    it('tentativa 2 (anterior reprovada, mesmo texto) leva motivos e sugestao_operador; reprovada responde com correcao', async () => {
+      f.linhas.push(origem());
+      f.verificacoes = [{ ...APROVADA([1, 2]), contagem: [1, 3] }];
+      const j1 = await (await post(comCorrecao)).json();
+      expect(j1).toMatchObject({ aprovado: false, proxima: true, correcao: 'Fundo mais claro' });
+      expect(await (await post(comCorrecao)).json()).toMatchObject({ aprovado: true, tentativa: 2, correcao: 'Fundo mais claro' });
+      expect(dadosDo(1)).toContain('contei 3');
+      expect(dadosDo(1)).toContain('sugestao_operador');
+      expect(f.linhas.filter((l) => l.request_id === REQ).map((l) => l.correcao_operador)).toEqual(['Fundo mais claro', 'Fundo mais claro']);
+    });
   });
 });
