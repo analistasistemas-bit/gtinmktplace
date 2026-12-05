@@ -119,6 +119,14 @@ vi.mock('@/hooks/useGaleriaPendentes', () => ({ useGaleriaPendentes: () => ({ da
 vi.mock('@/hooks/useModulosHabilitados', () => ({
   useModulosHabilitados: () => useModulosHabilitadosMock(),
 }));
+// ADR-0214 — "Pedidos de agentes" tem teste próprio; aqui só não pode exigir QueryClient.
+vi.mock('@/hooks/usePedidosAgente', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/usePedidosAgente')>()),
+  usePedidosAgente: () => ({ data: [] }),
+  usePreviewPedido: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useAprovarPedido: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useRecusarPedido: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}));
 vi.mock('@/components/estoque/dialog-fiscal-produto', () => ({
   DialogFiscalProduto: ({ familiaId }: { familiaId: string | null }) =>
     familiaId ? <div data-testid="dialog-fiscal-produto">{familiaId}</div> : null,

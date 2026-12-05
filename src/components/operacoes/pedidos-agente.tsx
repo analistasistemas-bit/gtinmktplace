@@ -11,6 +11,7 @@ import { StatusPill } from '@/components/ui/status-pill';
 import { Textarea } from '@/components/ui/textarea';
 import { SEMAFORO_UI } from '@/components/promocoes/contagem-semaforo';
 import { useProfile } from '@/hooks/useProfile';
+import { useModulosHabilitados } from '@/hooks/useModulosHabilitados';
 import { ErroOperacao } from '@/hooks/useOperacoes';
 import {
   ErroPedido, useAprovarPedido, usePedidosAgente, usePreviewPedido, useRecusarPedido,
@@ -167,8 +168,9 @@ function DetalhePedido({ linha, resp, carregando, erro, onFechar, onAprovado }: 
 export function BotaoPedidosAgentes({ onAprovado }: { onAprovado: (operacaoId: string) => void }) {
   const { isAdmin } = useProfile();
   const emSuporte = useSupportStore((s) => !!s.context);
-  // A edge recusa suporte (mesmo `full`): a entrada nem aparece.
-  const pode = isAdmin && !emSuporte;
+  const { data: modulos } = useModulosHabilitados();
+  // A edge recusa suporte (mesmo `full`): a entrada nem aparece. Sem o módulo `agentes` não há pedido: nem chama a edge.
+  const pode = isAdmin && !emSuporte && !!modulos?.includes('agentes');
   const { data } = usePedidosAgente(pode);
   const preview = usePreviewPedido();
   const [aberto, setAberto] = useState(false);

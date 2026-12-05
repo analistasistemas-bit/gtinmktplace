@@ -147,6 +147,14 @@ vi.mock('@/hooks/useGaleriaPendentes', () => ({
 vi.mock('@/hooks/useModulosHabilitados', () => ({
   useModulosHabilitados: () => useModulosHabilitadosMock(),
 }));
+// ADR-0214 — "Pedidos de agentes" tem teste próprio; aqui só não pode exigir QueryClient.
+vi.mock('@/hooks/usePedidosAgente', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/usePedidosAgente')>()),
+  usePedidosAgente: () => ({ data: [] }),
+  usePreviewPedido: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useAprovarPedido: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useRecusarPedido: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}));
 
 // DialogFiscalProduto (T13) busca dados fiscais direto no supabase — fora do escopo deste teste
 // de página. Um stub que expõe `familiaId` basta para provar que o clique dispara o handler certo.

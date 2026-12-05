@@ -4,12 +4,14 @@ import userEvent from '@testing-library/user-event';
 import { BotaoPedidosAgentes } from '../pedidos-agente';
 import { useProfile } from '@/hooks/useProfile';
 import { useSupportStore } from '@/stores/support-store';
+import { useModulosHabilitados } from '@/hooks/useModulosHabilitados';
 import {
   ErroPedido, useAprovarPedido, usePedidosAgente, usePreviewPedido, useRecusarPedido,
 } from '@/hooks/usePedidosAgente';
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@/hooks/useProfile', () => ({ useProfile: vi.fn() }));
+vi.mock('@/hooks/useModulosHabilitados', () => ({ useModulosHabilitados: vi.fn() }));
 vi.mock('@/hooks/usePedidosAgente', async () => {
   const actual = await vi.importActual<typeof import('@/hooks/usePedidosAgente')>('@/hooks/usePedidosAgente');
   return { ...actual, usePedidosAgente: vi.fn(), usePreviewPedido: vi.fn(), useAprovarPedido: vi.fn(), useRecusarPedido: vi.fn() };
@@ -46,6 +48,7 @@ beforeEach(() => {
   recusar.mockReset().mockResolvedValue({ ok: true });
   onAprovado.mockReset();
   useSupportStore.setState({ context: null } as never);
+  vi.mocked(useModulosHabilitados).mockReturnValue({ data: ['agentes'] } as never);
   vi.mocked(usePreviewPedido).mockReturnValue({ mutateAsync: abrir, isPending: false } as never);
   vi.mocked(useAprovarPedido).mockReturnValue({ mutateAsync: aprovar, isPending: false } as never);
   vi.mocked(useRecusarPedido).mockReturnValue({ mutateAsync: recusar, isPending: false } as never);
@@ -64,6 +67,12 @@ describe('BotaoPedidosAgentes', () => {
   it('não chama a edge para quem não é administrador', () => {
     montar([linha('P1')], false);
     expect(usePedidosAgente).toHaveBeenCalledWith(false);
+  });
+  it('sem o módulo agentes não chama a edge nem mostra o botão, mesmo para administrador', () => {
+    vi.mocked(useModulosHabilitados).mockReturnValue({ data: ['estoque'] } as never);
+    montar([linha('P1')]);
+    expect(usePedidosAgente).toHaveBeenLastCalledWith(false);
+    expect(screen.queryByRole('button', { name: /Pedidos de agentes/ })).toBeNull();
   });
   it('sem pendente não mostra o botão (decidido não conta)', () => {
     montar([linha('P1', 'recusado')]);
