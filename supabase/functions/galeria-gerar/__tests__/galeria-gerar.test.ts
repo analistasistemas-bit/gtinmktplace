@@ -515,6 +515,52 @@ describe('galeria-gerar', () => {
     })
   })
 
+  describe('corrida: envio concorrente do mesmo pedido_id reserva entre a consulta e o plano', () => {
+    // 1ª consulta a galeria_pedidos não acha; a seguinte acha (o outro envio gravou no meio do caminho).
+    const comCorrida = (existe: boolean) => {
+      db.galeria_imagens.push({
+        id: 'imgC', org_id: 'org', anuncio_externo_id: 'an1', pedido_id: PEDIDO, roteiro_id: 'r', cor: 'Rosa', missao: 1,
+        geracao: 1, origem: 'gerador', status: 'submetendo', correcao_operador: 'a tampa é branca',
+      })
+      if (existe) db.galeria_pedidos.push({ id: PEDIDO, org_id: 'org', anuncio_externo_id: 'an1' })
+      let n = 0
+      const admin = fake.admin as { from: (t: string) => unknown }
+      f.fake = {
+        admin: {
+          ...admin,
+          from: (t: string) => t === 'galeria_pedidos' && n++ === 0
+            ? { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) }
+            : admin.from(t),
+        },
+      }
+    }
+    const corpo = (extra: Linha = {}) => pedido({ cores: ['Rosa'], missoes: [1], correcao: 'a tampa é branca', correcao_de: 'a1b2c3d4-8b4d-4c5e-9f60-718293a4b5c6', ...extra })
+    const origem = () => db.galeria_imagens.push({
+      id: 'a1b2c3d4-8b4d-4c5e-9f60-718293a4b5c6', org_id: 'org', anuncio_externo_id: 'an1', pedido_id: 'pVelho', roteiro_id: 'rotVelho', cor: 'Rosa', missao: 1,
+      geracao: 1, origem: 'gerador', status: 'aprovada', correcao_operador: null,
+    })
+
+    it('mesmo texto → 200 com as linhas do pedido, sem RPC', async () => {
+      origem(); comCorrida(true)
+      const r = await chamar(corpo())
+      expect(r.status).toBe(200)
+      expect((r.body.imagens as Linha[]).map((i) => i.id)).toEqual(['imgC'])
+      expect(fake.rpcs.map((x) => x.nome)).not.toContain('galeria_reservar_pedido')
+    })
+
+    it('texto diferente → 409 pedido_diferente', async () => {
+      origem(); comCorrida(true)
+      expect(await chamar(corpo({ correcao: 'outro texto' }))).toEqual({ status: 409, body: { error: 'pedido_diferente' } })
+    })
+
+    it('sem pedido existente → continua 409 em_andamento', async () => {
+      origem(); comCorrida(false)
+      const r = await chamar(corpo())
+      expect(r.status).toBe(409)
+      expect(r.body.error).toBe('em_andamento')
+    })
+  })
+
   it('roteiro_versao no corpo é ignorado', async () => {
     expect((await chamar(pedido({ roteiro_versao: 99 }))).status).toBe(200)
   })

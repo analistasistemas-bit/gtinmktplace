@@ -147,7 +147,7 @@ export function CartaoImagem({ nome, cor, preco, imagem, indisponivel, antiga = 
           </Button>
         )}
         {(estado === 'pronta' || estado === 'aprovada') && gerarOutra && (
-          <Button variant="outline" className="h-10 w-full px-3" disabled={travado} onClick={() => onGerar(imagem)}>
+          <Button variant="outline" className="h-10 w-full px-3" disabled={travado} onClick={() => onGerar(imagem?.url && !quebrou ? imagem : undefined)}>
             <RefreshCw aria-hidden />Gerar outra
           </Button>
         )}

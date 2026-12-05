@@ -102,9 +102,11 @@ Deno.serve(async (req) => {
 
     // Repetição (timeout, recarga): o mesmo pedido devolve as linhas que já existem, sem conferir nada de novo e sem
     // cobrar de novo (R8.3). Pedido de outro anúncio/org → recusa.
-    const { data: existente, error: eP } = await admin.from('galeria_pedidos').select('id, org_id, anuncio_externo_id').eq('id', pedidoId).maybeSingle();
-    if (eP) throw new Error(eP.message);
-    if (existente) {
+    // Também chamada antes de recusar por vaga: um envio concorrente do mesmo id pode ter reservado no meio do caminho.
+    const repeticao = async (): Promise<Response | null> => {
+      const { data: existente, error: eP } = await admin.from('galeria_pedidos').select('id, org_id, anuncio_externo_id').eq('id', pedidoId).maybeSingle();
+      if (eP) throw new Error(eP.message);
+      if (!existente) return null;
       if (existente.org_id !== orgId || existente.anuncio_externo_id !== a.anuncioId) return json({ error: 'pedido_de_outro_anuncio' }, 409);
       const { data, error } = await admin.from('galeria_imagens').select(COLUNAS_IMAGEM).eq('pedido_id', pedidoId).eq('org_id', orgId);
       if (error) throw new Error(error.message);
@@ -112,7 +114,9 @@ Deno.serve(async (req) => {
       const linhasPedido = (data ?? []) as Array<{ correcao_operador?: string | null }>;
       if (linhasPedido.some((l) => (l.correcao_operador ?? null) !== correcao)) return json({ error: 'pedido_diferente' }, 409);
       return json({ pedido_id: pedidoId, imagens: linhasPedido });
-    }
+    };
+    const repetido = await repeticao();
+    if (repetido) return repetido;
 
     // ADR-0215: a correção só nasce de uma imagem do gerador deste anúncio, mesma cor e posição, fora de geração.
     // `falhou` só com o mesmo texto ("Tentar de novo" leva o texto congelado). Roteiro da origem pode ser antigo.
@@ -212,7 +216,7 @@ Deno.serve(async (req) => {
       .eq('org_id', orgId).eq('anuncio_externo_id', a.anuncioId).in('cor', cores);
     if (eL) throw new Error(eL.message);
     const plano = planejarGeracoes({ roteiroId, cores, missoes, moda, vistasPorCor, linhas: (linhas ?? []) as LinhaVaga[] });
-    if (plano.bloqueadas.length > 0) return json({ error: plano.bloqueadas[0].motivo, bloqueadas: plano.bloqueadas }, 409);
+    if (plano.bloqueadas.length > 0) return (await repeticao()) ?? json({ error: plano.bloqueadas[0].motivo, bloqueadas: plano.bloqueadas }, 409);
 
     const modelo = await resolverModeloGaleria(admin, orgId);
     // ADR-0203: todas as posições são do gerador; recorte aqui seria regra antiga voltando: falha sem reservar.

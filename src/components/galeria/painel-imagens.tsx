@@ -58,7 +58,9 @@ const viva = (i: ImagemGaleria, planoId: string | null) => emAndamento(i) || i.s
 /** Geração mais recente da cor e posição (as do plano vigente primeiro); descartada e desatualizada não contam. */
 function maisRecente(gs: ImagemGaleria[], planoId: string | null): ImagemGaleria | undefined {
   return gs.filter((i) => i.status !== 'descartada' && i.status !== 'desatualizada')
-    .sort((a, b) => Number(b.roteiro_id === planoId) - Number(a.roteiro_id === planoId) || b.geracao - a.geracao)[0];
+    // Falha técnica não ocupa o número: no empate, a nova geração vence a que falhou (senão a nova nunca aparece nem é cobrada).
+    .sort((a, b) => Number(b.roteiro_id === planoId) - Number(a.roteiro_id === planoId) || b.geracao - a.geracao
+      || Number(a.status === 'falhou') - Number(b.status === 'falhou'))[0];
 }
 
 function motivoArquivo(e: unknown): string {

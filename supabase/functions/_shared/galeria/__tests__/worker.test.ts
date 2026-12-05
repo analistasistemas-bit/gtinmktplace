@@ -2,7 +2,7 @@
 // (Task 4), imagem inteira do plano em 4:5/2K, conferência do texto inline e uma regeração. Sem rede: OpenRouter
 // mockado (client.ts), Higgsfield e download por fetchFn, conferência injetada (`deps.conferir`) ou pelo conferirTexto
 // real sobre o mock, banco e Storage em memória.
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fakeAdmin } from './fake-admin'
 
 const v = vi.hoisted(() => ({ create: vi.fn() }))
@@ -410,6 +410,27 @@ describe('correção do operador (ADR-0215)', () => {
     Object.assign(img(), { modelo: 'alibaba/qwen-image-3/edit', provedor: 'higgsfield', correcao_operador: CORRECAO })
     expect(await rodar()).toBe('gerando')
     expect(JSON.parse(fetchs[0].body!).prompt).toContain('"sugestao_operador":"fundo mais claro"')
+  })
+  describe('logs não vazam a correção', () => {
+    const SEGREDO = 'SEGREDO OPERADOR'
+    const logs = () => [...vi.mocked(console.warn).mock.calls, ...vi.mocked(console.error).mock.calls].map((c) => JSON.stringify(c)).join('\n')
+    beforeEach(() => { vi.spyOn(console, 'warn').mockImplementation(() => {}); vi.spyOn(console, 'error').mockImplementation(() => {}) })
+    afterEach(() => { vi.mocked(console.warn).mockRestore(); vi.mocked(console.error).mockRestore() })
+    it('texto divergente: o alerta com a nota não vai ao log', async () => {
+      Object.assign(img(), { correcao_operador: SEGREDO })
+      v.create.mockResolvedValue(respOR(IMG()))
+      conferir!.mockResolvedValue([{ tipo: 'texto_extra', nota: SEGREDO }] as never)
+      expect(await rodar()).toBe('liberada')
+      expect(console.warn).toHaveBeenCalled()
+      expect(logs()).not.toContain('SEGREDO')
+    })
+    it('erro do provedor com a correção na mensagem: só o status vai ao log', async () => {
+      Object.assign(img(), { correcao_operador: SEGREDO })
+      v.create.mockRejectedValue(Object.assign(new Error(`bad prompt ${SEGREDO}`), { status: 400 }))
+      await rodar()
+      expect(console.error).toHaveBeenCalled()
+      expect(logs()).not.toContain('SEGREDO')
+    })
   })
   it('sem correção o prompt é o de sempre (sem sugestao_operador)', async () => {
     v.create.mockResolvedValue(respOR(IMG()))

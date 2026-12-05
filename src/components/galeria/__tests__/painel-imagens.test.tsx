@@ -839,4 +839,24 @@ describe('PainelImagens: correção do operador (ADR-0215)', () => {
     expect(p).toMatchObject({ correcao: 'tampa branca', correcaoDe: 'f1' });
     expect(p.pedidoId).toMatch(/^[0-9a-f-]{36}$/);
   });
+
+  it('mesma cor e posição, geração 2 falhou e geração 2 gerada: o cartão mostra a gerada', async () => {
+    api.listarImagens.mockResolvedValue(ok(lista([
+      imagem({ id: 'f2', geracao: 2, status: 'falhou', url: null, erro: 'timeout' }),
+      imagem({ id: 'g2', geracao: 2, status: 'gerada' }),
+    ])));
+    painel();
+    const c = await esperaCartao('Capa');
+    expect(c).toHaveAttribute('data-estado', 'pronta');
+    expect(within(c).getByRole('button', { name: 'Gerar outra' })).toBeInTheDocument();
+  });
+
+  it('imagem gerada com correcao mas sem url: "Gerar outra" abre sem o campo e não manda correcao', async () => {
+    await abrirOutra({ url: null });
+    expect(within(dialogo()).queryByLabelText(CAMPO)).toBeNull();
+    await confirmarGeracao();
+    await waitFor(() => expect(api.gerarImagens).toHaveBeenCalledTimes(1));
+    expect(api.gerarImagens.mock.calls[0][1].correcao).toBeUndefined();
+    expect(api.gerarImagens.mock.calls[0][1].correcaoDe).toBeUndefined();
+  });
 });

@@ -161,7 +161,8 @@ export async function executarImagem(admin: SupabaseClient, msg: MensagemWorker 
   // Erro da chamada paga: 4xx definitivo → falhou; transitório (5xx, 408, 429, rede, timeout) → solta o lease e a
   // regra de `tentativa` decide (no máximo uma nova submissão).
   const erroPago = (e: Erro): Promise<ResultadoWorker> => {
-    console.error('[galeria-worker] provedor', linha.id, e?.status, e?.message);
+    // ADR-0215: a mensagem do provedor pode repetir o prompt (com a correção do operador): só o status vai ao log.
+    console.error('[galeria-worker] provedor', linha.id, e?.status);
     const s = e?.status;
     const definitivo = typeof s === 'number' && s >= 400 && s < 500 && s !== 408 && s !== 429;
     return definitivo || tentativa >= 2 ? falhar(definitivo ? `provedor_${s}` : 'provedor_indisponivel') : liberar();
@@ -196,7 +197,8 @@ export async function executarImagem(admin: SupabaseClient, msg: MensagemWorker 
       const alertas = posicao.textos.length === 0 ? [] : await (deps.conferir ?? conferirTexto)({ imagemUrl: gerada.url, esperados: posicao.textos });
       // `tentativa` local já é a do claim (1 na 1ª submissão, 2 na regeração): no máximo uma regeração.
       if (divergente(alertas) && tentativa < 2) {
-        console.warn('[galeria-worker] texto divergente, regerando', linha.id, alertas);
+        // Só os tipos: a nota transcreve o texto da imagem, que pode repetir a correção do operador (ADR-0215).
+        console.warn('[galeria-worker] texto divergente, regerando', linha.id, alertas.map((x) => x.tipo));
         return (await comPosse({ custo_usd: custoAcumulado, posse: null, lease_ate: null })) ? 'liberada' : 'perdeu_posse';
       }
       const r = await concluir(gerada.bytes, gerada.ext, gerada.mime, prompt, custoAcumulado);
