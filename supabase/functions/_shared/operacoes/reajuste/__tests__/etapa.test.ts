@@ -4,7 +4,7 @@ import { MLApiError } from '../../../ml/erro-ml.ts';
 import { MSG_RECONECTAR, MSG_SEM_CONEXAO } from '../../falhas.ts';
 
 const AGORA = Date.parse('2026-10-04T12:00:00Z');
-const OP = { id: 'op', org_id: 'org', origem_id: null };
+const OP = { id: 'op', org_id: 'org', origem_id: null, pedido_id: null };
 type It = { ml_item_id: string; status: string; etapa: string | null; proxima_conferencia: string | null; mensagem?: string };
 
 /** Banco em memória com o contrato de encerrarSemEtapa (DepsReajuste): sem etapa → erro; com etapa → conferindo agendado. */

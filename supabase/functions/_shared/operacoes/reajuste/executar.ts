@@ -17,7 +17,8 @@ import { unirOfertas } from './ofertas.ts';
 import { ehFaixas, estadosIntermediarios, violacao } from './passos.ts';
 import type { Avaliacao, EntradaRestauracao, EstadoPasso, Etapa, FaixaPreco, OfertaVigente, Passo, PrecoAvaliado, VivoItem } from './tipos.ts';
 
-export interface OperacaoReajusteRow { id: string; org_id: string; origem_id: string | null }
+/** `pedido_id`: operação aberta por pedido de preço de agente (ADR-0214) — um item, só o passo `base`. */
+export interface OperacaoReajusteRow { id: string; org_id: string; origem_id: string | null; pedido_id: string | null }
 export interface ItemReajuste {
   ml_item_id: string; status: StatusItem; preco: number; preco_anterior: number; etapa: Etapa;
   conferencias: number; avaliacoes: PrecoAvaliado[]; passos: Passo[]; restaurar: EntradaRestauracao[]; variacoes_ml: string[] | null;
@@ -57,6 +58,9 @@ export interface DepsReajuste extends Omit<DepsLaco, 'reivindicar' | 'gravarItem
   /** Fatal: pendente/enviando SEM etapa → `erro` (mensagem); COM etapa → `conferindo` agendado (reserva mantida).
    *  `status` 'mudou': portão do pedido de agente falhou (ADR-0214), nada foi escrito por causa do ML. */
   encerrarSemEtapa(operacaoId: string, mensagem: string, status?: 'erro' | 'mudou'): Promise<void>;
+  /** ADR-0214 §5: regra do pedido de agente logo antes do PUT (só com `op.pedido_id`). null = escreve; texto pt-BR = `mudou`.
+   *  Deps frescas a cada chamada (as do pedido memorizam leituras no ML). */
+  regraPedido(op: OperacaoReajusteRow, mlItemId: string): Promise<string | null>;
 }
 
 export const TENTATIVAS_REAJUSTE = 3;
@@ -79,6 +83,7 @@ export const MSG_PAR_CATALOGO_MUDOU = 'Par de catálogo: o preço do anúncio de
 export const MSG_PAR_SINCRONIZADO = (preco: number) => `O ML sincroniza o par: o catálogo acompanhou o normal (${brl(preco)})`;
 export const MSG_PROPAGOU = (irmao: string, preco: number) => `O ML levou o preço também para ${irmao} (${brl(preco)})`;
 export const MSG_PROPAGOU_NORMAL = (preco: number) => `O ML propagou o preço do catálogo para o anúncio normal (${brl(preco)}) — confira no ML`;
+export const MSG_PEDIDO_ILEGIVEL = 'Não foi possível conferir o pedido do agente — tente de novo';
 const MSG_NORMAL_ILEGIVEL = 'Não foi possível ler o anúncio do outro lado do par — tente de novo';
 
 /** Outro worker reivindicou o item: para tudo, sem gravar nem escrever. */
@@ -333,6 +338,18 @@ async function processar(op: OperacaoReajusteRow, ml: string, token: string, dep
     return null;
   };
 
+  /** Por último antes do PUT do base (depois das tarifas). Falha de leitura: retenta sem escrever; texto cru só no log. */
+  const regraDoPedido = async (): Promise<Reprovacao | null> => {
+    try {
+      const motivo = await deps.regraPedido(op, ml);
+      return motivo ? { status: 'mudou', mensagem: motivo } : null;
+    } catch (e) {
+      if (e instanceof SemAcessoStatusML) throw e;
+      console.error('reajuste.regra_pedido', ml, mensagemDe(e));
+      return { status: 'retentar', mensagem: MSG_PEDIDO_ILEGIVEL, inconclusiva: true };
+    }
+  };
+
   const avancar = async (): Promise<void> => {
     if (etapa === 'ml_confirmado') return persistir();
     // Sem plano não há o que conferir: nunca conclui. Só item em voo de antes do ADR-0196 chega aqui.
@@ -376,7 +393,7 @@ async function processar(op: OperacaoReajusteRow, ml: string, token: string, dep
         repassado = true;
         continue;
       }
-      const reprovada = await revalidarPasso(i);
+      const reprovada = await revalidarPasso(i) ?? (op.pedido_id && p.tipo === 'base' ? await regraDoPedido() : null);
       if (reprovada) return reprovar(reprovada);
 
       await marcar(i, 'escrita_pedida');

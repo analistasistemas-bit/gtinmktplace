@@ -470,7 +470,8 @@ async function parDoItem(admin: SupabaseClient, orgId: string, op: OperacaoReaju
   return { par_de: null, par_irmao: confiavel?.ml_item_id ?? linhas[0]?.ml_item_id ?? null, par_normal_preco: null, par_irmao_precos: precos };
 }
 
-export function depsReajuste(admin: SupabaseClient, cx: Cx, op: OperacaoReajusteRow, chave: string): DepsReajuste {
+/** Sem `regraPedido`: a edge liga a regra do pedido de agente (pedido-preco-deps importa este arquivo — sem ciclo). */
+export function depsReajuste(admin: SupabaseClient, cx: Cx, op: OperacaoReajusteRow, chave: string): Omit<DepsReajuste, 'regraPedido'> {
   const orgId = op.org_id;
   return {
     ...depsLacoReajuste(admin, op, chave),

@@ -65,6 +65,13 @@ function diferencaDaFoto(antes: FotoPedido, agora: FotoPedido): string | null {
   return null;
 }
 
+/** Qualquer oferta `started`/`pending`, ou leitura inconclusiva, recusa (mesmo com o preço acima dela). */
+function motivoOfertas(ofertas: { status: string }[] | null): string | null {
+  if (ofertas == null) return 'Não foi possível conferir promoções';
+  return ofertas.some((o) => o.status === 'started' || o.status === 'pending') ? 'Entrou em promoção' : null;
+}
+const margemNaoPositiva = (m: number) => `A margem do pedido ficou em ${pct(m)}`;
+
 export type Recalculo = { ok: true; foto: FotoPedido; margem_pct: number; roas_minimo: number | null } | { ok: false; motivo: string };
 
 /** Recálculo (ADR §5, passos 2–4), depois dos portões: ofertas ao vivo, escopo, margem do pedido com tarifa fresca e
@@ -72,17 +79,36 @@ export type Recalculo = { ok: true; foto: FotoPedido; margem_pct: number; roas_m
 export async function recalcularPedido(pedido: PedidoAgente, d: Pick<DepsPortoes, 'ml'>): Promise<Recalculo> {
   const ml = d.ml(pedido.conexao_id);
   const mlb = pedido.ml_item_id;
-  const ofertas = await ml.ofertasAoVivo(mlb);
-  if (ofertas == null) return { ok: false, motivo: 'Não foi possível conferir promoções' };
-  if (ofertas.some((o) => o.status === 'started' || o.status === 'pending')) return { ok: false, motivo: 'Entrou em promoção' };
+  const emPromocao = motivoOfertas(await ml.ofertasAoVivo(mlb));
+  if (emPromocao) return { ok: false, motivo: emPromocao };
   const fora = await ml.elegibilidade(mlb);
   if (fora != null) return { ok: false, motivo: fora };
   const m = await ml.margemNoPreco(mlb, pedido.preco_pedido, { fresca: true });
   if ('motivo' in m) return { ok: false, motivo: m.motivo };
-  if (!(m.margem_pct > 0)) return { ok: false, motivo: `A margem do pedido ficou em ${pct(m.margem_pct)}` };
+  if (!(m.margem_pct > 0)) return { ok: false, motivo: margemNaoPositiva(m.margem_pct) };
   const diferenca = diferencaDaFoto(pedido.foto, m.foto);
   if (diferenca) return { ok: false, motivo: diferenca };
   return { ok: true, foto: m.foto, margem_pct: m.margem_pct, roas_minimo: m.roas_minimo };
+}
+
+/** Executor, antes do PUT de operação com `pedido_id` (ADR §5): portões; escopo; margem do pedido com tarifa fresca;
+ *  ofertas por último; portões de novo. null = pode escrever; texto pt-BR = item `mudou`. `deps` é chamada duas vezes:
+ *  os portões finais releem o banco (a conexão é memorizada por instância) e reusam o ML já lido. */
+export async function regraAntesDoPut(pedidoId: string, orgId: string, mlb: string, deps: () => DepsPortoes): Promise<string | null> {
+  const d = deps();
+  const p = await d.lerPedido(orgId, pedidoId);
+  if (!p || p.estado !== 'aprovado' || p.ml_item_id !== mlb) return 'O pedido do agente não está aprovado para este anúncio';
+  const portao = await portoesDoPedido(pedidoId, orgId, d);
+  if (portao) return portao;
+  const ml = d.ml(p.conexao_id);
+  const fora = await ml.elegibilidade(mlb);
+  if (fora != null) return fora;
+  const m = await ml.margemNoPreco(mlb, p.preco_pedido, { fresca: true });
+  if ('motivo' in m) return m.motivo;
+  if (!(m.margem_pct > 0)) return margemNaoPositiva(m.margem_pct);
+  const emPromocao = motivoOfertas(await ml.ofertasAoVivo(mlb));
+  if (emPromocao) return emPromocao;
+  return portoesDoPedido(pedidoId, orgId, { ...deps(), ml: d.ml });
 }
 
 const FORMA = 'O anúncio mudou enquanto o pedido era aberto';

@@ -39,7 +39,7 @@ import { EMBED_MODULOS, kitLigado } from '../_shared/kit-variacao/politica.ts';
 import { SemAcessoPromocoes } from '../_shared/promocoes/ml.ts';
 import { executarReajuste, type OperacaoReajusteRow } from '../_shared/operacoes/reajuste/executar.ts';
 import { montarPreview } from '../_shared/operacoes/reajuste/preview.ts';
-import { abrirPedido, aprovarPedido, MSG_SO_ADMIN_PEDIDO, portoesDoPedido } from '../_shared/operacoes/reajuste/pedido-agente.ts';
+import { abrirPedido, aprovarPedido, MSG_SO_ADMIN_PEDIDO, portoesDoPedido, regraAntesDoPut } from '../_shared/operacoes/reajuste/pedido-agente.ts';
 import { etapaReajuste } from '../_shared/operacoes/reajuste/etapa.ts';
 import {
   decidirRetomar, ehUuid, idRetomada, lerConfirmar, lerPreview, lerRetomar, linhasDoRascunho, respostaConfirmar,
@@ -81,7 +81,7 @@ async function etapaQStash(admin: Admin, req: Request, body: string): Promise<Re
     return json({ ok: false, erro: 'mensagem inválida' });
   }
   const { data: linha, error } = await admin.from('operacoes_massa')
-    .select(`id, org_id, acao, promocao_id, promocao_tipo, status, origem_id, ${EMBED_MODULOS}`)
+    .select(`id, org_id, acao, promocao_id, promocao_tipo, status, origem_id, pedido_id, ${EMBED_MODULOS}`)
     .eq('id', payload.operacao_id).maybeSingle();
   if (error) throw new Error(`operacoes_massa: ${error.message}`);
   if (!linha) return json({ ok: false, erro: 'operação não encontrada' });
@@ -90,12 +90,15 @@ async function etapaQStash(admin: Admin, req: Request, body: string): Promise<Re
   // Reajuste: sem módulo `promocoes`; executar e conferir rodam o mesmo laço (conferindo vencido entra nos pendentes).
   if (linha.acao === 'reajustar') {
     if (linha.status !== 'executando') return json({ ok: true, ignorada: true }); // rascunho nunca executa
-    const op: OperacaoReajusteRow = { id: linha.id, org_id: linha.org_id, origem_id: linha.origem_id ?? null };
+    const op: OperacaoReajusteRow = { id: linha.id, org_id: linha.org_id, origem_id: linha.origem_id ?? null, pedido_id: linha.pedido_id ?? null };
     const chave = req.headers.get('upstash-message-id') ?? crypto.randomUUID();
+    // Pedido de agente (ADR-0214 §5): deps novas a cada chamada — as do pedido memorizam leituras no ML.
+    const regraPedido = (o: OperacaoReajusteRow, mlb: string) =>
+      regraAntesDoPut(o.pedido_id!, o.org_id, mlb, () => depsPortoesPedido(admin, o.org_id));
     return json(await etapaReajuste(op, {
       conexao: () => conexaoDaOrg(admin, linha.org_id),
       banco: depsLacoReajuste(admin, op, chave),
-      executar: (cx) => executarReajuste(op, depsReajuste(admin, cx, op, chave), EXECUCAO),
+      executar: (cx) => executarReajuste(op, { ...depsReajuste(admin, cx, op, chave), regraPedido }, EXECUCAO),
     }));
   }
 
