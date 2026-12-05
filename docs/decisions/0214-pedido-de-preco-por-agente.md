@@ -1,6 +1,6 @@
 # ADR-0214 — Pedido de preço preparado por agente, aprovado por administrador no app
 
-**Status:** PROPOSTA (2026-12-05), sem código, revisada pelo Codex `gpt-6.2-sol` high (2 rodadas, 8 achados altos e 2 médios incorporados; seção "Revisão da proposta"). Aguarda aprovação do Diego.
+**Status:** PROPOSTA (2026-12-05), sem código, revisada pelo Codex `gpt-6.2-sol` high (3 rodadas, 12 achados altos e 2 médios incorporados; seção "Revisão da proposta"). Aguarda aprovação do Diego.
 **Data:** 2026-12-05
 **Decisores:** Diego
 **Classificação:** CRÍTICA (primeira escrita originada por agente; permissão por chave; preço no marketplace; migration).
@@ -115,11 +115,12 @@ Regras:
   2. ofertas ao vivo: qualquer `started` ou `pending`, ou leitura inconclusiva → `desatualizado` ("entrou em promoção" ou "não foi possível conferir promoções");
   3. catálogo, atacado e número de cores de novo (seção 2, passo 5);
   4. margem do pedido recalculada **com tarifa fresca** (a mesma conta de contribuição da preparação, sem cache); qualquer insumo ausente (custo, origem, alíquota, dimensão, tarifa) bloqueia, sem inferência; preço do comprador, preço base ou insumo diferente da `foto` (centavos, por cor) → `desatualizado`, mostrando o que mudou; margem ≤ 0 → `desatualizado`, com o número;
-  5. sem mudança: `montarPreview` com `definir` no preço do pedido. O resultado tem de ser **exatamente um item elegível, sem linha-par, com um único passo `base`** (sem faixas, oferta ou saída); qualquer outra forma (o anúncio pode ter mudado entre a comparação e o preview) → `desatualizado`. O rascunho nasce **ligado ao pedido** (`operacoes_massa.pedido_id`, coluna nova).
+  5. sem mudança: `montarPreview` com `definir` no preço do pedido. O resultado tem de ser **exatamente um item elegível, sem linha-par, com um único passo `base`** (sem faixas, oferta ou saída); qualquer outra forma (o anúncio pode ter mudado entre a comparação e o preview) → `desatualizado`. O preço base que o próprio preview leu (`preco_anterior`) também é comparado com a `foto`: diferente → `desatualizado`, para o rascunho nunca adotar como referência um preço que ninguém validou. O rascunho nasce **ligado ao pedido** (`operacoes_massa.pedido_id`, coluna nova).
 - **Rascunho de pedido só se confirma pela aprovação.** A etapa `confirmar` genérica recusa operação com `pedido_id`; assim o suporte `full`, que confirma Reajustar comum, não aprova pedido por outra rota. `retomar` de operação com `pedido_id` também é só de administrador ativo, sem suporte, e roda os portões antes de republicar.
 - **Antes e depois na tela:** preço, margem do pedido e o semáforo do Reajustar (régua do piso da planilha, ADR-0212), com o aviso do cupom. 🔴 continua pedindo a confirmação de risco do Reajustar. ⚪ ainda pode aparecer com margem do pedido positiva, porque o semáforo depende do `PRECO` da planilha, que a margem de contribuição não usa: a tela diz "sem piso da planilha" e pede a confirmação `sem_dado` que a RPC já exige. Não bloqueia: a trava financeira do pedido é a margem.
 - **Aprovar:** etapa própria `aprovar_pedido` (só administrador ativo, sem suporte), que roda os portões e chama uma RPC. A RPC trava a linha do pedido (`for update`), confere `pendente`, validade e que o rascunho é o ligado ao pedido; aplica a mesma lógica de `reajuste_confirmar` (inclusive a reserva do MLB, que barra operação em andamento) e só então grava `aprovado`, `decidido_por` e `operacao_id`, tudo na mesma transação. Repetir (duas abas, clique duplo, falha da fila depois do commit) devolve a **mesma** operação e a reenfileira com o dedup que já existe; o segundo rascunho fica sem uso e vence.
-- **Antes do PUT, o executor reaplica a regra do pedido** em operação com `pedido_id`, nesta ordem: portões do pedido; escopo (um item, sem par, só o passo `base`, sem atacado); margem do pedido com tarifa fresca ≤ 0 ou insumo ausente → `mudou`; **por último**, imediatamente antes do PUT, as ofertas: qualquer `started` ou `pending` (inclusive inconclusiva) → `mudou`, sem escrita, mesmo com o preço acima da oferta (o Reajustar comum aceitaria). Ler as ofertas depois das tarifas encurta a janela, que no executor comum inclui os segundos das tarifas. O executor já compara a avaliação do preview com a da execução.
+- **Antes do PUT, o executor reaplica a regra do pedido** em operação com `pedido_id`, nesta ordem: portões do pedido; escopo (um item, sem par, só o passo `base`, sem atacado, e **não catálogo**: anúncio que virou catálogo sem par também sai); margem do pedido com tarifa fresca ≤ 0 ou insumo ausente → `mudou`; **por último**, imediatamente antes do PUT, as ofertas: qualquer `started` ou `pending` (inclusive inconclusiva) → `mudou`, sem escrita, mesmo com o preço acima da oferta (o Reajustar comum aceitaria). Depois das ofertas, **os portões do pedido de novo** (leitura no banco, milissegundos): uma revogação durante as leituras no ML ainda impede o PUT. Ler ofertas e portões por último encurta a janela, que no executor comum inclui os segundos das tarifas. O executor já compara a avaliação do preview com a da execução.
+- **Revogação depois de aprovado:** portão que falha no executor encerra o item sem escrita, pelo caminho que já existe (`mudou`/`bloqueado`), e a reserva do MLB é liberada. Se já houve PUT pedido (`escrita_pedida`), a conferência no ML continua (só leitura) até o desfecho, mas nenhuma escrita nova é feita. Falha da fila depois do commit com a chave já revogada: o `retomar` do administrador roda os portões e, falhando, encerra a operação sem escrita, liberando a reserva, em vez de ficar travado.
 - **Janela restante (aceita):** a leitura no ML e o PUT são chamadas separadas; o ML não tem escrita condicional. Oferta criada nesses milissegundos não é vista, como em todo Reajustar (ADR-0196, emenda de 30/11, P3).
 - **Recusar:** etapa `recusar_pedido` (só administrador), com motivo opcional → `recusado`.
 - `preco_editado_pelo_operador` fica marcado como em todo Reajustar (ADR-0178, decisão 3): o próximo UPDATE da planilha não volta o preço. O Reverter do Reajustar continua disponível para o administrador.
@@ -164,6 +165,15 @@ Rodada 2 (mesmo revisor), veredito REVISAR, incorporados:
 8. **Escopo e oferta antes do PUT:** o preview relê o anúncio e pode trazer par ou faixas; o executor lia ofertas antes das tarifas → exigência de um item com um passo `base`, e ofertas lidas por último.
 9. (média) **⚪ com margem positiva** → tela e confirmação `sem_dado` definidas.
 10. (média) **`bloqueado` sem mapa** → estado `nao_executado` com motivo.
+
+Rodada 3, veredito REVISAR, incorporados:
+
+11. **Preço base mudando entre a comparação e o preview** → o `preco_anterior` do preview também é comparado com a `foto`.
+12. **Catálogo sem par** escapava do escopo antes do PUT → excluído.
+13. **Revogação durante as leituras no ML** → portões de novo logo antes do PUT.
+14. **Fila falhando depois do commit com a chave revogada** prendia a reserva → encerrar sem escrita e liberar; PUT incerto só é conferido.
+
+Sem rodada 4: o padrão das emendas anteriores é até 3 rodadas na proposta; o código passa por revisão independente própria antes do merge.
 
 ## Fora deste passo
 
