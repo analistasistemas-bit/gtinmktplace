@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   diffAgenda, envioFinal, extrairEntrega, mensagemAgendaMudou, mensagemAgendaSemana, mensagemCorMudou,
-  mensagemPreventivo, mensagemPunidas, normalizarAgenda, situacaoDespacho, type Agenda,
+  mensagemPreventivo, mensagemPunidas, normalizarAgenda, situacaoDespacho, type Agenda, type EventoHistorico,
 } from '../regras.ts';
 
 // 05/12/2026 é sábado; 04/12 sexta. Horários em BRT (-03:00).
@@ -73,6 +73,10 @@ describe('extrairEntrega', () => {
     ])).toBe('2026-12-04T19:16:16.765Z');
     expect(extrairEntrega([{ date: '2026-12-04T09:00:00-04:00', status: 'ready_to_ship', substatus: 'printed' }])).toBeNull();
     expect(extrairEntrega(null)).toBeNull();
+  });
+  it('formato antigo do /history (objeto date_history, sem x-format-new) não lança: devolve null', () => {
+    const antigo = { date_history: { date_shipped: '2026-12-04T21:24:15.085-04:00' }, mode: 'me2' };
+    expect(extrairEntrega(antigo as unknown as EventoHistorico[])).toBeNull();
   });
 });
 

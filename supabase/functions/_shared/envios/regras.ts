@@ -63,7 +63,8 @@ export interface EventoHistorico { date: string; status: string | null; substatu
 
 /** Hora em que o pacote saiu do vendedor (1º dropped_off/picked_up/shipped do /history), ISO UTC. */
 export function extrairEntrega(hist: EventoHistorico[] | null | undefined): string | null {
-  const tempos = (hist ?? [])
+  // Só a lista de eventos (exige `x-format-new: true`); o formato antigo é objeto `date_history` → null.
+  const tempos = (Array.isArray(hist) ? hist : [])
     .filter((h) => SUBSTATUS_SAIU.has(h.substatus ?? '') || STATUS_SAIU.has(h.status ?? ''))
     .map((h) => ms(h.date)).filter((t) => Number.isFinite(t));
   return tempos.length ? new Date(Math.min(...tempos)).toISOString() : null;

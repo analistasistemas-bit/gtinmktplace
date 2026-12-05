@@ -31,7 +31,8 @@ function deps(admin: ReturnType<typeof adminClient>): DepsEnvios {
     async mlGet(token, path) {
       for (let i = 0; ; i++) {
         const resp = await fetch(`${API}${path}`, {
-          headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(15_000),
+          // x-format-new: o /history só devolve a lista de eventos (com dropped_off) no formato novo.
+          headers: { Authorization: `Bearer ${token}`, 'x-format-new': 'true' }, signal: AbortSignal.timeout(15_000),
         });
         if ((resp.status !== 429 && resp.status < 500) || i >= ESPERAS_MS.length) {
           const body = await resp.json().catch(() => null);
