@@ -6168,7 +6168,7 @@ export type Database = {
           venda_status: string
         }[]
       }
-      envios_marcar_visto: { Args: never; Returns: string }
+      envios_marcar_visto: { Args: { p_ate: string }; Returns: string }
       estornar_estoque: {
         Args: {
           p_canal: string

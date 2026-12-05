@@ -157,12 +157,15 @@ export function AbaEnvios() {
 
   // Abrir a aba = ver: some o badge; as punições novas desde a visita anterior ficam destacadas no topo.
   // Só marca depois que a lista carregou: falha na leitura não zera o badge de punições nunca vistas.
-  const carregou = vendasQ.isSuccess;
+  const carregou = vendasQ.isSuccess && vendasQ.isFetchedAfterMount;
   useEffect(() => {
     if (marcou.current || !carregou) return;
     marcou.current = true;
-    marcar.mutate(undefined, { onSuccess: (v) => setVistoAntes(v), onError: () => setVistoAntes('sem') });
-  }, [marcar, carregou]);
+    // Cursor = última punição que esta tela mostrou; o que chegar depois continua contando no badge.
+    const ate = (vendasQ.data ?? []).reduce<string | null>((m, v) =>
+      ehPunida(v) && !v.historico && v.detectada_em && (!m || v.detectada_em > m) ? v.detectada_em : m, null);
+    marcar.mutate(ate, { onSuccess: (v) => setVistoAntes(v), onError: () => setVistoAntes('sem') });
+  }, [marcar, carregou, vendasQ.data]);
 
   const linhas = useMemo(() => (vendasQ.data ?? []).map((v) => ({ v, s: situacaoDespacho(v, agora) })), [vendasQ.data, agora]);
   const ehNova = (v: VendaEnvio) => ehPunida(v) && !v.historico && !!v.detectada_em

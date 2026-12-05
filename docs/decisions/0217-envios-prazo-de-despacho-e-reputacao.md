@@ -85,3 +85,13 @@ REPROVADA com 3 bloqueantes e 2 importantes. Todos foram aplicados na mesma bran
 3. **Tempo da varredura.** Lote de 100 por rodada, concorrência 6 e orçamento de 60 s; grava o que leu. Os candidatos vêm em 2 faixas (urgentes: vendas de 3 dias e envios ainda com o vendedor; demais: carga histórica), com 30 vagas reservadas para as demais. Cursor/posse por org fica para quando uma org passar disso.
 4. **Prazo e histórico.** O preventivo usa uma janela de 75 min, para avisar o limite das 15:15 na rodada das 14:00. Sem a data da punição (`/delays` falhou), a venda só é histórica se o prazo venceu mais de 24 h antes da ativação. Nesse caso, `delayed` é relido por até 48 h.
 5. **Badge × aba.** A lista é paginada. Badge e lista usam a mesma janela de 60 dias. "Visto" só é gravado depois que a lista carrega, e o cursor é por `(user_id, org_id)`.
+
+### Revisão Codex do código (rodada 2)
+
+REPROVADA com 2 bloqueantes e 3 importantes. Todos aplicados:
+
+1. Falha de um envio (timeout, 5xx) não derruba a rodada. Esse envio só ganha `verificado_em`, em uma gravação separada com colunas uniformes, e é relido na próxima rodada.
+2. O lote de punidas é fixado por `update ... where notificacao_chave is null`, atômico por linha. Um job concorrente nunca pega a mesma venda, e cada job envia só as linhas que fixou.
+3. Envio com `/sla` falhando vai para o fim da fila, por causa do `verificado_em`. Assim ele não monopoliza as vagas urgentes.
+4. Punição sem data só entra no Telegram depois que a releitura confirmar (`punido_em`) ou quando o envio sai da varredura. O palpite do histórico sem data usa 2 h de folga.
+5. Abrir a aba relê a lista (`refetchOnMount: 'always'`). O cursor do visto avança só até a última punição que a tela mostrou (`envios_marcar_visto(p_ate)`), nunca até `now()`.

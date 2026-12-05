@@ -27,6 +27,7 @@ export function useVendasEnvio() {
   return useQuery({
     queryKey: [...QK_ENVIOS, 'vendas'],
     staleTime: 60_000,
+    refetchOnMount: 'always', // abrir a aba relê: marcar como visto exige a lista atual
     queryFn: async (): Promise<VendaEnvio[]> => {
       // Paginado: o PostgREST corta em 1.000 linhas e o badge conta todas.
       const p_desde = new Date(Date.now() - JANELA_MS).toISOString();
@@ -74,11 +75,11 @@ export function useEnviosBadge(): number {
 export function useMarcarEnviosVisto() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (): Promise<string | null> => {
-      const { data, error } = await supabase.rpc('envios_marcar_visto');
+    mutationFn: async (ate: string | null): Promise<string | null> => {
+      const { data, error } = await supabase.rpc('envios_marcar_visto', { p_ate: ate as string });
       if (error) throw new Error(error.message);
       return data ?? null;
     },
-    onSuccess: () => { qc.setQueryData([...QK_ENVIOS, 'badge'], 0); },
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: [...QK_ENVIOS, 'badge'] }); },
   });
 }

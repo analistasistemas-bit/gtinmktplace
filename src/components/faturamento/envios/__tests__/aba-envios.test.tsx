@@ -9,7 +9,7 @@ const mutate = vi.fn();
 let vendas: VendaEnvio[] = [];
 
 vi.mock('@/hooks/useEnvios', () => ({
-  useVendasEnvio: () => ({ data: vendas, isPending: false, isError: false, isSuccess: true }),
+  useVendasEnvio: () => ({ data: vendas, isPending: false, isError: false, isSuccess: true, isFetchedAfterMount: true }),
   useContaEnvios: () => ({
     data: {
       agenda_tipo: 'xd_drop_off',

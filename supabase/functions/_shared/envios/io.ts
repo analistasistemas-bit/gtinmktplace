@@ -180,12 +180,18 @@ async function processarVarredura(
   if (error) throw new Error(`envios_candidatos: ${error.message}`);
   const ativado = Date.parse(conta.ativado_em);
   const linhas: Record<string, unknown>[] = [];
+  const falhas: Record<string, unknown>[] = [];
   await emLotes((cands ?? []) as Candidato[], CONCORRENCIA, async (c) => {
-    const linha = await lerEnvio(deps, ml.token, c, agora, ativado);
-    if (linha) linhas.push({ org_id: orgId, shipping_id: c.shipping_id, logistica: c.logistica, verificado_em: agoraIso, ...linha });
+    // Falha (timeout, 5xx, 404 sem cancelamento) num envio não derruba a rodada: o envio só ganha
+    // verificado_em, vai para o fim da fila e é relido na próxima.
+    const linha = await lerEnvio(deps, ml.token, c, agora, ativado).catch(() => null);
+    const base = { org_id: orgId, shipping_id: c.shipping_id, logistica: c.logistica, verificado_em: agoraIso };
+    if (linha) linhas.push({ ...base, ...linha }); else falhas.push(base);
   }, Date.now() + ORCAMENTO_MS);
-  if (linhas.length) {
-    const { error: e } = await admin.from('envios_despacho').upsert(linhas, { onConflict: 'org_id,shipping_id' });
+  // Duas gravações: cada lote tem um conjunto uniforme de colunas (o upsert em lote não mistura formatos).
+  for (const lote of [linhas, falhas]) {
+    if (!lote.length) continue;
+    const { error: e } = await admin.from('envios_despacho').upsert(lote, { onConflict: 'org_id,shipping_id' });
     if (e) throw new Error(`gravar envios_despacho: ${e.message}`);
   }
 
@@ -230,11 +236,11 @@ export async function lerEnvio(
   }
   const detectada = c.detectada_em ?? (slaStatus === 'delayed' ? agora.toISOString() : null);
   // Punição anterior à ativação (carga inicial): fica na aba, sem Telegram e sem badge. Sem a data da
-  // punição (/delays falhou), só é histórica se o prazo venceu mais de 24 h antes da ativação (o ML marca
-  // ~1 h após o limite); na dúvida avisa: aviso a mais é melhor que punição nova escondida.
+  // punição (/delays falhou), usa o prazo com 2 h de folga (o ML marca ~1 h após o limite). A notificação
+  // de punição sem data espera a releitura confirmar (notificarPunidas), então este palpite raramente decide.
   const historico = slaStatus === 'delayed' && (punido
     ? Date.parse(punido) < ativadoMs
-    : !!prazo && Date.parse(prazo) < ativadoMs - 24 * 3600_000);
+    : !!prazo && Date.parse(prazo) < ativadoMs - 2 * 3600_000);
   const final = envioFinal({ prazo, entregue_em: entregue, cancelado: false, sla_status: slaStatus, punido_em: punido }, agora);
   return {
     prazo, sla_status: slaStatus, entregue_em: entregue, punido_em: punido, detectada_em: detectada,
@@ -272,16 +278,21 @@ async function notificarPunidas(admin: SupabaseClient, orgId: string, agoraIso: 
   if (chave) {
     envios = envios.filter((e) => e.notificacao_chave === chave);
   } else {
-    const { data, error } = await admin.from('envios_despacho').select(campos)
+    // Punição sem data (/delays falhou) espera a releitura confirmar, salvo se o envio já saiu da varredura.
+    const { data, error } = await admin.from('envios_despacho').select('shipping_id')
       .eq('org_id', orgId).eq('sla_status', 'delayed').eq('historico', false).is('notificado_em', null)
+      .is('notificacao_chave', null).or('punido_em.not.is.null,final.eq.true')
       .order('shipping_id').range(0, 499);
     if (error) throw new Error(`ler punidas: ${error.message}`);
-    envios = (data ?? []) as Linha[];
-    if (!envios.length) return 0;
-    chave = `envios_punidas:${orgId}:${hashCurto(envios.map((e) => e.shipping_id).join(','))}`;
-    const { error: eFix } = await admin.from('envios_despacho').update({ notificacao_chave: chave })
-      .eq('org_id', orgId).in('shipping_id', envios.map((e) => e.shipping_id));
+    const ids = ((data ?? []) as Array<{ shipping_id: number }>).map((e) => e.shipping_id);
+    if (!ids.length) return 0;
+    chave = `envios_punidas:${orgId}:${hashCurto(`${agoraIso}:${ids.join(',')}`)}`;
+    // Fixa só as linhas ainda sem chave (update condicional, atômico por linha): um job concorrente
+    // nunca pega a mesma venda; cada um envia só o que de fato fixou.
+    const { data: fix, error: eFix } = await admin.from('envios_despacho').update({ notificacao_chave: chave })
+      .eq('org_id', orgId).in('shipping_id', ids).is('notificacao_chave', null).select(campos);
     if (eFix) throw new Error(`fixar lote: ${eFix.message}`);
+    envios = (fix ?? []) as Linha[];
   }
   if (!envios.length) return 0;
   const porEnvio = new Map(envios.map((e) => [e.shipping_id, e]));

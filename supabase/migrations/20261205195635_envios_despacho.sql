@@ -94,8 +94,9 @@ language sql stable security invoker set search_path = public as $$
          where ev.user_id = (select auth.uid()) and ev.org_id = e.org_id), '-infinity'::timestamptz)
 $$;
 
--- 6. Abrir a aba (depois de a lista carregar): devolve a visita anterior nesta org e grava agora -----------------
-create or replace function public.envios_marcar_visto()
+-- 6. Abrir a aba (depois de a lista carregar): devolve a visita anterior nesta org e avança o cursor até a última
+--    punição que a tela de fato mostrou (p_ate), nunca até now(): o que chegou depois continua no badge.
+create or replace function public.envios_marcar_visto(p_ate timestamptz)
 returns timestamptz
 language plpgsql security definer set search_path = public as $$
 declare
@@ -105,7 +106,8 @@ declare
 begin
   if v_uid is null or v_org is null then raise exception 'sem sessão'; end if;
   select visto_em into v_antes from public.envios_visto where user_id = v_uid and org_id = v_org;
-  insert into public.envios_visto (user_id, org_id, visto_em) values (v_uid, v_org, now())
+  insert into public.envios_visto (user_id, org_id, visto_em)
+    values (v_uid, v_org, coalesce(greatest(v_antes, p_ate), v_antes, '-infinity'))
     on conflict (user_id, org_id) do update set visto_em = excluded.visto_em;
   return v_antes;
 end $$;
@@ -150,8 +152,8 @@ language sql stable security definer set search_path = public as $$
 $$;
 
 revoke execute on function public.envios_candidatos(uuid, int, int) from public, anon, authenticated;
-revoke execute on function public.envios_marcar_visto() from public, anon;
-grant execute on function public.envios_marcar_visto() to authenticated;
+revoke execute on function public.envios_marcar_visto(timestamptz) from public, anon;
+grant execute on function public.envios_marcar_visto(timestamptz) to authenticated;
 grant execute on function public.envios_listar(timestamptz) to authenticated;
 grant execute on function public.envios_badge() to authenticated;
 
