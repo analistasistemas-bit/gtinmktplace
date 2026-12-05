@@ -41,7 +41,12 @@ const instante = (x: unknown): number => {
   return Number.isFinite(t) ? t : -Infinity;
 };
 
-export function montarCadastro(variacoes: LinhaVariacao[], itensUp: LinhaItemUp[], modo: PisoPlanilha = 'liquido'): Cadastro {
+/** Kit com variação: código do SKU do kit → peças (código da variação base e quantidade). */
+export type ComposicaoKit = Map<string, { codigo: string; quantidade: number }[]>;
+
+export function montarCadastro(
+  variacoes: LinhaVariacao[], itensUp: LinhaItemUp[], modo: PisoPlanilha = 'liquido', composicao: ComposicaoKit = new Map(),
+): Cadastro {
   const c: Cadastro = {
     porId: new Map(), porItemUp: new Map(), porVariacaoMl: new Map(),
     porCodigo: new Map(), porGtin: new Map(), porItem: new Map(), modo,
@@ -106,6 +111,15 @@ export function montarCadastro(variacoes: LinhaVariacao[], itensUp: LinhaItemUp[
     const precos = new Set(cores.map((b) => b.piso));
     const unit = mesmaCor.length === 1 ? mesmaCor[0].piso : precos.size === 1 ? [...precos][0] : null;
     val.piso = unit == null ? null : Math.round(unit * val.kit * 100) / 100;
+  }
+  // Kit com variação (kits_variacao): mínimo = Σ quantidade × PRECO de cada peça; peça sem PRECO → null.
+  const pecas = new Map([...composicao].map(([k, p]) => [normGtin(k.trim()), p]));
+  for (const val of c.porId.values()) {
+    const p = val.codigo ? pecas.get(normGtin(val.codigo.trim())) : undefined;
+    if (!p?.length) continue;
+    const unit = p.map((x) => (c.porCodigo.get(normGtin(x.codigo.trim()))?.piso ?? null));
+    val.piso = unit.some((u) => u == null) ? null
+      : Math.round(p.reduce((s, x, i) => s + x.quantidade * unit[i]!, 0) * 100) / 100;
   }
   for (const [item, m] of doItem) c.porItem.set(item, [...m.values()]);
   for (const u of itensUp) c.porItemUp.set(u.item_externo_id, u.variacao_id);

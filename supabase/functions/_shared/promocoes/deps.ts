@@ -6,7 +6,7 @@ import { buscarFreteVendedorComProveniencia } from '../ml/frete.ts';
 import { redisGet, redisSet } from '../redis/client.ts';
 import { paginarTudo } from '../pagina.ts';
 import { qstashClient } from '../queue.ts';
-import { montarCadastro, type Cadastro, type LinhaItemUp, type LinhaVariacao } from './cadastro.ts';
+import { montarCadastro, type Cadastro, type ComposicaoKit, type LinhaItemUp, type LinhaVariacao } from './cadastro.ts';
 import {
   buscarItensML, criarGetJson, lerOfertaRelampago, lerPromocao, listarAtivosPagina, listarItensPromocao, listarPromocoes, promocoesDoAnuncio,
 } from './ml.ts';
@@ -70,7 +70,19 @@ export async function carregarCadastro(admin: SupabaseClient, orgId: string, mod
     .select('item_externo_id, variacao_id')
     .eq('org_id', orgId).not('item_externo_id', 'is', null).not('variacao_id', 'is', null)
     .order('id').range(de, ate) as never);
-  return montarCadastro(variacoes, itensUp, modo);
+  // Kit com variação: composição de cada SKU do kit (mínimo = Σ peças × PRECO, ADR-0212 item 6).
+  const skus = await paginarTudo<{ id: string; codigo: string }>((de, ate) => admin.from('kit_variacao_skus')
+    .select('id, codigo').eq('org_id', orgId).order('id').range(de, ate) as never);
+  const comps = await paginarTudo<{ kit_sku_id: string; codigo: string; quantidade: number }>((de, ate) =>
+    admin.from('kit_variacao_componentes').select('kit_sku_id, codigo, quantidade')
+      .eq('org_id', orgId).order('kit_sku_id').order('codigo').range(de, ate) as never);
+  const codigoDoSku = new Map(skus.map((s) => [s.id, s.codigo]));
+  const composicao: ComposicaoKit = new Map();
+  for (const p of comps) {
+    const k = codigoDoSku.get(p.kit_sku_id);
+    if (k) composicao.set(k, [...(composicao.get(k) ?? []), { codigo: p.codigo, quantidade: Number(p.quantidade) }]);
+  }
+  return montarCadastro(variacoes, itensUp, modo, composicao);
 }
 
 /** Comissão + frete exatos num preço (cache `promo:` no Redis); estimado lança TarifaEstimada.

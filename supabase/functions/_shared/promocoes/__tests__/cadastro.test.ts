@@ -251,6 +251,17 @@ describe('piso de kit criado no PubliAI (ADR-0212 item 6)', () => {
     expect(piso([azul, { ...rosa, preco: 10 }, kit({ cor: 'Azul/Rosa' })])).toBe(40);
   });
 
+  it('kit com variação: mínimo = Σ quantidade × PRECO de cada componente; componente sem PRECO → sem mínimo', () => {
+    const fk = { ml_item_id: 'MLBKV', origem: 'nacional', codigo_pai: 'KV' };
+    const azul = v({ id: 'az', codigo: 'A1', preco: 10, familias: fb });
+    const rosa = v({ id: 'ro', codigo: 'R1', preco: 12, familias: fb });
+    const kv = v({ id: 'kv', codigo: 'KV1', preco: 100, familias: fk });
+    const comp = new Map([['KV1', [{ codigo: 'A1', quantidade: 2 }, { codigo: 'R1', quantidade: 1 }]]]);
+    expect(montarCadastro([azul, rosa, kv], [], 'liquido', comp).porId.get('kv')?.piso).toBe(32);
+    expect(montarCadastro([azul, { ...rosa, preco: null }, kv], [], 'liquido', comp).porId.get('kv')?.piso).toBeNull();
+    expect(montarCadastro([azul, kv], [], 'liquido', comp).porId.get('kv')?.piso).toBeNull();
+  });
+
   it('kit com linha própria na planilha (sem kit_base_codigo_pai) mantém o PRECO da própria linha', () => {
     const proprio = v({ id: 'p', preco: 59.9, familias: { ml_item_id: 'MLBP', origem: 'nacional', kit_multiplicador: 2 } });
     expect(montarCadastro([proprio], []).porId.get('p')?.piso).toBe(59.9);
