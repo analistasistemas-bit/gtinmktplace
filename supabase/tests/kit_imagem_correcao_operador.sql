@@ -71,6 +71,45 @@ begin
   perform pg_temp.afirmar(exists (select 1 from public.kit_variacao_imagens where org_id = o and request_id = r
       and correcao_operador is null), '(b) unidades null não gravou null');
 
+  -- (f) Texto conferido sob o lock: mesmo request_id com outro texto (ou nulo ↔ texto) → 'pedido_diferente', sem
+  -- inserir; com o mesmo texto segue (tentativa 2). Chaves próprias (fora do teto de (d)).
+  declare
+    comp2 text := '98150000-aaaa-0000-0000-0000000000f1|98150000-aaaa-0000-0000-0000000000f2';
+    base2 uuid := '98150000-0000-0000-0000-0000000000f3';
+    rn uuid := gen_random_uuid();
+  begin
+    r := gen_random_uuid();
+    perform public.kit_capa_virtual_reservar_v2(o, r, 1::smallint, comp2, ped, m, null, 'texto a');
+    perform public.kit_capa_virtual_reservar_v2(o, rn, 1::smallint, comp2, ped, m, null, null);
+    update public.kit_variacao_imagens set status = 'recusada' where org_id = o and request_id in (r, rn);
+    res := public.kit_capa_virtual_reservar_v2(o, r, 2::smallint, comp2, ped, m, null, 'texto b');
+    perform pg_temp.afirmar(res = 'pedido_diferente', '(f) virtual outro texto devia ser pedido_diferente, veio ' || coalesce(res, 'null'));
+    res := public.kit_capa_virtual_reservar_v2(o, r, 2::smallint, comp2, ped, m, null, null);
+    perform pg_temp.afirmar(res = 'pedido_diferente', '(f) virtual texto→nulo devia ser pedido_diferente, veio ' || coalesce(res, 'null'));
+    res := public.kit_capa_virtual_reservar_v2(o, rn, 2::smallint, comp2, ped, m, null, 'texto a');
+    perform pg_temp.afirmar(res = 'pedido_diferente', '(f) virtual nulo→texto devia ser pedido_diferente, veio ' || coalesce(res, 'null'));
+    perform pg_temp.afirmar((select count(*) from public.kit_variacao_imagens where org_id = o and request_id in (r, rn)) = 2,
+      '(f) virtual pedido_diferente inseriu linha');
+    res := public.kit_capa_virtual_reservar_v2(o, r, 2::smallint, comp2, ped, m, null, 'texto a');
+    perform pg_temp.afirmar(res = 'ok', '(f) virtual mesmo texto devia ser ok, veio ' || coalesce(res, 'null'));
+
+    r := gen_random_uuid();
+    rn := gen_random_uuid();
+    perform public.kit_capa_unidades_reservar_v2(o, r, 1::smallint, base2, 2::smallint, m, null, 'texto a');
+    perform public.kit_capa_unidades_reservar_v2(o, rn, 1::smallint, base2, 2::smallint, m, null, null);
+    update public.kit_variacao_imagens set status = 'recusada' where org_id = o and request_id in (r, rn);
+    res := public.kit_capa_unidades_reservar_v2(o, r, 2::smallint, base2, 2::smallint, m, null, 'texto b');
+    perform pg_temp.afirmar(res = 'pedido_diferente', '(f) unidades outro texto devia ser pedido_diferente, veio ' || coalesce(res, 'null'));
+    res := public.kit_capa_unidades_reservar_v2(o, r, 2::smallint, base2, 2::smallint, m, null, null);
+    perform pg_temp.afirmar(res = 'pedido_diferente', '(f) unidades texto→nulo devia ser pedido_diferente, veio ' || coalesce(res, 'null'));
+    res := public.kit_capa_unidades_reservar_v2(o, rn, 2::smallint, base2, 2::smallint, m, null, 'texto a');
+    perform pg_temp.afirmar(res = 'pedido_diferente', '(f) unidades nulo→texto devia ser pedido_diferente, veio ' || coalesce(res, 'null'));
+    perform pg_temp.afirmar((select count(*) from public.kit_variacao_imagens where org_id = o and request_id in (r, rn)) = 2,
+      '(f) unidades pedido_diferente inseriu linha');
+    res := public.kit_capa_unidades_reservar_v2(o, r, 2::smallint, base2, 2::smallint, m, null, 'texto a');
+    perform pg_temp.afirmar(res = 'ok', '(f) unidades mesmo texto devia ser ok, veio ' || coalesce(res, 'null'));
+  end;
+
   -- (d) Teto: já há 2 reservas em cada chave (com e sem correção); mais 4 alternando → 6; a 7ª é teto, sem inserir.
   for i in 3..6 loop
     res := public.kit_capa_virtual_reservar_v2(o, gen_random_uuid(), 1::smallint, comp, ped, m, null,

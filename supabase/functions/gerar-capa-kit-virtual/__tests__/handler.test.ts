@@ -22,6 +22,7 @@ const f = vi.hoisted(() => ({
   multigets: [] as string[],
   imagemFalha: false,
   insertErro: '' as string,
+  reservaForcada: '' as string,
   downloadFalha: false,
   auditorias: [] as string[],
   imagemB64: '',
@@ -131,6 +132,7 @@ async function rpc(nome: string, a: Record<string, unknown>) {
   if (nome !== 'kit_capa_virtual_reservar_v2') throw new Error(`rpc inesperada: ${nome}`);
   f.rpcs.push(a);
   if (f.insertErro) return { data: null, error: { code: f.insertErro, message: 'x' } };
+  if (f.reservaForcada) return { data: f.reservaForcada, error: null };
   const desde = new Date(Date.now() - 24 * 60 * 60_000).toISOString();
   const usadas = f.linhas.filter((l) => l.org_id === a.p_org_id && l.composicao === a.p_composicao && String(l.criado_em) >= desde).length;
   if (usadas >= 6) return { data: 'teto', error: null };
@@ -182,7 +184,7 @@ const itemMl = (i: number, x: Record<string, unknown> = {}) => ({
 });
 beforeEach(() => {
   f.admin = true; f.modulos = ['imagem_ia']; f.support = undefined; f.consultas = []; f.rpcs = []; f.imagemFalha = false;
-  f.insertErro = ''; f.downloadFalha = false; f.auditorias = []; f.imagemB64 = PNG_VERTICAL; f.chamadasImagem = []; f.chamadasVisao = 0;
+  f.insertErro = ''; f.reservaForcada = ''; f.downloadFalha = false; f.auditorias = []; f.imagemB64 = PNG_VERTICAL; f.chamadasImagem = []; f.chamadasVisao = 0;
   f.verificacoes = []; f.pedidosVerificacao = []; f.linhas = []; f.uploads = []; f.downloads = []; f.objetos = new Set();
   f.escritasProibidas = []; f.multigets = [];
   f.familiasOrg = [{ org_id: 'org-1', ml_item_id: 'MLB1' }];
@@ -432,6 +434,15 @@ describe('gerar-capa-kit-virtual', () => {
 
   // ADR-0215: correção do operador na nova geração a partir de uma capa existente.
   describe('correção do operador', () => {
+    it('reserva devolve pedido_diferente (corrida com outro texto no mesmo request_id) → 409 pedido_diferente, sem IA', async () => {
+      f.linhas.push(origem());
+      f.reservaForcada = 'pedido_diferente';
+      const r = await post(comCorrecao);
+      expect(r.status).toBe(409);
+      expect(await r.json()).toEqual({ error: 'request_id já usado em outro pedido.', motivo: 'pedido_diferente' });
+      semIA();
+    });
+
     const ORIG = '22222222-2222-4222-8222-222222222222';
     const origem = (x: Record<string, unknown> = {}) => linhaComposicao({ request_id: ORIG, status: 'gerada', storage_path: `org-1/kit-virtual-ia/${ORIG}.png`, ...x });
     const comCorrecao = { ...ok, correcao: 'Fundo mais claro', correcao_de: ORIG };

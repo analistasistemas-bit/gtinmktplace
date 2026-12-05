@@ -22,6 +22,7 @@ const f = vi.hoisted(() => ({
   codigoErro: undefined as unknown,
   objetos: new Set<string>(),
   insertErro: '' as string,
+  reservaForcada: '' as string,
   semUsage: false,
   downloadFalha: false,
   downloadTimeout: false,
@@ -150,6 +151,7 @@ async function rpc(nome: string, a: Record<string, unknown>) {
   if (nome !== 'kit_capa_unidades_reservar_v2') throw new Error(`rpc inesperada: ${nome}`);
   f.rpcs.push(a);
   if (f.insertErro) return { data: null, error: { code: f.insertErro, message: 'x' } };
+  if (f.reservaForcada) return { data: f.reservaForcada, error: null };
   const desde = new Date(Date.now() - 24 * 60 * 60_000).toISOString();
   const usadas = f.linhas.filter((l) => l.org_id === a.p_org_id && l.familia_base_id === a.p_familia_base_id
     && l.n === a.p_n && String(l.criado_em) >= desde).length;
@@ -204,7 +206,7 @@ const PATH = `org-1/kit-variacao-ia/${REQ}.png`;
 beforeEach(() => {
   f.admin = true; f.modulos = ['imagem_ia']; f.moderadas = []; f.moderacaoPedida = [];
   f.imagemFalha = false; f.erroImagem = 'provedor caiu'; f.codigoErro = undefined; f.objetos = new Set();
-  f.insertErro = ''; f.semUsage = false; f.downloadFalha = false; f.downloadTimeout = false; f.atrasoModeracaoMs = 0; f.deslocamento = 0; f.auditorias = []; f.listaErro = false; f.support = undefined; f.consultas = []; f.rpcs = []; f.imagemB64 = PNG_VERTICAL; f.custo = 0.041; f.chamadasImagem = []; f.chamadasVisao = 0;
+  f.insertErro = ''; f.reservaForcada = ''; f.semUsage = false; f.downloadFalha = false; f.downloadTimeout = false; f.atrasoModeracaoMs = 0; f.deslocamento = 0; f.auditorias = []; f.listaErro = false; f.support = undefined; f.consultas = []; f.rpcs = []; f.imagemB64 = PNG_VERTICAL; f.custo = 0.041; f.chamadasImagem = []; f.chamadasVisao = 0;
   f.verificacoes = []; f.pedidosVerificacao = []; f.linhas = []; f.uploads = []; f.downloads = []; f.escritasProibidas = [];
   f.base = { capa_storage_path: CAPA, variacoes: [{ imagem_path: 'org-1/lote/var.jpg' }] };
 });
@@ -577,6 +579,15 @@ describe('gerar-capa-kit-unidades', () => {
 
   // ADR-0215: correção do operador na nova geração a partir de uma capa existente.
   describe('correção do operador', () => {
+    it('reserva devolve pedido_diferente (corrida com outro texto no mesmo request_id) → 409 pedido_diferente, sem IA', async () => {
+      f.linhas.push(origem());
+      f.reservaForcada = 'pedido_diferente';
+      const r = await post(comCorrecao);
+      expect(r.status).toBe(409);
+      expect(await r.json()).toEqual({ error: 'request_id já usado em outro pedido.', motivo: 'pedido_diferente' });
+      semIA();
+    });
+
     const ORIG = '44444444-4444-4444-8444-444444444444';
     const origem = (x: Record<string, unknown> = {}) => linhaUnidades({ request_id: ORIG, status: 'gerada', storage_path: `org-1/kit-variacao-ia/${ORIG}.png`, ...x });
     const comCorrecao = { ...ok, correcao: 'Fundo mais claro', correcao_de: ORIG };

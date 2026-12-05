@@ -1,8 +1,8 @@
 -- ADR-0215: correção do operador ao gerar de novo uma imagem por IA nos kits.
 -- `correcao_operador` = texto normalizado (1..300) gravado na reserva do pedido; nulo = sem correção. Sem leitura
 -- direta pelo cliente (tabela sem policy, como antes); a cobrança (`kit_variacao_imagens_cobranca`) não muda.
--- RPCs v2 das capas: corpo idêntico à v1 (lock, teto 6/24 h na mesma chave, 'teto'/'ok', 23505 sobe para a edge),
--- só com `p_correcao` como último parâmetro, gravado na reserva sob o lock. Correção não abre teto novo (regra 11).
+-- RPCs v2 das capas: corpo da v1 (lock, teto 6/24 h na mesma chave, 'teto'/'ok', 23505 sobe para a edge) com
+-- `p_correcao` como último parâmetro, gravado na reserva sob o lock; mesmo request_id com outro texto → 'pedido_diferente'. Correção não abre teto novo (regra 11).
 -- Função nova versionada em vez de DEFAULT na v1 (regra 12); a v1 sai depois do deploy das edges.
 -- Re-executável (`db push` não roda em transação).
 
@@ -23,6 +23,11 @@ language plpgsql security invoker set search_path = '' as $$
 begin
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
     'kit_capa_virtual:' || p_org_id::text || ':' || p_composicao, 0));
+  -- Defesa em profundidade: o texto é parte do pedido; mesmo request_id com outro texto nunca reserva (sob o lock).
+  if exists (select 1 from public.kit_variacao_imagens
+      where org_id = p_org_id and request_id = p_request_id and correcao_operador is distinct from p_correcao) then
+    return 'pedido_diferente';
+  end if;
   if (select count(*) from public.kit_variacao_imagens
       where org_id = p_org_id and composicao = p_composicao
         and criado_em >= pg_catalog.now() - interval '24 hours') >= 6 then
@@ -49,6 +54,11 @@ language plpgsql security invoker set search_path = '' as $$
 begin
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
     'kit_capa_unidades:' || p_org_id::text || ':' || p_familia_base_id::text || ':' || p_n::text, 0));
+  -- Defesa em profundidade: o texto é parte do pedido; mesmo request_id com outro texto nunca reserva (sob o lock).
+  if exists (select 1 from public.kit_variacao_imagens
+      where org_id = p_org_id and request_id = p_request_id and correcao_operador is distinct from p_correcao) then
+    return 'pedido_diferente';
+  end if;
   if (select count(*) from public.kit_variacao_imagens
       where org_id = p_org_id and familia_base_id = p_familia_base_id and n = p_n
         and criado_em >= pg_catalog.now() - interval '24 hours') >= 6 then

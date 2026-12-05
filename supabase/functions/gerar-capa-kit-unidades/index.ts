@@ -347,6 +347,8 @@ async function atender(req: Request, inicio: number): Promise<Response> {
   if (reserva === 'teto') {
     return json({ error: 'Limite diário de gerações deste kit atingido. Envie a foto manualmente.', motivo: 'teto_diario' }, 429);
   }
+  // ADR-0215: a RPC confere o texto da correção sob o lock (corrida com outro texto no mesmo request_id).
+  if (reserva === 'pedido_diferente') return json({ error: 'request_id já usado em outro pedido.', motivo: 'pedido_diferente' }, 409);
   if (reserva !== 'ok') return json({ error: 'Falha ao registrar a geração. Tente novamente.' }, 500);
 
   let gerada: Awaited<ReturnType<typeof gerarImagem>>;
