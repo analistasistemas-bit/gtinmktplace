@@ -13,7 +13,7 @@ import { oferta } from '../ofertas.ts';
 import type { CorAvaliada, EntradaRestauracao, EstadoPasso, FaixaPreco, OfertaVigente, Passo, PrecoAvaliado, VivoItem } from '../tipos.ts';
 import type { ItemRow } from '../../tipos.ts';
 import type { DepsPedidoML } from '../../../agentes/pedido-preco-deps.ts';
-import { regraAntesDoPut, type DepsPortoes, type PedidoAgente } from '../pedido-agente.ts';
+import { MSG_PEDIDO_NAO_APROVADO, regraAntesDoPut, type DepsPortoes, type PedidoAgente } from '../pedido-agente.ts';
 
 const AGORA = Date.parse('2026-10-04T12:00:00Z');
 const PASSADO = new Date(AGORA - 60_000).toISOString();
@@ -124,7 +124,7 @@ function montar(itens: Linha[], vivo: Record<string, VivoItem>, atacado: Record<
       agendar(achar(id));
       return true;
     }),
-    regraPedido: vi.fn(async (_op: OperacaoReajusteRow, _ml: string): Promise<string | null> => null),
+    regraPedido: vi.fn(async (_op: OperacaoReajusteRow, _ml: string, _alvo: number): Promise<string | null> => null),
     encerrarSemEtapa: vi.fn(async (_o: string, mensagem: string) => {
       for (const i of itens) {
         if (i.status !== 'pendente' && i.status !== 'enviando') continue;
@@ -1609,7 +1609,8 @@ describe('executarReajuste — pedido de agente antes do PUT (ADR-0214 §5)', ()
       orgAtivaComModulo: async () => true,
       ml: () => ml,
     });
-    deps.regraPedido.mockImplementation((op, mlb) => regraAntesDoPut(op.pedido_id!, op.org_id, mlb, fabrica));
+    deps.regraPedido.mockImplementation((op, mlb, alvo) =>
+      regraAntesDoPut({ pedidoId: op.pedido_id!, orgId: op.org_id, operacaoId: op.id, mlb, alvo }, fabrica));
     const put = deps.ml.putPreco.getMockImplementation()!;
     deps.ml.putPreco.mockImplementation(async (id, alvo, ids) => { ordem.push('putPreco'); return put(id, alvo, ids); });
     return { deps, ordem };
@@ -1680,7 +1681,9 @@ describe('executarReajuste — pedido de agente antes do PUT (ADR-0214 §5)', ()
     const itens = [item('A', { status: 'conferindo', etapa: 'escrita_pedida', proxima_conferencia: PASSADO, conferencias: 1 })];
     const { deps } = comPedido(itens, { A: plano(100) }, { revogarNa: 1 });
     await executarReajuste(OPP, deps, OPTS);
-    if (itens[0].status === 'pendente') await executarReajuste(OPP, deps, OPTS);
+    // Conferência provou "não aplicado": volta a `pendente` sem etapa; o laço reivindica de novo na mesma rodada.
+    expect(deps.gravarItem.mock.calls[0][3]).toEqual({ status: 'pendente', etapa: null, mensagem: null, conferencias: 0 });
+    expect(deps.reivindicar).toHaveBeenCalledTimes(2);
     expect(deps.ml.putPreco).not.toHaveBeenCalled();
     expect(resumo(itens[0])).toEqual({ status: 'mudou', etapa: null, mensagem: 'Conexão do agente revogada ou vencida' });
   });
@@ -1699,9 +1702,30 @@ describe('executarReajuste — pedido de agente antes do PUT (ADR-0214 §5)', ()
     const itens = [item('A')];
     const deps = montar(itens, { A: plano(100) });
     deps.regraPedido.mockRejectedValue(new Error('GET /items 503 internal_error'));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await executarReajuste(OPP, deps, OPTS);
+    expect(log).toHaveBeenCalledWith('reajuste.regra_pedido', 'A', expect.stringContaining('GET /items 503 internal_error'));
+    log.mockRestore();
+    expect(deps.ml.putPreco).not.toHaveBeenCalled();
+    // Retentável: segue `enviando` sem etapa, 1 tentativa contada, mensagem do app.
+    expect(itens[0]).toMatchObject({ status: 'enviando', etapa: null, conferencias: 1, mensagem: MSG_PEDIDO_ILEGIVEL });
+  });
+
+  it('preço a escrever diferente do aprovado no pedido → mudou, sem PUT', async () => {
+    const itens = [item('A', { preco: 120 })];
+    const { deps, ordem } = comPedido(itens, { A: plano(100) });
     await executarReajuste(OPP, deps, OPTS);
     expect(deps.ml.putPreco).not.toHaveBeenCalled();
-    expect(itens[0].status).not.toBe('aplicado');
-    expect(itens[0].mensagem).toBe(MSG_PEDIDO_ILEGIVEL);
+    expect(resumo(itens[0])).toEqual({ status: 'mudou', etapa: null, mensagem: MSG_PEDIDO_NAO_APROVADO });
+    expect(ordem).toEqual([]);
+  });
+
+  it('pedido aprovado para outra operação → mudou, sem PUT', async () => {
+    const itens = [item('A')];
+    const { deps } = comPedido(itens, { A: plano(100) });
+    await executarReajuste({ ...OPP, id: 'op2' }, deps, OPTS);
+    expect(deps.ml.putPreco).not.toHaveBeenCalled();
+    expect(itens[0].status).toBe('mudou');
+    expect(itens[0].mensagem).toBe(MSG_PEDIDO_NAO_APROVADO);
   });
 });

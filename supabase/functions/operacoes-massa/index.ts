@@ -93,8 +93,8 @@ async function etapaQStash(admin: Admin, req: Request, body: string): Promise<Re
     const op: OperacaoReajusteRow = { id: linha.id, org_id: linha.org_id, origem_id: linha.origem_id ?? null, pedido_id: linha.pedido_id ?? null };
     const chave = req.headers.get('upstash-message-id') ?? crypto.randomUUID();
     // Pedido de agente (ADR-0214 §5): deps novas a cada chamada — as do pedido memorizam leituras no ML.
-    const regraPedido = (o: OperacaoReajusteRow, mlb: string) =>
-      regraAntesDoPut(o.pedido_id!, o.org_id, mlb, () => depsPortoesPedido(admin, o.org_id));
+    const regraPedido = (o: OperacaoReajusteRow, mlb: string, alvo: number) => regraAntesDoPut(
+      { pedidoId: o.pedido_id!, orgId: o.org_id, operacaoId: o.id, mlb, alvo }, () => depsPortoesPedido(admin, o.org_id));
     return json(await etapaReajuste(op, {
       conexao: () => conexaoDaOrg(admin, linha.org_id),
       banco: depsLacoReajuste(admin, op, chave),

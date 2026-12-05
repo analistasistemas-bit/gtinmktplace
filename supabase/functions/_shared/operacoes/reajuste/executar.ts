@@ -60,7 +60,7 @@ export interface DepsReajuste extends Omit<DepsLaco, 'reivindicar' | 'gravarItem
   encerrarSemEtapa(operacaoId: string, mensagem: string, status?: 'erro' | 'mudou'): Promise<void>;
   /** ADR-0214 §5: regra do pedido de agente logo antes do PUT (só com `op.pedido_id`). null = escreve; texto pt-BR = `mudou`.
    *  Deps frescas a cada chamada (as do pedido memorizam leituras no ML). */
-  regraPedido(op: OperacaoReajusteRow, mlItemId: string): Promise<string | null>;
+  regraPedido(op: OperacaoReajusteRow, mlItemId: string, alvo: number): Promise<string | null>;
 }
 
 export const TENTATIVAS_REAJUSTE = 3;
@@ -342,9 +342,10 @@ async function processar(op: OperacaoReajusteRow, ml: string, token: string, dep
   /** Por último antes de qualquer escrita (depois das tarifas). Plano fora da forma do pedido (um passo `base`, sem par)
    *  nunca escreve. Falha de leitura: retenta sem escrever; texto cru só no log. */
   const regraDoPedido = async (): Promise<Reprovacao | null> => {
-    if (passos.length !== 1 || passos[0].tipo !== 'base' || item.par_de || item.par_irmao) return { status: 'mudou', mensagem: MSG_PEDIDO_FORMA };
+    const [b] = passos;
+    if (passos.length !== 1 || b.tipo !== 'base' || item.par_de || item.par_irmao) return { status: 'mudou', mensagem: MSG_PEDIDO_FORMA };
     try {
-      const motivo = await deps.regraPedido(op, ml);
+      const motivo = await deps.regraPedido(op, ml, b.alvo);
       return motivo ? { status: 'mudou', mensagem: motivo } : null;
     } catch (e) {
       if (e instanceof SemAcessoStatusML) throw e;

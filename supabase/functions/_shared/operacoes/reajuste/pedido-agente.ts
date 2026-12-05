@@ -91,13 +91,20 @@ export async function recalcularPedido(pedido: PedidoAgente, d: Pick<DepsPortoes
   return { ok: true, foto: m.foto, margem_pct: m.margem_pct, roas_minimo: m.roas_minimo };
 }
 
+export const MSG_PEDIDO_NAO_APROVADO = 'O pedido do agente não está aprovado para este anúncio';
+
 /** Executor, antes do PUT de operação com `pedido_id` (ADR §5): portões; escopo; margem do pedido com tarifa fresca;
  *  ofertas por último; portões de novo. null = pode escrever; texto pt-BR = item `mudou`. `deps` é chamada duas vezes:
  *  os portões finais releem o banco (a conexão é memorizada por instância) e reusam o ML já lido. */
-export async function regraAntesDoPut(pedidoId: string, orgId: string, mlb: string, deps: () => DepsPortoes): Promise<string | null> {
+export async function regraAntesDoPut(
+  a: { pedidoId: string; orgId: string; operacaoId: string; mlb: string; alvo: number }, deps: () => DepsPortoes,
+): Promise<string | null> {
+  const { pedidoId, orgId, mlb } = a;
   const d = deps();
   const p = await d.lerPedido(orgId, pedidoId);
-  if (!p || p.estado !== 'aprovado' || p.ml_item_id !== mlb) return 'O pedido do agente não está aprovado para este anúncio';
+  // O preço escrito tem de ser o aprovado, nesta operação e neste anúncio.
+  if (!p || p.estado !== 'aprovado' || p.ml_item_id !== mlb || p.operacao_id !== a.operacaoId
+      || centavos(a.alvo) !== centavos(p.preco_pedido)) return MSG_PEDIDO_NAO_APROVADO;
   const portao = await portoesDoPedido(pedidoId, orgId, d);
   if (portao) return portao;
   const ml = d.ml(p.conexao_id);
