@@ -216,6 +216,15 @@ describe('resolverModeloDaFamilia (process-familia)', () => {
       anterior: { atributos: [], modeloBusca: null, mesmaCategoria: true, travado: true } }, deps);
     expect(r2.atributos.some((x) => x.id === 'MODEL')).toBe(false);
   });
+  it('travado em linha nova (re-ingest, atributos null) mantém o MODEL calculado', async () => {
+    const r = await resolverModeloDaFamilia({ ...base,
+      anterior: { atributos: null, modeloBusca: null, mesmaCategoria: false, travado: true } }, deps);
+    expect(r).toEqual({ atributos, modeloBusca: undefined });
+  });
+  it('ligação no nome da marca não vira palavra proibida', () => {
+    expect(errosModelo('Laço de Natal Árvore Guirlanda', { titulo: 'Fita', marcas: ['Casa de Festa'], max: 60 }).join())
+      .not.toContain("'de'");
+  });
   it('schema vazio (erro HTTP) conta como não lido', async () => {
     expect((await resolverModeloDaFamilia({ ...base, schema: [] }, deps)).modeloBusca).toBeUndefined();
   });

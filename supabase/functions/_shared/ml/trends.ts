@@ -17,7 +17,9 @@ export async function lerBuscasCategoria(token: string, categoriaId: string): Pr
   if (!ehCategoriaMlValida(categoriaId)) return [];
   const key = `trends:v1:${categoriaId}`;
   const cached = await redisGet(key).catch(() => null);
-  if (cached) return JSON.parse(cached) as string[];
+  if (cached) {
+    try { return JSON.parse(cached) as string[]; } catch { /* cache corrompido: relê */ }
+  }
   try {
     const r = await fetch(`https://api.mercadolibre.com/trends/MLB/${categoriaId}`, {
       headers: { Authorization: `Bearer ${token}` },

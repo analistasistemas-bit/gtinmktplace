@@ -1,3 +1,4 @@
+import { temItemNoML } from '../_shared/user-products/item-no-ml.ts';
 import { corsHeaders, handleOptions } from '../_shared/cors.ts';
 import { userClient, adminClient } from '../_shared/supabase.ts';
 import { requireUserOrg } from '../_shared/auth.ts';
@@ -107,6 +108,10 @@ Deno.serve(async (req) => {
     }
     const validado = validarValorAtributo(schema, body.atributo_id, body.valor);
     if (!validado) return new Response('Valor inválido para o atributo', { status: 422, headers: corsHeaders });
+    // ADR-0216 (Fable): MODEL de família com Modelo de busca só pelas ações com trava (salvar-modelo).
+    if (validado.id === 'MODEL' && familia.modelo_busca) {
+      return new Response('Use o campo Modelo · termos de busca.', { status: 409, headers: corsHeaders });
+    }
     // ADR-0186: na org com marca própria o operador não grava outra marca (o fornecedor voltaria).
     const merged = forcarMarcaDoProduto([...atuais.filter((a) => a.id !== validado.id), validado],
       familia.marca as string | null);
@@ -137,13 +142,14 @@ Deno.serve(async (req) => {
   if (body.action === 'salvar-modelo' || body.action === 'sugerir-modelo') {
     // Só antes de qualquer item ir ao ML: 'pronto' ou 'erro' sem anúncio externo (CREATE parcial já
     // criou o 1º item; trocar o Modelo agora faria a retomada criar o 2º com outro PARENT_PK).
-    const { data: externos, error: extErr } = await sb.from('anuncios_externos').select('id')
-      .eq('codigo_pai', familia.codigo_pai as string).eq('canal', 'mercado_livre').limit(1);
-    if (extErr) return new Response(`Erro ao conferir anúncio: ${extErr.message}`, { status: 500, headers: corsHeaders });
+    let comItem: boolean;
+    try { comItem = await temItemNoML(sb, familia.codigo_pai as string); } catch (e) {
+      return new Response(`Erro ao conferir anúncio: ${(e as Error).message}`, { status: 500, headers: corsHeaders });
+    }
     // Só 'pronto' (revisão Codex r3): em 'erro' um CREATE parcial pode já ter criado item sem o vínculo
     // gravado ainda. Família em erro volta a 'pronto' pelo reprocesso, que mantém o Modelo se travada.
     const editavel = familia.status === 'pronto' && familia.operacao !== 'UPDATE'
-      && !familia.ml_item_id && !ehFamiliaDeKit(familia) && (externos ?? []).length === 0;
+      && !familia.ml_item_id && !ehFamiliaDeKit(familia) && !comItem;
     if (!editavel) {
       return new Response('O Modelo deste anúncio não pode mudar agora: ele já foi (ou está sendo) enviado ao Mercado Livre.', { status: 409, headers: corsHeaders });
     }
@@ -152,7 +158,7 @@ Deno.serve(async (req) => {
     const marcaPadrao = (await lerMarcaOrg(adminClient(), orgId)).marcaPadrao;
     const ctx = {
       titulo: (familia.titulo_ml as string | null) ?? '',
-      marcas: marcasProibidas(atuais, [familia.marca as string | null, familia.fornecedor as string | null, marcaPadrao]),
+      marcas: marcasProibidas(atuais, [familia.marca as string | null, marcaPadrao]),
       max,
     };
     const anterior = familia.modelo_busca as ModeloBusca | null;

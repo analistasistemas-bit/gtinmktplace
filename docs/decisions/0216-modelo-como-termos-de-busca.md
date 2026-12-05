@@ -119,6 +119,11 @@ Codex gpt-6.2-sol (high, só leitura) recomendou devolver o ADR. Resumo e destin
   troca de categoria não apaga `modelo_busca` de kit/UPDATE.
 - Limitação aceita (só qualidade, sem risco de família): o split (`publicar-split-ml`) e a publicação com falha
   na consulta de `anuncios_externos` não revalidam o Modelo contra o título editado depois.
+- Revisão Fable 5.2: "já tem item no ML" = item criado de fato (`temItemNoML`: partição ou filho com
+  `item_externo_id`, ou filho em estado que pode ter item) — a raiz UP nasce sem item antes da saga e fica se o
+  1º POST falhar. Re-ingest (linha nova) de família travada mantém o MODEL calculado. O fornecedor só é marca
+  proibida quando é o BRAND enviado; ligações do nome da marca não contam. A ação `salvar` genérica recusa MODEL
+  de família com Modelo de busca (409). MODEL vazio nunca é gravado.
 - Kit com variação mantém o fallback para o título quando tirar a cor esvazia o Modelo (o kit é família nova,
   todos os membros recebem o mesmo valor).
 - Limitação conhecida (decisão 10): o valor aceito pelo ML não é gravado; só o ajuste feito na publicação vai

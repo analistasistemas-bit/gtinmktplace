@@ -24,7 +24,10 @@ function errosDoServidor(e: unknown): string[] {
   try {
     const j = JSON.parse(e instanceof Error ? e.message : '') as { erros?: unknown };
     return Array.isArray(j.erros) ? j.erros.filter((x): x is string => typeof x === 'string') : [];
-  } catch { return []; }
+  } catch {
+    // 409 e outros vêm em texto: mostra a mensagem do servidor (ex.: "Recarregue").
+    return e instanceof Error && e.message ? [e.message] : [];
+  }
 }
 
 /**
@@ -56,7 +59,7 @@ export function CampoModelo({ familia, titulo }: { familia: Familia; titulo: str
     || !!familia.mlItemId || (familia.anuncios?.length ?? 0) > 0;
   const ctx = {
     titulo,
-    marcas: marcasProibidas(familia.atributosMl, [familia.marca, familia.fornecedor]),
+    marcas: marcasProibidas(familia.atributosMl, [familia.marca]),
     max: mb.max ?? MODELO_MAX_CHARS,
   };
   // Degrau 3 (título sem marca) repete o título por definição: só cobra as regras quando o operador mexe.
@@ -110,7 +113,8 @@ export function CampoModelo({ familia, titulo }: { familia: Familia; titulo: str
       setStatus('salvo');
       clearTimeout(timer.current);
       timer.current = setTimeout(() => setStatus(undefined), FLASH_MS);
-    } catch {
+    } catch (e) {
+      setErrosServidor(errosDoServidor(e));
       setStatus('erro');
     } finally {
       aguardando.current = false;

@@ -49,10 +49,14 @@ export function limiteModelo(schema: AtributoSchema[]): number | null {
 }
 
 /** Motivo de uma palavra não poder estar no Modelo, ou null. */
+// Ligações ('de', 'do'…) de nome de marca não viram palavra proibida (Fable).
+const palavrasDeMarca = (ms: ContextoModelo['marcas']) =>
+  new Set(ms.flatMap((m) => (m ? palavras(m).map(norm) : [])).filter((n) => !LIGACOES.has(n)));
+
 function motivoPalavra(p: string, ctx: ContextoModelo): string | null {
   const n = norm(p);
   if (/\d/.test(n)) return `Remova '${p}': medida não entra no modelo`;
-  const marcas = new Set(ctx.marcas.flatMap((m) => (m ? palavras(m).map(norm) : [])));
+  const marcas = palavrasDeMarca(ctx.marcas);
   if (marcas.has(n)) return `Remova '${p}': marca vai no campo Marca`;
   if (CORES.has(n)) return `Remova '${p}': cor fica na variação`;
   if (ehTermo(p)) {
@@ -102,7 +106,7 @@ export function limparModelo(texto: string, ctx: ContextoModelo): string {
 
 /** Degrau 3: o título sem a marca, cortado em palavra inteira. */
 export function tituloSemMarca(titulo: string, marcas: ContextoModelo['marcas'], max: number): string {
-  const proibidas = new Set(marcas.flatMap((m) => (m ? palavras(m).map(norm) : [])));
+  const proibidas = palavrasDeMarca(marcas);
   const saida: string[] = [];
   for (const p of titulo.split(/\s+/).filter(Boolean)) {
     if (proibidas.has(norm(p.replace(/[^\p{L}\p{N}]/gu, '')))) continue;
@@ -177,6 +181,7 @@ export async function gerarModeloBusca(
 
 /** Troca (ou inclui) o MODEL. Sai sem `value_id`: o valor é texto novo. */
 export function aplicarModelo(attrs: AtributoML[], valor: string): AtributoML[] {
+  if (!valor.trim()) return attrs; // título só de marca: não grava MODEL vazio (Fable)
   const novo = { id: 'MODEL', value_name: valor };
   return attrs.some((a) => a.id === 'MODEL') ? attrs.map((a) => (a.id === 'MODEL' ? novo : a)) : [...attrs, novo];
 }
@@ -239,7 +244,9 @@ export async function resolverModeloDaFamilia(
 ): Promise<{ atributos: AtributoML[]; modeloBusca: ModeloBusca | null | undefined }> {
   if (a.anterior.travado) {
     // Entrada inteira (value_id incluso), ou nenhuma se o 1º item saiu sem MODEL (Codex r5).
-    const enviado = a.anterior.atributos?.find((x) => x.id === 'MODEL');
+    // Linha nova (re-ingest, atributos null): não se sabe o que foi enviado → mantém o calculado (Fable).
+    if (!a.anterior.atributos) return { atributos: a.atributos, modeloBusca: undefined };
+    const enviado = a.anterior.atributos.find((x) => x.id === 'MODEL');
     const resto = a.atributos.filter((x) => x.id !== 'MODEL');
     return { atributos: enviado ? [...resto, enviado] : resto, modeloBusca: undefined };
   }

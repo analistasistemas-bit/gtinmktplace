@@ -15,4 +15,4 @@ alter table public.familias
   );
 
 comment on column public.familias.modelo_busca is
-  'ADR-0216: {origem: buscas_ia|ia|titulo|operador, buscas: text[]} do Modelo (MODEL) como termos de busca.';
+  'ADR-0216: {origem: buscas_ia|ia|titulo|operador, buscas: text[], max?: number} do Modelo (MODEL) como termos de busca.';

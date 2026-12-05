@@ -1,3 +1,4 @@
+import { temItemNoML } from '../_shared/user-products/item-no-ml.ts';
 import { corsHeaders, handleOptions } from '../_shared/cors.ts';
 import { userClient, adminClient } from '../_shared/supabase.ts';
 import { requireUserOrg } from '../_shared/auth.ts';
@@ -155,9 +156,11 @@ try { ({ orgId } = context = await requireUserOrg(req, { access: 'write' })); }
   const kit = familia.kit_multiplicador != null || familia.kit_variacao_pedido != null;
   if (!kit && familia.operacao !== 'UPDATE') {
     // Publicando ou CREATE parcial: o Modelo já foi (ou está indo) ao ML e não muda (PARENT_PK).
-    const { data: externos, error: extErr } = await sb.from('anuncios_externos').select('id')
-      .eq('codigo_pai', familia.codigo_pai as string).eq('canal', 'mercado_livre').limit(1);
-    if (familia.status === 'publicando' || extErr || (externos ?? []).length > 0) {
+    let comItem: boolean;
+    try { comItem = await temItemNoML(sb, familia.codigo_pai as string); } catch (e) {
+      return new Response(`Erro ao conferir anúncio: ${(e as Error).message}`, { status: 500, headers: corsHeaders });
+    }
+    if (familia.status === 'publicando' || comItem) {
       // Revisão Codex r3: categoria nova com o Modelo velho ou ficha nova num CREATE parcial abriria
       // família diferente no ML. Recusa em vez de misturar.
       return new Response('A categoria não pode mudar: este produto já foi (ou está sendo) enviado ao Mercado Livre.', { status: 409, headers: corsHeaders });
@@ -170,7 +173,7 @@ try { ({ orgId } = context = await requireUserOrg(req, { access: 'write' })); }
       titulo: (familia.titulo_ml as string | null) ?? familia.nome_pai,
       nome: familia.nome_pai,
       descricao: familia.descricao_pai ?? undefined,
-      marcas: [familia.marca as string | null, familia.fornecedor as string | null, marcaPadrao],
+      marcas: [familia.marca as string | null, marcaPadrao],
       anterior: { atributos: (familia.atributos_ml as AtributoML[] | null) ?? null, modeloBusca: (familia.modelo_busca as ModeloBusca | null) ?? null, mesmaCategoria: false },
     }, {
       buscas: () => (tokModelo ? lerBuscasCategoria(tokModelo, categoriaMlId) : Promise.resolve([])),

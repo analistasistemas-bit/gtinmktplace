@@ -1,3 +1,4 @@
+import { temItemNoML } from '../_shared/user-products/item-no-ml.ts';
 import { corsHeaders, handleOptions } from '../_shared/cors.ts';
 import { adminClient } from '../_shared/supabase.ts';
 import { verificarAssinatura } from '../_shared/queue.ts';
@@ -721,21 +722,19 @@ Deno.serve(async (req) => {
     // retomada criaria o próximo item com outro PARENT_PK.
     // Vale também p/ família antiga: o 1º item pode ter saído com o MODEL do ERP (Codex r4).
     // Erro na consulta lança (Codex r6): travar sem MODEL anterior removeria o recém-calculado.
-    const { data: externos, error: extErr } = await admin.from('anuncios_externos').select('id')
-      .eq('org_id', orgId).eq('canal', 'mercado_livre').eq('codigo_pai', claimed.codigo_pai as string).limit(1);
-    if (extErr) throw new Error(`Falha ao conferir anúncios no ML: ${extErr.message}`);
+    const travadoNoML = await temItemNoML(admin, claimed.codigo_pai as string, orgId);
     const modelo = await resolverModeloDaFamilia({
       schema: schemaModelo,
       atributos: atributosMl,
       titulo: tituloFinal,
       nome: claimed.nome_pai,
       descricao: claimed.descricao_pai ?? undefined,
-      marcas: [claimed.marca as string | null, claimed.fornecedor as string | null, marcaPadrao],
+      marcas: [claimed.marca as string | null, marcaPadrao], // fornecedor só via BRAND (Fable)
       anterior: {
         atributos: (claimed.atributos_ml as AtributoML[] | null) ?? null,
         modeloBusca: (claimed.modelo_busca as ModeloBusca | null) ?? null,
         mesmaCategoria: categoriaMlId === claimed.categoria_ml_id,
-        travado: (externos ?? []).length > 0,
+        travado: travadoNoML,
       },
     }, {
       buscas: () => (tokenModelo && categoriaMlId ? lerBuscasCategoria(tokenModelo, categoriaMlId) : Promise.resolve([])),
