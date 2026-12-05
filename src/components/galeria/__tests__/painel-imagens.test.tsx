@@ -916,3 +916,42 @@ describe('PainelImagens: correção do operador (ADR-0215)', () => {
     expect(within(dialogo()).getByLabelText(CAMPO)).toHaveValue('tampa branca');
   });
 });
+
+// Achados do Codex na revisão da ADR-0215 fatia 2 (bugs antigos, ADR-0201/0203).
+describe('PainelImagens: pedido incerto e cobrança pendente', () => {
+  beforeEach(() => { sessionStorage.clear(); });
+  const gerarCapa = async () => {
+    await userEvent.click(within(await esperaCartao('Capa')).getByRole('button', { name: /^Gerar ·/ }));
+    await confirmarGeracao();
+  };
+
+  it('bug B: confirmação falhou e a imagem saiu do listar (roteiro trocado → desatualizada): o poll confirma mesmo assim', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.confirmarExibicao.mockResolvedValueOnce(falha(503, 'falha_interna')).mockResolvedValue(ok({ cobradas: 1 }));
+    api.listarImagens.mockResolvedValue(ok(lista([imagem()])));
+    painel();
+    fireEvent.load(await screen.findByAltText('Capa · Preto'));
+    await waitFor(() => expect(api.confirmarExibicao).toHaveBeenCalledTimes(1));
+    // Plano novo aprovado: a prévia vira `desatualizada` e o listar não a devolve mais.
+    api.listarImagens.mockResolvedValue(ok(lista([], { plano_id: 'P2' })));
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    await waitFor(() => expect(api.confirmarExibicao).toHaveBeenCalledTimes(2));
+    expect(api.confirmarExibicao).toHaveBeenLastCalledWith('MLB1', ['i1']);
+    // Confirmada: não repete mais.
+    await act(async () => { await vi.advanceTimersByTimeAsync(15000); });
+    expect(api.confirmarExibicao).toHaveBeenCalledTimes(2);
+  });
+
+  it('bug A: envio sem resposta + recarga da página → o mesmo cartão repete o MESMO pedido_id', async () => {
+    api.gerarImagens.mockResolvedValueOnce(falha(0, 'rede'));
+    const p = painel();
+    await gerarCapa();
+    expect(await within(dialogo()).findByRole('button', { name: 'Tentar de novo' })).toBeInTheDocument();
+    p.unmount(); // recarga
+    painel();
+    await gerarCapa();
+    await waitFor(() => expect(api.gerarImagens).toHaveBeenCalledTimes(2));
+    const [a, b] = api.gerarImagens.mock.calls.map((c) => c[1]);
+    expect(b.pedidoId).toBe(a.pedidoId);
+  });
+});
