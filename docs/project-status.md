@@ -4,6 +4,12 @@
 
 **Ultima atualizacao:** 2026-12-05
 
+## Modelo do anúncio como termos de busca (ADR-0216): no ar desde 2026-12-05
+
+- Família CREATE nova ganha o `MODEL` com 3–5 termos (buscas da categoria no ML + IA; cascata até o título sem marca), editável na Revisão ("Modelo · termos de busca", chips clicáveis). Coluna `familias.modelo_busca`.
+- Publicados, UPDATE e kits não mudam (MODEL é PARENT_PK). Categorias de cosmético com MODEL oculto ficam de fora.
+- Pendente: aceite num lote real (Avil e Zaven) e o teste controlado em 1 anúncio publicado antes de qualquer "Atualizar modelo".
+
 ## Correção do operador na imagem por IA dos kits (ADR-0215, fatia 1): no ar desde 2026-12-05
 
 No "Gerar de novo" da foto da combinação, da capa do kit virtual e da capa com N unidades, o operador escreve o que
