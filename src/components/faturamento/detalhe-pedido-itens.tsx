@@ -11,7 +11,7 @@ import { formatarNomeProduto } from '@/lib/texto';
 import { useDetalheMLPedido } from '@/hooks/useDetalheMLPedido';
 import { BotaoCopiar } from '@/components/ui/botao-copiar';
 import { Skeleton } from '@/components/ui/skeleton';
-import { ThumbProduto } from './pilha-thumbs';
+import { ThumbAmpliavel } from './pilha-thumbs';
 
 /** Alíquota em pt-BR: inteira no caso normal ("8"), com 1 decimal só quando o pedido mistura origens. */
 const PCT = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
@@ -136,7 +136,7 @@ function ItemBloco({ it, liquidoBruto, linkSku, destacado, rotulo }: {
   const codigo = it.codigo?.trim();
   return (
     <li className={cn('flex gap-3 py-2 text-xs first:pt-0 last:pb-0', destacado && 'rounded-md bg-primary/5 px-2')}>
-      <ThumbProduto path={it.imagem_path} titulo={it.titulo} size={40} />
+      <ThumbAmpliavel path={it.imagem_path} titulo={it.titulo} size={40} />
       <div className="min-w-0 flex-1 space-y-0.5">
         <div className="truncate text-sm font-medium" title={nomeItem}>{nomeItem || '—'}</div>
         {destacado && rotulo && <div className="text-[11px] font-medium text-primary">{rotulo}</div>}

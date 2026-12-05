@@ -2,6 +2,8 @@
 import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { FotoAmpliavel } from '@/components/foto-ampliavel';
+import { urlMlGrande } from '@/lib/produtos-saldo';
 import { StatusPill } from '@/components/ui/status-pill';
 import { fmtBRL } from '@/lib/formato';
 import { rotuloTipo } from '@/lib/promocoes';
@@ -40,7 +42,11 @@ export function CardSugestao({ s, podeExecutar, comConversao, dispensada, ocupad
     <li className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:gap-4">
       <div className="flex min-w-0 flex-1 gap-3">
         {s.thumbnail
-          ? <img src={s.thumbnail} alt="" className="size-12 shrink-0 rounded-md object-cover" loading="lazy" />
+          ? (
+            <FotoAmpliavel temFoto urlGrande={urlMlGrande(s.thumbnail)} urlReserva={s.thumbnail} nome={s.titulo}>
+              <img src={s.thumbnail} alt="" className="size-12 shrink-0 rounded-md object-cover" loading="lazy" />
+            </FotoAmpliavel>
+          )
           : <div className="size-12 shrink-0 rounded-md bg-muted" aria-hidden />}
         <div className="min-w-0 flex-1">
           <p className="line-clamp-2 font-medium sm:line-clamp-1" title={s.titulo}>{s.titulo}</p>

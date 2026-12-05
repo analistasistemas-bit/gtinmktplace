@@ -1,5 +1,11 @@
 # PubliAI — Tasks
 
+## Miniatura com lupa no Faturamento, Estoque e Promoções — 2026-12-05
+
+- [x] Envoltório `FotoAmpliavel` (`src/components/foto-ampliavel.tsx`): a tela mantém a miniatura dela (tamanho, ícone, autocura) e ganha lupa + foto grande em Dialog, sem disparar a linha/card. `ThumbAmpliavel` (ThumbProduto ampliável, com `size`) mora em `faturamento/pilha-thumbs.tsx`.
+- [x] Faturamento: vendas (`PilhaThumbs`, cada miniatura amplia a sua), `DetalheFinanceiro`, ranking por SKU, itens do pedido, pós-venda (lista e detalhe) e cabeçalho do dossiê do SKU. Estoque: capa do produto (saiu de dentro do botão do card: `[foto] [▸ nome]`) e fotos de variação (card e linha). Promoções: lista "Em promoção" e card de sugestão, foto grande = variante original do ML (`-I` → `-O`, volta à miniatura se falhar).
+- [x] Sem foto: ícone atual, sem lupa e sem ação. Fora do escopo: Reposição e Importar nota. Só front, sem migration nem edge.
+
 ## Miniatura da foto no Publicados — 2026-12-05
 
 - [x] Miniatura 40px entre a seta e o título nas 3 linhas (normal, incompleta, kit virtual), clicável para a foto grande em Dialog (padrão da Revisão), sem abrir/fechar a linha. Foto pela regra do Estoque: família mais recente do `codigo_pai` (`criado_em`), capa → variação principal → 1ª variação; sem storage, a do ML pelo picture id. Kit virtual: foto própria. Só front, sem migration nem edge.

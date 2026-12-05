@@ -54,7 +54,7 @@ import { ListaOperacoes } from '@/components/operacoes/lista-operacoes';
 import { ListaPendentesGaleria } from '@/components/galeria/lista-pendentes';
 import { useGaleriaPendentes } from '@/hooks/useGaleriaPendentes';
 import { CanalBadge } from '@/components/canal-badge';
-import { ThumbAmpliavel } from '@/components/publicados/thumb-ampliavel';
+import { ThumbAmpliavel } from '@/components/faturamento/pilha-thumbs';
 import { BadgesKit } from '@/components/badge-kit';
 import { useKitsVinculadosOrg } from '@/hooks/useKitsVinculadosOrg';
 import type { EstadoKit, FiltroAtacado, FiltroKit, MarcaKit } from '@/lib/publicados';

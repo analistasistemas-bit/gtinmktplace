@@ -2,6 +2,7 @@
 // nenhuma <table> e nenhuma largura dirigida por conteúdo — tracks fixos de CSS Grid, todo texto
 // com `truncate` dentro de `min-w-0`. GTIN e dimensões são exatamente os campos que estouravam.
 import { FotoCapaFamilia } from '@/components/foto-capa-familia';
+import { FotoAmpliavel } from '@/components/foto-ampliavel';
 import { StatusPill } from '@/components/ui/status-pill';
 import { useImageUrl } from '@/hooks/useImageUrl';
 import { cn } from '@/lib/utils';
@@ -102,7 +103,9 @@ export function VariacaoEstoqueLinha({ variacao: v, precoMl, statusPublicacao, s
 
   return (
     <div className={cn(GRID_LINHA_VARIACAO, 'border-b px-3 py-2 hover:bg-muted/40')}>
-      <FotoCapaFamilia capaUrl={foto} tamanho="small" />
+      <FotoAmpliavel temFoto={!!v.imagemPath || !!v.mlPictureId} urlGrande={url ?? urlFotoMl(v.mlPictureId, 'O')} nome={v.codigo}>
+        <FotoCapaFamilia capaUrl={foto} tamanho="small" />
+      </FotoAmpliavel>
 
       <div className="min-w-0">
         <div className="flex min-w-0 items-center gap-2">

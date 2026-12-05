@@ -9,7 +9,7 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { buscarDetalheReclamacao, type AcaoPosvenda, type DetalheReclamacao } from '@/lib/posvenda';
 import { acaoLiberada, motivoRevisaoIndisponivel, travada, type ProdutoPedido } from '@/lib/posvenda-fila';
 import { QK_POSVENDA, useProdutosPedidos } from '@/hooks/usePosvenda';
-import { ThumbProduto } from '@/components/faturamento/pilha-thumbs';
+import { ThumbAmpliavel } from '@/components/faturamento/pilha-thumbs';
 import { AnexoMensagem } from '@/components/faturamento/anexo-mensagem';
 import type { Travas } from './lista-reclamacoes';
 import type { Devolucao } from '@/lib/devolucoes';
@@ -137,7 +137,7 @@ function Conteudo({ d, item, travas, produto, onFechar }: {
   return (
     <div className="space-y-4 overflow-y-auto px-4 pb-6">
       <div className="flex items-center gap-3 rounded-lg border bg-card p-3">
-        <ThumbProduto path={produto?.fotoPath ?? null} titulo={produto?.titulo ?? null} size={48} />
+        <ThumbAmpliavel path={produto?.fotoPath ?? null} titulo={produto?.titulo ?? null} size={48} />
         <div className="min-w-0 text-sm">
           <div className="truncate font-medium">{produto?.titulo ?? 'Produto do pedido'}</div>
           <div className="text-xs text-muted-foreground">
