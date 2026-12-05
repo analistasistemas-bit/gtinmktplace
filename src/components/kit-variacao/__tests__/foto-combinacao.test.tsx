@@ -278,31 +278,32 @@ describe('FotoCombinacao: verificação e prévia ampliada', () => {
       expect(calls[2].correcaoDe).toBe(calls[0].requestId);
     });
 
-    it('"Recarregar prévia" (prévia sem imagem: sem campo) manda o texto congelado e não apaga o que o operador digitou', async () => {
+    it('"Recarregar prévia" manda o texto congelado, não o do campo, e não apaga o rascunho do operador', async () => {
       vi.mocked(gerarFotoKitEdge)
         .mockImplementationOnce(async (p) => aprovada(p.requestId))
-        .mockImplementationOnce(async (p) => ({ ...aprovada(p.requestId), url: null, correcao: 'A' }))
-        .mockImplementationOnce(async (p) => ({ ...aprovada(p.requestId), url: null, correcao: 'A' }))
         .mockImplementation(async (p) => ({ ...aprovada(p.requestId), correcao: 'A' }));
       const user = userEvent.setup();
       abrir();
       await gerarEOutra(user);
       await user.type(screen.getByLabelText(CAMPO), 'A');
       await user.click(screen.getByRole('button', { name: 'Gerar outra Bege Cru e Cinza Escuro' }));
-      const recarregar = () => screen.findByRole('button', { name: 'Recarregar prévia Bege Cru e Cinza Escuro' });
-      await user.click(await recarregar());
-      expect(screen.queryByLabelText(CAMPO)).toBeNull();
-      await vi.waitFor(async () => expect(await recarregar()).toBeEnabled());
-      await user.click(await recarregar());
-      await vi.waitFor(() => expect(ids()).toHaveLength(4));
-      const calls = vi.mocked(gerarFotoKitEdge).mock.calls.map((c) => c[0]);
-      for (const c of [calls[2], calls[3]]) {
-        expect(c.requestId).toBe(calls[1].requestId);
-        expect(c.correcao).toBe('A');
-        expect(c.correcaoDe).toBe(calls[0].requestId);
-      }
+      await vi.waitFor(() => expect(ids()).toHaveLength(2));
       fireEvent.load(await screen.findByAltText('Foto gerada Bege Cru e Cinza Escuro'));
       expect(screen.getByLabelText(CAMPO)).toHaveValue('A');
+      await user.clear(screen.getByLabelText(CAMPO));
+      await user.type(screen.getByLabelText(CAMPO), 'B');
+      // A imagem falha: some o campo e aparece "Recarregar prévia" (mesmo pedido, texto congelado).
+      fireEvent.error(screen.getByAltText('Foto gerada Bege Cru e Cinza Escuro'));
+      expect(screen.queryByLabelText(CAMPO)).toBeNull();
+      await user.click(await screen.findByRole('button', { name: 'Recarregar prévia Bege Cru e Cinza Escuro' }));
+      await vi.waitFor(() => expect(ids()).toHaveLength(3));
+      const calls = vi.mocked(gerarFotoKitEdge).mock.calls.map((c) => c[0]);
+      expect(calls[2].requestId).toBe(calls[1].requestId);
+      expect(calls[2].correcao).toBe('A');
+      expect(calls[2].correcaoDe).toBe(calls[0].requestId);
+      // A resposta traz correcao 'A': o rascunho 'B' do operador não pode ser sobrescrito.
+      fireEvent.load(await screen.findByAltText('Foto gerada Bege Cru e Cinza Escuro'));
+      expect(screen.getByLabelText(CAMPO)).toHaveValue('B');
     });
 
     it('a repetição automática (proxima) leva a mesma correcao/correcaoDe', async () => {
