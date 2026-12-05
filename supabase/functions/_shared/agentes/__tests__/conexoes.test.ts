@@ -50,6 +50,7 @@ describe('validarNova', () => {
     expect(validarNova({ nome: 'x', dias: 90, permissoes: ['catalogo'] })).toEqual({ nome: 'x', dias: 90, permissoes: ['catalogo'] });
     expect(validarNova({ nome: 'x', dias: 90, permissoes: ['vendas'] })).toEqual({ nome: 'x', dias: 90, permissoes: ['vendas'] });
     expect(validarNova({ nome: 'x', dias: 90, permissoes: ['ads'] })).toEqual({ nome: 'x', dias: 90, permissoes: ['ads'] });
+    expect(validarNova({ nome: 'x', dias: 90, permissoes: ['margens', 'pedir_preco'] })).toEqual({ nome: 'x', dias: 90, permissoes: ['margens', 'pedir_preco'] });
     for (const permissoes of [[], ['outra'], 'margens', ['margens', 'margens'], ['vendas', 'vendas'], ['ads', 'x'], null]) {
       expect(validarNova({ nome: 'x', dias: 90, permissoes })).toEqual({ erro: 'permissoes_invalidas' });
     }
@@ -77,6 +78,7 @@ describe('validarPermissoes', () => {
     expect(validarPermissoes(['vendas'])).toEqual(['vendas']);
     expect(validarPermissoes(['margens', 'catalogo', 'vendas'])).toEqual(['margens', 'catalogo', 'vendas']);
     expect(validarPermissoes(['ads'])).toEqual(['ads']);
+    expect(validarPermissoes(['pedir_preco'])).toEqual(['pedir_preco']);
     for (const x of [[], ['outra'], 'margens', ['margens', 'margens'], ['margens', 'outra'], null, undefined, [null]]) {
       expect(validarPermissoes(x)).toBeNull();
     }

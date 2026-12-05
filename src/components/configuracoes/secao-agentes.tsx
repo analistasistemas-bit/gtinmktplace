@@ -36,9 +36,9 @@ const PILL = {
   revogada: <StatusPill tone="neutral">Revogada</StatusPill>,
 };
 
-const ROTULO_PERMISSAO: Record<PermissaoAgente, string> = { margens: 'Margens', catalogo: 'Catálogo', vendas: 'Vendas', ads: 'Ads' };
-const TODAS: PermissaoAgente[] = ['margens', 'catalogo', 'vendas', 'ads'];
-// Padrão da criação e do espelho do banco: `vendas` e `ads` nunca vêm marcadas (Emendas 7 e 8).
+const ROTULO_PERMISSAO: Record<PermissaoAgente, string> = { margens: 'Margens', catalogo: 'Catálogo', vendas: 'Vendas', ads: 'Ads', pedir_preco: 'Pedir preço' };
+const TODAS: PermissaoAgente[] = ['margens', 'catalogo', 'vendas', 'ads', 'pedir_preco'];
+// Padrão da criação e do espelho do banco: `vendas`, `ads` e `pedir_preco` nunca vêm marcadas (Emendas 7 e 8, ADR-0214).
 const PADRAO: PermissaoAgente[] = ['margens', 'catalogo'];
 
 /** Os checkboxes de permissão (criação e edição), com o que `catalogo` não protege (Emenda 6). */
@@ -67,6 +67,10 @@ function CampoPermissoes({ valor, onChange, desabilitado }: { valor: PermissaoAg
         <label htmlFor={`${id}-ads`}>Ads (gasto, retorno e ROAS mínimo)</label>
       </div>
       <p className="text-xs text-muted-foreground">Mostra gasto e receita atribuída do Ads, que são dados financeiros.</p>
+      <div className="flex items-center gap-2 text-sm">
+        <Checkbox id={`${id}-pedir_preco`} checked={valor.includes('pedir_preco')} onCheckedChange={(v) => alternar('pedir_preco', v === true)} />
+        <label htmlFor={`${id}-pedir_preco`}>Pedir mudança de preço (o agente prepara; um administrador aprova no app)</label>
+      </div>
       <p className="text-xs text-muted-foreground">Sem 'Catálogo inteiro', o agente ainda consulta anúncios um a um e gasta a mesma cota diária.</p>
     </fieldset>
   );
