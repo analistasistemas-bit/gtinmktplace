@@ -1,6 +1,6 @@
 # ADR-0215 — Correção do operador na geração de imagem por IA
 
-**Status:** Proposto (2026-12-05). Decisões tomadas pelo Diego em sessão de grilling em 05/12; revisão Codex gpt-6.2-sol high em 3 rodadas (APROVAR COM RESSALVAS, ressalvas aplicadas); falta plano e implementação.
+**Status:** Aceito (2026-12-05) para a fatia 1, kits: no ar (main `43ab4ac1`, migrations `kit_imagem_correcao_operador` e `kit_capa_reservar_v1_drop`, edges `gerar-foto-kit` v23, `gerar-capa-kit-virtual` v9, `gerar-capa-kit-unidades` v14). Fatia 2 (galeria da cor) pendente. Decisões do Diego no grilling de 05/12; revisão Codex gpt-6.2-sol high do ADR (3 rodadas) e da implementação (4 rodadas, APROVAR).
 **Decisores:** Diego
 **Refina:** [ADR-0200](0200-kit-com-variacao.md) (foto da combinação), [ADR-0201](0201-galeria-da-cor-por-ia.md) / [ADR-0203](0203-galeria-imagem-inteira-do-gerador.md) (galeria da cor), [ADR-0205](0205-kit-vinculado-capa-ia-n-unidades.md) (capa com N unidades), [ADR-0206](0206-kit-virtual-capa-ia-texto-recebe.md) (capa do kit virtual).
 **Classificação:** CRÍTICA (guardar a correção pede migration em tabelas ligadas à cobrança de imagem). Revisão independente obrigatória antes do merge.

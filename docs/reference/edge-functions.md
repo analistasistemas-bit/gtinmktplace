@@ -2837,3 +2837,12 @@ vendedor não paga) grava `frete_vendedor = 0` via `freteEfetivo` (`_shared/fatu
 `upsertVenda` — vale para `sync-venda`, `sync-devolucao`, `reconciliar-faturamento` e `backfill-faturamento`
 (redeploy das quatro). `sync-venda` ainda avisa a categoria `financeiro` ("Envio mais caro que a venda"), uma vez por
 pedido (dedup `ml_notificacoes_enviadas`, entidade `envio_caro`). Sem migration.
+
+### Correção do operador nos kits (ADR-0215, 2026-12-05)
+
+`gerar-foto-kit`, `gerar-capa-kit-virtual` e `gerar-capa-kit-unidades` aceitam `correcao` (texto, até 300 caracteres;
+inválido → 400 `correcao_invalida`) e `correcao_de` (id da imagem de origem: mesma org e kit, `gerada` ou `recusada`
+com prévia; senão 409 `origem_invalida`). O texto vai ao gerador em `DATA.sugestao_operador` (não em `DATA.corrigir`)
+e é gravado em `kit_variacao_imagens.correcao_operador`; mesmo `request_id` com texto diferente → 409
+`pedido_diferente`. As capas reservam por `kit_capa_virtual_reservar_v2` / `kit_capa_unidades_reservar_v2` (as v1
+foram removidas). Resposta 200 traz `correcao`.

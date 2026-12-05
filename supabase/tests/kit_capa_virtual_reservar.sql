@@ -18,7 +18,7 @@ begin if not coalesce(c, false) then raise exception 'FALHA: %', msg; end if; en
 
 -- security invoker (sem elevação), e as reservas rodam COMO service_role (o papel da edge).
 select pg_temp.afirmar(not prosecdef, 'RPC é security definer')
-  from pg_proc where oid = 'public.kit_capa_virtual_reservar(uuid, uuid, smallint, text, jsonb, text, uuid)'::regprocedure;
+  from pg_proc where oid = 'public.kit_capa_virtual_reservar_v2(uuid, uuid, smallint, text, jsonb, text, uuid, text)'::regprocedure;
 set local role service_role;
 
 do $$
@@ -44,7 +44,7 @@ begin
 
   -- (a) 1ª reserva: ok, linha pendente de composição com os campos da edge.
   r := gen_random_uuid();
-  res := public.kit_capa_virtual_reservar(o, r, 1::smallint, comp, ped, m, null);
+  res := public.kit_capa_virtual_reservar_v2(o, r, 1::smallint, comp, ped, m, null, null);
   perform pg_temp.afirmar(res = 'ok', '1ª reserva devia ser ok, veio ' || coalesce(res, 'null'));
   perform pg_temp.afirmar(exists (select 1 from public.kit_variacao_imagens where org_id = o and request_id = r
       and tentativa = 1 and status = 'pendente' and composicao = comp and pedido = ped and familia_base_id is null
@@ -54,27 +54,27 @@ begin
 
   -- 2ª a 6ª: ok (pendentes também contam). A quantidade não entra na chave: muda o pedido, mesma composição.
   for i in 2..6 loop
-    res := public.kit_capa_virtual_reservar(o, gen_random_uuid(), 1::smallint, comp,
-      jsonb_build_array(jsonb_build_object('user_product_id', 'x', 'quantidade', i)), m, null);
+    res := public.kit_capa_virtual_reservar_v2(o, gen_random_uuid(), 1::smallint, comp,
+      jsonb_build_array(jsonb_build_object('user_product_id', 'x', 'quantidade', i)), m, null, null);
     perform pg_temp.afirmar(res = 'ok', 'reserva ' || i || ' devia ser ok, veio ' || coalesce(res, 'null'));
   end loop;
 
   -- 7ª: teto, sem inserir.
   r := gen_random_uuid();
-  res := public.kit_capa_virtual_reservar(o, r, 1::smallint, comp, ped, m, null);
+  res := public.kit_capa_virtual_reservar_v2(o, r, 1::smallint, comp, ped, m, null, null);
   perform pg_temp.afirmar(res = 'teto', '7ª reserva devia ser teto, veio ' || coalesce(res, 'null'));
   perform pg_temp.afirmar(not exists (select 1 from public.kit_variacao_imagens where org_id = o and request_id = r),
     'teto inseriu linha');
 
   -- (b) Outra composição segue livre (1 linha de ruído).
-  perform pg_temp.afirmar(public.kit_capa_virtual_reservar(o, gen_random_uuid(), 1::smallint, outra, ped, m, null) = 'ok',
+  perform pg_temp.afirmar(public.kit_capa_virtual_reservar_v2(o, gen_random_uuid(), 1::smallint, outra, ped, m, null, null) = 'ok',
     'outra composição contou no teto');
 
   -- 23505 preservado: mesma (org, request_id, tentativa) sobe unique_violation.
   r := gen_random_uuid();
-  perform public.kit_capa_virtual_reservar(o, r, 1::smallint, 'c23505', ped, m, null);
+  perform public.kit_capa_virtual_reservar_v2(o, r, 1::smallint, 'c23505', ped, m, null, null);
   begin
-    perform public.kit_capa_virtual_reservar(o, r, 1::smallint, 'c23505', ped, m, null);
+    perform public.kit_capa_virtual_reservar_v2(o, r, 1::smallint, 'c23505', ped, m, null, null);
     recusou := false;
   exception when unique_violation then recusou := true;
   end;
@@ -130,9 +130,9 @@ begin
   perform pg_temp.afirmar(recusou, 'composição sem pedido aceita');
 
   -- (g) Cobrança: reservas para levar a gerada / recusada no bloco seguinte (fora do service_role).
-  perform pg_temp.afirmar(public.kit_capa_virtual_reservar(o, '98060000-0000-0000-0000-0000000000c1', 1::smallint, 'g', ped, m, null) = 'ok',
+  perform pg_temp.afirmar(public.kit_capa_virtual_reservar_v2(o, '98060000-0000-0000-0000-0000000000c1', 1::smallint, 'g', ped, m, null, null) = 'ok',
     '(g) reserva gerada');
-  perform pg_temp.afirmar(public.kit_capa_virtual_reservar(o, '98060000-0000-0000-0000-0000000000c2', 1::smallint, 'g', ped, m, null) = 'ok',
+  perform pg_temp.afirmar(public.kit_capa_virtual_reservar_v2(o, '98060000-0000-0000-0000-0000000000c2', 1::smallint, 'g', ped, m, null, null) = 'ok',
     '(g) reserva recusada');
   update public.kit_variacao_imagens set status = 'gerada', custo_usd = 0.055,
       storage_path = o || '/kit-virtual-ia/98060000-0000-0000-0000-0000000000c1.png'
@@ -142,11 +142,11 @@ begin
 
   -- Só service_role executa.
   perform pg_temp.afirmar(not has_function_privilege('authenticated',
-    'public.kit_capa_virtual_reservar(uuid, uuid, smallint, text, jsonb, text, uuid)', 'execute'), 'authenticated executa');
+    'public.kit_capa_virtual_reservar_v2(uuid, uuid, smallint, text, jsonb, text, uuid, text)', 'execute'), 'authenticated executa');
   perform pg_temp.afirmar(not has_function_privilege('anon',
-    'public.kit_capa_virtual_reservar(uuid, uuid, smallint, text, jsonb, text, uuid)', 'execute'), 'anon executa');
+    'public.kit_capa_virtual_reservar_v2(uuid, uuid, smallint, text, jsonb, text, uuid, text)', 'execute'), 'anon executa');
   perform pg_temp.afirmar(has_function_privilege('service_role',
-    'public.kit_capa_virtual_reservar(uuid, uuid, smallint, text, jsonb, text, uuid)', 'execute'), 'service_role não executa');
+    'public.kit_capa_virtual_reservar_v2(uuid, uuid, smallint, text, jsonb, text, uuid, text)', 'execute'), 'service_role não executa');
 end $$;
 
 reset role;
