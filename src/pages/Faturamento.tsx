@@ -79,11 +79,12 @@ export default function Faturamento() {
             <TabsTrigger value="envios">
               <Truck className="h-4 w-4" />Envios
               {punicoes > 0 && (
-                <span className="relative ml-1 flex" aria-label={`${punicoes} vendas punidas por atraso, não vistas`}>
+                <span className="relative ml-1 flex">
                   <span aria-hidden className="absolute inset-0 rounded-full bg-destructive opacity-60 motion-safe:animate-ping" />
-                  <span className="relative inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-destructive-foreground">
+                  <span aria-hidden className="relative inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-destructive-foreground">
                     {punicoes}
                   </span>
+                  <span className="sr-only">{punicoes === 1 ? '1 venda punida por atraso, não vista' : `${punicoes} vendas punidas por atraso, não vistas`}</span>
                 </span>
               )}
             </TabsTrigger>

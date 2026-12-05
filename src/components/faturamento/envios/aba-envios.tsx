@@ -40,7 +40,7 @@ const ehPunida = (v: VendaEnvio) => v.sla_status === 'delayed';
 function CartaoReputacao({ conta }: { conta: ContaEnvios | null }) {
   const nivel = conta?.reputacao_nivel ?? null;
   const m = conta?.reputacao?.metrics ?? {};
-  const periodo = (m.delayed_handling_time?.period ?? '60 days').replace('days', 'dias');
+  const dias = /(\d+)/.exec(m.delayed_handling_time?.period ?? '')?.[1] ?? '60';
   const linhas: Array<[string, { rate?: number; value?: number } | undefined, boolean]> = [
     ['Envios atrasados', m.delayed_handling_time, true],
     ['Reclamações', m.claims, false],
@@ -55,9 +55,9 @@ function CartaoReputacao({ conta }: { conta: ContaEnvios | null }) {
             style={{ backgroundColor: COR_NIVEL[n] }} />
         ))}
       </div>
-      <dl className="mt-3 grid grid-cols-3 gap-2 text-xs">
+      <dl className="mt-3 grid grid-cols-1 gap-2 text-xs min-[420px]:grid-cols-3">
         {linhas.map(([rotulo, met, destaque]) => (
-          <div key={rotulo}>
+          <div key={rotulo} className="min-w-0">
             <dt className="text-muted-foreground">{rotulo}</dt>
             <dd className={cn('tabular-nums', destaque ? 'text-base font-semibold' : 'text-sm font-medium')}>
               {met?.value ?? '—'}{met?.rate != null && <span className="ml-1 text-xs font-normal text-muted-foreground">({pct(met.rate)})</span>}
@@ -65,7 +65,7 @@ function CartaoReputacao({ conta }: { conta: ContaEnvios | null }) {
           </div>
         ))}
       </dl>
-      <p className="mt-2 text-[11px] text-muted-foreground">Medido pelo Mercado Livre nos últimos {periodo}.</p>
+      <p className="mt-2 text-[11px] text-muted-foreground">Medido pelo Mercado Livre nos últimos {dias} dias.</p>
     </section>
   );
 }
@@ -81,13 +81,15 @@ function FaixaAgenda({ agenda, agora }: { agenda: Agenda | null; agora: Date }) 
   }
   const hoje = DIAS[indiceDiaBrt(agora)];
   const d = agenda.dias[hoje];
-  const proximo = DIAS.slice(indiceDiaBrt(agora) + 1).find((x) => agenda.dias[x].work);
+  const i = indiceDiaBrt(agora);
+  const proximo = [...DIAS.slice(i + 1), ...DIAS.slice(0, i)].find((x) => agenda.dias[x].work);
   return (
     <section aria-labelledby="envios-agenda" className="rounded-lg border bg-card p-4">
       <h3 id="envios-agenda" className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Hoje ({ROTULO_DIA[hoje]})</h3>
       {d.work ? (
         <>
-          <p className="mt-1 text-sm">Levar à agência até <strong className="text-2xl font-semibold tabular-nums">{d.limite}</strong></p>
+          <p className="mt-1 text-sm text-muted-foreground">Levar à agência até</p>
+          <p className="text-4xl font-semibold leading-tight tabular-nums">{d.limite}</p>
           <p className="text-xs text-muted-foreground">Vendas até {d.corte} saem hoje.</p>
         </>
       ) : (
@@ -95,7 +97,7 @@ function FaixaAgenda({ agenda, agora }: { agenda: Agenda | null; agora: Date }) 
       )}
       <ul className="mt-3 flex flex-wrap gap-1.5 text-xs" aria-label="Horário da semana">
         {DIAS.map((x) => (
-          <li key={x} className={cn('rounded-md border px-2 py-0.5 tabular-nums',
+          <li key={x} aria-current={x === hoje ? 'date' : undefined} className={cn('rounded-md border px-2 py-0.5 tabular-nums',
             x === hoje && 'border-primary bg-primary/10', !agenda.dias[x].work && 'text-muted-foreground')}>
             {ROTULO_DIA[x]} {agenda.dias[x].work ? agenda.dias[x].limite : '—'}
           </li>
@@ -110,26 +112,32 @@ function LinhaVenda({ v, situacao, nova, produto }: {
 }) {
   const s = SITUACAO[situacao];
   const titulo = produto?.titulo ?? v.titulo;
+  const punida = ehPunida(v);
+  // Um destaque por linha: punida já diz o essencial; a situação vira texto neutro ao lado.
+  const tom: StatusTone = punida ? 'neutral' : s.tom;
   return (
-    <div className={cn('flex flex-col gap-2 rounded-lg border bg-card p-3 sm:flex-row sm:items-center', nova && 'border-destructive/50 ring-1 ring-destructive/30')}>
+    <div className={cn('flex flex-col gap-2 rounded-lg border bg-card p-3 lg:flex-row lg:items-center', nova && 'border-destructive/60')}>
       <div className="flex min-w-0 flex-1 gap-3">
         <ThumbAmpliavel path={produto?.fotoPath ?? null} titulo={titulo ?? null} size={40} />
         <div className="min-w-0">
           <p className="truncate text-sm font-medium">{titulo ?? 'Produto'}</p>
           <a className="inline-flex items-center gap-1 text-xs text-muted-foreground underline-offset-2 hover:underline"
             target="_blank" rel="noreferrer" href={urlVendaML(v.pack_id ?? v.order_id)}>
-            Venda #{v.order_id}<ExternalLink className="h-3 w-3" />
+            Venda #{v.order_id}<ExternalLink className="h-3 w-3" aria-hidden /><span className="sr-only">(abre em nova aba)</span>
           </a>
         </div>
       </div>
-      <dl className="grid grid-cols-2 gap-x-4 text-xs sm:w-56">
-        <dt className="text-muted-foreground">Prazo</dt><dd className="tabular-nums">{v.prazo ? diaHoraBrt(v.prazo) : '—'}</dd>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 text-xs lg:w-52">
+        <dt className="text-muted-foreground">Prazo</dt><dd className="text-sm font-medium tabular-nums">{v.prazo ? diaHoraBrt(v.prazo) : '—'}</dd>
         <dt className="text-muted-foreground">Entregue</dt><dd className="tabular-nums">{v.entregue_em ? diaHoraBrt(v.entregue_em) : '—'}</dd>
       </dl>
-      <div className="flex flex-wrap items-center gap-1.5 sm:w-56 sm:justify-end">
-        {nova && <StatusPill tone="danger">Nova</StatusPill>}
-        {ehPunida(v) && <StatusPill tone="danger" title="O Mercado Livre marcou o envio como atrasado">Punida</StatusPill>}
-        <StatusPill tone={s.tom}>{s.rotulo}</StatusPill>
+      <div className="flex flex-wrap items-center gap-1.5 lg:w-60 lg:justify-end">
+        {punida && (
+          <StatusPill tone="danger" className="whitespace-nowrap" title="O Mercado Livre marcou o envio como atrasado">
+            {nova ? 'Punida · nova' : 'Punida'}
+          </StatusPill>
+        )}
+        <StatusPill tone={tom} className="whitespace-nowrap">{s.rotulo}</StatusPill>
       </div>
     </div>
   );
@@ -139,8 +147,11 @@ export function AbaEnvios() {
   const vendasQ = useVendasEnvio();
   const contaQ = useContaEnvios();
   const marcar = useMarcarEnviosVisto();
-  const agora = useMemo(() => new Date(), []);
-  const [vistoAntes, setVistoAntes] = useState<string | null | undefined>(undefined);
+  // Relógio de 1 min: "vence hoje" e o horário do dia mudam com a aba aberta.
+  const [agora, setAgora] = useState(() => new Date());
+  useEffect(() => { const t = setInterval(() => setAgora(new Date()), 60_000); return () => clearInterval(t); }, []);
+  // undefined = ainda marcando; null = 1ª visita; 'sem' = falhou (sem destaque, para não marcar tudo como nova).
+  const [vistoAntes, setVistoAntes] = useState<string | null | undefined | 'sem'>(undefined);
   const [filtro, setFiltro] = useState<Filtro>('vence_hoje');
   const marcou = useRef(false);
 
@@ -148,32 +159,37 @@ export function AbaEnvios() {
   useEffect(() => {
     if (marcou.current) return;
     marcou.current = true;
-    marcar.mutate(undefined, { onSuccess: (v) => setVistoAntes(v), onError: () => setVistoAntes(null) });
+    marcar.mutate(undefined, { onSuccess: (v) => setVistoAntes(v), onError: () => setVistoAntes('sem') });
   }, [marcar]);
 
   const linhas = useMemo(() => (vendasQ.data ?? []).map((v) => ({ v, s: situacaoDespacho(v, agora) })), [vendasQ.data, agora]);
-  const ehNova = (v: VendaEnvio) => ehPunida(v) && !v.historico && !!v.detectada_em && vistoAntes !== undefined
+  const ehNova = (v: VendaEnvio) => ehPunida(v) && !v.historico && !!v.detectada_em
+    && vistoAntes !== undefined && vistoAntes !== 'sem'
     && (vistoAntes === null || Date.parse(v.detectada_em) > Date.parse(vistoAntes));
   const casa = (f: Filtro, l: { v: VendaEnvio; s: Situacao }) => (f === 'punidas' ? ehPunida(l.v) : l.s === f);
   const n = (f: Filtro) => linhas.filter((l) => casa(f, l)).length;
-  const novas = linhas.filter((l) => ehNova(l.v));
-  const visiveis = [...novas, ...linhas.filter((l) => casa(filtro, l) && !ehNova(l.v))]
-    .sort((a, b) => Number(ehNova(b.v)) - Number(ehNova(a.v)) || (Date.parse(a.v.prazo ?? '') || 0) - (Date.parse(b.v.prazo ?? '') || 0));
+  // Pendentes: prazo mais próximo primeiro; entregues e punidas: mais recentes primeiro.
+  const sentido = filtro === 'no_prazo' || filtro === 'vence_hoje' || filtro === 'atrasado_nao_despachado' ? 1 : -1;
+  const prazoMs = (v: VendaEnvio) => Date.parse(v.prazo ?? '') || 0;
+  const visiveis = linhas.filter((l) => ehNova(l.v) || casa(filtro, l))
+    .sort((a, b) => Number(ehNova(b.v)) - Number(ehNova(a.v)) || sentido * (prazoMs(a.v) - prazoMs(b.v)));
   const produtos = useProdutosPedidos(visiveis.map((l) => l.v.order_id));
   const lendo = n('sem_prazo');
+  const atrasados = n('atrasado_nao_despachado');
 
   if (vendasQ.isPending || contaQ.isPending) return <CarregandoMarca variante="compacta" rotulo="Carregando" mensagem="Lendo os envios…" />;
-  if (vendasQ.isError || contaQ.isError) {
+  // Com dados em cache, uma releitura que falha não derruba a tela.
+  if ((vendasQ.isError && !vendasQ.data) || (contaQ.isError && contaQ.data === undefined)) {
     return (
       <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
-        Não foi possível carregar os envios: {((vendasQ.error ?? contaQ.error) as Error).message}
+        Não foi possível carregar os envios. Confira a conexão e tente de novo.
         <Button size="sm" variant="outline" onClick={() => { void vendasQ.refetch(); void contaQ.refetch(); }}>Tentar de novo</Button>
       </div>
     );
   }
   const conta = contaQ.data ?? null;
   const caixa = (titulo: string, subs: Array<[string, Filtro]>, destaque?: boolean) => (
-    <div className={cn('space-y-0.5 rounded-lg border bg-card p-1.5', destaque && 'border-warning/40')}>
+    <div role="group" aria-label={titulo} className={cn('space-y-0.5 rounded-lg border bg-card p-1.5', destaque && 'border-destructive/40')}>
       <p className="px-2 py-1 text-sm font-medium">{titulo}</p>
       {subs.map(([r, f]) => <Contador key={f} rotulo={r} n={n(f)} ativo={filtro === f} onClick={() => setFiltro(f)} className="pl-5 text-xs" />)}
     </div>
@@ -183,19 +199,19 @@ export function AbaEnvios() {
     <div className="space-y-4">
       {conta?.erro && (
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg bg-warning/10 p-2.5 text-xs text-warning">
-          <AlertTriangle className="h-4 w-4" />{conta.erro}. Os envios pararam de atualizar
+          <AlertTriangle className="h-4 w-4" aria-hidden />{conta.erro}. Os envios pararam de atualizar
           {conta.sincronizado_em ? ` em ${diaHoraBrt(conta.sincronizado_em)}` : ''}.
           <Button asChild size="sm" variant="outline"><Link to="/configuracoes/canais">Ver canais</Link></Button>
         </div>
       )}
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid gap-3 lg:grid-cols-[3fr_2fr]">
         <FaixaAgenda agenda={conta?.agenda ?? null} agora={agora} />
         <CartaoReputacao conta={conta} />
       </div>
       <div className="grid gap-2 sm:grid-cols-3">
-        {caixa('Ainda com vocês', [['No prazo', 'no_prazo'], ['Vence hoje', 'vence_hoje'], ['Atrasado, não despachado', 'atrasado_nao_despachado']], n('atrasado_nao_despachado') > 0)}
+        {caixa('Ainda com vocês', [['No prazo', 'no_prazo'], ['Vence hoje', 'vence_hoje'], ['Atrasado, não despachado', 'atrasado_nao_despachado']], atrasados > 0)}
         {caixa('Entregues na agência', [['No prazo', 'entregue_no_prazo'], ['Fora do horário', 'fora_do_horario'], ['Fora do dia', 'fora_do_dia']])}
-        <div className="space-y-0.5 rounded-lg border bg-card p-1.5">
+        <div role="group" aria-label="Reputação" className="space-y-0.5 rounded-lg border bg-card p-1.5">
           <p className="px-2 py-1 text-sm font-medium">Reputação</p>
           <Contador rotulo="Punidas em 60 dias" n={n('punidas')} ativo={filtro === 'punidas'} onClick={() => setFiltro('punidas')} className="pl-5 text-xs" />
         </div>
@@ -205,18 +221,23 @@ export function AbaEnvios() {
           <Truck className="h-4 w-4" />A primeira leitura dos prazos acontece na próxima varredura (de hora em hora, das 08:00 às 22:00).
         </p>
       )}
-      {conta && lendo > 0 && (
-        <p className="text-xs text-muted-foreground">{lendo === 1 ? '1 venda aguardando' : `${lendo} vendas aguardando`} a leitura do prazo no Mercado Livre.</p>
+      {filtro !== 'atrasado_nao_despachado' && atrasados > 0 && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg bg-destructive/10 p-2.5 text-xs text-destructive">
+          <AlertTriangle className="h-4 w-4" aria-hidden />
+          {atrasados === 1 ? '1 venda passou do prazo e ainda não foi entregue na agência.' : `${atrasados} vendas passaram do prazo e ainda não foram entregues na agência.`}
+          <Button size="sm" variant="outline" onClick={() => setFiltro('atrasado_nao_despachado')}>Ver atrasadas</Button>
+        </div>
+      )}
+      {conta && (
+        <p className="text-xs text-muted-foreground">
+          {conta.sincronizado_em ? `Atualizado em ${diaHoraBrt(conta.sincronizado_em)}.` : 'Aguardando a primeira leitura.'}
+          {lendo > 0 && ` ${lendo === 1 ? '1 venda aguardando' : `${lendo} vendas aguardando`} a leitura do prazo no Mercado Livre.`}
+        </p>
       )}
       {visiveis.length === 0 ? (
         <div className="flex flex-col items-center gap-2 rounded-lg border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
-          <Inbox className="h-6 w-6" />
+          <Inbox className="h-6 w-6" aria-hidden />
           {filtro === 'vence_hoje' ? 'Nenhuma venda vence hoje.' : 'Nenhuma venda neste filtro.'}
-          {filtro !== 'atrasado_nao_despachado' && n('atrasado_nao_despachado') > 0 && (
-            <Button size="sm" variant="outline" onClick={() => setFiltro('atrasado_nao_despachado')}>
-              Ver {n('atrasado_nao_despachado')} atrasada(s) ainda não despachada(s)
-            </Button>
-          )}
         </div>
       ) : (
         <div className="space-y-2">

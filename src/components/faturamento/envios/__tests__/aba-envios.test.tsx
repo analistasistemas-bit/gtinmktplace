@@ -74,7 +74,7 @@ describe('AbaEnvios', () => {
     render(<MemoryRouter><AbaEnvios /></MemoryRouter>);
     const cards = screen.getAllByText(/Vence hoje A|Punida C/);
     expect(cards[0]).toHaveTextContent('Punida C');
-    expect(screen.getByText('Nova')).toBeInTheDocument();
+    expect(screen.getByText('Punida · nova')).toBeInTheDocument();
     expect(screen.getByText('Entregue fora do horário')).toBeInTheDocument();
   });
 
@@ -88,6 +88,7 @@ describe('AbaEnvios', () => {
     await userEvent.click(screen.getByRole('button', { name: /Fora do dia/ }));
     expect(screen.getByText('Dia seguinte D')).toBeInTheDocument();
     expect(screen.queryByText('No prazo E')).not.toBeInTheDocument();
-    expect(screen.queryByText('Nova')).not.toBeInTheDocument(); // histórico nunca é "nova"
+    expect(screen.getByText('Punida')).toBeInTheDocument(); // histórico: punida, mas nunca "nova"
+    expect(screen.queryByText('Punida · nova')).not.toBeInTheDocument();
   });
 });
