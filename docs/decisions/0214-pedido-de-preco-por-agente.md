@@ -1,6 +1,6 @@
 # ADR-0214 — Pedido de preço preparado por agente, aprovado por administrador no app
 
-**Status:** PROPOSTA (2026-12-05), sem código, revisada pelo Codex `gpt-6.2-sol` high (3 rodadas, 12 achados altos e 2 médios incorporados; seção "Revisão da proposta"). Aguarda aprovação do Diego.
+**Status:** **Aceito pelo Diego em 2026-12-05**, sem código ainda (próximo: plano curto para OK). Revisada pelo Codex `gpt-6.2-sol` high (3 rodadas, 12 achados altos e 2 médios incorporados; seção "Revisão da proposta").
 **Data:** 2026-12-05
 **Decisores:** Diego
 **Classificação:** CRÍTICA (primeira escrita originada por agente; permissão por chave; preço no marketplace; migration).
@@ -100,7 +100,7 @@ Regras:
 
 - **Acesso:** a leitura no app segue a regra que já vale para `operacoes_massa` e seus itens: membros da organização leem (RLS por `org_id`). O Reajustar já mostra custo e margem a membros; restringir mais exigiria mudar também a RLS dos itens do Reajustar, fora deste passo. Ninguém grava pelo cliente; só as edges gravam (service role), sempre filtrando `org_id`, inclusive nos vínculos pedido → conexão → operação (`org_id` igual nos três). O MCP nunca devolve a `foto` (seção 2).
 - **Reenvio não duplica, por conexão:** índice único parcial `(org_id, conexao_id, ml_item_id) where estado = 'pendente'`. Mesmo MLB e mesmo preço da mesma conexão → devolve o pedido existente. Preço diferente → o anterior vira `substituido` e nasce o novo. Pedido de **outra** conexão para o mesmo MLB nunca é devolvido nem substituído: as duas ficam pendentes e, aprovada uma, a outra fica `desatualizado` no recálculo (o preço mudou). Preparar é uma RPC que pega uma trava transacional pela chave `(org_id, conexao_id, ml_item_id)` (`pg_advisory_xact_lock`), o que cobre também o primeiro envio, quando ainda não há linha para travar; trata antes os pendentes vencidos ou de conexão revogada e só então devolve, substitui ou insere. O índice único continua como última barreira.
-- **Validade:** 24 h (a decidir). Vencido vira `expirado` na leitura ou na abertura; não há tarefa agendada.
+- **Validade:** 24 h. Vencido vira `expirado` na leitura ou na abertura; não há tarefa agendada.
 - **Conexão revogada ou vencida:** os pedidos pendentes dela não executam; viram `cancelado` ao serem lidos ou abertos.
 - **"Confirmado no Mercado Livre" não é estado gravado:** é lido do item do Reajustar (`operacao_id`). `aplicado` → `confirmado_no_ml`; `erro` → `erro_no_ml`, com a mensagem pt-BR de `erro-ml.ts`; `mudou` → `desatualizado`; `bloqueado` (inelegível na execução) → `nao_executado`, com o motivo; em execução → `aprovado`. Todo estado terminal traz o motivo em pt-BR. Uma fonte só, sem sincronização.
 
@@ -126,7 +126,7 @@ Regras:
 
 ### 6. Custo e limites
 
-- **Teto de pedidos:** 20 por dia por loja (a decidir), contador próprio `agt:` no Redis, que fecha quando o Redis falha. Pedido recusado na validação também conta (impede usar o pedido como simulador sem cota).
+- **Teto de pedidos:** 20 por dia por loja, contador próprio `agt:` no Redis, que fecha quando o Redis falha. Pedido recusado na validação também conta (impede usar o pedido como simulador sem cota).
 - A preparação consome a cota de leituras e tarifas do agente, como a simulação. O teto de 200/dia de recálculos caros é o de `vendas` e não se aplica aqui.
 - O recálculo da aprovação roda na sessão do administrador e não consome a cota do agente.
 
@@ -204,7 +204,15 @@ Sem rodada 4: o padrão das emendas anteriores é até 3 rodadas na proposta; o 
 - **Aprovar no chat (link ou botão disparado pelo agente):** proibido pela spec; o login é da pessoa.
 - **Piso de margem:** decisão do Diego, sem piso; só ≤ 0 recusa.
 
-## Pedido de OK
+## Decisões do Diego (2026-12-05)
+
+- Validade do pedido: **24 h**.
+- Teto: **20 pedidos por dia por loja** (todas as chaves somadas; recusados contam).
+- Segundo pedido do mesmo MLB, mesma conexão, outro preço: **substitui o anterior**.
+- Permissão: **`pedir_preco`**.
+- Escopo: **só fora de promoção** (ativo ou pausado), mesmo com 8 ativos na Zaven hoje; promoção fica para um passo próprio depois do primeiro uso real.
+
+## Pedido de OK (histórico)
 
 1. **Aprovar esta ADR** ou ajustá-la. Escolhas com recomendação:
    - validade do pedido: **24 h** (recomendado);
