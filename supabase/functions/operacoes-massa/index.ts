@@ -672,6 +672,7 @@ async function pedidoDeAgente(admin: Admin, req: Request, bruto: Record<string, 
     if (error) throw new Error(`reajuste_recusar_pedido: ${error.message}`);
     if (data === 'ok' || data === 'ja_recusado') return json({ ok: true });
     if (data === 'nao_encontrado') return json({ erro: PEDIDO_NAO_ENCONTRADO }, 404);
+    if (data === 'sem_permissao') return json({ erro: MSG_SO_ADMIN_PEDIDO }, 403);
     return json({ erro: PEDIDO_NAO_PENDENTE, estado: data }, 409);
   }
 

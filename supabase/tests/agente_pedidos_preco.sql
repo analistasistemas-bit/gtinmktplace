@@ -232,7 +232,11 @@ begin
   update public.agente_conexoes set expira_em = null where id = v_n;
   perform set_config('teste.lento', 'off', true);
 
-  -- Recusar.
+  -- Recusar. F1 também aqui: membro (não admin ativo) → sem_permissao, pedido continua pendente.
+  perform pg_temp.ok(public.reajuste_recusar_pedido(v_org, (v_r2->>'pedido_id')::uuid, v_membro, 'caro') = 'sem_permissao',
+                     'membro não recusa → sem_permissao');
+  perform pg_temp.ok((select estado = 'pendente' and decidido_por is null from public.agente_pedidos_preco
+                      where id = (v_r2->>'pedido_id')::uuid), 'membro não recusa → pedido continua pendente');
   perform pg_temp.ok(public.reajuste_recusar_pedido(v_org, (v_r2->>'pedido_id')::uuid, v_user, ' caro ') = 'ok', 'recusar ok');
   perform pg_temp.ok((select estado = 'recusado' and motivo = 'caro' and decidido_por = v_user
                       from public.agente_pedidos_preco where id = (v_r2->>'pedido_id')::uuid), 'recusado gravado');
@@ -291,6 +295,9 @@ begin
     from pg_proc p where p.oid in ('public.agente_pedido_preparar(uuid,uuid,text,numeric,jsonb,interval)'::regprocedure,
       'public.reajuste_aprovar_pedido(uuid,uuid,uuid,uuid,jsonb)'::regprocedure,
       'public.reajuste_recusar_pedido(uuid,uuid,uuid,text)'::regprocedure)), 'F7: updates filtram org_id');
+  -- Prazo do recusar com `clock_timestamp()` (a trava pode ter esperado), como no aprovar.
+  perform pg_temp.ok((select p.prosrc like '%expira_em <= clock_timestamp()%' and p.prosrc not like '%<= now()%'
+    from pg_proc p where p.oid = 'public.reajuste_recusar_pedido(uuid,uuid,uuid,text)'::regprocedure), 'recusar usa clock_timestamp()');
 end $$;
 
 -- RLS: membro da org lê o pedido; de outra org, não.

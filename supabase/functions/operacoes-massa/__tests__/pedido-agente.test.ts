@@ -249,4 +249,11 @@ describe('operacoes-massa: pedido de preço de agente', () => {
     expect(r.status).toBe(200);
     expect(f.rpcs).toEqual([{ nome: 'reajuste_recusar_pedido', args: { p_org: 'O', p_pedido: PID, p_user: 'U1', p_motivo: 'caro' } }]);
   });
+
+  it('recusar_pedido: recusador rebaixado ou desativado (RPC sem_permissao) → 403', async () => {
+    f.rpc.reajuste_recusar_pedido = 'sem_permissao';
+    const r = await chamar({ etapa: 'recusar_pedido', pedido_id: PID });
+    expect(r.status).toBe(403);
+    expect(await r.json()).toEqual({ erro: 'Só administradores aprovam pedidos de agentes.' });
+  });
 });

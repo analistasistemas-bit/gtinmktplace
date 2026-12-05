@@ -342,6 +342,8 @@ end;
 $$;
 
 -- 7. Recusar (etapa `recusar_pedido`, só administrador) -------------------------------------------------------------
+-- Retornos: 'ok', 'ja_recusado', 'nao_encontrado', 'sem_permissao' (quem recusa não é admin ativo da loja), 'expirado'
+-- ou o estado terminal do pedido.
 create or replace function public.reajuste_recusar_pedido(p_org uuid, p_pedido uuid, p_user uuid, p_motivo text)
 returns text
 language plpgsql
@@ -353,9 +355,13 @@ declare
 begin
   select * into v_p from public.agente_pedidos_preco p where p.org_id = p_org and p.id = p_pedido for update;
   if not found then return 'nao_encontrado'; end if;
+  -- Mesma checagem do aprovar (F1): recusador rebaixado ou desativado não decide; `for share` segura a troca até o commit.
+  perform 1 from public.profiles u where u.id = p_user and u.org_id = p_org and u.is_active and u.is_admin for share;
+  if not found then return 'sem_permissao'; end if;
   if v_p.estado = 'recusado' then return 'ja_recusado'; end if;
   if v_p.estado <> 'pendente' then return v_p.estado; end if;
-  if v_p.expira_em <= now() then
+  -- `clock_timestamp()`, não `now()`: a trava do pedido pode ter esperado (mesma regra do aprovar).
+  if v_p.expira_em <= clock_timestamp() then
     update public.agente_pedidos_preco p set estado = 'expirado', motivo = 'Pedido vencido (24 h)'
     where p.org_id = p_org and p.id = p_pedido;
     return 'expirado';
