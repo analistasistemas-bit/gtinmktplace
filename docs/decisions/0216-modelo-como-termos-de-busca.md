@@ -1,6 +1,6 @@
 # ADR-0216 — Modelo (MODEL) do anúncio como termos de busca
 
-**Status:** Proposto (2026-12-05). Design decidido pelo Diego em sessão de grilling (6 decisões abaixo); implementação pendente.
+**Status:** Proposto (2026-12-05). Design decidido pelo Diego em sessão de grilling (6 decisões abaixo); revisado pelo Codex gpt-6.2-sol high em 05/12 (seção "Revisão Codex"); implementação pendente.
 **Decisores:** Diego
 **Relacionadas:** [ADR-0099](0099-titulo-padrao-mercado-livre.md) (título), [ADR-0186](0186-marca-propria-por-organizacao.md) e [ADR-0188](0188-marca-por-produto.md) (marca — sem mudança), [ADR-0088](0088-publicacao-user-products-multi-item.md) (desagrupamento de família User Products no UPDATE), [ADR-0026](0026-generalizacao-categorizacao-atributos-por-ia.md) (IA para atributos).
 **Classificação:** CRÍTICA (muda o que é enviado ao ML na publicação, caminho crítico do PubliAI). Revisão independente antes do merge.
@@ -30,7 +30,21 @@ organização) e não muda aqui.
    marca (a própria vai em `BRAND`; marca de terceiro sempre removida); nenhuma palavra do título; sem cor e sem
    medida (são da variação); só termos verdadeiros para o produto.
 6. **Falha degrada em cascata, nunca bloqueia e nunca volta ao texto do ERP:**
-   buscas do ML + IA → IA só com o produto (sem buscas) → título do anúncio sem a marca.
+   buscas do ML + IA → IA só com o produto (sem buscas) → título do anúncio sem a marca. A regra "nenhuma
+   palavra do título" vale só para os dois primeiros degraus; o terceiro é a reserva explícita.
+7. **O schema da categoria vence as regras do texto:** só preenche quando o `MODEL` da categoria é texto livre e
+   editável (sem lista fechada, sem `read_only`/`fixed`). O tamanho máximo é o `value_max_length` do schema
+   quando for menor que 60. Categoria que expõe `MODEL` também recebe os termos nos caminhos curados de
+   aviamento (ex.: fita, que hoje não envia `MODEL`).
+8. **Um valor por família, gravado e reutilizado:** o Modelo é gerado uma vez por família antes do primeiro
+   POST, gravado no produto e reaproveitado em retentativas, irmãos User Products e kits derivados (o kit herda
+   o Modelo da base; não troca mais pelo título). Atributo que define a família (`PARENT_PK`) não pode divergir
+   entre membros (ADR-0088).
+9. **Publicado nunca muda por tabela:** UPDATE de irmão, reposição e sincronização de ficha preservam o `MODEL`
+   vivo do ML; se a leitura do ML falhar, não enviam `MODEL`. Só o botão "Atualizar modelo" (decisão 3) troca o
+   valor de um anúncio publicado.
+10. **Edição do operador revalidada no servidor** com as mesmas regras (5 e 7) na publicação. Ficam registrados
+   a origem (degrau da cascata), o valor aprovado e o valor aceito pelo ML.
 
 ## Consequências
 
@@ -41,10 +55,29 @@ organização) e não muda aqui.
 - Primeiro passo da implementação: confirmar que `/trends/MLB/{categoria}` responde para as categorias em uso;
   se não responder, o degrau 2 da cascata vira o caminho normal e este ADR é emendado.
 
+## Revisão Codex (2026-12-05)
+
+Codex gpt-6.2-sol (high, só leitura) recomendou devolver o ADR. Resumo e destino:
+
+- **Alto — premissa:** a orientação oficial do ML trata o Modelo como dado do fabricante (ficha técnica,
+  confirmação de catálogo); usar termos de busca pode gerar ficha incorreta ou revisão, e o ganho de ranking não
+  tem evidência. **Diego manteve a decisão** (termos de busca em todas as organizações, conforme o treinamento
+  do ML), ciente do risco. Mitigação: teste controlado da decisão 3 e acompanhamento de moderação.
+- **Alto — família UP:** `MODEL` pode ser `PARENT_PK`; kit troca o valor pelo título; UPDATE de irmão e reposição
+  podem enviar o valor local. **Aceito:** decisões 8 e 9.
+- **Alto — schema:** lista fechada, `value_max_length` e campos fixos; o parser local descarta
+  `value_max_length`; o caminho de fita não envia `MODEL`. **Aceito:** decisão 7.
+- **Médio — `/trends`:** existe (até 50 termos semanais por categoria, autenticado); Codex sugeria usá-lo só em
+  título/descrição. **Mantido** como fonte do Modelo; disponibilidade por categoria segue como primeiro passo.
+- **Médio — cascata e revisão:** "título sem marca" contradiz a regra de não repetir o título; edição humana sem
+  revalidação. **Aceito:** decisões 6 (emenda) e 10.
+
 ## Alternativas descartadas
 
 - **Resumo do título / título sem marca como regra:** seguro, mas repete o que o título já indexa.
 - **Modelo real do fabricante:** a planilha quase nunca traz; vira só reserva implícita da IA quando o nome o contém.
 - **Manter nome da planilha:** zero ganho de busca.
+- **Híbrido por marca** (termos só em marca própria; revenda com modelo real): proposto após a revisão Codex; Diego preferiu termos em todas as organizações.
+- **Modelo sempre factual, termos só em título/descrição** (posição do Codex): mais seguro, abre mão da orientação do treinamento.
 - **Atualizar todos os publicados:** risco de desagrupar família vendendo.
 - **Aprovação obrigatória / trava na Revisão:** segura lote por falha externa.
