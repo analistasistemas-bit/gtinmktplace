@@ -103,7 +103,7 @@ export const MSG_PEDIDO_NAO_APROVADO = 'O pedido do agente não está aprovado p
 
 /** Executor, antes do PUT de operação com `pedido_id` (ADR §5): portões; escopo (inclui faixas vivas de atacado);
  *  margem do pedido com tarifa fresca e foto igual à aprovada; por último, numa instância nova de `deps` (sem memo),
- *  ofertas, preço base e do comprador relidos e os portões de novo. null = pode escrever; texto pt-BR = item `mudou`.
+ *  preço base e do comprador relidos, ofertas (última leitura no ML) e os portões de novo. null = pode escrever; texto pt-BR = item `mudou`.
  *  Os portões finais reusam o ML já lido só para `doVendedor`. */
 export async function regraAntesDoPut(
   a: { pedidoId: string; orgId: string; operacaoId: string; mlb: string; alvo: number }, deps: () => DepsPortoes,
@@ -126,16 +126,16 @@ export async function regraAntesDoPut(
   // (mesma comparação do preview) → `mudou`.
   const diferenca = diferencaDaFoto(p.foto, m.foto);
   if (diferenca) return diferenca;
-  // Leituras finais em instância nova (sem memo): ofertas e preços relidos depois das tarifas. Edição de preço feita
-  // durante a espera das tarifas não passa com a foto lida antes delas.
+  // Leituras finais em instância nova (sem memo), depois das tarifas: preços relidos (edição feita durante a espera das
+  // tarifas não passa com a foto lida antes delas) e, por último no ML, as ofertas; depois só os portões no banco.
   const final = deps();
   const mlFinal = final.ml(p.conexao_id);
-  const emPromocao = motivoOfertas(await mlFinal.ofertasAoVivo(mlb));
-  if (emPromocao) return emPromocao;
   const precos = await mlFinal.precosAgora(mlb);
   if (!precos) return RELEITURA_FALHOU;
   const mudaram = diferencaDePrecos(p.foto, precos);
   if (mudaram) return mudaram;
+  const emPromocao = motivoOfertas(await mlFinal.ofertasAoVivo(mlb));
+  if (emPromocao) return emPromocao;
   return portoesDoPedido(pedidoId, orgId, { ...final, ml: d.ml });
 }
 

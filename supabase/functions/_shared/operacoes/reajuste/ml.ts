@@ -51,7 +51,8 @@ const ofertaDe = (promo: PromoML, x: PromoML) => {
   });
 };
 
-/** null se o corpo não é legível, se alguma entrada não é legível (não objeto, sem `type`, restrições fora de lista) ou
+/** null se o corpo não é legível, se alguma entrada não é legível (não objeto, sem `type`, `conditions` que não é
+ *  objeto, restrições fora de lista) ou
  *  se alguma faixa B2B não traz quantidade ou valor. Entrada ilegível poderia esconder uma faixa. Oferta B2B não é faixa. */
 function faixasDe(corpo: unknown): FaixaPreco[] | null {
   const precos = (corpo as { prices?: unknown } | null)?.prices;
@@ -59,6 +60,7 @@ function faixasDe(corpo: unknown): FaixaPreco[] | null {
   const faixas: FaixaPreco[] = [];
   for (const p of precos as (PrecoML | null)[]) {
     if (!p || typeof p !== 'object' || typeof p.type !== 'string') return null;
+    if (p.conditions != null && (typeof p.conditions !== 'object' || Array.isArray(p.conditions))) return null;
     const restricoes = p.conditions?.context_restrictions;
     if (restricoes != null && !Array.isArray(restricoes)) return null;
     if (p.type !== 'standard' || !Array.isArray(restricoes) || !restricoes.includes('user_type_business')) continue;
@@ -164,7 +166,7 @@ export function criarClienteReajusteML(token: string, f: typeof fetch = fetch): 
       } catch {
         return null;
       }
-      if (semAcesso(r.status)) throw new SemAcessoStatusML(`ML ${r.status} ao ler o atacado`);
+      if (semAcesso(r.status)) throw new SemAcessoStatusML(`ML ${r.status} ao ler o atacado`, r.status);
       if (r.status !== 200) return null;
       return faixasDe(await r.json().catch(() => null));
     },

@@ -1631,7 +1631,8 @@ describe('executarReajuste — pedido de agente antes do PUT (ADR-0214 §5)', ()
     const { deps, ordem } = comPedido(itens, { A: plano(100) });
     await executarReajuste(OPP, deps, OPTS);
     expect(itens[0].status).toBe('aplicado');
-    expect(ordem).toEqual(['portoes', 'escopo', 'margem', 'lerOfertas', 'precos', 'portoes', 'putPreco']);
+    // Ofertas são a última leitura no ML (promoção ativada durante a releitura de preços não passa); depois, só banco.
+    expect(ordem).toEqual(['portoes', 'escopo', 'margem', 'precos', 'lerOfertas', 'portoes', 'putPreco']);
     expect(deps.avaliarFresco.mock.invocationCallOrder.at(-1)!).toBeLessThan(deps.regraPedido.mock.invocationCallOrder[0]);
   });
 

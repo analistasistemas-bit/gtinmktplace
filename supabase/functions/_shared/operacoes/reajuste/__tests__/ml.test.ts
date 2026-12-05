@@ -331,10 +331,13 @@ describe('lerFaixas', () => {
     ['entrada não objeto', () => resp(200, { prices: [base, 7] })],
     ['entrada sem type', () => resp(200, { prices: [{ amount: 90 }] })],
     ['restrições ilegíveis', () => resp(200, { prices: [{ type: 'standard', amount: 90, conditions: { context_restrictions: 'user_type_business' } }] })],
+    ['conditions texto', () => resp(200, { prices: [{ type: 'standard', amount: 90, conditions: 'ilegível' }] })],
+    ['conditions lista', () => resp(200, { prices: [{ type: 'standard', amount: 90, conditions: ['user_type_business'] }] })],
     ['rede', () => new Error('boom')],
   ])('%s → null (inconclusivo)', async (_n, r) => expect(await ler(r()).p).toBeNull());
-  it.each([401, 403])('%i → SemAcessoStatusML', async (s) => {
+  it.each([401, 403])('%i → SemAcessoStatusML com o status', async (s) => {
     await expect(ler(resp(s)).p).rejects.toBeInstanceOf(SemAcessoStatusML);
+    await expect(ler(resp(s)).p).rejects.toMatchObject({ status: s });
   });
 });
 

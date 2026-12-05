@@ -91,8 +91,13 @@ describe('criarDepsPedido', () => {
   });
 
   it('elegibilidade: 403 na leitura das faixas → inconclusivo (fecha o pedido), não pede reconexão', async () => {
-    io.lerFaixas.mockRejectedValueOnce(new SemAcessoStatusML('ML 403 ao ler o atacado'));
+    io.lerFaixas.mockRejectedValueOnce(new SemAcessoStatusML('ML 403 ao ler o atacado', 403));
     expect(await criarDepsPedido(admin(), ORG, CX).elegibilidade('MLB1')).toBe('Não foi possível conferir o atacado no Mercado Livre.');
+  });
+
+  it('elegibilidade: 401 na leitura das faixas → sobe (reconectar), o pedido não fecha', async () => {
+    io.lerFaixas.mockRejectedValueOnce(new SemAcessoStatusML('ML 401 ao ler o atacado', 401));
+    await expect(criarDepsPedido(admin(), ORG, CX).elegibilidade('MLB1')).rejects.toBeInstanceOf(SemAcessoStatusML);
   });
 
   it('precosAgora: preço base do vivo e do comprador, lidos nesta instância; falta um → null', async () => {

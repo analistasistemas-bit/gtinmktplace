@@ -4,7 +4,10 @@ import type { StatusAnuncioCanal } from '../canais/contrato.ts';
 import { caminhoMultiget, comoEnvelopeAntigo } from '../ml/multiget.ts';
 import { parseStatusML, type ItemMLStatus } from '../ml/status.ts';
 
-export class SemAcessoStatusML extends Error {}
+/** `status` (401/403), quando quem lança o conhece: 403 em leitura pontual pode ser inconclusivo; 401 é reconectar. */
+export class SemAcessoStatusML extends Error {
+  constructor(message?: string, readonly status?: number) { super(message); }
+}
 
 type Entrada = { code?: number; body?: ItemMLStatus } | undefined;
 

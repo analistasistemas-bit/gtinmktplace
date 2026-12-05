@@ -221,9 +221,6 @@ begin
   for share;
   if not found then return jsonb_build_object('estado', 'sem_permissao'); end if;
 
-  update public.agente_pedidos_preco p set estado = 'expirado', motivo = 'Pedido vencido (24 h)'
-  where p.org_id = p_org and p.conexao_id = p_conexao and p.ml_item_id = p_mlb
-    and p.estado = 'pendente' and p.expira_em <= clock_timestamp();
   -- ponytail: a conexão que chama foi validada acima; "cancelar pendentes de conexão revogada" desta chave não ocorre aqui.
 
   -- Invariante: pedido decidido (aprovado/recusado/cancelado) nunca é sobrescrito. A trava consultiva só serializa
@@ -237,6 +234,13 @@ begin
   if not exists (select 1 from public.agente_conexoes c
                  where c.id = p_conexao and c.org_id = p_org and (c.expira_em is null or c.expira_em > clock_timestamp())) then
     return jsonb_build_object('estado', 'sem_permissao');
+  end if;
+  -- Pendente vencido (inclusive durante a espera do `for update`) vira `expirado` e não é devolvido como `existente`:
+  -- o preparo segue para 'criado'. Conferido depois da trava, com `clock_timestamp()`.
+  if v_atual.id is not null and v_atual.expira_em <= clock_timestamp() then
+    update public.agente_pedidos_preco p set estado = 'expirado', motivo = 'Pedido vencido (24 h)'
+    where p.org_id = p_org and p.id = v_atual.id and p.estado = 'pendente';
+    v_atual := null;
   end if;
   if v_atual.id is not null then
     if v_atual.preco_pedido = v_preco then

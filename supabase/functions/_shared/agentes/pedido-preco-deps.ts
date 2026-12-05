@@ -161,9 +161,10 @@ export function criarDepsPedido(admin: SupabaseClient, orgId: string, conexao: C
       if (config.divergente || (config.faixas?.length ?? 0) > 0) return FORA.atacado;
       // Atacado criado direto no ML não está na configuração local: as faixas vivas decidem (mesmo leitor do executor).
       await reservar('leituras', 1);
-      // 403 só nesta leitura não pede reconexão: é inconclusivo e fecha o pedido pelo mesmo caminho do null.
+      // 403 só nesta leitura não pede reconexão: é inconclusivo e fecha o pedido pelo mesmo caminho do null. 401 (token)
+      // sobe: reconectar recupera o pedido.
       const vivas = await (await doML()).reajuste.lerFaixas(mlb).catch((e) => {
-        if (e instanceof SemAcessoStatusML) return null;
+        if (e instanceof SemAcessoStatusML && e.status === 403) return null;
         throw e;
       });
       if (vivas == null) return FORA.atacadoInconclusivo;
