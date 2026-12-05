@@ -27,6 +27,7 @@ import {
 import { lerSchemaAtributos } from '../_shared/categoria/schema.ts';
 import { completarObrigatorios, type LlmAtributos } from '../_shared/categoria/completar-obrigatorios.ts';
 import type { AtributoML } from '../_shared/categoria/atributos.ts';
+import { MODELO_MAX_CHARS, marcasProibidas, modeloParaPublicar, type ModeloBusca } from '../_shared/categoria/modelo-busca.ts';
 import { aplicarAtacadoPorItem, type ItemAtacado } from '../_shared/user-products/atacado-por-item.ts';
 import { publicarFamiliaUP, type PublicarFamiliaUPArgs, type ResultadoUP } from '../_shared/user-products/publicar-familia-up.ts';
 import { talvezFinalizarLote } from '../_shared/lote/finalizar.ts';
@@ -234,6 +235,23 @@ export async function processarFamiliaML(deps: ProcessarDeps, job: Job, opts: Pr
       ? atributosFaltantes(tipoAviamento, familia.atributos_ml ?? [])
       : (familia.categoria_ml_id ? ((familia.atributos_faltantes as string[] | null) ?? []) : ['CATEGORIA']);
     if (faltam.length) throw new Error(`Atributos obrigatórios faltando: ${faltam.join(', ')}`);
+
+    // ADR-0216 decisão 10: revalida o Modelo contra o título de agora (o operador pode ter mudado o
+    // título depois). Só família com `modelo_busca` (CREATE pós-ADR); kit e antigas passam intocadas.
+    if (familia.operacao !== 'UPDATE' && familia.modelo_busca) {
+      const mb = familia.modelo_busca as ModeloBusca;
+      const atuais = (familia.atributos_ml as AtributoML[] | null) ?? [];
+      const revisado = modeloParaPublicar(atuais, mb, {
+        titulo: (familia.titulo_ml as string | null) ?? '',
+        marcas: marcasProibidas(atuais, [familia.marca as string | null, familia.fornecedor as string | null]),
+        max: mb.max ?? MODELO_MAX_CHARS,
+      });
+      if (revisado !== atuais) {
+        const { error: modeloErr } = await admin.from('familias').update({ atributos_ml: revisado }).eq('id', job.familia_id);
+        if (modeloErr) throw new Error(`Modelo revisado: ${modeloErr.message}`);
+        familia.atributos_ml = revisado;
+      }
+    }
 
     // ADR-0151 D-8: kit vinculado publica floor(estoque_base/N), nunca `variacoes.estoque`
     // (que é 0 por construção). Família comum passa intocada.

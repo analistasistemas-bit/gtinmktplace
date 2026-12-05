@@ -12,7 +12,8 @@ const MAX_BUSCAS_GUARDADAS = 8;
 
 /** Degrau da cascata (decisão 6) ou edição do operador. Gravado em `familias.modelo_busca`. */
 export type OrigemModelo = 'buscas_ia' | 'ia' | 'titulo' | 'operador';
-export interface ModeloBusca { origem: OrigemModelo; buscas: string[] }
+// `max`: limite de caracteres da categoria (decisão 7), para a tela validar sem ler o schema.
+export interface ModeloBusca { origem: OrigemModelo; buscas: string[]; max?: number }
 export interface ContextoModelo { titulo: string; marcas: (string | null | undefined)[]; max: number }
 
 // Ligam termos sem ser termo: não contam no mínimo/máximo e não podem sobrar na ponta.
@@ -227,11 +228,11 @@ export async function resolverModeloDaFamilia(
   if (max == null) return { atributos: a.atributos, modeloBusca: null };
   const doOperador = a.anterior.modeloBusca?.origem === 'operador' && a.anterior.mesmaCategoria
     ? a.anterior.atributos?.find((x) => x.id === 'MODEL')?.value_name : undefined;
-  if (doOperador) return { atributos: aplicarModelo(a.atributos, doOperador), modeloBusca: a.anterior.modeloBusca };
+  if (doOperador) return { atributos: aplicarModelo(a.atributos, doOperador), modeloBusca: { ...a.anterior.modeloBusca!, max } };
   const ctx = { titulo: a.titulo, marcas: marcasProibidas(a.atributos, a.marcas), max };
   const buscas = await deps.buscas().catch(() => []);
   const r = await gerarModeloBusca({ nome: a.nome, descricao: a.descricao, titulo: a.titulo, buscas }, ctx, deps.llm);
-  return { atributos: aplicarModelo(a.atributos, r.valor), modeloBusca: r.modeloBusca };
+  return { atributos: aplicarModelo(a.atributos, r.valor), modeloBusca: { ...r.modeloBusca, max } };
 }
 
 // ── Publicação ──────────────────────────────────────────────────────────────────────────────────

@@ -167,7 +167,7 @@ describe('resolverModeloDaFamilia (process-familia)', () => {
     const r = await resolverModeloDaFamilia({ ...base, atributos: [{ id: 'BRAND', value_name: 'Búfalo' }] }, deps);
     expect(r).toEqual({
       atributos: [{ id: 'BRAND', value_name: 'Búfalo' }, { id: 'MODEL', value_name: 'Laço Árvore Guirlanda' }],
-      modeloBusca: { origem: 'buscas_ia', buscas: ['laco arvore natal'] },
+      modeloBusca: { origem: 'buscas_ia', buscas: ['laco arvore natal'], max: 60 },
     });
   });
   it('edição do operador na mesma categoria é preservada (sem IA)', async () => {
@@ -177,7 +177,7 @@ describe('resolverModeloDaFamilia (process-familia)', () => {
       anterior: { atributos: [{ id: 'MODEL', value_name: 'Meu Modelo Escolhido' }], modeloBusca: { origem: 'operador', buscas: ['x'] }, mesmaCategoria: true },
     }, { buscas: async () => { chamou = true; return []; }, llm: async () => { chamou = true; return null; } });
     expect(chamou).toBe(false);
-    expect(r).toEqual({ atributos: [atributos[0], { id: 'MODEL', value_name: 'Meu Modelo Escolhido' }], modeloBusca: { origem: 'operador', buscas: ['x'] } });
+    expect(r).toEqual({ atributos: [atributos[0], { id: 'MODEL', value_name: 'Meu Modelo Escolhido' }], modeloBusca: { origem: 'operador', buscas: ['x'], max: 60 } });
   });
   it('categoria mudou → regera mesmo com edição do operador', async () => {
     const r = await resolverModeloDaFamilia({

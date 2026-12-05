@@ -8,7 +8,14 @@ import { lerSchemaAtributos } from '../_shared/categoria/schema.ts';
 import { atributosFaltantesGenerico, faltanteKitSemContagem, type AtributoML } from '../_shared/categoria/atributos.ts';
 import { contextoFaltantes, faltantesEditaveis, validarValorAtributo, type ContextoFaltantes } from '../_shared/categoria/faltantes-editaveis.ts';
 import { buscarCategoriaPreditor, buscarNomeCategoria, type CategoriaCandidata } from '../_shared/ml/domain-discovery.ts';
-import { forcarMarcaDoProduto } from '../_shared/categoria/marca-org.ts';
+import { forcarMarcaDoProduto, lerMarcaOrg } from '../_shared/categoria/marca-org.ts';
+import {
+  aplicarModelo, errosModelo, gerarModeloBusca, limiteModelo, marcasProibidas, type ModeloBusca,
+} from '../_shared/categoria/modelo-busca.ts';
+import { lerBuscasCategoria } from '../_shared/ml/trends.ts';
+import { modeloBuscaLLM } from '../_shared/ai/modelo-busca-llm.ts';
+import { resolverModeloTexto } from '../_shared/ai/modelos.ts';
+import { ehFamiliaDeKit } from '../_shared/kit-variacao/familia-kit.ts';
 
 // Camada 2B (ADR-0052) + busca livre de categoria (ADR-0057). Fallback manual de atributos e
 // categoria na Revisão. RLS via userClient(jwt).
@@ -28,13 +35,13 @@ Deno.serve(async (req) => {
   catch (resp) { if (resp instanceof Response) return resp; throw resp; }
   const conexao = await resolverConexao(adminClient(), orgId, 'mercado_livre');
 
-  let body: { action?: string; familia_id?: string; atributo_id?: string; valor?: string; query?: string };
+  let body: { action?: string; familia_id?: string; atributo_id?: string; valor?: string; query?: string; modelo_busca?: unknown };
   try { body = await req.json(); } catch { return new Response('Bad JSON', { status: 400, headers: corsHeaders }); }
   if (!body.familia_id) return new Response('familia_id obrigatório', { status: 400, headers: corsHeaders });
 
   // RLS garante que só famílias visíveis ao usuário são lidas/escritas.
   const { data: familia, error } = await sb.from('familias')
-    .select('id, categoria_ml_id, atributos_ml, user_id, concorrencia_categoria_id, genero, marca')
+    .select('id, categoria_ml_id, atributos_ml, user_id, concorrencia_categoria_id, genero, marca, fornecedor, titulo_ml, nome_pai, descricao_pai, status, operacao, modelo_busca, custo_centavos, kit_multiplicador, kit_variacao_pedido')
     .eq('id', body.familia_id).maybeSingle();
   if (error || !familia) return new Response('Família não encontrada', { status: 404, headers: corsHeaders });
 
@@ -70,9 +77,10 @@ Deno.serve(async (req) => {
   // 500 e o editor some silenciosamente enquanto o gate segue bloqueando. Retorna erro explícito
   // p/ o front exibir "não foi possível carregar" em vez de sumir.
   let schema;
+  let token: string;
   try {
     if (!conexao) throw new Error('Organização sem conexão com o Mercado Livre');
-    const token = await getValidAccessTokenConexao(conexao);
+    token = await getValidAccessTokenConexao(conexao);
     schema = await lerSchemaAtributos(token, familia.categoria_ml_id);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
@@ -121,6 +129,52 @@ Deno.serve(async (req) => {
     }
     await auditarOperacaoSuporte(adminClient(), context, { type: 'familia', id: familia.id }, 'succeeded');
     return new Response(JSON.stringify({ ok: true, atributos_faltantes: faltantes }),
+      { headers: { ...corsHeaders, 'content-type': 'application/json' } });
+  }
+
+  // ADR-0216: Modelo como termos de busca. Publicado, UPDATE e kit são só leitura (decisões 3, 8 e 9):
+  // mudar o MODEL de anúncio vivo pode desagrupar a família User Products.
+  if (body.action === 'salvar-modelo' || body.action === 'sugerir-modelo') {
+    if (familia.status === 'publicado' || familia.operacao === 'UPDATE' || ehFamiliaDeKit(familia)) {
+      return new Response('O Modelo deste anúncio só muda pelo fluxo de anúncio publicado.', { status: 409, headers: corsHeaders });
+    }
+    const max = limiteModelo(schema);
+    if (max == null) return new Response('Esta categoria não tem campo Modelo de texto livre.', { status: 422, headers: corsHeaders });
+    const marcaPadrao = (await lerMarcaOrg(adminClient(), orgId)).marcaPadrao;
+    const ctx = {
+      titulo: (familia.titulo_ml as string | null) ?? '',
+      marcas: marcasProibidas(atuais, [familia.marca as string | null, familia.fornecedor as string | null, marcaPadrao]),
+      max,
+    };
+    const anterior = familia.modelo_busca as ModeloBusca | null;
+    let valor: string;
+    let modeloBusca: ModeloBusca;
+    let custo = 0;
+    if (body.action === 'salvar-modelo') {
+      valor = (body.valor ?? '').trim().replace(/\s+/g, ' ');
+      const erros = errosModelo(valor, ctx);
+      // Revalidação no servidor (decisão 10): mesmas regras e mensagens da tela.
+      if (erros.length) return new Response(JSON.stringify({ erros }), { status: 422, headers: { ...corsHeaders, 'content-type': 'application/json' } });
+      modeloBusca = { origem: 'operador', buscas: anterior?.buscas ?? [] };
+    } else {
+      const buscas = await lerBuscasCategoria(token!, familia.categoria_ml_id);
+      const llm = modeloBuscaLLM(await resolverModeloTexto(adminClient(), orgId), (c) => { custo += c; });
+      ({ valor, modeloBusca } = await gerarModeloBusca(
+        { nome: familia.nome_pai as string, descricao: (familia.descricao_pai as string | null) ?? undefined, titulo: ctx.titulo, buscas },
+        ctx, llm,
+      ));
+    }
+    const { error: upErr } = await sb.from('familias').update({
+      atributos_ml: aplicarModelo(atuais, valor),
+      modelo_busca: { ...modeloBusca, max },
+      ...(custo > 0 ? { custo_centavos: Number(familia.custo_centavos ?? 0) + custo } : {}),
+    }).eq('id', familia.id);
+    if (upErr) {
+      await auditarOperacaoSuporte(adminClient(), context, { type: 'familia', id: familia.id }, 'failed');
+      return new Response(`Erro ao salvar: ${upErr.message}`, { status: 500, headers: corsHeaders });
+    }
+    await auditarOperacaoSuporte(adminClient(), context, { type: 'familia', id: familia.id }, 'succeeded');
+    return new Response(JSON.stringify({ valor, modelo_busca: { ...modeloBusca, max } }),
       { headers: { ...corsHeaders, 'content-type': 'application/json' } });
   }
 
