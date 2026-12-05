@@ -175,7 +175,7 @@ describe('abrirPedido (preview_pedido)', () => {
   it('caminho feliz: rascunho ligado ao pedido, definir no preço do pedido, antes/depois e aviso do cupom', async () => {
     const d = deps();
     const r = await abrirPedido('P1', ORG, d);
-    expect(d.montarPreview).toHaveBeenCalledWith('MLB1', 90);
+    expect(d.montarPreview).toHaveBeenCalledWith('MLB1', 90, 'C1');
     expect(d.gravarRascunho).toHaveBeenCalledWith(preview(), 'P1');
     expect(d.fechar).not.toHaveBeenCalled();
     expect(r).toEqual({
@@ -197,7 +197,7 @@ describe('abrirPedido (preview_pedido)', () => {
     const d = deps({ ml: ml({ margemNoPreco: async () => ({ foto: foto({ custo: 14 }), margem_pct: 25, roas_minimo: 4 }) }) });
     const r = await abrirPedido('P1', ORG, d);
     expect(d.fechar).toHaveBeenCalledWith(ORG, 'P1', 'desatualizado', 'Custo mudou de R$ 13,00 para R$ 14,00');
-    expect(d.montarPreview).not.toHaveBeenCalled();
+    // O preview é lido em paralelo (só leitura), mas nada é gravado.
     expect(d.gravarRascunho).not.toHaveBeenCalled();
     expect(r).toEqual({ tipo: 'fechado', estado: 'desatualizado', motivo: 'Custo mudou de R$ 13,00 para R$ 14,00' });
   });
@@ -218,12 +218,28 @@ describe('abrirPedido (preview_pedido)', () => {
     const d = deps({ preview: { ok: false, erro: 'Anúncio não encontrado nesta organização' } });
     expect(await abrirPedido('P1', ORG, d)).toMatchObject({ tipo: 'fechado', estado: 'desatualizado', motivo: 'Anúncio não encontrado nesta organização' });
   });
-  it('portão falha → cancelado com o motivo, sem ML', async () => {
-    const margemNoPreco = vi.fn();
-    const d = deps({ modulo: false, ml: ml({ margemNoPreco }) });
-    expect(await abrirPedido('P1', ORG, d)).toMatchObject({ tipo: 'fechado', estado: 'cancelado' });
+  it('portão falha → cancelado com o motivo; as leituras adiantadas não decidem nem gravam', async () => {
+    // Recálculo e preview leem em paralelo e até falham: o motivo é o do portão, como na ordem antiga.
+    const d = deps({
+      modulo: false, ml: ml({ ofertasAoVivo: async () => [oferta('started')], margemNoPreco: async () => { throw new Error('x'); } }),
+      preview: { ok: false, erro: 'outro' },
+    });
+    expect(await abrirPedido('P1', ORG, d)).toEqual({ tipo: 'fechado', estado: 'cancelado', motivo: 'O acesso de agentes está desligado nesta loja' });
+    expect(d.fechar).toHaveBeenCalledTimes(1);
     expect(d.fechar).toHaveBeenCalledWith(ORG, 'P1', 'cancelado', expect.stringMatching(/agentes/));
-    expect(margemNoPreco).not.toHaveBeenCalled();
+    expect(d.gravarRascunho).not.toHaveBeenCalled();
+  });
+  it('ordem do motivo mantida: ofertas antes de elegibilidade e margem, mesmo com tudo em paralelo', async () => {
+    const d = deps({ ml: ml({
+      ofertasAoVivo: async () => { await new Promise((r) => setTimeout(r, 5)); return [oferta('pending')]; },
+      elegibilidade: async () => 'Anúncio com mais de uma cor não entra no pedido de preço.',
+      margemNoPreco: async () => { throw new Error('não deveria decidir'); },
+    }) });
+    expect(await abrirPedido('P1', ORG, d)).toEqual({ tipo: 'fechado', estado: 'desatualizado', motivo: 'Entrou em promoção' });
+  });
+  it('erro de leitura depois de um motivo anterior não sobe (como antes, a leitura nem decidia)', async () => {
+    const d = deps({ ml: ml({ elegibilidade: async () => 'fora', margemNoPreco: async () => { throw new Error('boom'); } }) });
+    expect(await abrirPedido('P1', ORG, d)).toEqual({ tipo: 'fechado', estado: 'desatualizado', motivo: 'fora' });
   });
   it('vencido → expirado', async () => {
     const d = deps({ pedido: pedido({ expira_em: '2026-12-05T11:59:59Z' }) });

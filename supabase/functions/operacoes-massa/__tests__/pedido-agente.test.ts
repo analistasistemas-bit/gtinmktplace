@@ -88,7 +88,9 @@ vi.mock('../../_shared/agentes/pedido-preco-deps.ts', () => ({
       precosAgora: async () => ({ preco_base: 100, preco_comprador: 100 }),
     }),
     fechar: f.fechar,
+    leituras: async () => ({ preler: () => {} }),
   }),
+  depsPreviewDoPedido: () => ({}),
 }));
 const cor = { variation_id: '9', sku: 'S', custo: 13, piso: 50, origem: 'nacional', aliquota_pct: 8, comissao_pct: 12, comissao_fixa: 0,
   frete: 20, liquido: 50, semaforo: 'verde', motivo: null, modo_piso: 'liquido' };

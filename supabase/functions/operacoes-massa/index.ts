@@ -18,7 +18,7 @@ import { exigirModulo, moduloHabilitadoStrict } from '../_shared/produto/modulo.
 import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
 import { MLApiError } from '../_shared/ml/erro-ml.ts';
 import { agendarOuConcluir } from '../_shared/operacoes/laco.ts';
-import { depsPortoesPedido, SemConexaoML as SemConexaoPedido } from '../_shared/agentes/pedido-preco-deps.ts';
+import { depsPortoesPedido, depsPreviewDoPedido, SemConexaoML as SemConexaoPedido } from '../_shared/agentes/pedido-preco-deps.ts';
 import { lerModoPiso } from '../_shared/preco/modo-piso.ts';
 import { conferir, executar, type OperacaoRow } from '../_shared/operacoes/executar.ts';
 import { executarStatus, type OperacaoStatusRow } from '../_shared/operacoes/executar-status.ts';
@@ -680,13 +680,17 @@ async function pedidoDeAgente(admin: Admin, req: Request, bruto: Record<string, 
     if (bruto.etapa === 'preview_pedido') {
       const cx = await conexaoDaOrg(admin, orgId);
       if (!cx) return json({ erro: MSG_SEM_CONEXAO }, 400);
+      // Uma instância para portões, recálculo e preview: cada leitura no ML (e a tarifa fresca) acontece uma vez.
+      const portoes = depsPortoesPedido(admin, orgId);
       const r = await abrirPedido(pedidoId, orgId, {
-        ...depsPortoesPedido(admin, orgId),
-        async montarPreview(mlb, preco) {
+        ...portoes,
+        async montarPreview(mlb, preco, conexaoId) {
+          const leituras = await portoes.leituras(conexaoId);
+          leituras.preler(mlb);
           try {
             return await montarPreview(
               { familias: [], ml_item_ids: [mlb], ajuste: { tipo: 'definir', sentido: '+', valor: preco }, origem_id: null },
-              depsPreview(admin, cx, { reverter: false }),
+              depsPreviewDoPedido(admin, cx, leituras),
             );
           } catch (e) {
             if (e instanceof ForaDaOrg) return { ok: false, erro: 'Anúncio não encontrado nesta organização' };
