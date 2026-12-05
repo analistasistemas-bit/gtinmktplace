@@ -39,6 +39,62 @@ export type Database = {
   }
   public: {
     Tables: {
+      agente_pedidos_preco: {
+        Row: {
+          conexao_id: string
+          criado_em: string
+          decidido_em: string | null
+          decidido_por: string | null
+          estado: string
+          expira_em: string
+          foto: Json
+          id: string
+          ml_item_id: string
+          motivo: string | null
+          operacao_id: string | null
+          org_id: string
+          preco_pedido: number
+        }
+        Insert: {
+          conexao_id: string
+          criado_em?: string
+          decidido_em?: string | null
+          decidido_por?: string | null
+          estado?: string
+          expira_em: string
+          foto: Json
+          id?: string
+          ml_item_id: string
+          motivo?: string | null
+          operacao_id?: string | null
+          org_id: string
+          preco_pedido: number
+        }
+        Update: {
+          conexao_id?: string
+          criado_em?: string
+          decidido_em?: string | null
+          decidido_por?: string | null
+          estado?: string
+          expira_em?: string
+          foto?: Json
+          id?: string
+          ml_item_id?: string
+          motivo?: string | null
+          operacao_id?: string | null
+          org_id?: string
+          preco_pedido?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agente_pedidos_preco_operacao_id_fkey"
+            columns: ["operacao_id"]
+            isOneToOne: false
+            referencedRelation: "operacoes_massa"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       aliquotas_vigencia: {
         Row: {
           criado_em: string | null
@@ -3604,6 +3660,7 @@ export type Database = {
           id: string
           org_id: string
           origem_id: string | null
+          pedido_id: string | null
           promocao_id: string | null
           promocao_nome: string | null
           promocao_tipo: string | null
@@ -3620,6 +3677,7 @@ export type Database = {
           id?: string
           org_id: string
           origem_id?: string | null
+          pedido_id?: string | null
           promocao_id?: string | null
           promocao_nome?: string | null
           promocao_tipo?: string | null
@@ -3636,6 +3694,7 @@ export type Database = {
           id?: string
           org_id?: string
           origem_id?: string | null
+          pedido_id?: string | null
           promocao_id?: string | null
           promocao_nome?: string | null
           promocao_tipo?: string | null
@@ -3655,6 +3714,13 @@ export type Database = {
             columns: ["origem_id"]
             isOneToOne: false
             referencedRelation: "operacoes_massa"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "operacoes_massa_pedido_id_fkey"
+            columns: ["pedido_id"]
+            isOneToOne: false
+            referencedRelation: "agente_pedidos_preco"
             referencedColumns: ["id"]
           },
         ]
@@ -5857,6 +5923,10 @@ export type Database = {
       }
     }
     Functions: {
+      _reajuste_confirmar_nucleo: {
+        Args: { p_confirmacoes: Json; p_operacao: string; p_org: string }
+        Returns: string
+      }
       abrir_execucao: {
         Args: { p_ciclo: string; p_job: string; p_org: string; p_params: Json }
         Returns: {
@@ -5890,6 +5960,17 @@ export type Database = {
       ads_painel: { Args: { p_ate: string; p_desde: string }; Returns: Json }
       ads_resumo_periodo: {
         Args: { p_ate: string; p_desde: string }
+        Returns: Json
+      }
+      agente_pedido_preparar: {
+        Args: {
+          p_conexao: string
+          p_foto: Json
+          p_mlb: string
+          p_org: string
+          p_preco: number
+          p_validade: unknown
+        }
         Returns: Json
       }
       ajustar_estoque: {
@@ -6561,6 +6642,16 @@ export type Database = {
         Returns: number
       }
       proximo_numero_lote: { Args: { p_org: string }; Returns: number }
+      reajuste_aprovar_pedido: {
+        Args: {
+          p_confirmacoes: Json
+          p_operacao: string
+          p_org: string
+          p_pedido: string
+          p_user: string
+        }
+        Returns: string
+      }
       reajuste_atacado_concluir: {
         Args: { p_operacao: string; p_org: string }
         Returns: Json
@@ -6617,6 +6708,10 @@ export type Database = {
           p_restaurar: Json
           p_token: string
         }
+        Returns: string
+      }
+      reajuste_recusar_pedido: {
+        Args: { p_motivo: string; p_org: string; p_pedido: string; p_user: string }
         Returns: string
       }
       reajuste_reivindicar: {
