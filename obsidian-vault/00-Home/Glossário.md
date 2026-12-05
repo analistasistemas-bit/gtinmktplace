@@ -67,6 +67,17 @@ primeiro). Aqui os termos ganham links internos do vault.
 | **Dual-write** | Workers gravam em `familias`/`variacoes` (fonte de verdade hoje) e em `anuncios_externos` (espelho). |
 | **Catálogo (ML)** | Ficha oficial de produto do ML. Vínculo opt-in via GTIN. |
 
+## Publicados: filtros e views (ADR-0218)
+
+| Termo | Definição |
+|---|---|
+| **Filtro facetado** | Filtro da tela Publicados que aceita vários valores. Valores do mesmo filtro combinam em OU; filtros diferentes combinam em E. Cada filtro tem operador **é** ou **não é** ("Fornecedor não é Zaven"). |
+| **Atalho de filtro** | Botão liga/desliga acima da tabela (Incompletos, Moderados, Sem catálogo, Encalhados). Não é filtro facetado. |
+| **Exibição** | Quais colunas aparecem e em que ordem. Seleção, Título e Ações são fixas. |
+| **View (visualização)** | Combinação salva de filtros, atalhos, exibição, ordenação e itens por página. Pertence a um usuário dentro de uma org. Não guarda o texto da busca nem o período. |
+| **View padrão** | View do sistema, imutável, igual à tela original. Sempre existe; é para onde se volta. |
+| **View favorita** | A view que abre ao entrar na tela. Uma por usuário por org; sem favorita, abre a View padrão. |
+
 ## Infraestrutura
 
 | Termo | Definição |
