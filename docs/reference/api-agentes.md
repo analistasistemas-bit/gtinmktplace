@@ -678,11 +678,11 @@ Comum às três respostas `ok`: `periodo` (`desde`, `ate`), `fonte`, `coletado_e
 | `publiai_pedir_preco` | `pedir_preco`, `margens` | `mlb` (obrigatório, `MLB` + dígitos), `preco_brl` (obrigatório, número) | `pendente`: `pedido_id`, `mlb`, `antes` e `depois` (`preco_brl`, `margem_pct`, `roas_minimo`), `expira_em`, `aviso_cupom`, `onde_aprovar` |
 | `publiai_pedido_preco` | `pedir_preco` | `pedido_id` (opcional, UUID) | `ok`: `pedidos[]` (`pedido_id`, `mlb`, `preco_pedido`, `estado`, `criado_em`, `expira_em`, `decidido_em`, `motivo`); ou `nao_encontrado` |
 
-- **Ordem das recusas** de `publiai_pedir_preco`: `sem_permissao` → `alvo_nao_mlb` → `preco_invalido` → `limite_pedidos` → `anuncio_indisponivel` → `fora_do_escopo` → `em_promocao` (ou `indisponivel` se as promoções não puderam ser conferidas) → `sem_numero` → `margem_nao_positiva` → `sem_alteracao`. Nenhuma grava pedido; só `pendente` é sucesso. `pedido_id` que não é UUID → `argumento_invalido`.
+- **Ordem das recusas** de `publiai_pedir_preco`: `sem_permissao` → `alvo_nao_mlb` → `preco_invalido` → `limite_pedidos` → `anuncio_indisponivel` → `fora_do_escopo` → `em_promocao` (ou `indisponivel` se as promoções não puderam ser conferidas) → `sem_numero` → `margem_nao_positiva` → `sem_alteracao`. Em qualquer ponto podem vir também `sem_conexao_ml`, `limite_leituras`, `limite_tarifas` e `indisponivel` (Redis fora, falha na reserva). Nenhuma grava pedido; só `pendente` é sucesso. `mlb` ou `preco_brl` com tipo errado → `argumento_invalido`; casas extras do preço são arredondadas a 2, não recusadas. `pedido_id` que não é UUID → `argumento_invalido`.
 - **Idempotência por conexão:** mesmo MLB e mesmo preço da mesma conexão devolve o pedido pendente existente; preço diferente o substitui (`substituido`).
 - **Estados de `publiai_pedido_preco`:** `pendente`, `substituido`, `expirado`, `cancelado`, `recusado`, `desatualizado`, `aprovado`, `confirmado_no_ml`, `erro_no_ml`, `nao_executado`. "Confirmado no Mercado Livre" não é gravado: vem do item do Reajustar gerado na aprovação.
 - **Número financeiro** (margem, ROAS, valores no `motivo`) só com `margens` vigente; sem ela o motivo sai genérico.
-- **Teto:** 20 pedidos por dia por loja (contador `agt:`, dia de Brasília; fecha se o Redis falhar; recusa depois do formato válido também conta). Validade: 24 h; vencido vira `expirado` na leitura, sem tarefa agendada.
+- **Teto:** 20 pedidos por dia por loja (contador `agt:ped:v1:<org>:<dia>`, dia de Brasília; fecha se o Redis falhar; erro de formato em `mlb` ou preço **não** consome o teto, qualquer recusa depois dele consome). Validade: 24 h; vencido vira `expirado` na leitura, sem tarefa agendada.
 - **Auditoria:** `ferramenta`, `alvo` = MLB canônico (nunca o preço nem o título) e `resultado` = o estado devolvido.
 - **O que não protege:** a margem do pedido é sem cupom do vendedor; não há piso de margem (só margem ≤ 0 recusa); quem tem a chave pode ocupar a fila de aprovação até o teto.
 
@@ -804,7 +804,7 @@ Todos os contadores ficam no Redis, com incremento e conferência de teto numa �
 
 | Limite | Valor | Janela | Escopo | Ao atingir |
 |---|---|---|---|---|
-| Pedidos de preço | 20 | Dia civil de `America/Sao_Paulo` | Loja (todas as chaves) | Estado `limite_pedidos` (`isError: true`) |
+| Pedidos de preço | 20 | Dia civil de `America/Sao_Paulo` | Loja (todas as chaves; contador `agt:ped:v1:`) | Estado `limite_pedidos` (`isError: true`) |
 | Chamadas HTTP autenticadas | 60 | Minuto UTC (`yyyymmddhhmm`) | Conexão (chave) | `429` `{"erro":"limite"}`, `Retry-After: 60` |
 | Credenciais recusadas | 20 | Minuto UTC | IP do cliente | O `401` vira `429` com `Retry-After: 60` |
 | Consultas de tarifa ao Mercado Livre | 5.000 | Dia civil de `America/Sao_Paulo` | Organização | Estado `limite_tarifas` (`isError: false`) |

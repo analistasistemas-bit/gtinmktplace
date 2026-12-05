@@ -102,13 +102,13 @@ Somente leitura. Os números de Ads vêm da **coleta diária** no banco (`coleta
 
 Pedido: "deixe este anúncio a R$ 49,90". O agente **prepara**; nada muda no Mercado Livre até um administrador aprovar em **Publicados › Pedidos de agentes**. Só MLB exato escolhido pelo usuário (busca por palavras nunca vira alvo: resolva com `publiai_margem_anuncio`).
 
-**`publiai_pedir_preco`** (`mlb`, `preco_brl`; exige `pedir_preco` e `margens`). Recusas, na ordem, todas com `isError: true` e sem gravar pedido:
+**`publiai_pedir_preco`** (`mlb`, `preco_brl`; exige `pedir_preco` e `margens`). Recusas, na ordem; nenhuma grava pedido, e `isError` é `true` em todas (a ferramenta só declara `pendente` como sucesso):
 
 | Ordem | `estado` | Quando |
 |---|---|---|
 | 1 | `sem_permissao` | falta `pedir_preco` ou `margens` |
 | 2 | `alvo_nao_mlb` | `mlb` fora de `MLB` + dígitos (SKU, MLBU, família e texto são recusados) |
-| 2 | `preco_invalido` | preço fora de (0, 1.000.000] com 2 casas |
+| 2 | `preco_invalido` | preço que, arredondado a 2 casas, fica fora de (0, 1.000.000] (casas extras são arredondadas, não recusadas); `mlb` ou `preco_brl` com tipo errado (não texto, não número) → `argumento_invalido` |
 | 3 | `limite_pedidos` | teto de 20 pedidos por dia por loja (recusados também contam) |
 | 4 | `anuncio_indisponivel` | MLB que não é da conta da conexão ou não foi publicado pelo PubliAI na organização |
 | 5 | `fora_do_escopo` (com `motivo`) | anúncio moderado ou encerrado, Kit Virtual, família publicando, migração; par de catálogo ou catálogo; atacado; mais de uma cor no MLB |
@@ -116,6 +116,9 @@ Pedido: "deixe este anúncio a R$ 49,90". O agente **prepara**; nada muda no Mer
 | 7 | `sem_numero` (com `motivo`) | falta custo, origem, alíquota, dimensão ou tarifa; origem nunca é presumida |
 | 7 | `margem_nao_positiva` (com `margem_pct`) | margem de contribuição no preço pedido ≤ 0 |
 | 8 | `sem_alteracao` | preço pedido igual ao atual |
+| qualquer | `sem_conexao_ml` | a organização não tem conta do Mercado Livre conectada |
+| qualquer | `limite_leituras` ou `limite_tarifas` | cota diária do agente (leituras ou tarifas) esgotada, a mesma de `publiai_simular_margem` |
+| qualquer | `indisponivel` | Redis fora (o teto de pedidos fecha), falha na reserva ou erro interno; também a leitura de promoções inconclusiva (linha 6) |
 
 Passou tudo: `{ estado: "pendente", pedido_id, mlb, antes: { preco_brl, margem_pct, roas_minimo }, depois: { … }, expira_em, aviso_cupom, onde_aprovar }`. `aviso_cupom` é fixo (o cupom do vendedor não entra na conta; uma venda com cupom rende menos e pode dar prejuízo); `onde_aprovar` diz a tela e nunca traz link que aprove. A trava usa a margem do pedido com tarifa fresca; `antes` é só exibição (tarifa do cache) e pode vir `null`. Repetir o mesmo MLB e o mesmo preço pela mesma conexão devolve o mesmo `pedido_id`; outro preço **substitui** o anterior (que vira `substituido`). Pedido de outra conexão para o mesmo MLB nunca é devolvido nem substituído.
 
