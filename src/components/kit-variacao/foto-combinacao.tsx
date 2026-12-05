@@ -64,9 +64,10 @@ export function FotoCombinacao({ rotulo, titulo = rotulo, cores, familiaBaseId, 
   /** ADR-0215: texto do campo e o texto realmente enviado, congelado por request_id (repetição nunca lê o campo vivo). */
   const [correcao, setCorrecao] = useState('');
   const congelado = useRef(new Map<string, { correcao: string; correcaoDe: string } | null>());
-  /** Pedido da prévia exibida (a candidata ou a não fiel com prévia): é a origem declarada da correção. Não fiel sem
-   *  prévia não tem imagem a corrigir: "Gerar de novo" vai sem correção (ADR-0215). */
-  const origem = candidata?.requestId ?? (naoFiel?.previaUrl ? naoFiel.requestId : undefined);
+  /** ADR-0215: a correção só vale para a imagem que o operador viu carregar (candidata ou não fiel). Sem imagem
+   *  carregada não há campo nem origem: "Gerar de novo"/"Gerar outra" vai sem correção nova. */
+  const vista = carregada && !erroPrevia;
+  const origem = vista ? (candidata?.requestId ?? naoFiel?.requestId) : undefined;
   const gerar = useMutation({
     // `recarregar`: o mesmo pedido da candidata, só para obter a URL de novo (a edge devolve a geração existente).
     // `silencioso`: chamada do lote, que mostra um resumo no lugar de um toast por falha.
@@ -102,6 +103,7 @@ export function FotoCombinacao({ rotulo, titulo = rotulo, cores, familiaBaseId, 
         // Desfecho definitivo da conferência: o próximo clique é pedido novo.
         if (id === requestId.current) requestId.current = '';
         setCandidata(null);
+        setCarregada(false); setErroPrevia(false);
         setNaoFiel({ ...conferenciaDe(r), previaUrl: r.previa_url ?? null, requestId: id, correcao: r.correcao ?? null });
         if (novaPrevia) setCorrecao(r.correcao ?? '');
         return;
@@ -188,7 +190,7 @@ export function FotoCombinacao({ rotulo, titulo = rotulo, cores, familiaBaseId, 
                 {carregada ? 'Confira se a peça não mudou antes de usar.' : 'A prévia precisa aparecer antes de usar a foto.'}
               </span>
               <GeradaComCorrecao correcao={candidata.correcao} />
-              <CampoCorrecaoIA valor={correcao} onChange={setCorrecao} disabled={gerar.isPending || travado} />
+              {vista && <CampoCorrecaoIA valor={correcao} onChange={setCorrecao} disabled={gerar.isPending || travado} />}
               <div className="flex flex-wrap gap-1.5">
                 <Button
                   size="sm" aria-label={`Usar foto gerada ${rotulo}`} disabled={!carregada}
@@ -216,19 +218,26 @@ export function FotoCombinacao({ rotulo, titulo = rotulo, cores, familiaBaseId, 
             </div>
             <PreviaAmpliada
               open={ampliar} onOpenChange={setAmpliar} rotulo={rotulo} url={candidata.url} aprovada
-              conferencia={candidata.conferencia} gerando={gerar.isPending || travado} correcao={correcao} onCorrecao={setCorrecao} onGerarDeNovo={() => gerar.mutate(gerarOutra)}
+              conferencia={candidata.conferencia} gerando={gerar.isPending || travado} correcao={correcao} onCorrecao={vista ? setCorrecao : undefined} onGerarDeNovo={() => gerar.mutate(gerarOutra)}
               onUsar={() => void usar(candidata)}
             />
           </div>
         ) : naoFiel && !gerar.isPending ? (
           <div role="alert" className="grid gap-2 rounded-md border border-danger/30 bg-danger/5 p-2">
+            {naoFiel.previaUrl && !erroPrevia && (
+              <img
+                key={naoFiel.previaUrl} src={naoFiel.previaUrl} alt={`Foto reprovada ${rotulo}`}
+                className="h-24 w-18 rounded bg-background object-contain"
+                onLoad={() => setCarregada(true)} onError={() => { setCarregada(false); setErroPrevia(true); }}
+              />
+            )}
             <span className="font-medium">A IA não conseguiu uma foto fiel</span>
             <ul className="grid list-disc gap-0.5 pl-4 text-xs text-muted-foreground">
               {naoFiel.motivos.map((m) => <li key={m}>{m}</li>)}
             </ul>
             <span className="text-xs">Envie uma foto própria da combinação no campo acima, ou tente gerar de novo.</span>
             <GeradaComCorrecao correcao={naoFiel.correcao} />
-            {naoFiel.previaUrl && <CampoCorrecaoIA valor={correcao} onChange={setCorrecao} disabled={gerar.isPending || travado} />}
+            {vista && <CampoCorrecaoIA valor={correcao} onChange={setCorrecao} disabled={gerar.isPending || travado} />}
             <div className="flex flex-wrap gap-1.5">
               {naoFiel.previaUrl && (
                 <Button size="sm" variant="outline" aria-label={`Ampliar ${rotulo}`} onClick={() => setAmpliar(true)}>
@@ -241,7 +250,7 @@ export function FotoCombinacao({ rotulo, titulo = rotulo, cores, familiaBaseId, 
             </div>
             <PreviaAmpliada
               open={ampliar} onOpenChange={setAmpliar} rotulo={rotulo} url={naoFiel.previaUrl} aprovada={false}
-              conferencia={naoFiel} gerando={gerar.isPending || travado} correcao={correcao} onCorrecao={setCorrecao} onGerarDeNovo={() => gerar.mutate(gerarOutra)}
+              conferencia={naoFiel} gerando={gerar.isPending || travado} correcao={correcao} onCorrecao={vista ? setCorrecao : undefined} onGerarDeNovo={() => gerar.mutate(gerarOutra)}
             />
           </div>
         ) : (

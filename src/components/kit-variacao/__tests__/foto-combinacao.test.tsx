@@ -134,6 +134,12 @@ describe('FotoCombinacao: verificação e prévia ampliada', () => {
     const gerarEOutra = async (user: ReturnType<typeof userEvent.setup>) => {
       await user.click(screen.getByRole('button', { name: 'Gerar foto Bege Cru e Cinza Escuro' }));
       await screen.findByRole('button', { name: 'Gerar outra Bege Cru e Cinza Escuro' });
+      carregar();
+    };
+    /** O campo só aparece depois que a prévia exibida carrega (onLoad). */
+    const carregar = () => {
+      const img = screen.queryByAltText('Foto gerada Bege Cru e Cinza Escuro') ?? screen.queryByAltText('Foto reprovada Bege Cru e Cinza Escuro');
+      if (img) fireEvent.load(img);
     };
 
     it('não fiel sem prévia: sem campo; "Gerar de novo" usa request_id novo e não manda correção', async () => {
@@ -154,6 +160,44 @@ describe('FotoCombinacao: verificação e prévia ampliada', () => {
       expect(calls[2].requestId).not.toBe(calls[1].requestId);
       expect(calls[2].correcao).toBeUndefined();
       expect(calls[2].correcaoDe).toBeUndefined();
+    });
+
+    it('candidata: campo só depois do onLoad; some no erro da imagem e "Gerar outra" vai sem correção', async () => {
+      vi.mocked(gerarFotoKitEdge).mockImplementation(async (p) => ({ ...aprovada(p.requestId), correcao: 'texto um' }));
+      const user = userEvent.setup();
+      abrir();
+      await user.click(screen.getByRole('button', { name: 'Gerar foto Bege Cru e Cinza Escuro' }));
+      const img = await screen.findByAltText('Foto gerada Bege Cru e Cinza Escuro');
+      expect(screen.queryByLabelText(CAMPO)).toBeNull();
+      fireEvent.load(img);
+      expect(screen.queryByLabelText(CAMPO)).not.toBeNull();
+      fireEvent.error(img);
+      expect(screen.queryByLabelText(CAMPO)).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Gerar outra Bege Cru e Cinza Escuro' }));
+      await vi.waitFor(() => expect(ids()).toHaveLength(2));
+      const p2 = vi.mocked(gerarFotoKitEdge).mock.calls[1][0];
+      expect(p2.correcao).toBeUndefined();
+      expect(p2.correcaoDe).toBeUndefined();
+    });
+
+    it('não fiel com prévia: campo só depois do onLoad da miniatura; some no erro e "Gerar de novo" vai sem correção', async () => {
+      vi.mocked(gerarFotoKitEdge)
+        .mockImplementationOnce(async (p) => ({ ...reprovada(p.requestId, 3), correcao: 'texto um' }))
+        .mockImplementation(async (p) => aprovada(p.requestId));
+      const user = userEvent.setup();
+      abrir();
+      await user.click(screen.getByRole('button', { name: 'Gerar foto Bege Cru e Cinza Escuro' }));
+      const img = await screen.findByAltText('Foto reprovada Bege Cru e Cinza Escuro');
+      expect(screen.queryByLabelText(CAMPO)).toBeNull();
+      fireEvent.load(img);
+      expect(screen.queryByLabelText(CAMPO)).not.toBeNull();
+      fireEvent.error(img);
+      expect(screen.queryByLabelText(CAMPO)).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Gerar de novo Bege Cru e Cinza Escuro' }));
+      await vi.waitFor(() => expect(ids()).toHaveLength(2));
+      const p2 = vi.mocked(gerarFotoKitEdge).mock.calls[1][0];
+      expect(p2.correcao).toBeUndefined();
+      expect(p2.correcaoDe).toBeUndefined();
     });
 
     it('primeira geração (sem prévia) não mostra o campo', () => {
@@ -207,26 +251,31 @@ describe('FotoCombinacao: verificação e prévia ampliada', () => {
       expect(calls[2].correcaoDe).toBe(calls[0].requestId);
     });
 
-    it('"Recarregar prévia" manda o texto congelado, não o do campo, e não apaga o que o operador digitou', async () => {
+    it('"Recarregar prévia" (prévia sem imagem: sem campo) manda o texto congelado e não apaga o que o operador digitou', async () => {
       vi.mocked(gerarFotoKitEdge)
         .mockImplementationOnce(async (p) => aprovada(p.requestId))
         .mockImplementationOnce(async (p) => ({ ...aprovada(p.requestId), url: null, correcao: 'A' }))
-        .mockImplementation(async (p) => ({ ...aprovada(p.requestId), url: null, correcao: 'A' }));
+        .mockImplementationOnce(async (p) => ({ ...aprovada(p.requestId), url: null, correcao: 'A' }))
+        .mockImplementation(async (p) => ({ ...aprovada(p.requestId), correcao: 'A' }));
       const user = userEvent.setup();
       abrir();
       await gerarEOutra(user);
       await user.type(screen.getByLabelText(CAMPO), 'A');
       await user.click(screen.getByRole('button', { name: 'Gerar outra Bege Cru e Cinza Escuro' }));
-      await user.click(await screen.findByRole('button', { name: 'Recarregar prévia Bege Cru e Cinza Escuro' }));
-      await user.clear(screen.getByLabelText(CAMPO));
-      await user.type(screen.getByLabelText(CAMPO), 'B');
-      await user.click(screen.getByRole('button', { name: 'Recarregar prévia Bege Cru e Cinza Escuro' }));
+      const recarregar = () => screen.findByRole('button', { name: 'Recarregar prévia Bege Cru e Cinza Escuro' });
+      await user.click(await recarregar());
+      expect(screen.queryByLabelText(CAMPO)).toBeNull();
+      await vi.waitFor(async () => expect(await recarregar()).toBeEnabled());
+      await user.click(await recarregar());
       await vi.waitFor(() => expect(ids()).toHaveLength(4));
       const calls = vi.mocked(gerarFotoKitEdge).mock.calls.map((c) => c[0]);
-      expect(calls[3].requestId).toBe(calls[1].requestId);
-      expect(calls[3].correcao).toBe('A');
-      expect(calls[3].correcaoDe).toBe(calls[0].requestId);
-      expect(screen.getByLabelText(CAMPO)).toHaveValue('B');
+      for (const c of [calls[2], calls[3]]) {
+        expect(c.requestId).toBe(calls[1].requestId);
+        expect(c.correcao).toBe('A');
+        expect(c.correcaoDe).toBe(calls[0].requestId);
+      }
+      fireEvent.load(await screen.findByAltText('Foto gerada Bege Cru e Cinza Escuro'));
+      expect(screen.getByLabelText(CAMPO)).toHaveValue('A');
     });
 
     it('a repetição automática (proxima) leva a mesma correcao/correcaoDe', async () => {

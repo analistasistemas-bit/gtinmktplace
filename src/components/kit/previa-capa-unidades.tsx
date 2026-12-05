@@ -26,6 +26,8 @@ export function PreviaCapaUnidades({ n, url, aprovada, motivos, gerando, correca
   const [erroImagem, setErroImagem] = useState(false);
   const id = `kit-${n}-capa-unidades`;
   const exibir = url && !erroImagem;
+  // ADR-0215: só corrige a imagem que o operador viu carregar; sem ela, "Gerar de novo" vai sem correção nova.
+  const comCampo = editavel && !!exibir && carregada;
   return (
     <div id={id} className="grid gap-3 rounded-md border bg-muted/30 p-3 sm:grid-cols-[10rem_minmax(0,1fr)]" aria-label={`Capa gerada com ${n} unidades`}>
       {exibir
@@ -60,14 +62,14 @@ export function PreviaCapaUnidades({ n, url, aprovada, motivos, gerando, correca
           </span>
         )}
         <GeradaComCorrecao correcao={correcao} />
-        {editavel && <CampoCorrecaoIA valor={texto} onChange={setTexto} disabled={gerando} />}
+        {comCampo && <CampoCorrecaoIA valor={texto} onChange={setTexto} disabled={gerando} />}
         <div className="flex flex-wrap gap-1.5">
           {aprovada && onUsar && (
             <Button size="sm" aria-label={`Usar capa com ${n} unidades`} disabled={!carregada || gerando} onClick={onUsar}>
               Usar esta foto
             </Button>
           )}
-          <Button size="sm" variant="outline" aria-label={`Gerar de novo a capa com ${n} unidades`} disabled={gerando} onClick={() => onGerarDeNovo(texto)}>
+          <Button size="sm" variant="outline" aria-label={`Gerar de novo a capa com ${n} unidades`} disabled={gerando} onClick={() => onGerarDeNovo(comCampo ? texto : '')}>
             {gerando ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />} Gerar de novo
           </Button>
         </div>

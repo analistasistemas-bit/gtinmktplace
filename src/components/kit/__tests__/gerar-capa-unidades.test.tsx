@@ -260,6 +260,8 @@ describe('GerarCapaUnidades', () => {
 
   describe('correção do operador (ADR-0215)', () => {
     const campo = () => screen.queryByLabelText('O que corrigir? (opcional)');
+    /** O campo só aparece depois que a prévia carrega (onLoad). */
+    const campoVisivel = async () => { fireEvent.load(await screen.findByRole('img')); return screen.getByLabelText('O que corrigir? (opcional)'); };
     const gerarDeNovo = () => screen.getByRole('button', { name: 'Gerar de novo a capa com 3 unidades' });
 
     it('botão inicial não mostra o campo; "Gerar de novo" com texto manda correcao e correcaoDe da prévia', async () => {
@@ -269,7 +271,7 @@ describe('GerarCapaUnidades', () => {
       await userEvent.click(botao()!);
       await screen.findByRole('button', { name: 'Gerar de novo a capa com 3 unidades' });
       expect(edge.mock.calls[0][0].correcao).toBeUndefined();
-      await userEvent.type(campo()!, 'faltou uma unidade');
+      await userEvent.type(await campoVisivel(), 'faltou uma unidade');
       await userEvent.click(gerarDeNovo());
       await waitFor(() => expect(edge).toHaveBeenCalledTimes(2));
       expect(edge.mock.calls[1][0]).toMatchObject({ correcao: 'faltou uma unidade', correcaoDe: edge.mock.calls[0][0].requestId });
@@ -281,7 +283,7 @@ describe('GerarCapaUnidades', () => {
       render(<Harness />);
       await userEvent.click(botao()!);
       expect(await screen.findByText('Gerada com a correção: faltou uma unidade')).toBeInTheDocument();
-      expect(campo()).toHaveValue('faltou uma unidade');
+      expect(await campoVisivel()).toHaveValue('faltou uma unidade');
     });
 
     it('repetição após erro incerto manda o texto congelado', async () => {
@@ -290,7 +292,7 @@ describe('GerarCapaUnidades', () => {
         .mockResolvedValueOnce(aprovada('b'));
       render(<Harness />);
       await userEvent.click(botao()!);
-      await userEvent.type(await screen.findByLabelText('O que corrigir? (opcional)'), 'texto um');
+      await userEvent.type(await campoVisivel(), 'texto um');
       await userEvent.click(gerarDeNovo());
       await userEvent.click(await screen.findByRole('button', { name: 'Gerar capa com 3 unidades' }));
       await waitFor(() => expect(edge).toHaveBeenCalledTimes(3));
@@ -308,7 +310,7 @@ describe('GerarCapaUnidades', () => {
       edge.mockResolvedValueOnce(aprovada('a')).mockResolvedValueOnce(tecnica({ correcao: 'texto um' })).mockResolvedValueOnce(aprovada('c'));
       render(<Harness />);
       await userEvent.click(botao()!);
-      await userEvent.type(await screen.findByLabelText('O que corrigir? (opcional)'), 'texto um');
+      await userEvent.type(await campoVisivel(), 'texto um');
       await userEvent.click(gerarDeNovo());
       expect(await screen.findByText(/Falha técnica na geração, tente de novo/)).toBeInTheDocument();
       expect(campo()).toBeNull();
@@ -338,7 +340,7 @@ describe('GerarCapaUnidades', () => {
       edge.mockResolvedValueOnce(reprovada('a', 3)).mockResolvedValueOnce(aprovada('b'));
       render(<Harness />);
       await userEvent.click(botao()!);
-      await userEvent.type(await screen.findByLabelText('O que corrigir? (opcional)'), 'mais luz');
+      await userEvent.type(await campoVisivel(), 'mais luz');
       await userEvent.click(gerarDeNovo());
       await waitFor(() => expect(edge).toHaveBeenCalledTimes(2));
       expect(edge.mock.calls[1][0]).toMatchObject({ correcao: 'mais luz', correcaoDe: edge.mock.calls[0][0].requestId });
@@ -349,7 +351,7 @@ describe('GerarCapaUnidades', () => {
         .mockResolvedValueOnce(aprovada('c'));
       render(<Harness />);
       await userEvent.click(botao()!);
-      await userEvent.type(await screen.findByLabelText('O que corrigir? (opcional)'), 'texto um');
+      await userEvent.type(await campoVisivel(), 'texto um');
       await userEvent.click(gerarDeNovo());
       expect(await screen.findByText(/A IA não conseguiu uma capa fiel/)).toBeInTheDocument();
       expect(campo()).toBeNull();
@@ -366,13 +368,39 @@ describe('GerarCapaUnidades', () => {
         .mockResolvedValueOnce(aprovada('c'));
       render(<Harness />);
       await userEvent.click(botao()!);
-      await userEvent.type(await screen.findByLabelText('O que corrigir? (opcional)'), 'texto um');
+      await userEvent.type(await campoVisivel(), 'texto um');
       await userEvent.click(gerarDeNovo());
       await userEvent.click(await screen.findByRole('button', { name: 'Gerar capa com 3 unidades' }));
       await waitFor(() => expect(edge).toHaveBeenCalledTimes(3));
       const [c0, c1, c2] = edge.mock.calls.map((c) => c[0]);
       expect(c2.requestId).not.toBe(c1.requestId);
       expect(c2).toMatchObject({ correcao: 'texto um', correcaoDe: c0.requestId });
+    });
+
+    it('campo só depois que a prévia carrega (onLoad); some no erro da imagem e "Gerar de novo" vai sem correção', async () => {
+      edge.mockResolvedValueOnce({ ...aprovada('a'), correcao: 'texto um' }).mockResolvedValueOnce(aprovada('b'));
+      render(<Harness />);
+      await userEvent.click(botao()!);
+      await screen.findByRole('button', { name: 'Gerar de novo a capa com 3 unidades' });
+      expect(campo()).toBeNull();
+      fireEvent.load(screen.getByRole('img'));
+      expect(campo()).not.toBeNull();
+      fireEvent.error(screen.getByRole('img'));
+      expect(campo()).toBeNull();
+      await userEvent.click(screen.getByRole('button', { name: 'Gerar de novo a capa com 3 unidades' }));
+      await waitFor(() => expect(edge).toHaveBeenCalledTimes(2));
+      expect(edge.mock.calls[1][0].correcao).toBeUndefined();
+      expect(edge.mock.calls[1][0].correcaoDe).toBeUndefined();
+    });
+
+    it('reprovada com prévia: campo só depois do onLoad', async () => {
+      edge.mockResolvedValueOnce(reprovada('a', 3));
+      render(<Harness />);
+      await userEvent.click(botao()!);
+      await screen.findByRole('button', { name: 'Gerar de novo a capa com 3 unidades' });
+      expect(campo()).toBeNull();
+      fireEvent.load(screen.getByRole('img'));
+      expect(campo()).not.toBeNull();
     });
   });
 });

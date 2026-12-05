@@ -123,6 +123,8 @@ describe('GerarCapaKitVirtual', () => {
 
   describe('correção do operador (ADR-0215)', () => {
     const campo = () => screen.queryByLabelText('O que corrigir? (opcional)');
+    /** O campo só aparece depois que a prévia carrega (onLoad). */
+    const campoVisivel = async () => { fireEvent.load(await screen.findByRole('img')); return screen.getByLabelText('O que corrigir? (opcional)'); };
     const comCorrecao = { ...aprovada, correcao: 'a tampa é branca' };
 
     it('botão inicial não mostra o campo; "Gerar de novo" com texto manda correcao e correcaoDe da prévia', async () => {
@@ -132,7 +134,7 @@ describe('GerarCapaKitVirtual', () => {
       await userEvent.click(botao()!);
       await screen.findByRole('button', { name: 'Gerar de novo a capa do kit' });
       expect(edge.mock.calls[0][0].correcao).toBeUndefined();
-      await userEvent.type(campo()!, 'a tampa é branca');
+      await userEvent.type(await campoVisivel(), 'a tampa é branca');
       await userEvent.click(screen.getByRole('button', { name: 'Gerar de novo a capa do kit' }));
       await waitFor(() => expect(edge).toHaveBeenCalledTimes(2));
       expect(edge.mock.calls[1][0]).toMatchObject({ correcao: 'a tampa é branca', correcaoDe: edge.mock.calls[0][0].requestId });
@@ -144,7 +146,7 @@ describe('GerarCapaKitVirtual', () => {
       render(<Harness />);
       await userEvent.click(botao()!);
       expect(await screen.findByText('Gerada com a correção: a tampa é branca')).toBeInTheDocument();
-      expect(campo()).toHaveValue('a tampa é branca');
+      expect(await campoVisivel()).toHaveValue('a tampa é branca');
     });
 
     it('repetição após erro incerto manda o texto congelado', async () => {
@@ -153,7 +155,7 @@ describe('GerarCapaKitVirtual', () => {
         .mockResolvedValueOnce(aprovada);
       render(<Harness />);
       await userEvent.click(botao()!);
-      await userEvent.type(await screen.findByLabelText('O que corrigir? (opcional)'), 'texto um');
+      await userEvent.type(await campoVisivel(), 'texto um');
       await userEvent.click(screen.getByRole('button', { name: 'Gerar de novo a capa do kit' }));
       await userEvent.click(await screen.findByRole('button', { name: 'Gerar capa do kit' }));
       await waitFor(() => expect(edge).toHaveBeenCalledTimes(3));
@@ -172,7 +174,7 @@ describe('GerarCapaKitVirtual', () => {
       edge.mockResolvedValueOnce(aprovada).mockResolvedValueOnce(tecnica({ correcao: 'texto um' })).mockResolvedValueOnce(aprovada);
       render(<Harness />);
       await userEvent.click(botao()!);
-      await userEvent.type(await screen.findByLabelText('O que corrigir? (opcional)'), 'texto um');
+      await userEvent.type(await campoVisivel(), 'texto um');
       await userEvent.click(gerarDeNovo());
       expect(await screen.findByText(/Falha técnica na geração, tente de novo/)).toBeInTheDocument();
       expect(campo()).toBeNull();
@@ -202,7 +204,7 @@ describe('GerarCapaKitVirtual', () => {
       edge.mockResolvedValueOnce(reprovada).mockResolvedValueOnce(aprovada);
       render(<Harness />);
       await userEvent.click(botao()!);
-      await userEvent.type(await screen.findByLabelText('O que corrigir? (opcional)'), 'mais luz');
+      await userEvent.type(await campoVisivel(), 'mais luz');
       await userEvent.click(gerarDeNovo());
       await waitFor(() => expect(edge).toHaveBeenCalledTimes(2));
       expect(edge.mock.calls[1][0]).toMatchObject({ correcao: 'mais luz', correcaoDe: edge.mock.calls[0][0].requestId });
@@ -213,7 +215,7 @@ describe('GerarCapaKitVirtual', () => {
         .mockResolvedValueOnce(aprovada);
       render(<Harness />);
       await userEvent.click(botao()!);
-      await userEvent.type(await screen.findByLabelText('O que corrigir? (opcional)'), 'texto um');
+      await userEvent.type(await campoVisivel(), 'texto um');
       await userEvent.click(gerarDeNovo());
       expect(await screen.findByText(/A IA não conseguiu uma capa fiel/)).toBeInTheDocument();
       expect(campo()).toBeNull();
@@ -230,13 +232,39 @@ describe('GerarCapaKitVirtual', () => {
         .mockResolvedValueOnce(aprovada);
       render(<Harness />);
       await userEvent.click(botao()!);
-      await userEvent.type(await screen.findByLabelText('O que corrigir? (opcional)'), 'texto um');
+      await userEvent.type(await campoVisivel(), 'texto um');
       await userEvent.click(gerarDeNovo());
       await userEvent.click(await screen.findByRole('button', { name: 'Gerar capa do kit' }));
       await waitFor(() => expect(edge).toHaveBeenCalledTimes(3));
       const [c0, c1, c2] = edge.mock.calls.map((c) => c[0]);
       expect(c2.requestId).not.toBe(c1.requestId);
       expect(c2).toMatchObject({ correcao: 'texto um', correcaoDe: c0.requestId });
+    });
+
+    it('campo só depois que a prévia carrega (onLoad); some no erro da imagem e "Gerar de novo" vai sem correção', async () => {
+      edge.mockResolvedValueOnce({ ...aprovada, correcao: 'texto um' }).mockResolvedValueOnce(aprovada);
+      render(<Harness />);
+      await userEvent.click(botao()!);
+      await screen.findByRole('button', { name: 'Gerar de novo a capa do kit' });
+      expect(campo()).toBeNull();
+      fireEvent.load(screen.getByRole('img'));
+      expect(campo()).not.toBeNull();
+      fireEvent.error(screen.getByRole('img'));
+      expect(campo()).toBeNull();
+      await userEvent.click(screen.getByRole('button', { name: 'Gerar de novo a capa do kit' }));
+      await waitFor(() => expect(edge).toHaveBeenCalledTimes(2));
+      expect(edge.mock.calls[1][0].correcao).toBeUndefined();
+      expect(edge.mock.calls[1][0].correcaoDe).toBeUndefined();
+    });
+
+    it('reprovada com prévia: campo só depois do onLoad', async () => {
+      edge.mockResolvedValueOnce(reprovada);
+      render(<Harness />);
+      await userEvent.click(botao()!);
+      await screen.findByRole('button', { name: 'Gerar de novo a capa do kit' });
+      expect(campo()).toBeNull();
+      fireEvent.load(screen.getByRole('img'));
+      expect(campo()).not.toBeNull();
     });
   });
 });
