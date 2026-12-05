@@ -68,6 +68,11 @@ describe('errosModelo (regras do texto)', () => {
 });
 
 describe('limparModelo', () => {
+  it("artigos 'as', 'os', 'no', 'ao' são ligação: minúscula e não contam como termo", () => {
+    expect(limparModelo('Corporal para Lavar As Mãos', { titulo: 'Sabonete Líquido', marcas: [], max: 60 }))
+      .toBe('Corporal para Lavar as Mãos');
+    expect(errosModelo('Lavar As Mãos', { titulo: 'Sabonete', marcas: [], max: 60 })).toContain('Mínimo 3 termos');
+  });
   it('tira proibidas, duplicadas, pontuação e corta em 5 termos', () => {
     expect(limparModelo('laço, árvore, Aramada, Avil, vermelho, 6cm, laço, guirlanda, enfeite, decoração, presente', ctx))
       .toBe('Laço Árvore Guirlanda Enfeite Decoração');

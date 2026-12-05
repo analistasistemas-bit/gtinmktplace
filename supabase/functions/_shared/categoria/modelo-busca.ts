@@ -20,7 +20,10 @@ export interface ModeloBusca { origem: OrigemModelo; buscas: string[]; max?: num
 export interface ContextoModelo { titulo: string; marcas: (string | null | undefined)[]; max: number }
 
 // Ligam termos sem ser termo: não contam no mínimo/máximo e não podem sobrar na ponta.
-const LIGACOES = new Set(['de', 'da', 'do', 'das', 'dos', 'para', 'pra', 'com', 'e', 'em', 'a', 'o', 'p/', 'c/']);
+const LIGACOES = new Set([
+  'de', 'da', 'do', 'das', 'dos', 'para', 'pra', 'com', 'e', 'em', 'a', 'o', 'as', 'os',
+  'no', 'na', 'nos', 'nas', 'ao', 'aos', 'um', 'uma', 'por', 'pelo', 'pela', 'p/', 'c/',
+]);
 // Só cores de uma palavra: "Azul Marinho" já cai por "azul". Sinônimo composto ("verde limão") não
 // vira bloqueio de palavra solta ("limão" pode ser aroma de cosmético).
 const CORES = new Set(DICIONARIO_CORES.flatMap((c) => c.sinonimos).filter((s) => !s.includes(' ')).map(norm));
