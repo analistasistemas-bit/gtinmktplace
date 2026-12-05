@@ -122,6 +122,7 @@ vi.mock('../../_shared/supabase.ts', () => ({
         },
         eq: (...a: unknown[]) => { if (atualizacao && atualizacao.tipo === 'update') atualizacao.filtros.push(['eq', ...a]); return q; },
         in: (...a: unknown[]) => { if (atualizacao && atualizacao.tipo === 'update') atualizacao.filtros.push(['in', ...a]); return q; },
+        limit: () => q,
         maybeSingle: async () => {
           if (tabela === 'configuracoes') return { data: { aliquotas_confirmadas_em: '2026-01-01', aliquota_nacional_pct: 8 }, error: null };
           return { data: f.claimed, error: null };

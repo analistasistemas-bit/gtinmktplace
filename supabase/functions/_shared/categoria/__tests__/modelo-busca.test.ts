@@ -208,6 +208,14 @@ describe('resolverModeloDaFamilia (process-familia)', () => {
     expect(chamou).toBe(false);
     expect(r).toEqual({ atributos: [atributos[0], { id: 'MODEL', value_name: 'Já No ML' }], modeloBusca: undefined });
   });
+  it('travado preserva value_id; sem MODEL anterior tira o recalculado', async () => {
+    const r1 = await resolverModeloDaFamilia({ ...base, atributos: [...atributos, { id: 'MODEL', value_name: 'Novo' }],
+      anterior: { atributos: [{ id: 'MODEL', value_id: '123', value_name: 'Velho' }], modeloBusca: null, mesmaCategoria: true, travado: true } }, deps);
+    expect(r1.atributos.filter((x) => x.id === 'MODEL')).toEqual([{ id: 'MODEL', value_id: '123', value_name: 'Velho' }]);
+    const r2 = await resolverModeloDaFamilia({ ...base, atributos: [...atributos, { id: 'MODEL', value_name: 'Novo' }],
+      anterior: { atributos: [], modeloBusca: null, mesmaCategoria: true, travado: true } }, deps);
+    expect(r2.atributos.some((x) => x.id === 'MODEL')).toBe(false);
+  });
   it('schema vazio (erro HTTP) conta como não lido', async () => {
     expect((await resolverModeloDaFamilia({ ...base, schema: [] }, deps)).modeloBusca).toBeUndefined();
   });

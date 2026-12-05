@@ -238,8 +238,10 @@ export async function resolverModeloDaFamilia(
   deps: { buscas: () => Promise<string[]>; llm: LlmModelo },
 ): Promise<{ atributos: AtributoML[]; modeloBusca: ModeloBusca | null | undefined }> {
   if (a.anterior.travado) {
-    const vivo = a.anterior.atributos?.find((x) => x.id === 'MODEL')?.value_name;
-    return { atributos: vivo ? aplicarModelo(a.atributos, vivo) : a.atributos, modeloBusca: undefined };
+    // Entrada inteira (value_id incluso), ou nenhuma se o 1º item saiu sem MODEL (Codex r5).
+    const enviado = a.anterior.atributos?.find((x) => x.id === 'MODEL');
+    const resto = a.atributos.filter((x) => x.id !== 'MODEL');
+    return { atributos: enviado ? [...resto, enviado] : resto, modeloBusca: undefined };
   }
   // Schema vazio = leitura falhou (lerSchemaAtributos devolve [] em erro HTTP): conta como não lido.
   if (!a.schema || a.schema.length === 0) {

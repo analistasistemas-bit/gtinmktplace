@@ -718,11 +718,12 @@ Deno.serve(async (req) => {
       ?? (token && categoriaMlId ? await lerSchemaAtributos(token, categoriaMlId).catch(() => null) : null);
     const tokenModelo = token;
     // CREATE parcial (revisão Codex): item já criado no ML → o Modelo não muda no reprocesso, senão a
-    // retomada criaria o próximo item com outro PARENT_PK. Erro na consulta conta como travado.
+    // retomada criaria o próximo item com outro PARENT_PK.
     // Vale também p/ família antiga: o 1º item pode ter saído com o MODEL do ERP (Codex r4).
-    const { data: externos, error: extErr } = await (async () => await admin.from('anuncios_externos').select('id')
-      .eq('org_id', orgId).eq('canal', 'mercado_livre').eq('codigo_pai', claimed.codigo_pai as string).limit(1))()
-      .catch((e: unknown) => ({ data: null, error: e }));
+    // Erro na consulta lança (Codex r6): travar sem MODEL anterior removeria o recém-calculado.
+    const { data: externos, error: extErr } = await admin.from('anuncios_externos').select('id')
+      .eq('org_id', orgId).eq('canal', 'mercado_livre').eq('codigo_pai', claimed.codigo_pai as string).limit(1);
+    if (extErr) throw new Error(`Falha ao conferir anúncios no ML: ${extErr.message}`);
     const modelo = await resolverModeloDaFamilia({
       schema: schemaModelo,
       atributos: atributosMl,
@@ -734,7 +735,7 @@ Deno.serve(async (req) => {
         atributos: (claimed.atributos_ml as AtributoML[] | null) ?? null,
         modeloBusca: (claimed.modelo_busca as ModeloBusca | null) ?? null,
         mesmaCategoria: categoriaMlId === claimed.categoria_ml_id,
-        travado: !!extErr || (externos ?? []).length > 0,
+        travado: (externos ?? []).length > 0,
       },
     }, {
       buscas: () => (tokenModelo && categoriaMlId ? lerBuscasCategoria(tokenModelo, categoriaMlId) : Promise.resolve([])),
