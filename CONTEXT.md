@@ -84,6 +84,12 @@ Período em que determinadas condições negociadas se aplicam à organização.
 Retorno sobre o custo dos produtos nas vendas com custo considerado: (receita líquida após impostos − custo dos produtos) ÷ custo dos produtos, expresso em percentual. Deve ser acompanhado da cobertura de custos; sem custo disponível, o indicador é indisponível.
 _Evitar_: margem sobre receita como sinônimo de markup.
 
+## Atributos do anúncio
+
+**Modelo (termos de busca)**:
+Atributo "Modelo" do anúncio no Mercado Livre, usado como campo de busca: traz palavras que o comprador digita e que não estão no título (sinônimos, uso, ocasião), para o anúncio aparecer em mais buscas. Não é o código do fabricante nem cópia do título.
+_Evitar_: nome da planilha (texto do ERP) como modelo; repetir o título.
+
 ## Extensão do navegador
 
 **Extensão PubliAI**:
