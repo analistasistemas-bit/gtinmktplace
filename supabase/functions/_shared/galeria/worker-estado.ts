@@ -12,7 +12,7 @@ import { openrouterClient } from '../ai/client.ts';
 import { dimensoesImagem, extrairImagem } from '../ai/imagem.ts';
 import { consultarHF, submeterHF, TIMEOUT_HF_MS, type ConsultaHF } from '../ai/higgsfield.ts';
 import { corpoHF, modeloGaleria, type ModeloGaleria } from './provedores.ts';
-import { corpoOpenRouter } from './prompt.ts';
+import { comSugestao, corpoOpenRouter } from './prompt.ts';
 import { cenaUtil } from './corte.ts';
 import { corSlug } from './referencias.ts';
 import { ehPlano, montarPromptImagem, type Plano } from './plano.ts';
@@ -40,12 +40,14 @@ export interface LinhaWorker {
   prompt: string | null; cena_path: string | null; alertas: unknown;
   /** Custo já gasto nesta linha (imagem descartada pela conferência); somado ao da chamada seguinte. */
   custo_usd: number | null;
+  /** Texto do operador (ADR-0215): só vai ao gerador; nunca à conferência de texto nem ao log. */
+  correcao_operador: string | null;
 }
 export interface MensagemWorker { fase: number; tentativa: number }
 
 const ABERTOS = ['pendente', 'submetendo', 'gerando'];
 const COLUNAS = 'id, org_id, familia_id, roteiro_id, referencia_id, cor, missao, geracao, origem, modelo, '
-  + 'provider_request_id, status, fase, tentativa, lease_ate, prazo_ate, criado_em, prompt, cena_path, alertas, custo_usd';
+  + 'provider_request_id, status, fase, tentativa, lease_ate, prazo_ate, criado_em, prompt, cena_path, alertas, custo_usd, correcao_operador';
 
 const prazoDe = (l: LinhaWorker) => (l.prazo_ate ? Date.parse(l.prazo_ate) : Date.parse(l.criado_em) + PRAZO_GERACAO_MS);
 
@@ -170,7 +172,7 @@ export async function executarImagem(admin: SupabaseClient, msg: MensagemWorker 
     const posicao = plano.imagens.find((x) => x.posicao === linha.missao);
     if (!posicao) return falhar('missao_ausente');
     if (posicao.indisponivel) return falhar('posicao_indisponivel');
-    const prompt = montarPromptImagem(plano, linha.missao, linha.cor);
+    const prompt = comSugestao(montarPromptImagem(plano, linha.missao, linha.cor), linha.correcao_operador);
     const refUrl = await urlAssinada(admin, await caminhoReferencia(admin, linha.referencia_id), VALIDADE_REFERENCIA_S);
     if (!refUrl) return falhar('sem_referencia');
     if (modelo.provedor === 'openrouter') {

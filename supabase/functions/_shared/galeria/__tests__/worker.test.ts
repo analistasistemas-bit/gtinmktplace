@@ -387,6 +387,38 @@ describe('conferência inline e regeração (ADR-0203 item 6)', () => {
   })
 })
 
+describe('correção do operador (ADR-0215)', () => {
+  const CORRECAO = 'fundo mais claro'
+  const textoOR = (i: number) => v.create.mock.calls[i][0].messages[0].content[0].text as string
+  it('OpenRouter: a correção vai no prompt; na regeração por texto divergente a 2ª submissão também leva; conferir não a recebe', async () => {
+    Object.assign(img(), { correcao_operador: CORRECAO })
+    v.create.mockResolvedValue(respOR(IMG()))
+    conferir!.mockResolvedValueOnce(FALTANDO).mockResolvedValueOnce([])
+    expect(await rodar()).toBe('liberada')
+    expect(await rodar()).toBe('gerada')
+    expect(chamadasProvedor()).toBe(2)
+    for (const i of [0, 1]) {
+      expect(textoOR(i)).toContain('"sugestao_operador":"fundo mais claro"')
+      expect(textoOR(i)).toContain('DATA.sugestao_operador')
+    }
+    for (const [arg] of conferir!.mock.calls) {
+      expect(arg.esperados).toEqual(ESPERADOS)
+      expect(JSON.stringify(arg)).not.toContain(CORRECAO)
+    }
+  })
+  it('Higgsfield: a correção vai no prompt enviado', async () => {
+    Object.assign(img(), { modelo: 'alibaba/qwen-image-3/edit', provedor: 'higgsfield', correcao_operador: CORRECAO })
+    expect(await rodar()).toBe('gerando')
+    expect(JSON.parse(fetchs[0].body!).prompt).toContain('"sugestao_operador":"fundo mais claro"')
+  })
+  it('sem correção o prompt é o de sempre (sem sugestao_operador)', async () => {
+    v.create.mockResolvedValue(respOR(IMG()))
+    expect(await rodar()).toBe('gerada')
+    expect(textoOR(0)).not.toContain('sugestao_operador')
+    expect(img().prompt).not.toContain('sugestao_operador')
+  })
+})
+
 describe('Higgsfield', () => {
   beforeEach(() => {
     Object.assign(img(), { modelo: 'alibaba/qwen-image-3/edit', provedor: 'higgsfield' })
