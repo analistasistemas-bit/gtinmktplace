@@ -64,8 +64,9 @@ export function FotoCombinacao({ rotulo, titulo = rotulo, cores, familiaBaseId, 
   /** ADR-0215: texto do campo e o texto realmente enviado, congelado por request_id (repetição nunca lê o campo vivo). */
   const [correcao, setCorrecao] = useState('');
   const congelado = useRef(new Map<string, { correcao: string; correcaoDe: string } | null>());
-  /** Pedido da prévia exibida (a candidata ou a não fiel): é a origem declarada da correção. */
-  const origem = candidata?.requestId ?? naoFiel?.requestId;
+  /** Pedido da prévia exibida (a candidata ou a não fiel com prévia): é a origem declarada da correção. Não fiel sem
+   *  prévia não tem imagem a corrigir: "Gerar de novo" vai sem correção (ADR-0215). */
+  const origem = candidata?.requestId ?? (naoFiel?.previaUrl ? naoFiel.requestId : undefined);
   const gerar = useMutation({
     // `recarregar`: o mesmo pedido da candidata, só para obter a URL de novo (a edge devolve a geração existente).
     // `silencioso`: chamada do lote, que mostra um resumo no lugar de um toast por falha.
@@ -227,7 +228,7 @@ export function FotoCombinacao({ rotulo, titulo = rotulo, cores, familiaBaseId, 
             </ul>
             <span className="text-xs">Envie uma foto própria da combinação no campo acima, ou tente gerar de novo.</span>
             <GeradaComCorrecao correcao={naoFiel.correcao} />
-            <CampoCorrecaoIA valor={correcao} onChange={setCorrecao} disabled={gerar.isPending || travado} />
+            {naoFiel.previaUrl && <CampoCorrecaoIA valor={correcao} onChange={setCorrecao} disabled={gerar.isPending || travado} />}
             <div className="flex flex-wrap gap-1.5">
               {naoFiel.previaUrl && (
                 <Button size="sm" variant="outline" aria-label={`Ampliar ${rotulo}`} onClick={() => setAmpliar(true)}>

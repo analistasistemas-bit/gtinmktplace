@@ -5,7 +5,7 @@ import { Loader2, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useModulosHabilitados } from '@/hooks/useModulosHabilitados';
 import { gerarCapaKitVirtualEdge, type ComponenteCapaKitVirtual } from '@/lib/capa-kit-virtual-edge';
-import { repetir, type CorrecaoCapa, type EstadoCapa } from '@/components/kit/gerar-capa-unidades';
+import type { CorrecaoCapa, EstadoCapa } from '@/components/kit/gerar-capa-unidades';
 import { PreviaCapaKitVirtual } from './previa-capa-kit-virtual';
 import {
   modoCapa, quantidadesNaCapa, MAX_UNIDADES_CAPA, type ItemComposicao,
@@ -15,6 +15,13 @@ const IDLE: EstadoCapa = { fase: 'idle' };
 /** Falha definitiva: o mesmo pedido falharia de novo. */
 const DEFINITIVAS = new Set(['imagem_inadequada', 'pedido_diferente', 'item_divergente', 'item_inelegivel', 'falha_storage']);
 const MSG_TETO = 'Limite diário de gerações atingido: envie a foto manualmente.';
+// ponytail: cópia de `repetir` em gerar-capa-unidades.tsx (export de arquivo de componente quebra o fast refresh).
+/** ADR-0215: só corrige o que tem imagem. Falha técnica (sem imagem, não é origem): pedido novo com o MESMO par texto +
+ *  origem do pedido que falhou. Reprovada sem prévia: pedido novo sem correção. Com prévia: o texto do campo, origem nela. */
+function repetir(e: Extract<EstadoCapa, { fase: 'reprovada' }>, texto: string): CorrecaoCapa | undefined {
+  if (e.falhaTecnica) return e.correcao && e.correcaoDe ? { texto: e.correcao, de: e.correcaoDe } : undefined;
+  return e.url ? { texto, de: e.requestId } : undefined;
+}
 
 /** Muda a composição (produto ou quantidade) → zera estado e request_id e ignora a geração em voo. */
 export function useCapaKitVirtual(componentes: ComponenteCapaKitVirtual[], open: boolean) {
@@ -133,7 +140,7 @@ export function GerarCapaKitVirtual({ estado = IDLE, itens, onGerar, onUsar, onD
               : 'A IA não conseguiu uma capa fiel do kit. Envie a foto manualmente ou tente de novo.'}
           </span>
           <PreviaCapaKitVirtual url={estado.url} aprovada={false} motivos={estado.motivos} legenda={legenda} gerando={false} correcao={estado.correcao}
-            editavel={!estado.falhaTecnica} onGerarDeNovo={(texto) => onGerar(repetir(estado, texto))} />
+            editavel={!estado.falhaTecnica && !!estado.url} onGerarDeNovo={(texto) => onGerar(repetir(estado, texto))} />
         </div>
       ) : (
         <>

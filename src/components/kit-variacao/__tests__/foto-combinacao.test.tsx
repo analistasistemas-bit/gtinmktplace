@@ -136,6 +136,26 @@ describe('FotoCombinacao: verificação e prévia ampliada', () => {
       await screen.findByRole('button', { name: 'Gerar outra Bege Cru e Cinza Escuro' });
     };
 
+    it('não fiel sem prévia: sem campo; "Gerar de novo" usa request_id novo e não manda correção', async () => {
+      vi.mocked(gerarFotoKitEdge)
+        .mockImplementationOnce(async (p) => aprovada(p.requestId))
+        .mockImplementationOnce(async (p) => ({ ...reprovada(p.requestId, 3), previa_url: null, correcao: 'texto um' }))
+        .mockImplementation(async (p) => aprovada(p.requestId));
+      const user = userEvent.setup();
+      abrir();
+      await gerarEOutra(user);
+      await user.type(screen.getByLabelText(CAMPO), 'texto um');
+      await user.click(screen.getByRole('button', { name: 'Gerar outra Bege Cru e Cinza Escuro' }));
+      await screen.findByText('A IA não conseguiu uma foto fiel');
+      expect(screen.queryByLabelText(CAMPO)).toBeNull();
+      await user.click(screen.getByRole('button', { name: 'Gerar de novo Bege Cru e Cinza Escuro' }));
+      await vi.waitFor(() => expect(ids()).toHaveLength(3));
+      const calls = vi.mocked(gerarFotoKitEdge).mock.calls.map((c) => c[0]);
+      expect(calls[2].requestId).not.toBe(calls[1].requestId);
+      expect(calls[2].correcao).toBeUndefined();
+      expect(calls[2].correcaoDe).toBeUndefined();
+    });
+
     it('primeira geração (sem prévia) não mostra o campo', () => {
       abrir();
       expect(screen.queryByLabelText(CAMPO)).toBeNull();

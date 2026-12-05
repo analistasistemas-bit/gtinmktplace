@@ -207,5 +207,22 @@ describe('GerarCapaKitVirtual', () => {
       await waitFor(() => expect(edge).toHaveBeenCalledTimes(2));
       expect(edge.mock.calls[1][0]).toMatchObject({ correcao: 'mais luz', correcaoDe: edge.mock.calls[0][0].requestId });
     });
+
+    it('reprovada sem prévia (não técnica): sem campo; repetir usa request_id novo e não manda correção', async () => {
+      edge.mockResolvedValueOnce(aprovada).mockResolvedValueOnce({ ...reprovada, previa_url: null, correcao: 'texto um' })
+        .mockResolvedValueOnce(aprovada);
+      render(<Harness />);
+      await userEvent.click(botao()!);
+      await userEvent.type(await screen.findByLabelText('O que corrigir? (opcional)'), 'texto um');
+      await userEvent.click(gerarDeNovo());
+      expect(await screen.findByText(/A IA não conseguiu uma capa fiel/)).toBeInTheDocument();
+      expect(campo()).toBeNull();
+      await userEvent.click(gerarDeNovo());
+      await waitFor(() => expect(edge).toHaveBeenCalledTimes(3));
+      const [, c1, c2] = edge.mock.calls.map((c) => c[0]);
+      expect(c2.requestId).not.toBe(c1.requestId);
+      expect(c2.correcao).toBeUndefined();
+      expect(c2.correcaoDe).toBeUndefined();
+    });
   });
 });

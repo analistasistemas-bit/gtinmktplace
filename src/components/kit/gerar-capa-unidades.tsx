@@ -27,11 +27,11 @@ const MSG_TETO = 'Limite diário de gerações atingido: envie a foto manualment
 /** Correção de um "Gerar de novo": o texto e o request_id da prévia refeita. */
 export type CorrecaoCapa = { texto: string; de: string };
 
-/** ADR-0215: falha técnica não tem imagem (não é origem): repete com pedido novo e o MESMO par texto + origem do
- *  pedido que falhou (sem correção, nenhuma). Reprovada com prévia: o texto do campo, com origem nela mesma. */
-export function repetir(e: Extract<EstadoCapa, { fase: 'reprovada' }>, texto: string): CorrecaoCapa | undefined {
-  if (!e.falhaTecnica) return { texto, de: e.requestId };
-  return e.correcao && e.correcaoDe ? { texto: e.correcao, de: e.correcaoDe } : undefined;
+/** ADR-0215: só corrige o que tem imagem. Falha técnica (sem imagem, não é origem): pedido novo com o MESMO par texto +
+ *  origem do pedido que falhou. Reprovada sem prévia: pedido novo sem correção. Com prévia: o texto do campo, origem nela. */
+function repetir(e: Extract<EstadoCapa, { fase: 'reprovada' }>, texto: string): CorrecaoCapa | undefined {
+  if (e.falhaTecnica) return e.correcao && e.correcaoDe ? { texto: e.correcao, de: e.correcaoDe } : undefined;
+  return e.url ? { texto, de: e.requestId } : undefined;
 }
 
 export function useCapasUnidades(familiaBaseId: string, open: boolean) {
@@ -147,7 +147,7 @@ export function GerarCapaUnidades({ n, temCapa, estado = IDLE, onGerar, onUsar }
               : `A IA não conseguiu uma capa fiel com ${n} unidades. Envie a foto manualmente ou tente de novo.`}
           </span>
           <PreviaCapaUnidades n={n} url={estado.url} aprovada={false} motivos={estado.motivos} gerando={false} correcao={estado.correcao}
-            editavel={!estado.falhaTecnica} onGerarDeNovo={(texto) => onGerar(repetir(estado, texto))} />
+            editavel={!estado.falhaTecnica && !!estado.url} onGerarDeNovo={(texto) => onGerar(repetir(estado, texto))} />
         </div>
       ) : (
         <>
