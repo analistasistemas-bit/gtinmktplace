@@ -47,11 +47,18 @@ const mudou = (nome: string, de: string, para: string) => `${nome} mudou de ${de
 
 /** O que mudou entre a foto do agente e a leitura fresca (centavos, por cor), ou null. `lido_em` e `status` não contam
  *  (ativo e pausado valem). */
-function diferencaDaFoto(antes: FotoPedido, agora: FotoPedido): string | null {
+type Precos = Pick<FotoPedido, 'preco_comprador' | 'preco_base'>;
+function diferencaDePrecos(antes: Precos, agora: Precos): string | null {
   if (centavos(antes.preco_comprador) !== centavos(agora.preco_comprador)) {
     return mudou('Preço que o comprador paga', brl(antes.preco_comprador), brl(agora.preco_comprador));
   }
   if (centavos(antes.preco_base) !== centavos(agora.preco_base)) return mudou('Preço do anúncio', brl(antes.preco_base), brl(agora.preco_base));
+  return null;
+}
+
+function diferencaDaFoto(antes: FotoPedido, agora: FotoPedido): string | null {
+  const precos = diferencaDePrecos(antes, agora);
+  if (precos) return precos;
   if (antes.cores.length !== agora.cores.length) return 'As cores do anúncio mudaram';
   for (let i = 0; i < antes.cores.length; i++) {
     const a = antes.cores[i], b = agora.cores[i];
@@ -91,11 +98,13 @@ export async function recalcularPedido(pedido: PedidoAgente, d: Pick<DepsPortoes
   return { ok: true, foto: m.foto, margem_pct: m.margem_pct, roas_minimo: m.roas_minimo };
 }
 
+const RELEITURA_FALHOU = 'Não foi possível reler o preço do anúncio';
 export const MSG_PEDIDO_NAO_APROVADO = 'O pedido do agente não está aprovado para este anúncio';
 
 /** Executor, antes do PUT de operação com `pedido_id` (ADR §5): portões; escopo (inclui faixas vivas de atacado);
- *  margem do pedido com tarifa fresca e foto igual à aprovada; ofertas por último; portões de novo. null = pode escrever; texto pt-BR = item `mudou`. `deps` é chamada duas vezes:
- *  os portões finais releem o banco (a conexão é memorizada por instância) e reusam o ML já lido. */
+ *  margem do pedido com tarifa fresca e foto igual à aprovada; por último, numa instância nova de `deps` (sem memo),
+ *  ofertas, preço base e do comprador relidos e os portões de novo. null = pode escrever; texto pt-BR = item `mudou`.
+ *  Os portões finais reusam o ML já lido só para `doVendedor`. */
 export async function regraAntesDoPut(
   a: { pedidoId: string; orgId: string; operacaoId: string; mlb: string; alvo: number }, deps: () => DepsPortoes,
 ): Promise<string | null> {
@@ -117,9 +126,17 @@ export async function regraAntesDoPut(
   // (mesma comparação do preview) → `mudou`.
   const diferenca = diferencaDaFoto(p.foto, m.foto);
   if (diferenca) return diferenca;
-  const emPromocao = motivoOfertas(await ml.ofertasAoVivo(mlb));
+  // Leituras finais em instância nova (sem memo): ofertas e preços relidos depois das tarifas. Edição de preço feita
+  // durante a espera das tarifas não passa com a foto lida antes delas.
+  const final = deps();
+  const mlFinal = final.ml(p.conexao_id);
+  const emPromocao = motivoOfertas(await mlFinal.ofertasAoVivo(mlb));
   if (emPromocao) return emPromocao;
-  return portoesDoPedido(pedidoId, orgId, { ...deps(), ml: d.ml });
+  const precos = await mlFinal.precosAgora(mlb);
+  if (!precos) return RELEITURA_FALHOU;
+  const mudaram = diferencaDePrecos(p.foto, precos);
+  if (mudaram) return mudaram;
+  return portoesDoPedido(pedidoId, orgId, { ...final, ml: d.ml });
 }
 
 const FORMA = 'O anúncio mudou enquanto o pedido era aberto';

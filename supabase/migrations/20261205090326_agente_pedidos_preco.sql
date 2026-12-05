@@ -232,7 +232,13 @@ begin
   select * into v_atual from public.agente_pedidos_preco p
   where p.org_id = p_org and p.conexao_id = p_conexao and p.ml_item_id = p_mlb and p.estado = 'pendente'
   for update;
-  if found then
+  -- Última espera da função: a chave pode ter vencido enquanto o `for update` esperava. Revogação e permissões estão
+  -- seguras pelo `for share` acima; o prazo, não. Daqui até o commit não há escrita que espere.
+  if not exists (select 1 from public.agente_conexoes c
+                 where c.id = p_conexao and c.org_id = p_org and (c.expira_em is null or c.expira_em > clock_timestamp())) then
+    return jsonb_build_object('estado', 'sem_permissao');
+  end if;
+  if v_atual.id is not null then
     if v_atual.preco_pedido = v_preco then
       return jsonb_build_object('pedido_id', v_atual.id, 'estado', 'existente', 'expira_em', v_atual.expira_em);
     end if;
@@ -294,16 +300,39 @@ begin
     return 'operacao_invalida';
   end if;
 
-  v_r := public._reajuste_confirmar_nucleo(p_org, p_operacao, p_confirmacoes);
-  if v_r in ('ok', 'ja_confirmada') then
-    update public.agente_pedidos_preco p
-    set estado = 'aprovado', decidido_por = p_user, decidido_em = now(), operacao_id = p_operacao, motivo = null
-    where p.org_id = p_org and p.id = p_pedido;
-    -- `criado_por` = quem aprovou (ADR-0214, auditoria), não quem abriu o preview.
-    update public.operacoes_massa o set criado_por = p_user where o.org_id = p_org and o.id = p_operacao;
-  elsif v_r = 'expirado' then
-    return 'rascunho_expirado';
-  end if;
+  -- O núcleo espera a trava do produto: pedido e chave podem vencer nessa espera. Prazos conferidos de novo no fim; falhando,
+  -- a exceção desfaz tudo o que o núcleo escreveu (bloco = savepoint) e só então o pedido fecha, com os códigos de cima.
+  begin
+    v_r := public._reajuste_confirmar_nucleo(p_org, p_operacao, p_confirmacoes);
+    if v_r in ('ok', 'ja_confirmada') then
+      if not exists (select 1 from public.agente_conexoes c
+                     where c.org_id = p_org and c.id = v_p.conexao_id and c.revogada_em is null
+                       and (c.expira_em is null or c.expira_em > clock_timestamp())) then
+        raise exception using errcode = 'P0001', message = '_pedido_cancelar';
+      end if;
+      if v_p.expira_em <= clock_timestamp() then
+        raise exception using errcode = 'P0001', message = '_pedido_expirar';
+      end if;
+      update public.agente_pedidos_preco p
+      set estado = 'aprovado', decidido_por = p_user, decidido_em = now(), operacao_id = p_operacao, motivo = null
+      where p.org_id = p_org and p.id = p_pedido;
+      -- `criado_por` = quem aprovou (ADR-0214, auditoria), não quem abriu o preview.
+      update public.operacoes_massa o set criado_por = p_user where o.org_id = p_org and o.id = p_operacao;
+    end if;
+  exception when sqlstate 'P0001' then
+    if sqlerrm = '_pedido_cancelar' then
+      update public.agente_pedidos_preco p set estado = 'cancelado', motivo = 'Conexão do agente revogada ou vencida',
+        decidido_em = now()
+      where p.org_id = p_org and p.id = p_pedido;
+      return 'cancelado';
+    elsif sqlerrm = '_pedido_expirar' then
+      update public.agente_pedidos_preco p set estado = 'expirado', motivo = 'Pedido vencido (24 h)'
+      where p.org_id = p_org and p.id = p_pedido;
+      return 'expirado';
+    end if;
+    raise;  -- 'ocupado:'/'sem_produto:' do núcleo seguem para a edge, como antes.
+  end;
+  if v_r = 'expirado' then return 'rascunho_expirado'; end if;
   return v_r;
 end;
 $$;

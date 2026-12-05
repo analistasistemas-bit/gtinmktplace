@@ -51,6 +51,15 @@ create function pg_temp.rascunho(p_id uuid, p_pedido uuid) returns void language
   values (p_id, '98000000-0000-0000-0000-000000000001', 'MLBQ1', 'rascunho', '09800001', '{}', true, '[]');
 $$;
 
+-- F3 (rodada 2): espera dentro do núcleo, ligada só onde o teste pede (`teste.lento`). Some no rollback.
+create function public._teste_pedido_lento() returns trigger language plpgsql as $$
+begin
+  if current_setting('teste.lento', true) = 'on' then perform pg_sleep(0.3); end if;
+  return new;
+end $$;
+create trigger _teste_pedido_lento before update on public.operacoes_massa_itens
+  for each row execute function public._teste_pedido_lento();
+
 -- Escrita como service_role (o papel real das edges).
 set local role service_role;
 do $$
@@ -67,6 +76,8 @@ declare
   v_rn jsonb;
   v_comum uuid := '98000000-0000-0000-0000-000000000504';
   v_op5 uuid := '98000000-0000-0000-0000-000000000506';
+  v_op6 uuid := '98000000-0000-0000-0000-000000000507';
+  v_op7 uuid := '98000000-0000-0000-0000-000000000508';
   v_membro uuid := '98000000-0000-0000-0000-000000000102';
   v_sem_margens uuid := '98000000-0000-0000-0000-000000000306';
   v_r1 jsonb; v_r2 jsonb; v_r3 jsonb; v_rb jsonb; v_venc uuid; v_erro boolean;
@@ -176,6 +187,28 @@ begin
   perform pg_temp.ok((select expira_em > now() from public.agente_pedidos_preco where id = (v_rn->>'pedido_id')::uuid), 'F3: guarda');
   perform pg_temp.ok(public.reajuste_aprovar_pedido(v_org, (v_rn->>'pedido_id')::uuid, v_op5, v_user, '[]') = 'expirado',
                      'vencido durante a transação → expirado (clock_timestamp)');
+
+  -- F3 (rodada 2): pedido vence enquanto o núcleo espera (0,3 s no update do item) → expirado e nada do núcleo fica.
+  perform set_config('teste.lento', 'on', true);
+  v_rn := public.agente_pedido_preparar(v_org, v_n, 'MLBQ1', 160, '{}', '24 hours');
+  perform pg_temp.rascunho(v_op6, (v_rn->>'pedido_id')::uuid);
+  update public.agente_pedidos_preco set expira_em = clock_timestamp() + interval '150 milliseconds' where id = (v_rn->>'pedido_id')::uuid;
+  perform pg_temp.ok(public.reajuste_aprovar_pedido(v_org, (v_rn->>'pedido_id')::uuid, v_op6, v_user, '[]') = 'expirado',
+                     'vence na espera do núcleo → expirado');
+  perform pg_temp.ok((select estado = 'expirado' and operacao_id is null from public.agente_pedidos_preco
+                      where id = (v_rn->>'pedido_id')::uuid), 'vence na espera → gravado expirado');
+  perform pg_temp.ok((select o.status = 'rascunho' and bool_and(i.status = 'rascunho') from public.operacoes_massa o
+                      join public.operacoes_massa_itens i on i.operacao_id = o.id where o.id = v_op6 group by o.status),
+                     'vence na espera → núcleo desfeito');
+  -- Chave vence na mesma espera → cancelado, núcleo desfeito.
+  v_rn := public.agente_pedido_preparar(v_org, v_n, 'MLBQ1', 170, '{}', '24 hours');
+  perform pg_temp.rascunho(v_op7, (v_rn->>'pedido_id')::uuid);
+  update public.agente_conexoes set expira_em = clock_timestamp() + interval '150 milliseconds' where id = v_n;
+  perform pg_temp.ok(public.reajuste_aprovar_pedido(v_org, (v_rn->>'pedido_id')::uuid, v_op7, v_user, '[]') = 'cancelado',
+                     'chave vence na espera do núcleo → cancelado');
+  perform pg_temp.ok((select status = 'rascunho' from public.operacoes_massa where id = v_op7), 'chave vence → núcleo desfeito');
+  update public.agente_conexoes set expira_em = null where id = v_n;
+  perform set_config('teste.lento', 'off', true);
 
   -- Recusar.
   perform pg_temp.ok(public.reajuste_recusar_pedido(v_org, (v_r2->>'pedido_id')::uuid, v_user, ' caro ') = 'ok', 'recusar ok');

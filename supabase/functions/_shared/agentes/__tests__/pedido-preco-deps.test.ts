@@ -17,6 +17,7 @@ vi.mock('../deps-banco.ts', () => ({ mlbsDoCadastro: io.cadastro }));
 vi.mock('../../ads/campanhas.ts', () => ({ detalheEquilibrioDoMlb: io.detalhe }));
 
 const { CotaEsgotada, criarDepsPedido } = await import('../pedido-preco-deps.ts');
+const { SemAcessoStatusML } = await import('../../operacoes/ml-status.ts');
 
 const ORG = 'org-A';
 const CX = { id: 'c1', org_id: ORG, criada_por: 'u1', permissoes: ['pedir_preco', 'margens'] };
@@ -87,6 +88,17 @@ describe('criarDepsPedido', () => {
     expect(await criarDepsPedido(admin(), ORG, CX).elegibilidade('MLB1')).toBe('Não foi possível conferir o atacado no Mercado Livre.');
     expect(await criarDepsPedido(admin(), ORG, CX).elegibilidade('MLB1')).toBeNull();
     expect(io.lerFaixas).toHaveBeenCalledWith('MLB1');
+  });
+
+  it('elegibilidade: 403 na leitura das faixas → inconclusivo (fecha o pedido), não pede reconexão', async () => {
+    io.lerFaixas.mockRejectedValueOnce(new SemAcessoStatusML('ML 403 ao ler o atacado'));
+    expect(await criarDepsPedido(admin(), ORG, CX).elegibilidade('MLB1')).toBe('Não foi possível conferir o atacado no Mercado Livre.');
+  });
+
+  it('precosAgora: preço base do vivo e do comprador, lidos nesta instância; falta um → null', async () => {
+    expect(await criarDepsPedido(admin(), ORG, CX).precosAgora('MLB1')).toEqual({ preco_base: 100, preco_comprador: 89.9 });
+    io.lerPrecos.mockResolvedValueOnce(new Map());
+    expect(await criarDepsPedido(admin(), ORG, CX).precosAgora('MLB1')).toBeNull();
   });
 
   it('elegibilidade: família publicando dá o motivo dela (ofertas não decidem aqui)', async () => {

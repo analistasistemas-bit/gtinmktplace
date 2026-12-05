@@ -22,25 +22,29 @@ const f = vi.hoisted(() => ({
   updates: [] as { t: string; v: Record<string, unknown> }[],
   /** Filtros de cada update, na mesma ordem de `updates`. */
   filtros: [] as unknown[][][],
+  /** Toda consulta (tabela e filtros), na ordem. */
+  consultas: [] as { t: string; ops: unknown[][] }[],
   /** Linhas devolvidas por tabela quando a consulta é aguardada como lista. */
   linhas: {} as Record<string, unknown[]>,
 }));
 
 function builder(t: string) {
   const q: Record<string, unknown> = {};
-  let ops: unknown[][] | null = null;
+  const ops: unknown[][] = [];
+  let ehUpdate = false;
+  f.consultas.push({ t, ops });
   for (const m of ['select', 'eq', 'in', 'or', 'order', 'limit', 'lte', 'lt', 'delete', 'is', 'not']) {
-    q[m] = (...a: unknown[]) => { ops?.push([m, ...a]); return q; };
+    q[m] = (...a: unknown[]) => { ops.push([m, ...a]); return q; };
   }
   q.insert = (v: unknown) => { f.inserts.push({ t, v }); return q; };
-  q.update = (v: Record<string, unknown>) => { f.updates.push({ t, v }); f.filtros.push(ops = []); return q; };
+  q.update = (v: Record<string, unknown>) => { ehUpdate = true; f.updates.push({ t, v }); f.filtros.push(ops); return q; };
   q.maybeSingle = async () => ({
     data: t === 'marketplace_connections' ? { id: 'X', org_id: 'O', canal: 'mercado_livre', conta_externa_id: '123', expires_at: null }
       : t === 'operacoes_massa' ? f.op : null,
     error: null,
   });
   q.single = async () => ({ data: { id: OP }, error: null });
-  q.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: ops ? null : f.linhas[t] ?? [], error: null }).then(ok);
+  q.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: ehUpdate ? null : f.linhas[t] ?? [], error: null }).then(ok);
   return q;
 }
 
@@ -81,6 +85,7 @@ vi.mock('../../_shared/agentes/pedido-preco-deps.ts', () => ({
     ml: () => ({
       doVendedor: async () => f.vendedor, elegibilidade: async () => null, ofertasAoVivo: async () => [],
       margemNoPreco: async () => ({ foto: foto(f.custo), margem_pct: 25, roas_minimo: 4 }),
+      precosAgora: async () => ({ preco_base: 100, preco_comprador: 100 }),
     }),
     fechar: f.fechar,
   }),
@@ -111,7 +116,7 @@ beforeAll(async () => {
 const ADMIN = { userId: 'U1', orgId: 'O', isAdmin: true, support: null };
 beforeEach(() => {
   f.ctx = ADMIN; f.inserts = []; f.rpcs = []; f.rpc = {}; f.publicados = []; f.fechar.mockReset(); f.custo = 13;
-  f.vendedor = true; f.op = null; f.updates = []; f.filtros = []; f.linhas = {};
+  f.vendedor = true; f.op = null; f.updates = []; f.filtros = []; f.linhas = {}; f.consultas = [];
   f.pedido = { id: PID, conexao_id: 'C1', ml_item_id: 'MLB1', preco_pedido: 90, foto: foto(13), estado: 'pendente', motivo: null,
     expira_em: '2026-12-06T00:00:00Z', operacao_id: null };
 });
@@ -217,6 +222,8 @@ describe('operacoes-massa: pedido de preço de agente', () => {
   });
 
   it('listar_pedidos: pendentes de conexão revogada ou vencida são cancelados (org e pendente no filtro)', async () => {
+    // Parte dos pendentes da loja: só as conexões deles são consultadas (sem página de conexões mortas).
+    f.linhas.agente_pedidos_preco = [{ conexao_id: 'C9' }, { conexao_id: 'C7' }, { conexao_id: 'C8' }, { conexao_id: 'C9' }];
     f.linhas.agente_conexoes = [{ id: 'C9' }, { id: 'C8' }];
     const r = await chamar({ etapa: 'listar_pedidos' });
     expect(r.status).toBe(200);
@@ -226,9 +233,12 @@ describe('operacoes-massa: pedido de preço de agente', () => {
     expect(f.filtros[i]).toEqual(expect.arrayContaining([
       ['eq', 'org_id', 'O'], ['eq', 'estado', 'pendente'], ['in', 'conexao_id', ['C9', 'C8']],
     ]));
+    const cx = f.consultas.find((c) => c.t === 'agente_conexoes')!;
+    expect(cx.ops).toEqual(expect.arrayContaining([['eq', 'org_id', 'O'], ['in', 'id', ['C9', 'C7', 'C8']]]));
   });
 
   it('listar_pedidos: nenhuma conexão revogada ou vencida → nada cancelado', async () => {
+    f.linhas.agente_pedidos_preco = [{ conexao_id: 'C1' }];
     await chamar({ etapa: 'listar_pedidos' });
     expect(f.updates.filter((u) => u.v.estado === 'cancelado')).toEqual([]);
   });

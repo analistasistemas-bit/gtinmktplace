@@ -29,6 +29,7 @@ const ml = (o: Partial<DepsPedidoML> = {}): DepsPedidoML => ({
   elegibilidade: async () => null,
   ofertasAoVivo: async () => [],
   margemNoPreco: async (_mlb, preco) => ({ foto: foto(), margem_pct: preco === 90 ? 25 : 30, roas_minimo: 4 }),
+  precosAgora: async () => ({ preco_base: 100, preco_comprador: 100 }),
   ...o,
 });
 const cor = (o: Partial<CorAvaliada> = {}): CorAvaliada => ({

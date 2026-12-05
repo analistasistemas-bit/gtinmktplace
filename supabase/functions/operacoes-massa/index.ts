@@ -733,8 +733,14 @@ async function listarPedidos(admin: Admin, orgId: string): Promise<Response> {
     .eq('org_id', orgId).eq('estado', 'pendente').lte('expira_em', agora.toISOString());
   if (venc.error) throw new Error(`pedidos vencidos: ${venc.error.message}`);
   // Pendente de conexão revogada ou vencida (mesma fronteira de `situacaoDaConexao`) é cancelado, como nos portões.
-  const mortas = await admin.from('agente_conexoes').select('id').eq('org_id', orgId)
-    .or(`revogada_em.not.is.null,expira_em.lte.${agora.toISOString()}`);
+  // Parte dos pendentes (poucos: teto diário × 24 h) e consulta só as conexões deles: nenhuma página de conexões mortas.
+  const pend = await admin.from('agente_pedidos_preco').select('conexao_id').eq('org_id', orgId).eq('estado', 'pendente');
+  if (pend.error) throw new Error(`pedidos pendentes: ${pend.error.message}`);
+  const idsPend = [...new Set((pend.data ?? []).map((p) => String(p.conexao_id)))];
+  const mortas = idsPend.length
+    ? await admin.from('agente_conexoes').select('id').eq('org_id', orgId).in('id', idsPend)
+      .or(`revogada_em.not.is.null,expira_em.lte.${agora.toISOString()}`)
+    : { data: [], error: null };
   if (mortas.error) throw new Error(`conexões revogadas: ${mortas.error.message}`);
   const idsMortas = (mortas.data ?? []).map((c) => String(c.id));
   if (idsMortas.length) {

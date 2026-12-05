@@ -1596,6 +1596,7 @@ describe('executarReajuste — pedido de agente antes do PUT (ADR-0214 §5)', ()
   /** Regra real (`regraAntesDoPut`) sobre deps falsas; `ordem` registra escopo, margem, ofertas, portões e o PUT. */
   function comPedido(itens: Linha[], vivo: Record<string, VivoItem>, o: {
     revogarNa?: number; margem?: number; escopo?: string | null; foto?: FotoPedido;
+    precosFinais?: { preco_base: number; preco_comprador: number } | null;
   } = {}, atacado: Record<string, FaixaPreco[]> = {}) {
     const deps = montar(itens, vivo, atacado);
     const ordem: string[] = [];
@@ -1605,6 +1606,10 @@ describe('executarReajuste — pedido de agente antes do PUT (ADR-0214 §5)', ()
       elegibilidade: async () => { ordem.push('escopo'); return o.escopo ?? null; },
       margemNoPreco: async () => { ordem.push('margem'); return { foto: o.foto ?? structuredClone(FOTO), margem_pct: o.margem ?? 20, roas_minimo: 5 }; },
       ofertasAoVivo: async (mlb) => { ordem.push('lerOfertas'); return deps.ml.lerOfertas(mlb); },
+      precosAgora: async () => {
+        ordem.push('precos');
+        return o.precosFinais === undefined ? { preco_base: FOTO.preco_base, preco_comprador: FOTO.preco_comprador } : o.precosFinais;
+      },
     };
     const fabrica = (): DepsPortoes => ({
       agora: () => new Date(AGORA),
@@ -1626,7 +1631,7 @@ describe('executarReajuste — pedido de agente antes do PUT (ADR-0214 §5)', ()
     const { deps, ordem } = comPedido(itens, { A: plano(100) });
     await executarReajuste(OPP, deps, OPTS);
     expect(itens[0].status).toBe('aplicado');
-    expect(ordem).toEqual(['portoes', 'escopo', 'margem', 'lerOfertas', 'portoes', 'putPreco']);
+    expect(ordem).toEqual(['portoes', 'escopo', 'margem', 'lerOfertas', 'precos', 'portoes', 'putPreco']);
     expect(deps.avaliarFresco.mock.invocationCallOrder.at(-1)!).toBeLessThan(deps.regraPedido.mock.invocationCallOrder[0]);
   });
 
@@ -1676,6 +1681,19 @@ describe('executarReajuste — pedido de agente antes do PUT (ADR-0214 §5)', ()
     await executarReajuste(OPP, deps, OPTS);
     expect(deps.ml.putPreco).not.toHaveBeenCalled();
     expect(resumo(itens[0])).toEqual({ status: 'mudou', etapa: null, mensagem: motivo });
+  });
+
+  it.each<[string, { preco_base: number; preco_comprador: number } | null, string]>([
+    ['preço base 100 → 120 durante as tarifas', { preco_base: 120, preco_comprador: 100 }, 'Preço do anúncio mudou de R$ 100,00 para R$ 120,00'],
+    ['preço do comprador mudou durante as tarifas', { preco_base: 100, preco_comprador: 95 }, 'Preço que o comprador paga mudou de R$ 100,00 para R$ 95,00'],
+    ['releitura falhou', null, 'Não foi possível reler o preço do anúncio'],
+  ])('releitura final dos preços, depois das tarifas (%s) → mudou, sem PUT', async (_n, precosFinais, mensagem) => {
+    const itens = [item('A')];
+    const { deps, ordem } = comPedido(itens, { A: plano(100) }, { precosFinais });
+    await executarReajuste(OPP, deps, OPTS);
+    expect(deps.ml.putPreco).not.toHaveBeenCalled();
+    expect(resumo(itens[0])).toEqual({ status: 'mudou', etapa: null, mensagem });
+    expect(ordem.indexOf('precos')).toBeGreaterThan(ordem.indexOf('margem'));
   });
 
   it.each<[string, (f: FotoPedido) => void, string]>([

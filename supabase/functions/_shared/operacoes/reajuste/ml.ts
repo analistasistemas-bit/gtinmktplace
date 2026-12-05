@@ -51,14 +51,17 @@ const ofertaDe = (promo: PromoML, x: PromoML) => {
   });
 };
 
-/** null se o corpo não é legível, ou se alguma faixa B2B não traz quantidade ou valor. Oferta B2B não é faixa. */
+/** null se o corpo não é legível, se alguma entrada não é legível (não objeto, sem `type`, restrições fora de lista) ou
+ *  se alguma faixa B2B não traz quantidade ou valor. Entrada ilegível poderia esconder uma faixa. Oferta B2B não é faixa. */
 function faixasDe(corpo: unknown): FaixaPreco[] | null {
   const precos = (corpo as { prices?: unknown } | null)?.prices;
   if (!Array.isArray(precos)) return null;
   const faixas: FaixaPreco[] = [];
-  for (const p of precos as PrecoML[]) {
-    const restricoes = p?.conditions?.context_restrictions;
-    if (p?.type !== 'standard' || !Array.isArray(restricoes) || !restricoes.includes('user_type_business')) continue;
+  for (const p of precos as (PrecoML | null)[]) {
+    if (!p || typeof p !== 'object' || typeof p.type !== 'string') return null;
+    const restricoes = p.conditions?.context_restrictions;
+    if (restricoes != null && !Array.isArray(restricoes)) return null;
+    if (p.type !== 'standard' || !Array.isArray(restricoes) || !restricoes.includes('user_type_business')) continue;
     const preco = precoPositivo(p.amount);
     const min_unidades = Number(p.conditions?.min_purchase_unit);
     if (preco === null || !Number.isInteger(min_unidades) || min_unidades < 1) return null;

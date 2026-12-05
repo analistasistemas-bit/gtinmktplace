@@ -9,6 +9,7 @@ import { criarLeitorPreco, type PrecoComprador } from '../ml/preco-comprador.ts'
 import { getValidAccessTokenConexao } from '../ml/token.ts';
 import { configAtacado, flagsDe, ofertasBanco } from '../operacoes/reajuste/deps.ts';
 import { motivoInelegivel } from '../operacoes/reajuste/elegibilidade.ts';
+import { SemAcessoStatusML } from '../operacoes/ml-status.ts';
 import { criarClienteReajusteML } from '../operacoes/reajuste/ml.ts';
 import { unirOfertas } from '../operacoes/reajuste/ofertas.ts';
 import type { DepsAbrir, DepsPortoes, PedidoAgente } from '../operacoes/reajuste/pedido-agente.ts';
@@ -34,7 +35,10 @@ export class CotaEsgotada extends Error {
 type Reserva = 'ok' | 'limite' | 'falha';
 export type CotaML = { leituras(n: number): Promise<Reserva>; tarifas(n: number): Promise<Reserva> };
 export type ConexaoAgente = Pick<LinhaConexao, 'id' | 'org_id' | 'criada_por' | 'permissoes'>;
-export type DepsPedidoML = Omit<DepsPedido, 'reservar' | 'preparar'>;
+export type DepsPedidoML = Omit<DepsPedido, 'reservar' | 'preparar'> & {
+  /** Preço base (vivo) e do comprador lidos nesta instância; null se algum não foi lido. Uma instância nova = leitura nova. */
+  precosAgora(mlb: string): Promise<{ preco_base: number; preco_comprador: number } | null>;
+};
 
 const MOTIVO: Record<string, string> = {
   sem_cadastro: 'Anúncio sem cadastro no PubliAI.',
@@ -58,6 +62,11 @@ const FORA = {
   atacado: 'Anúncio com atacado não entra no pedido de preço.',
   atacadoNoML: 'O anúncio tem preço de atacado no Mercado Livre.',
   atacadoInconclusivo: 'Não foi possível conferir o atacado no Mercado Livre.',
+};
+
+const precoBaseDe = (v: VivoItem) => {
+  const p = v.variacoes ? v.variacoes[0].preco : v.preco;
+  return p != null && Number.isFinite(p) && p >= 0.01 ? p : null;
 };
 
 /** Uma leitura por chave na instância; falha fica memorizada (a chamada inteira desiste). */
@@ -113,6 +122,12 @@ export function criarDepsPedido(admin: SupabaseClient, orgId: string, conexao: C
   });
 
   return {
+    async precosAgora(mlb) {
+      const [v, lido] = await Promise.all([vivo(mlb), precoComprador(mlb)]);
+      const base = precoBaseDe(v);
+      return base == null || !lido ? null : { preco_base: base, preco_comprador: lido.preco };
+    },
+
     async doVendedor(mlb) {
       // Banco antes do ML: MLB que o PubliAI não publica na org nunca toca token nem cota.
       if (!(await mlbsDoCadastro(admin, orgId, [mlb])).has(mlb)) return false;
@@ -146,7 +161,11 @@ export function criarDepsPedido(admin: SupabaseClient, orgId: string, conexao: C
       if (config.divergente || (config.faixas?.length ?? 0) > 0) return FORA.atacado;
       // Atacado criado direto no ML não está na configuração local: as faixas vivas decidem (mesmo leitor do executor).
       await reservar('leituras', 1);
-      const vivas = await (await doML()).reajuste.lerFaixas(mlb);
+      // 403 só nesta leitura não pede reconexão: é inconclusivo e fecha o pedido pelo mesmo caminho do null.
+      const vivas = await (await doML()).reajuste.lerFaixas(mlb).catch((e) => {
+        if (e instanceof SemAcessoStatusML) return null;
+        throw e;
+      });
       if (vivas == null) return FORA.atacadoInconclusivo;
       if (vivas.length > 0) return FORA.atacadoNoML;
       return null;
@@ -165,8 +184,8 @@ export function criarDepsPedido(admin: SupabaseClient, orgId: string, conexao: C
       if (!aliquotasValidas(aliq)) return { motivo: SEM_ALIQUOTA };
       // Nunca o `price` do item no lugar do preço do comprador (ADR-0210, emenda 5).
       if (!lido) return { motivo: SEM_PRECO_COMPRADOR };
-      const precoBase = v.variacoes ? v.variacoes[0].preco : v.preco;
-      if (precoBase == null || !Number.isFinite(precoBase) || !(precoBase >= 0.01)) return { motivo: SEM_ANUNCIO };
+      const precoBase = precoBaseDe(v);
+      if (precoBase == null) return { motivo: SEM_ANUNCIO };
       try {
         await reservar('tarifas', 2 * Math.max(1, it.variacoes.length));
       } catch (e) {
@@ -237,6 +256,7 @@ export function depsPortoesPedido(admin: SupabaseClient, orgId: string): DepsPor
           elegibilidade: async (mlb) => (await inner).elegibilidade(mlb),
           ofertasAoVivo: async (mlb) => (await inner).ofertasAoVivo(mlb),
           margemNoPreco: async (mlb, preco, opts) => (await inner).margemNoPreco(mlb, preco, opts),
+          precosAgora: async (mlb) => (await inner).precosAgora(mlb),
         };
         mls.set(conexaoId, d);
       }
