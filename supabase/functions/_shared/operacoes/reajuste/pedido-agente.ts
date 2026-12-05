@@ -198,8 +198,9 @@ export type Abertura =
     pedido: { id: string; mlb: string; preco_pedido: number; antes: Ponto; depois: Ponto; aviso_cupom: string };
   };
 
-/** `preview_pedido`: nada é gravado em `operacoes_massa` antes de tudo passar. Portões, recálculo e preview leem em
- *  paralelo (só leitura); a decisão segue a ordem de sempre: o primeiro motivo vence e fecha o pedido como antes. */
+/** `preview_pedido`: nada é gravado em `operacoes_massa` antes de tudo passar. Com o MLB confirmado (cadastro e vendedor),
+ *  portões, recálculo e preview leem em paralelo (só leitura); a decisão segue a ordem de sempre: o primeiro motivo vence
+ *  e fecha o pedido como antes. */
 export async function abrirPedido(pedidoId: string, orgId: string, d: DepsAbrir): Promise<Abertura> {
   const p = await d.lerPedido(orgId, pedidoId);
   if (!p) return { tipo: 'nao_encontrado' };
@@ -210,7 +211,12 @@ export async function abrirPedido(pedidoId: string, orgId: string, d: DepsAbrir)
   };
   if (Date.parse(p.expira_em) <= d.agora().getTime()) return fechar('expirado', VENCIDO);
   // Os portões releriam o pedido só pela conexão e pelo MLB, que não mudam: reusam a linha lida acima.
-  const portaoP = portoesDoPedido(p.id, orgId, { ...d, lerPedido: () => Promise.resolve(p) });
+  const portaoP = emVoo(portoesDoPedido(p.id, orgId, { ...d, lerPedido: () => Promise.resolve(p) }));
+  // Nenhuma outra leitura no ML antes do vínculo no cadastro e do vendedor confirmados; falhou → o motivo é o dos portões.
+  if (!(await d.ml(p.conexao_id).doVendedor(p.ml_item_id).catch(() => false))) {
+    const portao = await portaoP;
+    if (portao) return fechar('cancelado', portao);
+  }
   const rcP = emVoo(recalcularPedido(p, d));
   const pvP = emVoo(d.montarPreview(p.ml_item_id, p.preco_pedido, p.conexao_id));
   const portao = await portaoP;

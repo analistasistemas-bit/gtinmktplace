@@ -724,10 +724,13 @@ async function pedidoDeAgente(admin: Admin, req: Request, bruto: Record<string, 
   } catch (e) {
     if (e instanceof SemConexaoPedido) return json({ erro: MSG_SEM_CONEXAO }, 400);
     if (semAcesso(e)) return json({ erro: MSG_RECONECTAR }, 403);
+    // Limite do ML na abertura é transitório: o pedido segue pendente (nada foi fechado nem gravado).
+    if (bruto.etapa === 'preview_pedido' && e instanceof Error && /^ML 429\b/.test(e.message)) return json({ erro: MSG_ML_OCUPADO }, 503);
     throw e;
   }
 }
 
+const MSG_ML_OCUPADO = 'O Mercado Livre está ocupado. Tente abrir de novo em instantes.';
 const SETE_DIAS_MS = 7 * 24 * 60 * 60_000;
 
 /** Pendentes da loja e os decididos dos últimos 7 dias (contexto), com a foto. Pendente vencido vira `expirado` e

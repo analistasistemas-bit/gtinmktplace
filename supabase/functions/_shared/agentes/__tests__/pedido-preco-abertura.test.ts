@@ -109,7 +109,7 @@ function admin() {
 beforeEach(() => { io.chamadas.length = 0; io.pico.max = 0; });
 
 describe('preview_pedido (abertura) com a fiação real', () => {
-  it('cada recurso do ML é lido uma vez; tarifa fresca uma vez por cor; leituras independentes em voo juntas', async () => {
+  it('cada recurso do ML é lido uma vez; tarifa fresca uma vez por cor; item antes; leituras independentes em voo juntas', async () => {
     const a = admin();
     const portoes = depsPortoesPedido(a, ORG);
     const gravarRascunho = vi.fn(async () => ({ operacao_id: 'OP1', expira_em: 'x' }));
@@ -134,7 +134,8 @@ describe('preview_pedido (abertura) com a fiação real', () => {
     const vezes = io.chamadas.reduce<Record<string, number>>((m, c) => ({ ...m, [c]: (m[c] ?? 0) + 1 }), {});
     // Antes: vivo, ofertas, faixas, item, cadastro e tarifa fresca 2× cada (recálculo + preview do Reajustar).
     expect(vezes).toEqual({ vivo: 1, ofertas: 1, faixas: 1, item: 1, precos: 1, cadastro: 1, tarifa_fresca: 1, tarifa_cache: 1 });
-    // Vivo, ofertas, faixas, item e preço do comprador saem juntos (antes: um depois do outro).
-    expect(io.pico.max).toBeGreaterThanOrEqual(5);
+    // O item (vendedor) vem antes de qualquer outra leitura no ML; depois vivo, ofertas, faixas e preço saem juntos.
+    expect(io.chamadas.filter((c) => c !== 'cadastro')[0]).toBe('item');
+    expect(io.pico.max).toBeGreaterThanOrEqual(4);
   });
 });

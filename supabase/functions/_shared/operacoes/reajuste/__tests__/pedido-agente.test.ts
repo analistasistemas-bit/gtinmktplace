@@ -229,6 +229,17 @@ describe('abrirPedido (preview_pedido)', () => {
     expect(d.fechar).toHaveBeenCalledWith(ORG, 'P1', 'cancelado', expect.stringMatching(/agentes/));
     expect(d.gravarRascunho).not.toHaveBeenCalled();
   });
+  it('MLB fora do cadastro ou de outra conta: nenhuma outra leitura no ML, fecha com o motivo dos portões', async () => {
+    const ofertasAoVivo = vi.fn(async () => []), elegibilidade = vi.fn(async () => null), margemNoPreco = vi.fn();
+    const d = deps({ ml: ml({ doVendedor: async () => false, ofertasAoVivo, elegibilidade, margemNoPreco }) });
+    expect(await abrirPedido('P1', ORG, d)).toMatchObject({ tipo: 'fechado', estado: 'cancelado', motivo: expect.stringMatching(/conta/) });
+    for (const fn of [ofertasAoVivo, elegibilidade, margemNoPreco, d.montarPreview]) expect(fn).not.toHaveBeenCalled();
+  });
+  it('vendedor não confirmado mas portão anterior falha: o motivo é o do portão anterior', async () => {
+    const d = deps({ modulo: false, ml: ml({ doVendedor: async () => { throw new Error('ML 429 em /items'); } }) });
+    expect(await abrirPedido('P1', ORG, d)).toMatchObject({ estado: 'cancelado', motivo: expect.stringMatching(/agentes/) });
+    expect(d.montarPreview).not.toHaveBeenCalled();
+  });
   it('ordem do motivo mantida: ofertas antes de elegibilidade e margem, mesmo com tudo em paralelo', async () => {
     const d = deps({ ml: ml({
       ofertasAoVivo: async () => { await new Promise((r) => setTimeout(r, 5)); return [oferta('pending')]; },

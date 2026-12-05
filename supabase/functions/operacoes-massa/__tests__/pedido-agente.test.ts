@@ -18,6 +18,8 @@ const f = vi.hoisted(() => ({
   pedido: null as Record<string, unknown> | null,
   custo: 13,
   vendedor: true,
+  /** Erro lançado pela elegibilidade (ex.: 429 do ML). */
+  erroML: null as Error | null,
   op: null as Record<string, unknown> | null,
   updates: [] as { t: string; v: Record<string, unknown> }[],
   /** Filtros de cada update, na mesma ordem de `updates`. */
@@ -83,7 +85,7 @@ vi.mock('../../_shared/agentes/pedido-preco-deps.ts', () => ({
     criadorAdminAtivo: async () => true,
     orgAtivaComModulo: async () => true,
     ml: () => ({
-      doVendedor: async () => f.vendedor, elegibilidade: async () => null, ofertasAoVivo: async () => [],
+      doVendedor: async () => f.vendedor, elegibilidade: async () => { if (f.erroML) throw f.erroML; return null; }, ofertasAoVivo: async () => [],
       margemNoPreco: async () => ({ foto: foto(f.custo), margem_pct: 25, roas_minimo: 4 }),
       precosAgora: async () => ({ preco_base: 100, preco_comprador: 100 }),
     }),
@@ -118,7 +120,7 @@ beforeAll(async () => {
 const ADMIN = { userId: 'U1', orgId: 'O', isAdmin: true, support: null };
 beforeEach(() => {
   f.ctx = ADMIN; f.inserts = []; f.rpcs = []; f.rpc = {}; f.publicados = []; f.fechar.mockReset(); f.custo = 13;
-  f.vendedor = true; f.op = null; f.updates = []; f.filtros = []; f.linhas = {}; f.consultas = [];
+  f.vendedor = true; f.erroML = null; f.op = null; f.updates = []; f.filtros = []; f.linhas = {}; f.consultas = [];
   f.pedido = { id: PID, conexao_id: 'C1', ml_item_id: 'MLB1', preco_pedido: 90, foto: foto(13), estado: 'pendente', motivo: null,
     expira_em: '2026-12-06T00:00:00Z', operacao_id: null };
 });
@@ -155,6 +157,14 @@ describe('operacoes-massa: pedido de preço de agente', () => {
     expect(await r.json()).toMatchObject({ operacao_id: OP, pedido: { id: PID, mlb: 'MLB1', preco_pedido: 90, aviso_cupom: expect.any(String) } });
   });
 
+  it('preview_pedido com 429 do ML → 503 pt-BR, pedido segue pendente, nada gravado', async () => {
+    f.erroML = new Error('ML 429 ao ler o anúncio MLB1');
+    const r = await chamar({ etapa: 'preview_pedido', pedido_id: PID });
+    expect(r.status).toBe(503);
+    expect(await r.json()).toEqual({ erro: 'O Mercado Livre está ocupado. Tente abrir de novo em instantes.' });
+    expect(f.fechar).not.toHaveBeenCalled();
+    expect(f.inserts).toEqual([]);
+  });
   it('preview_pedido com custo diferente da foto: desatualizado, nada em operacoes_massa', async () => {
     f.custo = 14;
     const r = await chamar({ etapa: 'preview_pedido', pedido_id: PID });
