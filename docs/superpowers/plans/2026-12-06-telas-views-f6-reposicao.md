@@ -124,3 +124,12 @@ Ordenação configurável (lista segue por urgência), aba Pedidos, cards seguin
   limpa. ponytail: link antigo à mão com valor inválido não abre a favorita naquela entrada (o Telegram só gera
   valores válidos, que são filtro e não abrem a favorita de qualquer forma).
 - Testes extras: trocar de aba preserva a URL; "Salvar como" concluído em Pedidos marca a view.
+
+## Revisões do diff
+- Codex r1 e Fable: APROVADO COM AJUSTES (corrigidos em f58ed1ba). Codex r2: APROVADO COM AJUSTES (d7727a86).
+- Codex r3: APROVADO COM AJUSTES — risco aceito, sem mudança: URL com o legado `urgencia=comprar` **e** `view=` ao
+  mesmo tempo, com a view apagada e o refetch antes do `onSuccess`, deixaria `comprar=1` na Padrão. Esse estado só
+  existe montado à mão: favoritos antigos são anteriores às views, o link do Telegram não leva `view` e toda escrita do
+  app (inclusive abrir view) já sai canônica.
+- Fora, de propósito: `negarPendente` do `FiltroFacetado` (anterior à F6, compartilhado) e o teste "Salvar como
+  concluído em Pedidos" (comportamento do hook genérico).
