@@ -13,7 +13,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
-import type { ViewSalva } from '@/lib/publicados-views';
+import type { ViewSalva } from '@/lib/views';
 
 interface Props {
   views: ViewSalva[];
@@ -115,7 +115,7 @@ export function AbasViews(p: Props) {
       <DialogoNome
         aberto={dialogo?.tipo === 'nova' || dialogo?.tipo === 'renomear'}
         titulo={dialogo?.tipo === 'renomear' ? 'Renomear view' : 'Nova view'}
-        descricao={dialogo?.tipo === 'renomear' ? undefined : 'Guarda filtros, atalhos, colunas, ordenação e itens por página. A busca não entra.'}
+        descricao={dialogo?.tipo === 'renomear' ? undefined : 'Guarda filtros, colunas e ordenação da tela. A busca não entra.'}
         inicial={dialogo?.tipo === 'renomear' ? dialogo.view.nome : ''}
         salvando={p.salvando}
         onFechar={() => setDialogo(null)}
@@ -130,7 +130,7 @@ export function AbasViews(p: Props) {
         <AlertDialogContent destrutivo>
           <AlertDialogHeader>
             <AlertDialogTitle>Apagar a view “{dialogo?.tipo === 'apagar' ? dialogo.view.nome : ''}”?</AlertDialogTitle>
-            <AlertDialogDescription>Os anúncios não mudam; só esta configuração salva some. A tela volta para a View padrão.</AlertDialogDescription>
+            <AlertDialogDescription>Os dados não mudam; só esta configuração salva some. A tela volta para a View padrão.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
@@ -189,7 +189,7 @@ function DialogoNome({ aberto, titulo, descricao, inicial, salvando, onFechar, o
           </DialogHeader>
           <div className="space-y-1.5">
             <Input
-              value={nome} maxLength={60} placeholder="Ex.: Encalhados da Hairfly"
+              value={nome} maxLength={60} placeholder="Ex.: Minha conferência do dia"
               aria-label="Nome da view" aria-invalid={!!erro}
               onChange={(e) => { setNome(e.target.value); setErro(null); }}
             />

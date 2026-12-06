@@ -1,4 +1,5 @@
-import type { FacetaPublicados, FiltroAtacado, FiltroKit, FiltroPublicados, FiltroValores, OrdenacaoPublicados, StatusPublicado, ColunaOrdenavel } from '@/lib/publicados';
+import type { FacetaPublicados, FiltroAtacado, FiltroKit, FiltroPublicados, OrdenacaoPublicados, StatusPublicado, ColunaOrdenavel } from '@/lib/publicados';
+import { escreverFacetas, lerFaceta, type DefFacetaUrl } from '@/lib/faceta';
 
 export const TAMANHO_PADRAO = 10;
 const TAMANHOS_VALIDOS = [5, 10, 20, 50];
@@ -14,9 +15,14 @@ export interface EstadoPublicados {
 
 const STATUSES: StatusPublicado[] = ['ativo', 'pausado', 'encerrado', 'moderado', 'inativo', 'indisponivel'];
 const KITS_VALIDOS: string[] = ['qualquer', 'vinculado', 'variacao', 'virtual', 'compoe_virtual', 'sem'];
-const PARAM_FACETA: [FacetaPublicados, string][] = [
-  ['fornecedor', 'fornecedor'], ['status', 'status'], ['tipo', 'tipo'], ['kit', 'comkit'], ['atacado', 'atacado'],
-];
+// Tipo e fornecedor são texto livre (rótulo exibido); `kit` usa o parâmetro `comkit` (`kit=` é o deep link).
+const FACETAS_URL: Record<FacetaPublicados, DefFacetaUrl<FacetaPublicados>> = {
+  fornecedor: { faceta: 'fornecedor', param: 'fornecedor' },
+  status: { faceta: 'status', param: 'status', validos: STATUSES },
+  tipo: { faceta: 'tipo', param: 'tipo' },
+  kit: { faceta: 'kit', param: 'comkit', validos: KITS_VALIDOS },
+  atacado: { faceta: 'atacado', param: 'atacado', validos: ['com', 'sem'] },
+};
 const COLUNAS: ColunaOrdenavel[] = [
   'titulo', 'fornecedor', 'tipo', 'precoPublicacao', 'estoque', 'precoAtual',
   'unidadesVendidas', 'valorVendido', 'status', 'publicadoEm',
@@ -33,12 +39,7 @@ export function estadoParaParams(e: EstadoPublicados): URLSearchParams {
   const p = new URLSearchParams();
   if (e.filtro.busca?.trim()) p.set('q', e.filtro.busca);
   // Facetas (ADR-0218): valor repetido (`fornecedor=A&fornecedor=B`) e `nao=<faceta>` para "não é".
-  for (const [faceta, param] of PARAM_FACETA) {
-    const f = e.filtro[faceta];
-    if (!f?.valores.length) continue;
-    for (const v of f.valores) p.append(param, v);
-    if (f.negar) p.append('nao', faceta);
-  }
+  escreverFacetas(p, e.filtro, Object.values(FACETAS_URL));
   if (e.filtro.somenteEncalhados) p.set('encalhados', '1');
   if (e.filtro.somenteIncompletos) p.set('incompletos', '1');
   if (e.filtro.somenteSemCatalogo) p.set('semcatalogo', '1');
@@ -55,7 +56,6 @@ export function estadoParaParams(e: EstadoPublicados): URLSearchParams {
 /** Lê o estado da Publicados dos query params, validando o domínio (lixo vira null). */
 export function paramsParaEstado(p: URLSearchParams): EstadoPublicados {
   const ordCol = p.get('ord');
-  const negadas = new Set(p.getAll('nao'));
   // Links antigos: `status=problema` (cockpit) = moderado + inativo; `comkit=1` = kit com variação.
   const statusBrutos = p.getAll('status').flatMap((v) => (v === 'problema' ? ['moderado', 'inativo'] : [v]));
   const ps = new URLSearchParams(p);
@@ -64,27 +64,21 @@ export function paramsParaEstado(p: URLSearchParams): EstadoPublicados {
   const kitsBrutos = p.getAll('comkit').map((v) => (v === '1' ? 'variacao' : v));
   ps.delete('comkit');
   kitsBrutos.forEach((v) => ps.append('comkit', v));
-  const ler = <T extends string>(f: FacetaPublicados, param: string, validos?: readonly string[]): FiltroValores<T> | null => {
-    const valores = [...new Set(ps.getAll(param).filter((v) => v && (!validos || validos.includes(v))))] as T[];
-    if (valores.length === 0) return null;
-    return negadas.has(f) ? { valores, negar: true } : { valores };
-  };
 
   const filtro: FiltroPublicados = {
     busca: p.get('q') ?? undefined,
-    fornecedor: ler('fornecedor', 'fornecedor'),
-    status: ler<StatusPublicado>('status', 'status', STATUSES),
-    // Tipo é o rótulo exibido (categoria real do ML) — texto livre, como fornecedor.
-    tipo: ler('tipo', 'tipo'),
+    fornecedor: lerFaceta(ps, FACETAS_URL.fornecedor),
+    status: lerFaceta<StatusPublicado>(ps, FACETAS_URL.status),
+    tipo: lerFaceta(ps, FACETAS_URL.tipo),
   };
   // Só incluímos a chave quando ligada/preenchida (ausente = não filtra), p/ não poluir o estado default.
   if (p.get('encalhados') === '1') filtro.somenteEncalhados = true;
   if (p.get('incompletos') === '1') filtro.somenteIncompletos = true;
   if (p.get('semcatalogo') === '1') filtro.somenteSemCatalogo = true;
   // `kit` é o deep link de kit com variação (id); o filtro usa só `comkit`.
-  const kit = ler<FiltroKit>('kit', 'comkit', KITS_VALIDOS);
+  const kit = lerFaceta<FiltroKit>(ps, FACETAS_URL.kit);
   if (kit) filtro.kit = kit;
-  const atacado = ler<FiltroAtacado>('atacado', 'atacado', ['com', 'sem']);
+  const atacado = lerFaceta<FiltroAtacado>(ps, FACETAS_URL.atacado);
   if (atacado) filtro.atacado = atacado;
 
   const ord: OrdenacaoPublicados | null =

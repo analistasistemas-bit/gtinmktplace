@@ -4809,7 +4809,7 @@ export type Database = {
         }
         Relationships: []
       }
-      publicados_views: {
+      telas_views: {
         Row: {
           atualizado_em: string
           config: Json
@@ -4818,6 +4818,7 @@ export type Database = {
           id: string
           nome: string
           org_id: string
+          tela: string
           user_id: string
         }
         Insert: {
@@ -4828,6 +4829,7 @@ export type Database = {
           id?: string
           nome: string
           org_id?: string
+          tela: string
           user_id?: string
         }
         Update: {
@@ -4838,11 +4840,12 @@ export type Database = {
           id?: string
           nome?: string
           org_id?: string
+          tela?: string
           user_id?: string
         }
         Relationships: [
           {
-            foreignKeyName: "publicados_views_org_id_fkey"
+            foreignKeyName: "telas_views_org_id_fkey"
             columns: ["org_id"]
             isOneToOne: false
             referencedRelation: "organizations"
@@ -6362,8 +6365,8 @@ export type Database = {
         Returns: Json
       }
       kit_ativacao_liberar: { Args: { p_apagar: boolean; p_dono: string; p_geracao: string; p_org: string }; Returns: boolean }
-      publicados_view_favoritar: {
-        Args: { p_id: string | null; p_org: string }
+      telas_view_favoritar: {
+        Args: { p_id: string | null; p_org: string; p_tela: string }
         Returns: undefined
       }
       registrar_pendencia_kit: { Args: { p_erro: string; p_order: string; p_org: string }; Returns: undefined }

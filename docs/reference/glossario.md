@@ -202,6 +202,7 @@
 | **Exibição** | Quais colunas aparecem e em que ordem. Seleção, Título e Ações são fixas. |
 | **View (visualização)** | Combinação salva de filtros, atalhos, exibição, ordenação e itens por página. Pertence a um usuário dentro de uma org. Não guarda o texto da busca nem o período. |
 | **View padrão** | View do sistema, imutável, igual à tela original. Sempre existe; é para onde se volta. |
+| **Tela (de view)** | Identificador da tela dona de uma view salva (`telas_views.tela`, ex.: `publicados`). Desde o ADR-0219 o padrão de filtros, Exibição e views vale para todas as telas com lista filtrável. |
 | **View favorita** | A view que abre ao entrar na tela. Uma por usuário por org; sem favorita, abre a View padrão. |
 
 ## Estados (enums)

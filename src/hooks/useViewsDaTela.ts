@@ -1,0 +1,139 @@
+import { useCallback, useEffect, useRef, type ComponentProps, type MutableRefObject } from 'react';
+import { toast } from 'sonner';
+import type { AbasViews } from '@/components/abas-views';
+import { useMutacoesViews, useViews } from '@/hooks/useViews';
+import type { Exibicao } from '@/lib/colunas';
+import { nomeDeCopia, paramsComView, semEstadoDeView, type ConfigView } from '@/lib/views';
+import { useSupportStore } from '@/stores/support-store';
+
+interface Opcoes<Id extends string> {
+  /** Identificador da tela em telas_views (ex.: 'publicados'). */
+  tela: string;
+  /** Leitura tolerante da config da tela; referência estável (vai para o queryFn). */
+  normalizar: (raw: unknown) => ConfigView<Id>;
+  /** Config da "Padrão": abrir a Padrão, Descartar sem view e base do "modificada". */
+  configPadrao: ConfigView<Id>;
+  /** Estado atual da tela no formato da view. */
+  configAtual: ConfigView<Id>;
+  /** Chave canônica do "modificada": duas configs com a mesma tela visível dão a mesma chave. */
+  chave: (c: ConfigView<Id>) => string;
+  /** Parâmetros da URL que uma view controla (inclui `view`); o resto (busca, aba, deep links) fica. */
+  paramsDeEstado: readonly string[];
+  searchParams: URLSearchParams;
+  /** Do useUrlViva: todo escritor de URL da tela passa por ele. */
+  urlViva: MutableRefObject<URLSearchParams>;
+  navegar: (next: URLSearchParams) => void;
+  setExibicao: (e: Exibicao<Id>) => void;
+  /** Do useExibicao: a sessão já tinha colunas próprias (ou o operador já as editou)? */
+  exibicaoNaSessao: MutableRefObject<boolean>;
+  /** Deep link que também mexe na URL na montagem (ex.: `kit=` no Publicados): a favorita não abre. */
+  bloqueiaFavorita?: (sp: URLSearchParams) => boolean;
+}
+
+/** URL sem o `view`, para comparar "o operador mexeu na tela?". */
+const semView = (sp: URLSearchParams) => { const n = new URLSearchParams(sp); n.delete('view'); return n.toString(); };
+
+/** ADR-0218/0219: views salvas de uma tela. A URL é a verdade dos filtros; aba ativa = `view=<id>`;
+ *  "modificada" compara a chave canônica. Devolve as props de AbasViews. */
+export function useViewsDaTela<Id extends string>(o: Opcoes<Id>) {
+  const { tela, configPadrao, configAtual, chave, paramsDeEstado, searchParams, urlViva, navegar, setExibicao, exibicaoNaSessao } = o;
+  const { data: views = [], isSuccess: viewsCarregadas } = useViews<Id>(tela, o.normalizar);
+  const mut = useMutacoesViews(tela);
+  const somenteLeitura = useSupportStore((s) => s.context?.scope === 'read');
+  const viewId = searchParams.get('view');
+  const viewAtiva = views.find((v) => v.id === viewId) ?? null;
+  const modificada = chave(configAtual) !== chave(viewAtiva?.config ?? configPadrao);
+
+  // Troca só os parâmetros de estado: busca, aba e deep links ficam.
+  const aplicarConfig = useCallback((cfg: ConfigView<Id>, id: string | null) => {
+    navegar(paramsComView(urlViva.current, cfg, id, paramsDeEstado));
+    setExibicao(cfg.exibicao);
+  }, [navegar, urlViva, paramsDeEstado, setExibicao]);
+  const marcarView = useCallback((id: string | null) => {
+    const n = new URLSearchParams(urlViva.current);
+    if (id) n.set('view', id); else n.delete('view');
+    navegar(n);
+  }, [navegar, urlViva]);
+  const abrirView = useCallback((id: string | null) => {
+    const cfg = id ? views.find((v) => v.id === id)?.config : configPadrao;
+    if (cfg) aplicarConfig(cfg, id);
+  }, [views, configPadrao, aplicarConfig]);
+
+  // View apagada (ou de outra org) na URL: tira só o `view`, o resto da tela fica.
+  useEffect(() => {
+    if (viewsCarregadas && viewId && !viewAtiva) marcarView(null);
+  }, [viewsCarregadas, viewId, viewAtiva, marcarView]);
+
+  // Na montagem, uma vez. A URL é a verdade dos filtros (view limpa até o padrão fica só `view=<id>` e não pode
+  // voltar a filtrar no reload): link de view só traz as colunas, se a sessão não tem as suas. Sem nenhum
+  // estado, abre a favorita — exceto com deep link que também mexe na URL.
+  const urlInicial = useRef(searchParams);
+  const montagemDecidida = useRef(false);
+  const bloqueiaFavorita = o.bloqueiaFavorita;
+  useEffect(() => {
+    if (montagemDecidida.current || !viewsCarregadas) return;
+    montagemDecidida.current = true;
+    const sp = urlInicial.current;
+    const idUrl = sp.get('view');
+    if (idUrl) {
+      const v = views.find((x) => x.id === idUrl);
+      if (v && !exibicaoNaSessao.current) setExibicao(v.config.exibicao);
+      return;
+    }
+    const fav = views.find((v) => v.favorita);
+    // URL mais recente (urlViva), não a da renderização: um filtro escrito no mesmo ciclo não é sobrescrito.
+    const agora = urlViva.current;
+    if (fav && !bloqueiaFavorita?.(sp) && !bloqueiaFavorita?.(agora)
+        && semEstadoDeView(sp, paramsDeEstado) && semEstadoDeView(agora, paramsDeEstado)) {
+      abrirView(fav.id);
+    }
+  }, [viewsCarregadas, views, abrirView, urlViva, paramsDeEstado, bloqueiaFavorita, exibicaoNaSessao, setExibicao]);
+
+  const avisarErro = (e: unknown) => toast.error((e as Error).message);
+  const props: ComponentProps<typeof AbasViews> = {
+    views,
+    ativaId: viewAtiva?.id ?? null,
+    modificada,
+    somenteLeitura,
+    salvando: mut.criar.isPending || mut.atualizar.isPending,
+    onAbrir: abrirView,
+    onSalvar: () => {
+      if (!viewAtiva) return;
+      mut.atualizar.mutate({ id: viewAtiva.id, config: configAtual }, {
+        onSuccess: () => toast.success(`View “${viewAtiva.nome}” salva.`), onError: avisarErro,
+      });
+    },
+    onDescartar: () => abrirView(viewAtiva?.id ?? null),
+    onSalvarComo: async (nome) => {
+      const id = await mut.criar.mutateAsync({ nome, config: configAtual });
+      marcarView(id);
+      toast.success(`View “${nome}” criada.`);
+    },
+    onRenomear: async (id, nome) => { await mut.atualizar.mutateAsync({ id, nome }); },
+    onDuplicar: (id) => {
+      const v = views.find((x) => x.id === id);
+      if (!v) return;
+      mut.criar.mutate({ nome: nomeDeCopia(v.nome, views.map((x) => x.nome)), config: v.config }, {
+        onSuccess: (novo) => aplicarConfig(v.config, novo), onError: avisarErro,
+      });
+    },
+    onApagar: (id) => {
+      const eraAtiva = id === viewId;
+      const antes = semView(urlViva.current);
+      // Decide na conclusão: se o operador já abriu outra view, ela fica. Sem `view` na URL = o refetch já tirou
+      // o id apagado (efeito de limpeza). Só volta para a Padrão se o resto da URL não mudou desde o pedido;
+      // se o operador já mexeu (abriu a Padrão, filtrou), o que ele escolheu fica e só o id apagado sai.
+      mut.apagar.mutate(id, {
+        onSuccess: () => {
+          const naUrl = urlViva.current.get('view');
+          if (naUrl !== id && !(eraAtiva && naUrl === null)) return;
+          if (semView(urlViva.current) === antes) abrirView(null);
+          else if (naUrl === id) marcarView(null);
+        },
+        onError: avisarErro,
+      });
+    },
+    onFavoritar: (id) => mut.favoritar.mutate(id, { onError: avisarErro }),
+  };
+  return { props, viewAtiva, modificada };
+}

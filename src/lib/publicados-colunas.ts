@@ -1,6 +1,7 @@
 // ADR-0218 F2: registro único das colunas configuráveis da tela Publicados.
 // Seleção, Título e Ações são estruturais e ficam fora daqui (sempre visíveis, sempre no lugar).
 import type { ColunaOrdenavel } from '@/lib/publicados';
+import { criarRegistroColunas, type Exibicao as ExibicaoGenerica } from '@/lib/colunas';
 
 export type ColunaId =
   | 'precoPublicacao' | 'estoque' | 'precoAtual' | 'unidadesVendidas' | 'valorVendido'
@@ -30,38 +31,14 @@ export const COLUNAS: readonly DefColuna[] = [
   { id: 'variacoes', rotulo: 'Variações' },
 ];
 
-const IDS = COLUNAS.map((c) => c.id);
-export const defColuna = (id: ColunaId): DefColuna => COLUNAS.find((c) => c.id === id)!;
+/** Registro genérico (ADR-0219) com as colunas do Publicados; os exports abaixo mantêm a API da tela. */
+export const REGISTRO_PUBLICADOS = criarRegistroColunas<ColunaId, DefColuna>(
+  COLUNAS, ['codigo', 'fornecedor', 'tipo', 'tipoAnuncio', 'variacoes'],
+);
 
-export interface Exibicao {
-  ordem: ColunaId[];
-  ocultas: ColunaId[];
-}
-
-export const EXIBICAO_PADRAO: Exibicao = {
-  ordem: [...IDS],
-  ocultas: ['codigo', 'fornecedor', 'tipo', 'tipoAnuncio', 'variacoes'],
-};
-
-/** Leitura tolerante (sessão, view salva): id desconhecido sai; coluna que faltar entra oculta no fim. */
-export function normalizarExibicao(raw: unknown): Exibicao {
-  const r = (raw ?? {}) as Partial<Record<keyof Exibicao, unknown>>;
-  const lista = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is ColunaId => IDS.includes(x)) : null);
-  const ordem = lista(r.ordem);
-  const ocultas = lista(r.ocultas);
-  if (!ordem || !ocultas) return { ordem: [...EXIBICAO_PADRAO.ordem], ocultas: [...EXIBICAO_PADRAO.ocultas] };
-  const unicas = [...new Set(ordem)];
-  const faltando = IDS.filter((id) => !unicas.includes(id));
-  return { ordem: [...unicas, ...faltando], ocultas: [...new Set([...ocultas, ...faltando])] };
-}
-
-/** Colunas a desenhar, na ordem do usuário, só as visíveis e disponíveis (ex.: Fiscal sem o módulo some). */
-export function colunasVisiveis(e: Exibicao, disponivel: (id: ColunaId) => boolean): ColunaId[] {
-  return e.ordem.filter((id) => !e.ocultas.includes(id) && disponivel(id));
-}
-
-export function ehExibicaoPadrao(e: Exibicao): boolean {
-  const n = normalizarExibicao(e);
-  return n.ordem.join() === EXIBICAO_PADRAO.ordem.join()
-    && [...n.ocultas].sort().join() === [...EXIBICAO_PADRAO.ocultas].sort().join();
-}
+export type Exibicao = ExibicaoGenerica<ColunaId>;
+export const defColuna = REGISTRO_PUBLICADOS.def;
+export const EXIBICAO_PADRAO: Exibicao = REGISTRO_PUBLICADOS.padrao;
+export const normalizarExibicao = REGISTRO_PUBLICADOS.normalizar;
+export const colunasVisiveis = REGISTRO_PUBLICADOS.visiveis;
+export const ehExibicaoPadrao = REGISTRO_PUBLICADOS.ehPadrao;
