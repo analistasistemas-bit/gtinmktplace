@@ -1458,9 +1458,13 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
 
   const aplicar = useCallback(
     (mudanca: (atual: EstadoPublicados) => Partial<EstadoPublicados>) => {
+      // Troca só o estado da tela e a busca: deep link (`kit=`) e outros parâmetros externos ficam (revisão Codex F0).
       atualizarUrl((prev) => {
         const atual = paramsParaEstado(prev);
-        return estadoParaParams({ ...atual, ...mudanca(atual) });
+        const out = new URLSearchParams(prev);
+        [...PARAMS_DE_ESTADO, 'q'].forEach((k) => out.delete(k));
+        estadoParaParams({ ...atual, ...mudanca(atual) }).forEach((v, k) => out.append(k, v));
+        return out;
       });
     },
     [atualizarUrl],

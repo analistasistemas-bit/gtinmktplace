@@ -11,7 +11,13 @@ import { useViewsDaTela } from '@/hooks/useViewsDaTela';
 // ADR-0219: armadilhas já pagas no Publicados, agora no hook genérico.
 let views: ViewSalva[] = [];
 let carregadas = true;
-const sucesso = (_: unknown, o?: { onSuccess?: (r?: unknown) => void }) => o?.onSuccess?.('nova');
+// adiar = a mutação conclui depois (corrida real); senão conclui na hora.
+let adiar = false;
+let pendentes: (() => void)[] = [];
+const sucesso = (_: unknown, o?: { onSuccess?: (r?: unknown) => void }) => {
+  const concluir = () => o?.onSuccess?.('nova');
+  if (adiar) pendentes.push(concluir); else concluir();
+};
 const mut = () => ({ mutate: vi.fn(sucesso), mutateAsync: vi.fn(async () => 'nova'), isPending: false });
 let mutacoes = { criar: mut(), atualizar: mut(), apagar: mut(), favoritar: mut() };
 vi.mock('@/hooks/useViews', () => ({
@@ -50,6 +56,8 @@ const montar = (rota: string) => renderHook(useHarness, {
 });
 
 beforeEach(() => {
+  adiar = false;
+  pendentes = [];
   views = [];
   carregadas = true;
   mutacoes = { criar: mut(), atualizar: mut(), apagar: mut(), favoritar: mut() };
@@ -150,5 +158,53 @@ describe('useViewsDaTela', () => {
     );
     expect(result.current.sp.get('view')).toBe('nova');
     expect(result.current.sp.get('f')).toBe('3');
+  });
+
+  it('apagar a ativa e abrir outra antes da conclusão: a outra fica', () => {
+    views = [view('v1', 'f=1'), view('v2', 'f=2')];
+    const { result } = montar('/t');
+    act(() => result.current.r.props.onAbrir('v1'));
+    adiar = true;
+    act(() => result.current.r.props.onApagar('v1'));
+    act(() => result.current.r.props.onAbrir('v2'));
+    act(() => pendentes.forEach((f) => f()));
+    expect(result.current.sp.get('view')).toBe('v2');
+    expect(result.current.sp.get('f')).toBe('2');
+  });
+
+  it('duplicar concluindo depois de o operador digitar a busca: a busca fica', () => {
+    views = [view('v1', 'f=3'), view('nova', 'f=3')];
+    const { result } = montar('/t');
+    adiar = true;
+    act(() => result.current.r.props.onDuplicar('v1'));
+    act(() => result.current.url.atualizarUrl((p) => { p.set('q', 'digitada'); return p; }));
+    act(() => pendentes.forEach((f) => f()));
+    expect(result.current.sp.get('view')).toBe('nova');
+    expect(result.current.sp.get('q')).toBe('digitada');
+  });
+
+  it('apagar a ativa, abrir a Padrão e filtrar antes da conclusão: os filtros novos ficam', () => {
+    views = [view('v1', 'f=1')];
+    const { result } = montar('/t');
+    act(() => result.current.r.props.onAbrir('v1'));
+    adiar = true;
+    act(() => result.current.r.props.onApagar('v1'));
+    act(() => result.current.r.props.onAbrir(null));
+    act(() => result.current.url.atualizarUrl((p) => { p.set('f', '5'); return p; }));
+    act(() => pendentes.forEach((f) => f()));
+    expect(result.current.sp.get('f')).toBe('5');
+    expect(result.current.sp.has('view')).toBe(false);
+  });
+
+  it('apagar a ativa e filtrar nela antes da conclusão: só o id apagado sai', () => {
+    views = [view('v1', 'f=1')];
+    const { result } = montar('/t');
+    act(() => result.current.r.props.onAbrir('v1'));
+    adiar = true;
+    act(() => result.current.r.props.onApagar('v1'));
+    act(() => result.current.url.atualizarUrl((p) => { p.append('f', '7'); return p; }));
+    act(() => pendentes.forEach((f) => f()));
+    expect(result.current.sp.getAll('f')).toEqual(['1', '7']);
+    expect(result.current.sp.has('view')).toBe(false);
   });
 });

@@ -30,6 +30,9 @@ interface Opcoes<Id extends string> {
   bloqueiaFavorita?: (sp: URLSearchParams) => boolean;
 }
 
+/** URL sem o `view`, para comparar "o operador mexeu na tela?". */
+const semView = (sp: URLSearchParams) => { const n = new URLSearchParams(sp); n.delete('view'); return n.toString(); };
+
 /** ADR-0218/0219: views salvas de uma tela. A URL é a verdade dos filtros; aba ativa = `view=<id>`;
  *  "modificada" compara a chave canônica. Devolve as props de AbasViews. */
 export function useViewsDaTela<Id extends string>(o: Opcoes<Id>) {
@@ -78,10 +81,13 @@ export function useViewsDaTela<Id extends string>(o: Opcoes<Id>) {
       return;
     }
     const fav = views.find((v) => v.favorita);
-    if (fav && !bloqueiaFavorita?.(sp) && semEstadoDeView(sp, paramsDeEstado) && semEstadoDeView(searchParams, paramsDeEstado)) {
+    // URL mais recente (urlViva), não a da renderização: um filtro escrito no mesmo ciclo não é sobrescrito.
+    const agora = urlViva.current;
+    if (fav && !bloqueiaFavorita?.(sp) && !bloqueiaFavorita?.(agora)
+        && semEstadoDeView(sp, paramsDeEstado) && semEstadoDeView(agora, paramsDeEstado)) {
       abrirView(fav.id);
     }
-  }, [viewsCarregadas, views, abrirView, searchParams, paramsDeEstado, bloqueiaFavorita, exibicaoNaSessao, setExibicao]);
+  }, [viewsCarregadas, views, abrirView, urlViva, paramsDeEstado, bloqueiaFavorita, exibicaoNaSessao, setExibicao]);
 
   const avisarErro = (e: unknown) => toast.error((e as Error).message);
   const props: ComponentProps<typeof AbasViews> = {
@@ -113,12 +119,16 @@ export function useViewsDaTela<Id extends string>(o: Opcoes<Id>) {
     },
     onApagar: (id) => {
       const eraAtiva = id === viewId;
+      const antes = semView(urlViva.current);
       // Decide na conclusão: se o operador já abriu outra view, ela fica. Sem `view` na URL = o refetch já tirou
-      // o id apagado (efeito de limpeza), e a tela ainda tem os filtros dele: volta para a Padrão.
+      // o id apagado (efeito de limpeza). Só volta para a Padrão se o resto da URL não mudou desde o pedido;
+      // se o operador já mexeu (abriu a Padrão, filtrou), o que ele escolheu fica e só o id apagado sai.
       mut.apagar.mutate(id, {
         onSuccess: () => {
           const naUrl = urlViva.current.get('view');
-          if (naUrl === id || (eraAtiva && naUrl === null)) abrirView(null);
+          if (naUrl !== id && !(eraAtiva && naUrl === null)) return;
+          if (semView(urlViva.current) === antes) abrirView(null);
+          else if (naUrl === id) marcarView(null);
         },
         onError: avisarErro,
       });

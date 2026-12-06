@@ -76,7 +76,9 @@ Merge na `main` ao fim de cada fatia (preflight completo + CI verde + validaçã
   entrada `{ tela, normalizar, configPadrao (Padrão/Descartar/comparação), searchParams, setSearchParams,
   paramsDeEstado, configAtual, chave(cfg) → string, exibicao/setExibicao/exibicaoNaSessao, bloqueiaFavorita(sp) }`;
   saída = as props de `AbasViews` + `navegar`. **Todo escritor de URL da tela passa por `navegar`** e deriva da
-  `urlViva` no momento da escrita — inclusive a troca de aba e o efeito do deep link `kit=` do Publicados. Assinatura provisória:
+  `urlViva` no momento da escrita — inclusive o efeito do deep link `kit=` do Publicados. A troca de aba do
+  Publicados (`setAba`, componente pai) segue no `setSearchParams(prev)` como antes (não é regressão); passa
+  para o escritor único quando os hooks subirem ao nível da página (F7, revisão Fable F0). Assinatura provisória:
   nasce de um consumidor; nenhuma opção que o Publicados não use (prefixo de params só na F8).
   Preserva todas as armadilhas pagas: `urlViva` atualizada antes do `setSearchParams`; aplicar view troca só os
   params de estado; favorita só na montagem com a tela sem estado e sem deep link; view inexistente sai da URL;
