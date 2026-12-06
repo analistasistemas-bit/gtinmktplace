@@ -10,13 +10,14 @@
 - **Meias:** 3 grades de lista fechada (adulto 34-38…44-46; infantil por idade 2 a 4…10 a 12 anos; infantil por numeração 16-19…32-35), publicadas em `SOCKS` sem guia de tamanhos.
 - **Só cadastros novos:** família já publicada não é convertida.
 
-## Filtros, colunas e views em todas as telas (ADR-0219): F0, F1, F2, F4 e F5 no ar (2026-12-06)
+## Filtros, colunas e views em todas as telas (ADR-0219): F0, F1, F2, F4, F5 e F6 no ar (2026-12-06)
 
 - **F0 (generalização, sem mudança visível):** tabela `telas_views` (coluna `tela`) no lugar de `publicados_views`; componentes e hooks genéricos (`useViewsDaTela`, `useExibicao`, `useUrlViva`, `faceta.ts`, `colunas.ts`, `views.ts`). No ar em 06/12; `publicados_views` apagada pela migration-portão.
 - **F1 (Vendas SKU):** filtros facetados (Família, Fornecedor, Origem), atalhos, curva ABC, ordenação e busca na URL (voltam no reload e do dossiê); Exibição de colunas e views salvas (`tela = vendas-sku`). O Faturamento passou a ter um escritor único de URL (aba, sub-aba, canal e a aba SKU); escrita atrasada não muda de rota.
 - **F2 (Estoque):** Situação e Fornecedor facetados, ordenação e busca na URL; Exibição das colunas da lista (a antiga coluna "Situação" virou "Disponibilidade"); views salvas (`tela = estoque`). "Não publicado" e "Fiscal pendente" ficam suspensos (na URL, fora do filtro) enquanto canais ou regime não carregam.
 - **F4 (Promoção Detalhe):** aba (Todos/Convidados/Participando), Semáforo e Produto PAI facetados, busca na URL; Exibição das colunas da tabela; views salvas (`tela = promocao-detalhe`, sem o PAI). Anúncio marcado que o filtro esconde continua selecionado, com aviso por ação na barra, e abre desmarcado na confirmação (incluir é explícito). A confirmação recusa o envio se a URL, a seleção ou os dados do sync mudaram desde a abertura. Trocar o PAI não limpa mais a seleção. Trocar de campanha remonta a tela.
 - **F5 (Faturamento › Vendas):** Origem e Envio facetados (é/não é, contagem), busca na URL, Exibição das colunas e views salvas (`tela = faturamento-vendas`). KPIs, tabela e relatório mostram o recorte filtrado ("N de M pedidos"); o card de status de envio vira atalho e conta ignorando o próprio filtro de envio. A Origem agora filtra no navegador, por order, com o mesmo resultado do filtro antigo do servidor. Corrigido: trocar o período não marca mais todos os pedidos como "Novo".
+- **F6 (Reposição › Sugestões):** Urgência e Fornecedor facetados (é/não é, contagem por produto), busca e switches na URL, Exibição das colunas e views salvas (`tela = reposicao`). Switch novo "Mostrar em dia": desligado, a tela abre como antes ("o que pedir hoje"). Os cards continuam com os totais e alternam entre si; "Com sugestão de compra" aparece como chip removível. Os links do resumo do Telegram e o selo do Estoque continuam abrindo o filtro e o produto certos.
 - **Próximas fatias:** Reposição → Pulse Radar → Ads → Revisão (só facetado) → Financeiro Detalhe (adiada para o fim). Fora: Admin e Pulse Sonar.
 
 ## Publicados: filtros facetados, colunas e views salvas (ADR-0218): no ar desde 2026-12-05

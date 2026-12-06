@@ -138,7 +138,6 @@ export interface Visao {
   /** Fração estimada pela família quando passa de 0,5 (aviso da loja); senão null. */
   avisoLoja: number | null;
   semVendas: boolean;
-  fornecedores: string[];
 }
 
 export const ORDEM_URGENCIA: Urgencia[] = ['ruptura', 'vai_faltar', 'pedir_agora', 'em_dia'];
@@ -204,7 +203,6 @@ export function montarVisao(data: RespostaReposicao, hoje: string): Visao {
     },
     avisoLoja: r.pctEstimadoPelaFamilia > 0.5 ? r.pctEstimadoPelaFamilia : null,
     semVendas: !r.skus.some((s) => s.unidades > 0),
-    fornecedores: [...new Set(familias.map((f) => f.fornecedor.nome).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR')),
   };
 }
 
@@ -220,13 +218,3 @@ export function familiaForaDeLinha(f: FamiliaVisao): boolean {
   return fora.size > 0 && f.skus.every((s) => !!s.tela.cor && fora.has(s.tela.cor));
 }
 
-/** Filtro da lista. Card e filtro usam a MESMA regra (família com ≥ 1 SKU na faixa), senão o número não bate com a lista. */
-export type FiltroUrgencia = 'precisa' | 'ruptura' | 'vai_faltar' | 'pedir_agora' | 'em_dia' | 'comprar';
-export function passaUrgencia(f: FamiliaVisao, filtro: FiltroUrgencia): boolean {
-  switch (filtro) {
-    case 'precisa': return f.urgencia !== 'em_dia' || f.pedir > 0;
-    case 'comprar': return f.pedir > 0;
-    case 'em_dia': return f.urgencia === 'em_dia';
-    default: return f.skus.some((s) => s.urgencia === filtro);
-  }
-}

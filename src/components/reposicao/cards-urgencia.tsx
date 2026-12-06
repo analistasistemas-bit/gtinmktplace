@@ -1,16 +1,19 @@
 import { AlertOctagon, AlertTriangle, Clock, ShoppingCart, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { fmtBRL, fmtInt } from '@/lib/formato';
-import type { FiltroUrgencia, Visao } from '@/hooks/useReposicao';
+import type { Visao } from '@/hooks/useReposicao';
+
+/** O que um card filtra (ADR-0219 F6: urgência isolada ou o atalho de compra). */
+export type CardFiltro = 'ruptura' | 'vai_faltar' | 'pedir_agora' | 'comprar';
 
 const plural = (n: number, um: string, varios: string) => `${fmtInt(n)} ${n === 1 ? um : varios}`;
 
 /** Spec §3.2 + ruling R16: número principal em SKUs (em foreground, pelo contraste), apoio em produtos; a cor
  *  semântica fica na borda esquerda e no ícone. */
 export function CardsUrgencia({ cards, ativo, onFiltro, ocultarVendaPerdida }: {
-  cards: Visao['cards']; ativo: FiltroUrgencia; onFiltro: (f: FiltroUrgencia) => void; ocultarVendaPerdida: boolean;
+  cards: Visao['cards']; ativo: CardFiltro | null; onFiltro: (f: CardFiltro) => void; ocultarVendaPerdida: boolean;
 }) {
-  const itens: { filtro: FiltroUrgencia; titulo: string; numero: string; vazio: boolean; apoio: string[]; borda: string; icone: LucideIcon; cor: string }[] = [
+  const itens: { filtro: CardFiltro; titulo: string; numero: string; vazio: boolean; apoio: string[]; borda: string; icone: LucideIcon; cor: string }[] = [
     {
       filtro: 'ruptura', titulo: 'Ruptura', numero: plural(cards.ruptura.skus, 'SKU', 'SKUs'), vazio: cards.ruptura.skus === 0,
       apoio: [plural(cards.ruptura.produtos, 'produto', 'produtos'),
@@ -43,7 +46,7 @@ export function CardsUrgencia({ cards, ativo, onFiltro, ocultarVendaPerdida }: {
             key={c.filtro}
             type="button"
             aria-pressed={on}
-            onClick={() => onFiltro(on ? 'precisa' : c.filtro)}
+            onClick={() => onFiltro(c.filtro)}
             className={cn(
               'flex min-w-[15rem] shrink-0 snap-start flex-col gap-1 rounded-xl border-l-4 bg-card px-4 py-3 text-left shadow-sm ring-1 ring-foreground/5 outline-none transition-shadow md:min-w-0',
               'hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring',

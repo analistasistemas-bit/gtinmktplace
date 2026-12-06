@@ -1,6 +1,8 @@
 // ADR-0207 / spec 2026-11-16-reposicao §2 a §7: tela de Reposição, aba Sugestões.
+// ADR-0219 F6: Urgência e Fornecedor facetados, switches e busca na URL; Exibição das colunas e views salvas.
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { X } from 'lucide-react';
 import { toast } from 'sonner';
 import { PackageCheck, Search } from 'lucide-react';
 import { PageHeader } from '@/components/ui/page-header';
@@ -11,24 +13,43 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Switch } from '@/components/ui/switch';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { FiltroFacetado } from '@/components/filtro-facetado';
+import { ExibicaoColunas } from '@/components/exibicao-colunas';
+import { AbasViews } from '@/components/abas-views';
+import { useUrlViva } from '@/hooks/useUrlViva';
+import { useTextoBusca } from '@/hooks/useTextoBusca';
+import { useExibicao } from '@/hooks/useExibicao';
+import { useViewsDaTela } from '@/hooks/useViewsDaTela';
+import type { FiltroValores } from '@/lib/faceta';
+import { CHAVE_EXIBICAO_REPOSICAO, REGISTRO_REPOSICAO, type ColunaReposicao } from '@/lib/reposicao-colunas';
+import {
+  CONFIG_PADRAO_REPOSICAO, PARAMS_DE_ESTADO_REPOSICAO, SEM_FORNECEDOR, TELA_REPOSICAO, URGENCIAS, chaveConfigReposicao,
+  configDoEstadoReposicao, escreverEstadoReposicao, lerEstadoReposicao, normalizarConfigReposicao, opcoesFornecedor,
+  recorteReposicao, type EstadoReposicao, type FacetaReposicao,
+} from '@/lib/reposicao-url';
 import { diaBRT } from '@/lib/calendario-brt';
 import { usePodeExecutarOperacao } from '@/hooks/useOperacoes';
-import { coresForaDeLinha, familiaForaDeLinha, montarVisao, passaUrgencia, useReposicao, type FamiliaVisao, type FiltroUrgencia, type SkuVisao } from '@/hooks/useReposicao';
+import { montarVisao, useReposicao, type FamiliaVisao, type SkuVisao } from '@/hooks/useReposicao';
 import { AvisoLoja } from '@/components/reposicao/aviso-loja';
-import { CardsUrgencia } from '@/components/reposicao/cards-urgencia';
+import { CardsUrgencia, type CardFiltro } from '@/components/reposicao/cards-urgencia';
+import { ROTULO_URGENCIA } from '@/components/reposicao/por-que';
 import { ConfigInicial } from '@/components/reposicao/config-inicial';
 import { ListaFamilias, type AcoesLista } from '@/components/reposicao/lista-familias';
 import { BarraRascunho } from '@/components/reposicao/barra-rascunho';
 import { SheetPedido } from '@/components/reposicao/sheet-pedido';
 import { AbaPedidos, type AcoesPedidos } from '@/components/reposicao/aba-pedidos';
 
-const FILTROS: Record<FiltroUrgencia, string> = {
-  precisa: 'Precisam de reposição', ruptura: 'Ruptura', vai_faltar: 'Vai faltar', pedir_agora: 'Pedir agora',
-  comprar: 'Com sugestão de compra', em_dia: 'Em dia',
-};
-const ehFiltro = (v: string | null): v is FiltroUrgencia => !!v && v in FILTROS;
-const TODOS = '__todos__';
+const OPCOES_URGENCIA = URGENCIAS.map((u) => ({ valor: u, rotulo: ROTULO_URGENCIA[u] }));
+const rotuloFornecedor = (v: string) => (v === SEM_FORNECEDOR ? 'Sem fornecedor' : v);
+
+/** Card ativo: só o valor positivo isolado da Urgência sem `comprar`, ou `comprar` sem Urgência (exclusivos, como o
+ *  Select de antes). */
+function cardAtivo(e: EstadoReposicao): CardFiltro | null {
+  const u = e.filtros.urgencia;
+  if (!u) return e.comprar ? 'comprar' : null;
+  if (e.comprar || u.negar || u.valores.length !== 1 || u.valores[0] === 'em_dia') return null;
+  return u.valores[0] as CardFiltro;
+}
 
 const falhou = (e: unknown) => toast.error(e instanceof Error ? e.message : 'Não foi possível salvar agora.');
 
@@ -45,14 +66,38 @@ export default function Reposicao() {
   const r = useReposicao();
   // Config e múltiplo valem para a org inteira: só quem aprova pedido muda (a edge também recusa).
   const admin = usePodeExecutarOperacao();
-  const [params] = useSearchParams();
-  const produto = params.get('produto');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const url = useUrlViva(searchParams, setSearchParams);
+  const produto = searchParams.get('produto');
+  const estado = useMemo(() => lerEstadoReposicao(searchParams), [searchParams]);
+  const busca = searchParams.get('q') ?? '';
+  const [textoBusca, setBusca] = useTextoBusca(url, searchParams);
+  const mudar = (m: (e: EstadoReposicao) => EstadoReposicao) =>
+    url.atualizarUrl((sp) => escreverEstadoReposicao(sp, m(lerEstadoReposicao(sp))));
+  const setFaceta = (f: FacetaReposicao, v: FiltroValores | null) => mudar((e) => ({ ...e, filtros: { ...e.filtros, [f]: v } }));
+  // Cards exclusivos: clicar no ativo desliga; nos demais aplica só aquele e limpa o outro.
+  const clicarCard = (c: CardFiltro) => mudar((e) => {
+    const desliga = cardAtivo(e) === c;
+    if (c === 'comprar') return { ...e, comprar: !desliga, filtros: { ...e.filtros, urgencia: null } };
+    return { ...e, comprar: false, filtros: { ...e.filtros, urgencia: desliga ? null : { valores: [c] } } };
+  });
+  // Limpa facetas, atalho, switches e busca; `view` e `produto` ficam (padrão F2).
+  const limparFiltros = () => url.atualizarUrl((sp) => {
+    const n = escreverEstadoReposicao(sp, { filtros: { urgencia: null, fornecedor: null }, comprar: false, emdia: false, fora: false });
+    n.delete('q');
+    return n;
+  });
+  const { exibicao, setExibicao, editarPeloOperador, exibicaoNaSessao } =
+    useExibicao<ColunaReposicao>(CHAVE_EXIBICAO_REPOSICAO, REGISTRO_REPOSICAO.normalizar);
+  const colunas = REGISTRO_REPOSICAO.visiveis(exibicao, () => true);
+  // A rota é só desta tela e a aba Pedidos não lê a URL: sem `podeEscrever`. Deep link do Estoque não abre a favorita.
+  const viewsTela = useViewsDaTela<ColunaReposicao>({
+    tela: TELA_REPOSICAO, normalizar: normalizarConfigReposicao, configPadrao: CONFIG_PADRAO_REPOSICAO,
+    configAtual: configDoEstadoReposicao(estado, exibicao), chave: chaveConfigReposicao, paramsDeEstado: PARAMS_DE_ESTADO_REPOSICAO,
+    searchParams, urlViva: url.urlViva, navegar: url.navegar, setExibicao, exibicaoNaSessao,
+    bloqueiaFavorita: (sp) => sp.has('produto'),
+  });
   const [aba, setAba] = useState('sugestoes');
-  const [busca, setBusca] = useState('');
-  const [fornecedor, setFornecedor] = useState(TODOS);
-  // Fora de linha (marcado no Estoque) fica escondido; o filtro mostra tudo esmaecido, só para consulta.
-  const [mostrarFora, setMostrarFora] = useState(false);
-  const [urgencia, setUrgencia] = useState<FiltroUrgencia>(() => (ehFiltro(params.get('urgencia')) ? params.get('urgencia') as FiltroUrgencia : 'precisa'));
   const [expandidos, setExpandidos] = useState<Set<string>>(() => new Set(produto ? [produto] : []));
   const [ajustando, setAjustando] = useState(false);
   const [pedidoAberto, setPedidoAberto] = useState<string | null>(null);
@@ -65,17 +110,15 @@ export default function Reposicao() {
     if (produto && visao) document.getElementById(`familia-${produto}`)?.scrollIntoView({ block: 'start' });
   }, [produto, !!visao]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const lista = useMemo(() => {
-    if (!visao) return [];
-    const q = busca.trim().toLocaleLowerCase('pt-BR');
-    // Linha aberta fica na lista: Não repor (tamanho) pode levar a família a "Em dia", e a reversão é na mesma tela.
-    // Fora de linha não: só aparece com o filtro, que o mostra qualquer que seja a urgência escolhida.
-    return visao.familias.filter((f) => mostrarFora || !familiaForaDeLinha(f)).filter((f) => f.codigoPai === produto || expandidos.has(f.codigoPai) || (
-      (passaUrgencia(f, urgencia) || (mostrarFora && (familiaForaDeLinha(f) || coresForaDeLinha(f).size > 0)))
-      && (fornecedor === TODOS || f.fornecedor.nome === fornecedor)
-      && (!q || f.nome.toLocaleLowerCase('pt-BR').includes(q) || f.codigoPai.includes(q) || f.skus.some((s) => s.tela.codigo.includes(q)))
-    ));
-  }, [visao, busca, fornecedor, urgencia, produto, expandidos, mostrarFora]);
+  // Linha aberta fica na lista: Não repor (tamanho) pode levar a família a "Em dia", e a reversão é na mesma tela.
+  // Fora de linha não: só aparece com o switch, que o mostra qualquer que seja a urgência escolhida.
+  const recorte = useMemo(() => {
+    if (!visao) return null;
+    const fixos = new Set(expandidos);
+    if (produto) fixos.add(produto);
+    return recorteReposicao(visao.familias, estado, busca, fixos);
+  }, [visao, estado, busca, produto, expandidos]);
+  const lista = recorte?.familias ?? [];
 
   const alternar = (pai: string) => setExpandidos((s) => {
     const n = new Set(s);
@@ -136,7 +179,8 @@ export default function Reposicao() {
   } else if (!config || !visao) {
     corpo = <ConfigInicial onSalvar={salvarConfig} salvando={r.pendente} somenteLeitura={!admin} />;
   } else {
-    const filtrado = urgencia !== 'precisa' || fornecedor !== TODOS || busca.trim() !== '' || mostrarFora;
+    const filtrado = !!estado.filtros.urgencia || !!estado.filtros.fornecedor || estado.comprar || estado.emdia
+      || estado.fora || busca.trim() !== '';
     corpo = (
       <Tabs value={aba} onValueChange={setAba} className="flex flex-col gap-5">
         {r.isError && (
@@ -154,34 +198,47 @@ export default function Reposicao() {
         ) : (
           <>
             {visao.avisoLoja !== null && <AvisoLoja pct={visao.avisoLoja} />}
-            <CardsUrgencia cards={visao.cards} ativo={urgencia} onFiltro={setUrgencia} ocultarVendaPerdida={visao.avisoLoja !== null} />
-            <div className="flex flex-col gap-2 md:flex-row md:items-center">
+            <CardsUrgencia cards={visao.cards} ativo={cardAtivo(estado)} onFiltro={clicarCard} ocultarVendaPerdida={visao.avisoLoja !== null} />
+            <AbasViews {...viewsTela.props} />
+            <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center">
               <div className="relative md:w-72">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-                <Input type="search" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar produto…"
+                <Input type="search" value={textoBusca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar produto…"
                   aria-label="Buscar produto" className="h-11 pl-8 md:h-9" />
               </div>
-              <Select value={fornecedor} onValueChange={setFornecedor}>
-                <SelectTrigger className="w-full data-[size=default]:h-11 md:w-52 md:data-[size=default]:h-9" aria-label="Fornecedor"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={TODOS}>Todos os fornecedores</SelectItem>
-                  {visao.fornecedores.map((n) => <SelectItem key={n} value={n}>{n}</SelectItem>)}
-                </SelectContent>
-              </Select>
-              <Select value={urgencia} onValueChange={(v) => setUrgencia(v as FiltroUrgencia)}>
-                <SelectTrigger className="w-full data-[size=default]:h-11 md:w-56 md:data-[size=default]:h-9" aria-label="Urgência"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {Object.entries(FILTROS).map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}
-                </SelectContent>
-              </Select>
+              <div className="flex flex-wrap items-center gap-2">
+                <FiltroFacetado titulo="Urgência" opcoes={OPCOES_URGENCIA} filtro={estado.filtros.urgencia}
+                  contagens={recorte!.contagens.urgencia} onChange={(v) => setFaceta('urgencia', v)} />
+                <FiltroFacetado titulo="Fornecedor" filtro={estado.filtros.fornecedor} contagens={recorte!.contagens.fornecedor}
+                  opcoes={opcoesFornecedor(visao.familias, estado).map((v) => ({ valor: v, rotulo: rotuloFornecedor(v) }))}
+                  onChange={(v) => setFaceta('fornecedor', v)} />
+                {estado.comprar && (
+                  <Button variant="outline" size="sm" className="h-11 gap-1 md:h-8" onClick={() => mudar((e) => ({ ...e, comprar: false }))}>
+                    Com sugestão de compra <X className="h-3.5 w-3.5" aria-hidden />
+                  </Button>
+                )}
+                {filtrado && (
+                  <Button variant="ghost" size="sm" className="h-11 px-2.5 text-xs text-muted-foreground md:h-7" onClick={limparFiltros}>
+                    Limpar
+                  </Button>
+                )}
+              </div>
               <div className="flex min-h-11 items-center gap-2 text-sm md:min-h-9">
-                <Switch id="mostrar-fora-de-linha" checked={mostrarFora} onCheckedChange={setMostrarFora} />
+                <Switch id="mostrar-em-dia" checked={estado.emdia} onCheckedChange={(v) => mudar((e) => ({ ...e, emdia: v }))} />
+                <label htmlFor="mostrar-em-dia">Mostrar em dia</label>
+              </div>
+              <div className="flex min-h-11 items-center gap-2 text-sm md:min-h-9">
+                <Switch id="mostrar-fora-de-linha" checked={estado.fora} onCheckedChange={(v) => mudar((e) => ({ ...e, fora: v }))} />
                 <label htmlFor="mostrar-fora-de-linha">Mostrar fora de linha</label>
               </div>
-              <span className="text-caption md:ml-auto">Ordenado por urgência</span>
+              <div className="flex items-center gap-2 md:ml-auto">
+                <span className="text-caption">Ordenado por urgência</span>
+                <ExibicaoColunas registro={REGISTRO_REPOSICAO} fixasInicio={['Produto']} fixasFim={[]} exibicao={exibicao}
+                  disponivel={() => true} onChange={editarPeloOperador} />
+              </div>
             </div>
             {lista.length ? (
-              <ListaFamilias familias={lista} expandidos={expandidos} onAlternar={alternar} ctx={ctx} acoes={acoes} rascunhos={r.data.rascunhos} mostrarForaDeLinha={mostrarFora} />
+              <ListaFamilias familias={lista} colunas={colunas} expandidos={expandidos} onAlternar={alternar} ctx={ctx} acoes={acoes} rascunhos={r.data.rascunhos} mostrarForaDeLinha={estado.fora} />
             ) : filtrado ? (
               <EmptyState title="Nenhum produto com esse filtro." />
             ) : (

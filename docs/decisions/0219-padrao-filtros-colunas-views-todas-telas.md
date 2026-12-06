@@ -78,3 +78,17 @@ lê `publicados_views` e a RPC de favorita é `publicados_view_favoritar`.
 - Origem que filtrava no servidor passou para o cliente, por order antes do agrupamento em pack (mesmo resultado), com
   os três agrupamentos (todos, PubliAI, Fora) memoizados por dados; busca e facetas não reagrupam.
 - KPIs e relatório seguem o recorte final; o card de envio é atalho da faceta e conta ignorando o próprio Envio.
+
+## Emenda 2026-12-06 — F6 (Reposição › Sugestões)
+
+- Padrão implícito ("o que pedir hoje") vira switch, não filtro escondido: **Mostrar em dia** (`emdia=1`), irmão do
+  **Mostrar fora de linha** (`fora=1`). Desligado, some só a família em dia **e** sem nada a pedir; URL sem parâmetro =
+  tela de antes. A faceta Urgência "é Em dia" isenta desse oculto.
+- Urgência é multi-valor por família (casa se algum SKU está na faixa, como os cards contam); "Em dia" = pill da linha.
+  Atalho `comprar=1` (pedir > 0) com chip removível. Links antigos (`?urgencia=` do Telegram) já são a faceta;
+  `urgencia=comprar` lê como o atalho e `urgencia=precisa` como sem filtro.
+- Exceção ao precedente da F5: os cards mostram o total da visão inteira (não o recorte) e são exclusivos entre si,
+  como o Select de antes (urgência limpa `comprar` e vice-versa).
+- Linhas mantidas por exceção (`?produto=`, expandida, consulta de fora de linha) ficam na lista e não contam nas
+  facetas; fora de linha vence `?produto=` sem o switch. `?produto=` fica fora da view e impede a favorita de abrir.
+- Rota de uma tela só com aba local (Pedidos não lê a URL): sem `podeEscrever`.

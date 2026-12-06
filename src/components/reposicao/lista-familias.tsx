@@ -1,5 +1,5 @@
 // Spec §3.3 a §3.4: uma linha por família; expandida mostra o mapa da grade, o "Por quê" e as ações.
-import { useId, useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -19,6 +19,7 @@ import { normalizarNome } from '../../../supabase/functions/_shared/reposicao/ca
 import { MapaGrade } from './mapa-grade';
 import { CalculoSku, type CtxCalculo } from './popover-celula';
 import { fmtDia, pctSinal, PorQue, ROTULO_URGENCIA, TOM_URGENCIA } from './por-que';
+import { estiloGridReposicao, REGISTRO_REPOSICAO, type ColunaReposicao } from '@/lib/reposicao-colunas';
 
 export interface AcoesLista {
   adicionar: (f: FamiliaVisao) => void;
@@ -60,7 +61,11 @@ function Multiplo({ f, onDefinir, pendente }: { f: FamiliaVisao; onDefinir?: Aco
   );
 }
 
-const COLUNAS = 'md:grid md:grid-cols-[2.5rem_minmax(0,2.4fr)_minmax(0,1fr)_8.5rem_4rem_4.5rem_4.5rem_7.5rem] md:items-center md:gap-3';
+// ADR-0219 F6: tracks do desktop vêm das colunas visíveis (`--grid-md`); a ordem, de `--o` em cada célula. O celular não
+// usa nenhum dos dois: segue o layout empilhado, só sem as ocultas.
+const COLUNAS = 'md:grid md:grid-cols-[var(--grid-md)] md:items-center md:gap-3';
+const ordem = (i: number) => ({ '--o': i } as CSSProperties);
+const CEL = 'md:order-[var(--o)]';
 
 function Foto({ codigo }: { codigo: string }) {
   const { data: fotos } = useFotosProduto();
@@ -83,9 +88,9 @@ function Vazio({ nome }: { nome: string }) {
   return <span role="img" aria-label={nome} className="text-muted-foreground">·</span>;
 }
 
-function Dado({ rotulo, children, className }: { rotulo: string; children: React.ReactNode; className?: string }) {
+function Dado({ rotulo, children, className, style }: { rotulo: string; children: React.ReactNode; className?: string; style?: CSSProperties }) {
   return (
-    <span className={cn('flex flex-col tabular-nums md:block md:text-right', className)}>
+    <span className={cn('flex flex-col tabular-nums md:block md:text-right', className)} style={style}>
       <span className="text-caption md:hidden">{rotulo}</span>
       {children}
     </span>
@@ -133,23 +138,39 @@ function Detalhe({ f, ctx, acoes, rascunho, mostrarForaDeLinha }: {
   );
 }
 
-export function ListaFamilias({ familias, expandidos, onAlternar, ctx, acoes, rascunhos, mostrarForaDeLinha = false }: {
+export function ListaFamilias({ familias, colunas = REGISTRO_REPOSICAO.padrao.ordem, expandidos, onAlternar, ctx, acoes, rascunhos, mostrarForaDeLinha = false }: {
   familias: FamiliaVisao[]; expandidos: ReadonlySet<string>; onAlternar: (codigoPai: string) => void;
+  /** Colunas visíveis, na ordem do operador (Exibição). */
+  colunas?: readonly ColunaReposicao[];
   ctx: CtxCalculo; acoes: AcoesLista; rascunhos: PedidoDTO[];
   /** Filtro "Mostrar fora de linha": o que está fora de linha aparece esmaecido, com selo. */
   mostrarForaDeLinha?: boolean;
 }) {
+  const grid = estiloGridReposicao(colunas);
+  const pos = (c: ColunaReposicao) => colunas.indexOf(c);
+  const vis = (c: ColunaReposicao) => pos(c) >= 0;
+  const metricas = colunas.filter((c) => REGISTRO_REPOSICAO.def(c).metrica);
   return (
-    <div className="overflow-hidden rounded-xl bg-card shadow-sm ring-1 ring-foreground/5">
-      <div className={cn('hidden border-b border-border bg-muted/40 px-3 py-2 text-xs font-medium text-muted-foreground', COLUNAS)} aria-hidden>
-        <span /><span>Produto</span><span>Fornecedor</span><span>Urgência</span>
-        <span className="text-right">Tendência</span><span className="text-right">Dias</span><span className="text-right">A caminho</span><span className="text-right">Sugestão</span>
+    <div className="overflow-hidden rounded-xl bg-card shadow-sm ring-1 ring-foreground/5" style={grid}>
+      <div data-testid="cabecalho-reposicao" className={cn('hidden border-b border-border bg-muted/40 px-3 py-2 text-xs font-medium text-muted-foreground', COLUNAS)} aria-hidden>
+        <span /><span>Produto</span>
+        {colunas.map((c) => <span key={c} className={cn(REGISTRO_REPOSICAO.def(c).direita && 'text-right')}>{REGISTRO_REPOSICAO.def(c).rotulo}</span>)}
       </div>
       <ul className="divide-y divide-border">
         {familias.map((f) => {
           const aberto = expandidos.has(f.codigoPai);
           const Seta = aberto ? ChevronDown : ChevronRight;
           const fora = familiaForaDeLinha(f);
+          const selo = fora ? <StatusPill tone="neutral">Fora de linha</StatusPill> : <Pill f={f} />;
+          const dados: Record<string, { rotulo: string; valor: React.ReactNode; cls?: string }> = {
+            tendencia: { rotulo: 'Tendência', valor: f.tendencia ? pctSinal(f.tendencia.fator - 1) : <Vazio nome="sem tendência" /> },
+            dias: { rotulo: 'Dias de estoque', valor: f.diasDeEstoque === null ? <Vazio nome="sem previsão" /> : `${fmtInt(f.diasDeEstoque)} d` },
+            a_caminho: { rotulo: 'A caminho', valor: f.aCaminho ? `${fmtInt(f.aCaminho)} un.` : <Vazio nome="nada a caminho" /> },
+            sugestao: {
+              rotulo: 'Sugestão', cls: 'font-medium',
+              valor: f.pedir ? <>{fmtInt(f.pedir)} un. <span className="block text-caption md:inline">{fmtBRL(f.valor)}</span></> : <Vazio nome="nada a pedir" />,
+            },
+          };
           return (
             <li key={f.codigoPai} id={`familia-${f.codigoPai}`} className={cn(fora && 'opacity-60')}>
               <button
@@ -165,19 +186,22 @@ export function ListaFamilias({ familias, expandidos, onAlternar, ctx, acoes, ra
                 <span className="flex min-w-0 items-center gap-1.5">
                   <Seta className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
                   <span className="truncate font-medium">{f.nome}</span>
+                  {/* Urgência oculta: o selo (e o "chega dd/mm") vai junto do nome. */}
+                  {!vis('urgencia') && <span className="hidden shrink-0 md:inline">{selo}</span>}
                 </span>
-                <span className="col-start-3 row-start-1 md:col-auto md:row-auto">
-                  {fora ? <StatusPill tone="neutral">Fora de linha</StatusPill> : <Pill f={f} />}
+                <span className={cn('col-start-3 row-start-1 md:col-auto md:row-auto', CEL, !vis('urgencia') && 'md:hidden')} style={ordem(pos('urgencia'))}>
+                  {selo}
                 </span>
-                <span className="col-span-3 truncate text-muted-foreground md:col-auto md:row-start-1 md:col-start-3">{f.fornecedor.nome || 'Sem fornecedor'}</span>
-                <span className="col-span-3 grid grid-cols-4 gap-2 md:contents">
-                  <Dado rotulo="Tendência">{f.tendencia ? pctSinal(f.tendencia.fator - 1) : <Vazio nome="sem tendência" />}</Dado>
-                  <Dado rotulo="Dias de estoque">{f.diasDeEstoque === null ? <Vazio nome="sem previsão" /> : `${fmtInt(f.diasDeEstoque)} d`}</Dado>
-                  <Dado rotulo="A caminho">{f.aCaminho ? `${fmtInt(f.aCaminho)} un.` : <Vazio nome="nada a caminho" />}</Dado>
-                  <Dado rotulo="Sugestão" className="font-medium">
-                    {f.pedir ? <>{fmtInt(f.pedir)} un. <span className="block text-caption md:inline">{fmtBRL(f.valor)}</span></> : <Vazio nome="nada a pedir" />}
-                  </Dado>
-                </span>
+                {vis('fornecedor') && (
+                  <span className={cn('col-span-3 truncate text-muted-foreground md:col-auto md:row-auto', CEL)} style={ordem(pos('fornecedor'))}>
+                    {f.fornecedor.nome || 'Sem fornecedor'}
+                  </span>
+                )}
+                {metricas.length > 0 && (
+                  <span className="col-span-3 grid grid-cols-4 gap-2 md:contents">
+                    {metricas.map((c) => <Dado key={c} rotulo={dados[c].rotulo} className={cn(CEL, dados[c].cls)} style={ordem(pos(c))}>{dados[c].valor}</Dado>)}
+                  </span>
+                )}
               </button>
               {aberto && <Detalhe f={f} ctx={ctx} acoes={acoes} rascunho={rascunhoDaFamilia(f, rascunhos)} mostrarForaDeLinha={mostrarForaDeLinha} />}
             </li>
