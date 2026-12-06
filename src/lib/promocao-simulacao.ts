@@ -15,12 +15,17 @@ const reais = (n: number) => n.toFixed(2).replace('.', ',');
 
 /** Todas as palavras precisam aparecer no título, MLB (inclusive o normal do par) ou SKU de alguma cor. */
 export function filtrarPorBusca(itens: ItemPromocao[], termo: string): ItemPromocao[] {
-  const palavras = normalizar(termo).split(/\s+/).filter(Boolean);
-  if (!palavras.length) return itens;
-  return itens.filter((it) => {
-    const texto = normalizar([it.titulo, it.ml_item_id, it.anuncio_normal_id, ...it.projecao.map((c) => c.sku)].filter(Boolean).join(' '));
-    return palavras.every((p) => texto.includes(p));
-  });
+  const palavras = palavrasBusca(termo);
+  return palavras.length ? itens.filter((it) => casaBusca(it, palavras)) : itens;
+}
+
+/** Termo da busca em palavras normalizadas (uma vez por render, não por linha). */
+export const palavrasBusca = (termo: string) => normalizar(termo).split(/\s+/).filter(Boolean);
+
+export function casaBusca(it: ItemPromocao, palavras: string[]): boolean {
+  if (!palavras.length) return true;
+  const texto = normalizar([it.titulo, it.ml_item_id, it.anuncio_normal_id, ...it.projecao.map((c) => c.sku)].filter(Boolean).join(' '));
+  return palavras.every((p) => texto.includes(p));
 }
 
 /** PAI do anúncio; linha de catálogo herda o do normal do par; sem vínculo, cai no SKU de alguma cor. */

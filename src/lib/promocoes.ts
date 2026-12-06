@@ -198,9 +198,13 @@ export type AcaoMarcada = 'aderir' | 'sair';
 const participa = (i: Pick<ItemPromocao, 'status'>) => i.status === 'started' || i.status === 'pending';
 const convidado = (i: Pick<ItemPromocao, 'status' | 'convite_aberto'>) => i.status === 'candidate' || !!i.convite_aberto;
 
+/** O item aparece na aba? Todos = participando ou convidado (convite de outro horário da Relâmpago incluso). */
+export function naVisao(i: Pick<ItemPromocao, 'status' | 'convite_aberto'>, visao: VisaoParticipacao): boolean {
+  return visao === 'participando' ? participa(i) : visao === 'convidados' ? convidado(i) : participa(i) || convidado(i);
+}
+
 export function filtrarItens(itens: ItemPromocao[], f: { semaforo: SemaforoPromo | null; visao: VisaoParticipacao }): ItemPromocao[] {
-  const daVisao = f.visao === 'participando' ? participa : f.visao === 'convidados' ? convidado : (i: ItemPromocao) => participa(i) || convidado(i);
-  return itens.filter((i) => daVisao(i) && (f.semaforo == null || i.pior_semaforo === f.semaforo));
+  return itens.filter((i) => naVisao(i, f.visao) && (f.semaforo == null || i.pior_semaforo === f.semaforo));
 }
 
 /** Ação gravada no clique (revisão Codex 04/12): a aba decide; no Todos o status decide, e o convite de outro horário

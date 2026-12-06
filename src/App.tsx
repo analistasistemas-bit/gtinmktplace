@@ -1,4 +1,4 @@
-import { HashRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { HashRouter, Routes, Route, Navigate, useParams } from 'react-router-dom';
 import { Suspense, lazy } from 'react';
 import { AppShell } from '@/components/app-shell';
 import { AdminShell } from '@/components/admin-shell';
@@ -27,6 +27,11 @@ const Configuracoes = lazy(() => import('@/pages/Configuracoes'));
 const Publicados = lazy(() => import('@/pages/Publicados'));
 const Promocoes = lazy(() => import('@/pages/Promocoes'));
 const PromocaoDetalhe = lazy(() => import('@/pages/PromocaoDetalhe'));
+// ADR-0219 F4: outra campanha = outra montagem (seleção, preview, simulação e decisão da favorita por campanha).
+function PromocaoDetalheRota() {
+  const { promocaoId = '' } = useParams();
+  return <PromocaoDetalhe key={promocaoId} />;
+}
 const SkuDossie = lazy(() => import('@/pages/SkuDossie'));
 const Estoque = lazy(() => import('@/pages/Estoque'));
 const Reposicao = lazy(() => import('@/pages/Reposicao'));
@@ -72,7 +77,7 @@ export function AppRoutes() {
             <Route path="/publicados/vendas" element={<DetalheVendas />} />
             <Route path="/publicados/:mlItemId/galeria" element={<GaleriaIA />} />
             <Route path="/promocoes" element={<Promocoes />} />
-            <Route path="/promocoes/:promocaoId" element={<PromocaoDetalhe />} />
+            <Route path="/promocoes/:promocaoId" element={<PromocaoDetalheRota />} />
             <Route path="/operacoes" element={<Navigate to="/publicados?aba=operacoes" replace />} />
             <Route path="/faturamento/sku/:codigo" element={<SkuDossie />} />
             <Route path="/faturamento/sku/familia/:codigoPai" element={<SkuDossie />} />

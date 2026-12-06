@@ -27,6 +27,8 @@ export interface DefFacetaUrl<F extends string = string> {
   faceta: F;
   param: string;
   validos?: readonly string[];
+  /** Parâmetro do "não é" (padrão `nao`). Faceta fora da view usa um próprio: abrir view troca `nao` inteiro. */
+  paramNao?: string;
 }
 
 /** Escreve as facetas ativas em `p` (valores repetidos + `nao=<faceta>`). */
@@ -35,11 +37,11 @@ export function escreverFacetas<F extends string>(
   filtros: Partial<Record<F, FiltroValores | null | undefined>>,
   defs: readonly DefFacetaUrl<F>[],
 ): void {
-  for (const { faceta, param } of defs) {
+  for (const { faceta, param, paramNao = 'nao' } of defs) {
     const f = filtros[faceta];
     if (!f?.valores.length) continue;
     for (const v of f.valores) p.append(param, v);
-    if (f.negar) p.append('nao', faceta);
+    if (f.negar) p.append(paramNao, faceta);
   }
 }
 
@@ -47,5 +49,5 @@ export function escreverFacetas<F extends string>(
 export function lerFaceta<T extends string>(p: URLSearchParams, def: DefFacetaUrl): FiltroValores<T> | null {
   const valores = [...new Set(p.getAll(def.param).filter((v) => v && (!def.validos || def.validos.includes(v))))] as T[];
   if (valores.length === 0) return null;
-  return p.getAll('nao').includes(def.faceta) ? { valores, negar: true } : { valores };
+  return p.getAll(def.paramNao ?? 'nao').includes(def.faceta) ? { valores, negar: true } : { valores };
 }

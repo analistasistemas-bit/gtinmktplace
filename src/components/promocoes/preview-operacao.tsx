@@ -75,7 +75,7 @@ function textoRisco(vermelho: number, indisponivel: number): string {
 const TEXTO_MENOR_PRECO_LIQUIDO = 'Menor preço da faixa do ML em que você ainda recebe o seu líquido mínimo cadastrado.';
 const TEXTO_MENOR_PRECO_VENDA = 'Menor preço da faixa do ML que respeita o seu preço mínimo de venda e cobre o custo.';
 
-export function PreviewOperacao({ acao, tipo, promocaoId, promocaoNome, itens, origemId, aberto, onClose, onSucesso, naoRevertiveis, simulados, sugestao, passo, aoConcluir }: {
+export function PreviewOperacao({ acao, tipo, promocaoId, promocaoNome, itens, origemId, aberto, onClose, onSucesso, naoRevertiveis, simulados, sugestao, passo, aoConcluir, foraDoFiltro, validar }: {
   acao: AcaoPromocao; tipo: TipoPromocaoOperavel; promocaoId: string; promocaoNome: string; itens: ItemPromocao[];
   origemId?: string | null; aberto: boolean; onClose: () => void;
   /** Achado 2 (revisão): só a criação com sucesso limpa a seleção de quem chamou — fechar o
@@ -89,6 +89,10 @@ export function PreviewOperacao({ acao, tipo, promocaoId, promocaoNome, itens, o
   passo?: { atual: number; total: number };
   /** Há próxima campanha: ao criar a operação, segue para ela em vez de fechar e ir para Operações. */
   aoConcluir?: () => void;
+  /** ADR-0219 F4: marcados fora do filtro da tela abrem desmarcados, com selo — incluir é ato explícito aqui. */
+  foraDoFiltro?: ReadonlySet<string>;
+  /** ADR-0219 F4: conferido antes do envio; texto = o contexto mudou desde a abertura (nada é enviado). */
+  validar?: () => string | null;
 }) {
   const podeExecutar = usePodeExecutarOperacao();
   const criar = useCriarOperacao();
@@ -110,16 +114,17 @@ export function PreviewOperacao({ acao, tipo, promocaoId, promocaoNome, itens, o
     geracao.current++;
     digitando.current.forEach(clearTimeout);
     if (!aberto) return;
-    const novas = construirLinhas(acao, tipo, itens, naoRevertiveis, simulados);
+    const novas = construirLinhas(acao, tipo, itens, naoRevertiveis, simulados)
+      .map((l) => (foraDoFiltro?.has(l.ml_item_id) ? { ...l, marcado: false } : l));
     setLinhas(novas);
     setConfirmadoRisco(false);
     // Achado Codex P2 (alterar preço): preço inicial sem cálculo válido (Reverter, simulação parcial) já abre
     // calculando no servidor — nunca mostra o lucro de outro preço.
     // Convite de outro horário (Relâmpago): a projeção gravada é do preço participando → calcula no servidor também.
     const convites = new Set(itens.filter((i) => i.convite_aberto).map((i) => i.ml_item_id));
-    if (podeEditarPreco) void calcularExato(novas.filter((l) => l.marcado || convites.has(l.ml_item_id)));
+    if (podeEditarPreco) void calcularExato(novas.filter((l) => l.marcado || convites.has(l.ml_item_id) || foraDoFiltro?.has(l.ml_item_id)));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- recomeça só quando o preview muda (podeEditarPreco deriva de acao/tipo)
-  }, [aberto, acao, tipo, itens, naoRevertiveis, simulados]);
+  }, [aberto, acao, tipo, itens, naoRevertiveis, simulados, foraDoFiltro]);
 
   // Alterar preço (emenda 2026-11-03): só campanhas tradicionais aceitam PUT do deal_price.
   const podeEditarPreco = (acao === 'aderir' && (tipo === 'DEAL' || tipo === 'LIGHTNING')) || (acao === 'alterar_preco' && tipo === 'DEAL');
@@ -234,6 +239,8 @@ export function PreviewOperacao({ acao, tipo, promocaoId, promocaoNome, itens, o
   const faltaCalcular = podeEditarPreco && editaveis.some((l) => l.preco != null && l.preco > 0 && !exatoVale(l));
 
   async function executar() {
+    const mudou = validar?.();
+    if (mudou) { toast.error(mudou); onClose(); return; }
     const pedido = marcadas.map((l) => ({
       ml_item_id: l.ml_item_id,
       preco: podeEditarPreco || (ofertaFixa && acao === 'aderir') ? l.preco : null,
@@ -333,6 +340,7 @@ export function PreviewOperacao({ acao, tipo, promocaoId, promocaoNome, itens, o
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium">{formatarNomeProduto(l.titulo) || l.ml_item_id}</p>
                     <p className="text-xs text-muted-foreground">{l.rotulo ?? l.ml_item_id}</p>
+                    {foraDoFiltro?.has(l.ml_item_id) && <p className="text-xs font-medium text-warning">Fora do filtro da tela — marque para incluir</p>}
                     {acao === 'aderir' && originalDe(l.ml_item_id) != null && (
                       <p className="text-xs tabular-nums text-muted-foreground">Preço atual <span className="font-medium text-foreground">{fmtBRL(originalDe(l.ml_item_id)!)}</span></p>
                     )}

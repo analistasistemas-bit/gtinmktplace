@@ -5,7 +5,6 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import PromocaoDetalhe from '../PromocaoDetalhe';
 import { useItensPromocao, usePaisPorItem, usePromocoes } from '@/hooks/usePromocoes';
-import { abrirSelect } from '@/test/select';
 import type { ItemPromocao, Promocao } from '@/lib/promocoes';
 
 // supabase.functions é getter (cliente novo a cada acesso): spy não pega — troca só o invoke, mantém o resto.
@@ -51,7 +50,7 @@ function renderDetalhe() {
 }
 
 describe('PromocaoDetalhe', () => {
-  it('filtro de produto lista só os produtos do chip de semáforo ativo', async () => {
+  it('faceta Produto conta só o que o chip de semáforo ativo mostra (ADR-0219 F4)', async () => {
     const vermelho = { ...item, ml_item_id: 'MLB2', titulo: 'Outro', pior_semaforo: 'vermelho' } as ItemPromocao;
     vi.mocked(usePromocoes).mockReturnValue({ data: [promo], isLoading: false } as never);
     vi.mocked(useItensPromocao).mockReturnValue({ data: [item, vermelho], isLoading: false } as never);
@@ -61,10 +60,9 @@ describe('PromocaoDetalhe', () => {
     const user = userEvent.setup();
     renderDetalhe();
     await user.click(screen.getAllByRole('button', { name: /^Vale a pena: 1/ })[0]);
-    await abrirSelect(user, 'Filtrar por produto PAI');
-    const opcoes = (await screen.findAllByRole('option')).map((o) => o.textContent);
-    expect(opcoes).toContain('Produto Verde (1)');
-    expect(opcoes).not.toContain('Produto Prejuízo (1)');
+    await user.click(screen.getByRole('button', { name: 'Filtrar por produto' }));
+    expect(screen.getByRole('option', { name: /Produto Verde\s*1/ })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /Produto Prejuízo\s*0/ })).toBeInTheDocument();
     vi.mocked(usePaisPorItem).mockReturnValue({ data: undefined } as never);
     cleanup();
   });
