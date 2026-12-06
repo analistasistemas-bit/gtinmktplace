@@ -17,7 +17,7 @@ import { DialogCadastroGrade } from '@/components/estoque/dialog-cadastro-grade'
 import { QK } from '@/lib/queries';
 import { fetchProdutosEstoqueResumo, fetchVariacoesProduto } from '@/lib/produtos-saldo';
 import {
-  buscarVinculos, entradasPreviasDaNota, importarNotaCompra, produtosCadastradosDaNota, produtosPorGtin, statusDaNota,
+  buscarVinculos, entradasPreviasDaNota, importarNotaCompra, lotesParaPublicarDaNota, produtosCadastradosDaNota, produtosPorGtin, statusDaNota,
   type SugestaoDistribuicao,
 } from '@/lib/notas-compra';
 import { lerNfe } from '../../../../supabase/functions/_shared/nfe/ler-nfe.ts';
@@ -31,9 +31,11 @@ import { CampoPedido, pedidosDaNota, pedidosQueRecebem, preSelecaoNota, useReceb
 
 const TITULOS = ['Arquivo da nota', 'Produtos', 'Distribuição', 'Resumo'];
 
-export function DialogImportarNota({ aberto, onFechar, onVerNota }: {
+export function DialogImportarNota({ aberto, onFechar, onVerNota, onIrParaRevisao }: {
   aberto: boolean;
   onFechar: () => void;
+  /** Nota que cadastrou produto novo ainda não publicado: ao concluir, oferece ir à Revisão desses lotes. */
+  onIrParaRevisao?: (loteIds: string[]) => void;
   /** Notas de compra (Task 12) pluga aqui o "Ver nota". */
   onVerNota?: (chave: string) => void;
 }) {
@@ -58,6 +60,7 @@ export function DialogImportarNota({ aberto, onFechar, onVerNota }: {
   const recebimento = useRecebimentoPedido(aberto);
   const [escolhaPedido, setEscolhaPedido] = useState<string | null | undefined>(undefined);
   const [confirmarCnpj, setConfirmarCnpj] = useState(false);
+  const [lotesRevisao, setLotesRevisao] = useState<string[]>([]);
 
   const { data: resumo, isLoading: carregandoProdutos, isError: erroProdutos } = useQuery({
     queryKey: QK.produtosEstoqueResumo, queryFn: fetchProdutosEstoqueResumo, enabled: aberto, staleTime: 180_000,
@@ -69,7 +72,7 @@ export function DialogImportarNota({ aberto, onFechar, onVerNota }: {
     leitura.current = { geracao: leitura.current.geracao + 1, chave: null };
     setConferirFalhou(false); setConferindo(false);
     setEtapa(0); setE(null); setRecusa(null); setErroLeitura(null); setLendo(false); setCadastro(null);
-    setEscolhaPedido(undefined); setConfirmarCnpj(false);
+    setEscolhaPedido(undefined); setConfirmarCnpj(false); setLotesRevisao([]);
   }, [aberto]);
 
   function cadastrarNovo(nItem: number, modo: 'grade' | 'simples') {
@@ -164,9 +167,17 @@ export function DialogImportarNota({ aberto, onFechar, onVerNota }: {
   const pedidoNota = pedidoSel?.id ?? null;
 
   const confirmar = useMutation({
-    mutationFn: ({ pedido, vincularCnpj }: { pedido: string | null; vincularCnpj: boolean }) => importarNotaCompra({
-      ...payload(e!), ...(pedido ? { pedidoCompraId: pedido } : {}), ...(pedido && vincularCnpj ? { vincularCnpj: true as const } : {}),
-    }),
+    mutationFn: async ({ pedido, vincularCnpj }: { pedido: string | null; vincularCnpj: boolean }) => {
+      const r = await importarNotaCompra({
+        ...payload(e!), ...(pedido ? { pedidoCompraId: pedido } : {}), ...(pedido && vincularCnpj ? { vincularCnpj: true as const } : {}),
+      });
+      // Produto novo da nota só existe de verdade depois de publicado: oferece a Revisão. Falha aqui não desfaz a entrada.
+      const lotes = onIrParaRevisao && !r.duplicada
+        ? await lotesParaPublicarDaNota(e!.nota.chave, [...new Set(e!.decisoes.map((d) => d.codigoPai).filter((c): c is string => !!c))])
+          .catch(() => [] as string[])
+        : [];
+      return { ...r, lotes };
+    },
     onSuccess: (r, { pedido }) => {
       if (pedido && !r.duplicada) void recebimento.aposEntrada(pedido);
       const n = e!.nota;
@@ -182,7 +193,8 @@ export function DialogImportarNota({ aberto, onFechar, onVerNota }: {
       else if (!r.pushOk) {
         toast.warning("Estoque gravado, mas o envio aos canais falhou — use 'Reenviar estoque' em Notas de compra.");
       } else toast.success(`Nota ${n.numero} importada · ${unidades} unidades`);
-      onFechar();
+      if (r.lotes.length > 0) setLotesRevisao(r.lotes);
+      else onFechar();
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : 'Não foi possível importar a nota.'),
   });
@@ -256,6 +268,20 @@ export function DialogImportarNota({ aberto, onFechar, onVerNota }: {
               <AlertDialogAction onClick={() => { setConfirmarCnpj(false); confirmar.mutate({ pedido: pedidoNota, vincularCnpj: true }); }}>
                 Confirmar
               </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+        <AlertDialog open={lotesRevisao.length > 0} onOpenChange={(o) => { if (!o) onFechar(); }}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{lotesRevisao.length > 1 ? 'Produtos novos prontos para publicar' : 'Produto novo pronto para publicar'}</AlertDialogTitle>
+              <AlertDialogDescription>
+                O estoque já entrou. Para o anúncio ir ao ar, conclua a publicação na Revisão.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Ficar no Estoque</AlertDialogCancel>
+              <AlertDialogAction onClick={() => onIrParaRevisao?.(lotesRevisao)}>Ir para a Revisão</AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>

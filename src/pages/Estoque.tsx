@@ -1,7 +1,7 @@
 // E6b (ADR-0094): tela do módulo Estoque — saldo por produto, entrada de mercadoria e
 // trilha de auditoria dos movimentos.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, Navigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Boxes, Plus, PackagePlus, Grid3x3, FileUp, ShoppingCart, ChevronDown } from 'lucide-react';
@@ -78,6 +78,7 @@ export default function Estoque() {
     : ((empresaFiscal?.regime_tributario ?? 'simples') as 'simples' | 'normal');
   // ADR-0219 F2: busca, Situação, Fornecedor e ordenação na URL; views salvas e Exibição das colunas.
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
   const url = useUrlViva(searchParams, setSearchParams);
   const estado = useMemo(() => lerEstadoEstoque(searchParams), [searchParams]);
   const busca = searchParams.get('q') ?? '';
@@ -380,6 +381,7 @@ export default function Estoque() {
         aberto={notaAberta}
         onFechar={() => setNotaAberta(false)}
         onVerNota={(chave) => { setNotaAberta(false); setChaveDestacada(chave); }}
+        onIrParaRevisao={(lotes) => { setNotaAberta(false); navigate(lotes.length === 1 ? `/revisao/${lotes[0]}` : '/revisao'); }}
       />
       <DialogAjuste
         produto={produtoAjuste}
