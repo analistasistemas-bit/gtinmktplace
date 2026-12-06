@@ -1,11 +1,13 @@
 import { Boxes, Receipt, LifeBuoy, MessageCircleQuestion, MapPin, PackageOpen, Truck } from 'lucide-react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useRef } from 'react';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { PageHeader } from '@/components/ui/page-header';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { CanalTabs } from '@/components/canal-tabs';
 import { useCanalAtivo } from '@/hooks/useCanalAtivo';
+import { useUrlViva } from '@/hooks/useUrlViva';
 import { infoCanal } from '@/lib/canais';
 import { AbaVendas } from '@/components/faturamento/aba-vendas';
 import { AbaVendasSku } from '@/components/faturamento/aba-vendas-sku';
@@ -24,30 +26,35 @@ export default function Faturamento() {
   const { count: naoRespondidas } = usePerguntasNaoRespondidas();
   const badgePosvenda = usePosvendaBadge();
   const punicoes = useEnviosBadge();
-  const { canal: canalAtivo, setCanal, habilitados } = useCanalAtivo();
-  // Pós-venda/Perguntas/Geografia são dados do ML; outro canal → vazio acionável.
-  const canalSemDados = canalAtivo !== 'todos' && canalAtivo !== 'mercado_livre';
-
   // Aba ativa vive na URL (?aba=devolucoes) para permitir deep-link direto (ex.: a partir do
   // "Precisa de atenção" do Dashboard ou do sino de notificações), em vez de sempre cair em Vendas.
   const [searchParams, setSearchParams] = useSearchParams();
+  // Escritor único da página (ADR-0219): aba, sub-aba, canal e a aba Vendas SKU partem da mesma URL viva.
+  const url = useUrlViva(searchParams, setSearchParams);
+  const { atualizarUrl } = url;
+  const { canal: canalAtivo, setCanal, habilitados } = useCanalAtivo(atualizarUrl);
+  // Pós-venda/Perguntas/Geografia são dados do ML; outro canal → vazio acionável.
+  const canalSemDados = canalAtivo !== 'todos' && canalAtivo !== 'mercado_livre';
+  // Views da aba SKU: a favorita decide uma vez por entrada na página (o Radix desmonta a aba inativa), e não
+  // abre na volta do dossiê (marca capturada aqui, na montagem: uma escrita da URL depois perde o `state`).
+  const skuMontagemDecidida = useRef(false);
+  const location = useLocation();
+  const voltouDoDossie = useRef((location.state as { voltou?: unknown } | null)?.voltou === true);
   const abaParam = searchParams.get('aba');
   // Links antigos (?aba=devolucoes / ?aba=mensagens: Dashboard, cockpit, sino) caem no Pós-venda.
   const legado = abaParam === 'devolucoes' || abaParam === 'mensagens' ? abaParam : null;
   const aba: Aba = legado ? 'posvenda' : (ABAS as readonly string[]).includes(abaParam ?? '') ? (abaParam as Aba) : 'vendas';
   const subParam = legado ?? searchParams.get('sub');
   const sub: SubAba = (SUB_ABAS as readonly string[]).includes(subParam ?? '') ? (subParam as SubAba) : 'reclamacoes';
-  const setAba = (v: string) => setSearchParams((prev) => {
-    const p = new URLSearchParams(prev);
+  const setAba = (v: string) => atualizarUrl((p) => {
     p.delete('sub');
     if (v === 'vendas') p.delete('aba'); else p.set('aba', v);
     return p;
-  }, { replace: true });
-  const setSub = (v: SubAba) => setSearchParams((prev) => {
-    const p = new URLSearchParams(prev);
+  });
+  const setSub = (v: SubAba) => atualizarUrl((p) => {
     p.set('aba', 'posvenda'); p.set('sub', v);
     return p;
-  }, { replace: true });
+  });
 
   return (
     <div className="p-4 sm:p-6">
@@ -99,7 +106,10 @@ export default function Faturamento() {
             <TabsTrigger value="geografia"><MapPin className="h-4 w-4" />Geografia</TabsTrigger>
           </TabsList>
           <TabsContent value="vendas" className="mt-4"><AbaVendas /></TabsContent>
-          <TabsContent value="sku" className="mt-4"><AbaVendasSku /></TabsContent>
+          <TabsContent value="sku" className="mt-4">
+            <AbaVendasSku url={{ ...url, searchParams }} montagemDecidida={skuMontagemDecidida}
+              bloqueiaFavorita={() => voltouDoDossie.current} onIrParaVendas={() => setAba('vendas')} />
+          </TabsContent>
           <TabsContent value="posvenda" className="mt-4"><AbaPosvenda sub={sub} onSub={setSub} /></TabsContent>
           <TabsContent value="envios" className="mt-4"><AbaEnvios /></TabsContent>
           <TabsContent value="perguntas" className="mt-4"><AbaPerguntas /></TabsContent>

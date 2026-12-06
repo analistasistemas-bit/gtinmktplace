@@ -1,16 +1,32 @@
-import { useCallback, useEffect, useRef } from 'react';
-import type { SetURLSearchParams } from 'react-router-dom';
+import { useCallback, useContext, useRef } from 'react';
+import { UNSAFE_NavigationContext, useLocation, type SetURLSearchParams } from 'react-router-dom';
 
 /** ADR-0218/0219: escritor único da URL de uma tela. O `prev` do setSearchParams é o da renderização em que o
  *  callback nasceu (velho em callback assíncrono) e dois efeitos no mesmo ciclo se sobrescrevem; aqui cada
- *  escrita parte da URL mais recente (`urlViva`) e a atualiza antes do setSearchParams. Sempre `replace`. */
+ *  escrita parte da URL mais recente (`urlViva`) e a atualiza antes do setSearchParams. Sempre `replace`.
+ *  Escrita atrasada (conclusão de mutação) depois que o operador saiu da rota não o traz de volta: `navegar`
+ *  confere a rota efetiva do history do router e devolve se escreveu. */
 export function useUrlViva(searchParams: URLSearchParams, setSearchParams: SetURLSearchParams) {
   const urlViva = useRef(searchParams);
-  useEffect(() => { urlViva.current = searchParams; }, [searchParams]);
-  const navegar = useCallback((next: URLSearchParams) => {
+  // Sincroniza no render (só quando a URL do router muda), não num efeito: o efeito do pai roda depois dos
+  // efeitos dos filhos e desfaria a escrita que uma aba acabou de fazer no mesmo ciclo (ex.: a favorita).
+  const ultimaDoRouter = useRef(searchParams);
+  if (ultimaDoRouter.current !== searchParams) {
+    ultimaDoRouter.current = searchParams;
+    urlViva.current = searchParams;
+  }
+  const { pathname } = useLocation();
+  const rotaDaTela = useRef(pathname);
+  rotaDaTela.current = pathname;
+  // ponytail: compara só o pathname (mesma rota com outra query não é detectada); data router sem location libera.
+  const { navigator } = useContext(UNSAFE_NavigationContext);
+  const navegar = useCallback((next: URLSearchParams): boolean => {
+    const efetiva = (navigator as { location?: { pathname: string } }).location?.pathname;
+    if (efetiva != null && efetiva !== rotaDaTela.current) return false;
     urlViva.current = next;
     setSearchParams(next, { replace: true });
-  }, [setSearchParams]);
+    return true;
+  }, [setSearchParams, navigator]);
   /** Muda a URL a partir da mais recente (cópia: a função pode alterar à vontade). */
   const atualizarUrl = useCallback(
     (mudar: (atual: URLSearchParams) => URLSearchParams) => navegar(mudar(new URLSearchParams(urlViva.current))),
@@ -18,3 +34,5 @@ export function useUrlViva(searchParams: URLSearchParams, setSearchParams: SetUR
   );
   return { urlViva, navegar, atualizarUrl };
 }
+
+export type UrlViva = ReturnType<typeof useUrlViva>;

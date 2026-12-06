@@ -1382,7 +1382,6 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
   const { mutateAsync: refazerKitMutAsync, isPending: refazendoKit } = useEncerrarKitVirtual();
   // Mesmo predicado das edges (auth-org): em sessão de suporte vale o escopo `full`; fora dela, admin.
   const isAdmin = usePodeExecutarOperacao();
-  const { canal: canalAtivo, setCanal, habilitados } = useCanalAtivo();
   const { data: modulos, isError: modulosErro } = useModulosHabilitados();
   const temFiscal = !!modulos?.includes('fiscal');
   // Exibição de colunas (ADR-0218 F2): vale na sessão do navegador; a F3 a guarda nas views salvas.
@@ -1438,8 +1437,6 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
   // Fonte única dos KPIs: tabela ml_vendas (ADR-0038) — mesmo número que Faturamento e Financeiro.
   // Via useResumoVendas (não calcularResumo direto): é ele que passa o mapa canônico, sem o qual as
   // vendas do anúncio de catálogo somem da linha do anúncio dono (ver anuncio-canonico.ts).
-  const { resumo, isFetching: fetchingMetricas, erroMensagem, refetch: refetchMetricas, canonicoPronto } = useResumoVendas(janela, canalAtivo);
-  const markupPct = resumo.markup;
 
   // Estado da tela (filtro/ordenação/página/tamanho) vive na URL: ao abrir um
   // detalhe e voltar (back), o navegador restaura tudo. Setters usam replace para
@@ -1448,6 +1445,9 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
   const { filtro, ord, pagina, tamanho } = useMemo(() => paramsParaEstado(searchParams), [searchParams]);
   // Escritor único da URL (ADR-0219): toda escrita parte da URL mais recente, nunca do `prev` velho.
   const { urlViva, navegar, atualizarUrl } = useUrlViva(searchParams, setSearchParams);
+  const { canal: canalAtivo, setCanal, habilitados } = useCanalAtivo(atualizarUrl);
+  const { resumo, isFetching: fetchingMetricas, erroMensagem, refetch: refetchMetricas, canonicoPronto } = useResumoVendas(janela, canalAtivo);
+  const markupPct = resumo.markup;
   // Preserva filtros/ordem/página na URL: voltar para Anúncios só apaga `aba` (revisão Grok).
   const irParaOperacoes = () => atualizarUrl((p) => { p.set('aba', 'operacoes'); return p; });
   const [removendoId, setRemovendoId] = useState<string | null>(null);

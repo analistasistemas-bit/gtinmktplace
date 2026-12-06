@@ -10,7 +10,10 @@ const CHAVE_SESSAO = 'publiai:canal-ativo';
  * Canal ativo GLOBAL (D3): vive em ?canal= (deep-link, padrão da Publicados/Onda 2) e
  * persiste em sessionStorage para seguir o operador entre telas. Default 'todos'.
  */
-export function useCanalAtivo() {
+export function useCanalAtivo(
+  /** Escritor único da tela (useUrlViva), quando ela tem um: o `canal=` não sobrescreve outra escrita do ciclo. */
+  atualizarUrl?: (mudar: (atual: URLSearchParams) => URLSearchParams) => unknown,
+) {
   const [searchParams, setSearchParams] = useSearchParams();
   const { data: habilitados = ['mercado_livre'] } = useCanaisHabilitados();
   const operaveis = useMemo(() => canaisOperaveis(habilitados).map((c) => c.id as string), [habilitados]);
@@ -21,24 +24,22 @@ export function useCanalAtivo() {
     if (searchParams.get('canal')) return;
     const salvo = sessionStorage.getItem(CHAVE_SESSAO);
     if (salvo && parseCanalAtivo(salvo, operaveis) !== 'todos') {
-      setSearchParams((prev) => {
-        const p = new URLSearchParams(prev);
-        p.set('canal', salvo);
-        return p;
-      }, { replace: true });
+      const mudar = (prev: URLSearchParams) => { const p = new URLSearchParams(prev); p.set('canal', salvo); return p; };
+      if (atualizarUrl) atualizarUrl(mudar); else setSearchParams(mudar, { replace: true });
     }
-  }, [searchParams, setSearchParams, operaveis]);
+  }, [searchParams, setSearchParams, operaveis, atualizarUrl]);
 
   const setCanal = useCallback((novo: CanalAtivo) => {
     if (novo === 'todos') sessionStorage.removeItem(CHAVE_SESSAO);
     else sessionStorage.setItem(CHAVE_SESSAO, novo);
-    setSearchParams((prev) => {
+    const mudar = (prev: URLSearchParams) => {
       const p = new URLSearchParams(prev);
       if (novo === 'todos') p.delete('canal');
       else p.set('canal', novo);
       return p;
-    }, { replace: true });
-  }, [setSearchParams]);
+    };
+    if (atualizarUrl) atualizarUrl(mudar); else setSearchParams(mudar, { replace: true });
+  }, [setSearchParams, atualizarUrl]);
 
   return { canal, setCanal, habilitados };
 }

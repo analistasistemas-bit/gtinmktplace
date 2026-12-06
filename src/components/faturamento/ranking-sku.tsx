@@ -12,6 +12,7 @@ import {
 } from '@/lib/vendas-sku';
 import { formatarNomeProduto } from '@/lib/texto';
 import { MES_ATUAL, comPeriodo, periodoDaQuery } from '@/lib/metricas';
+import { REGISTRO_SKU, type ColunaSku } from '@/lib/vendas-sku-colunas';
 
 export type ChaveOrdem = 'lucro' | 'bruto' | 'unidades' | 'lucroPorUnidade';
 
@@ -24,7 +25,6 @@ const ABC_CLS: Record<ClasseAbc, string> = {
 // Idioma do app para "sem valor" (o mesmo de fmtMarkup e da aba Vendas).
 const NADA = '—';
 const pct = (v: number | null) => (v == null ? NADA : `${(v * 100).toFixed(1).replace('.', ',')}%`);
-const TOTAL_COLUNAS = 11;
 /** Título em até 2 linhas, largura contida: linhas irmãs ("Camiseta Dry Fit Masculina Azul/Preta")
  *  continuam distinguíveis e a tabela cabe em 1440px sem rolar. */
 const TITULO = 'line-clamp-2 max-w-40 whitespace-normal font-medium leading-snug lg:max-w-56';
@@ -56,7 +56,13 @@ export interface RankingSkuProps {
   onOrdem: (k: ChaveOrdem) => void;
   /** Conteúdo exibido no corpo quando não há linhas (filtro sem resultado). */
   vazio?: ReactNode;
+  /** Colunas configuráveis visíveis, na ordem do operador (Exibição). Padrão: todas, na ordem de sempre. */
+  colunas?: readonly ColunaSku[];
 }
+
+/** Cabeçalho de cada coluna configurável; as ordenáveis viram botão. */
+const ORDENAVEL: Partial<Record<ColunaSku, ChaveOrdem>> = { lucro: 'lucro', lucroPorUnidade: 'lucroPorUnidade', bruto: 'bruto', unidades: 'unidades' };
+const ALINHAMENTO: Partial<Record<ColunaSku, string>> = { abc: 'text-center', tendencia: '' };
 
 function Cabecalho({ rot, k, ordem, onOrdem }: { rot: string; k: ChaveOrdem; ordem: ChaveOrdem; onOrdem: (k: ChaveOrdem) => void }) {
   const ativo = ordem === k;
@@ -86,12 +92,12 @@ function Abc({ c }: { c?: ClasseAbc }) {
   );
 }
 
-function Celulas({ l, abc, t }: { l: LinhaSku; abc?: ClasseAbc; t?: Tendencia }) {
+function Celulas({ l, abc, t, colunas }: { l: LinhaSku; abc?: ClasseAbc; t?: Tendencia; colunas: readonly ColunaSku[] }) {
   const { lucro } = l.m;
   const parcial = l.m.fonteCusto === 'parcial';
   const num = 'text-right tabular-nums';
-  return (
-    <>
+  const celula: Record<ColunaSku, () => ReactNode> = {
+    lucro: () => (
       <TableCell
         className={cn(num, 'font-semibold', lucro == null ? 'text-muted-foreground' : lucro < 0 ? 'text-destructive' : 'text-foreground')}
         title={lucro == null ? 'Sem custo: lucro não calculado' : parcial ? 'Parcial: só os itens com custo entram' : undefined}
@@ -99,22 +105,27 @@ function Celulas({ l, abc, t }: { l: LinhaSku; abc?: ClasseAbc; t?: Tendencia })
         {lucro == null ? NADA : fmtBRLSinal(lucro)}
         {parcial && <><span className="ml-0.5 text-warning" aria-hidden>*</span><span className="sr-only"> (parcial)</span></>}
       </TableCell>
+    ),
+    lucroPorUnidade: () => (
       <TableCell className={cn(num, l.m.lucroPorUnidade != null && l.m.lucroPorUnidade < 0 && 'text-destructive')}>
         {l.m.lucroPorUnidade == null ? NADA : fmtBRLSinal(l.m.lucroPorUnidade)}
       </TableCell>
-      <TableCell className={cn(num, l.m.markup != null && l.m.markup < 0 && 'text-destructive')}>{fmtMarkup(l.m.markup)}</TableCell>
-      <TableCell className={cn(num, l.m.margemSVenda != null && l.m.margemSVenda < 0 && 'text-destructive')}>{pct(l.m.margemSVenda)}</TableCell>
-      {/* Preço médio vira sub-linha do faturamento: uma coluna a menos para a tabela caber em 1440px. */}
+    ),
+    markup: () => <TableCell className={cn(num, l.m.markup != null && l.m.markup < 0 && 'text-destructive')}>{fmtMarkup(l.m.markup)}</TableCell>,
+    margem: () => <TableCell className={cn(num, l.m.margemSVenda != null && l.m.margemSVenda < 0 && 'text-destructive')}>{pct(l.m.margemSVenda)}</TableCell>,
+    // Preço médio vira sub-linha do faturamento: uma coluna a menos para a tabela caber em 1440px.
+    bruto: () => (
       <TableCell className={cn(num, 'text-muted-foreground')}>
         <div>{fmtBRL(l.acc.bruto)}</div>
         <div className="text-[11px]" title="Preço médio por unidade">{fmtBRL(l.m.ticket)}/un.</div>
       </TableCell>
-      <TableCell className={cn(num, 'text-muted-foreground')}>{fmtInt(l.acc.unidades)}</TableCell>
-      <TableCell className={cn(num, 'text-muted-foreground')}>{pct(l.m.taxaDevolucao)}</TableCell>
-      <TableCell className="text-center"><Abc c={abc} /></TableCell>
-      <TableCell>{t && <StatusPill tone={TENDENCIA[t].tom} title={TENDENCIA[t].dica}>{TENDENCIA[t].label}</StatusPill>}</TableCell>
-    </>
-  );
+    ),
+    unidades: () => <TableCell className={cn(num, 'text-muted-foreground')}>{fmtInt(l.acc.unidades)}</TableCell>,
+    devolucao: () => <TableCell className={cn(num, 'text-muted-foreground')}>{pct(l.m.taxaDevolucao)}</TableCell>,
+    abc: () => <TableCell className="text-center"><Abc c={abc} /></TableCell>,
+    tendencia: () => <TableCell>{t && <StatusPill tone={TENDENCIA[t].tom} title={TENDENCIA[t].dica}>{TENDENCIA[t].label}</StatusPill>}</TableCell>,
+  };
+  return <>{colunas.map((id) => <Fragment key={id}>{celula[id]()}</Fragment>)}</>;
 }
 
 /** Alertas vão na célula do SKU (2ª linha), não numa coluna no fim: a tabela é larga e a coluna
@@ -212,7 +223,9 @@ function Alternar({ aberto, rotulo, onClick }: { aberto: boolean; rotulo: string
   );
 }
 
-export function RankingSku({ linhas, familias, tendencias, coberturas, alertas, abc, ordem, onOrdem, vazio }: RankingSkuProps) {
+export function RankingSku({ linhas, familias, tendencias, coberturas, alertas, abc, ordem, onOrdem, vazio, colunas = REGISTRO_SKU.padrao.ordem }: RankingSkuProps) {
+  // Expandir + SKU são fixas: o vazio cobre 2 + visíveis, a conta aberta 1 + visíveis.
+  const totalColunas = 2 + colunas.length;
   // Dois estados: abrir a conta de um filho não pode fechar a família dele.
   const [familiasAbertas, setFamiliasAbertas] = useState<Set<string>>(() => new Set());
   const [contaAberta, setContaAberta] = useState<string | null>(null);
@@ -233,12 +246,12 @@ export function RankingSku({ linhas, familias, tendencias, coberturas, alertas, 
           <TableCell><Nome l={l} recuo={recuo} selos={(
             <Selos alertas={alertas.get(l.codigo) ?? []} cob={coberturas.get(l.codigo)} parcial={l.m.fonteCusto === 'parcial'} />
           )} /></TableCell>
-          <Celulas l={l} abc={recuo ? undefined : abc.get(l.codigo)} t={tendencias.get(l.codigo)} />
+          <Celulas l={l} abc={recuo ? undefined : abc.get(l.codigo)} t={tendencias.get(l.codigo)} colunas={colunas} />
         </TableRow>
         {exp && (
           <TableRow className="bg-muted/30 hover:bg-muted/30">
             <TableCell />
-            <TableCell colSpan={TOTAL_COLUNAS - 1} className="p-0"><ContaDaLinha l={l} /></TableCell>
+            <TableCell colSpan={totalColunas - 1} className="p-0"><ContaDaLinha l={l} /></TableCell>
           </TableRow>
         )}
       </Fragment>
@@ -254,21 +267,19 @@ export function RankingSku({ linhas, familias, tendencias, coberturas, alertas, 
         <TableRow className="bg-muted/50 text-xs text-muted-foreground hover:bg-muted/50">
           <TableHead className="w-8"><span className="sr-only">Expandir</span></TableHead>
           <TableHead className="text-muted-foreground">SKU</TableHead>
-          <Cabecalho rot="Lucro" k="lucro" ordem={ordem} onOrdem={onOrdem} />
-          <Cabecalho rot="Lucro/un." k="lucroPorUnidade" ordem={ordem} onOrdem={onOrdem} />
-          <TableHead className="text-right text-muted-foreground">Markup</TableHead>
-          <TableHead className="text-right text-muted-foreground">Margem s/ venda</TableHead>
-          <Cabecalho rot="Faturamento" k="bruto" ordem={ordem} onOrdem={onOrdem} />
-          <Cabecalho rot="Unidades" k="unidades" ordem={ordem} onOrdem={onOrdem} />
-          <TableHead className="text-right text-muted-foreground">Devolução</TableHead>
-          <TableHead className="text-center text-muted-foreground">ABC</TableHead>
-          <TableHead className="text-muted-foreground">Tendência</TableHead>
+          {colunas.map((id) => {
+            const rot = REGISTRO_SKU.def(id).rotulo;
+            const k = ORDENAVEL[id];
+            return k
+              ? <Cabecalho key={id} rot={rot} k={k} ordem={ordem} onOrdem={onOrdem} />
+              : <TableHead key={id} className={cn(ALINHAMENTO[id] ?? 'text-right', 'text-muted-foreground')}>{rot}</TableHead>;
+          })}
         </TableRow>
       </TableHeader>
       <TableBody>
         {vazioAgora && vazio && (
           <TableRow className="hover:bg-transparent">
-            <TableCell colSpan={TOTAL_COLUNAS} className="p-0">{vazio}</TableCell>
+            <TableCell colSpan={totalColunas} className="p-0">{vazio}</TableCell>
           </TableRow>
         )}
         {familias == null
@@ -312,7 +323,7 @@ export function RankingSku({ linhas, familias, tendencias, coberturas, alertas, 
                       </div>
                     </div>
                   </TableCell>
-                  <Celulas l={soma} abc={abc.get(f.codigoPai)} />
+                  <Celulas l={soma} abc={abc.get(f.codigoPai)} colunas={colunas} />
                 </TableRow>
                 {exp && f.filhos.map((x) => linhaVariacao(x, true))}
               </Fragment>

@@ -1,22 +1,32 @@
-import { useMemo, useState, type ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useMemo, type MutableRefObject, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
-  AlertTriangle, Boxes, CloudOff, ChevronRight, DollarSign, Lightbulb, Package, Percent, PieChart, ReceiptText, Scale, TrendingUp,
+  AlertTriangle, Boxes, CloudOff, ChevronRight, DollarSign, Lightbulb, Package, Percent, PieChart, ReceiptText, Scale, TrendingUp, X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { KpiCard } from '@/components/ui/kpi-card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { SeletorPeriodo } from '@/components/ui/seletor-periodo';
 import { fmtBRL, fmtBRLSinal, fmtInt, fmtMarkup } from '@/lib/formato';
 import { MES_ATUAL, comPeriodo, periodoDaQuery, rotuloAnterior, type Periodo } from '@/lib/metricas';
-import { formatarNomeProduto, normalizarParaBusca } from '@/lib/texto';
+import { formatarNomeProduto } from '@/lib/texto';
 import { useVendasSku } from '@/hooks/useVendasSku';
 import { LinkDossie, RankingSku, type ChaveOrdem } from '@/components/faturamento/ranking-sku';
 import { SEM_CODIGO, agruparPorFamilia, unidadesPorTamanho, curvaAbc, deltaPp, deltaValor, type Delta, type LinhaSku, type MetricasSku } from '@/lib/vendas-sku';
+import { FiltroFacetado, type OpcaoFaceta } from '@/components/filtro-facetado';
+import { ExibicaoColunas } from '@/components/exibicao-colunas';
+import { AbasViews } from '@/components/abas-views';
+import { useExibicao } from '@/hooks/useExibicao';
+import { useUrlViva, type UrlViva } from '@/hooks/useUrlViva';
+import { useViewsDaTela } from '@/hooks/useViewsDaTela';
+import { CHAVE_EXIBICAO_SKU, REGISTRO_SKU, type ColunaSku } from '@/lib/vendas-sku-colunas';
+import {
+  CONFIG_PADRAO_SKU, PARAMS_DE_ESTADO_SKU, TELA_VENDAS_SKU, casaLinhaSku, chaveConfigSku, configDoEstadoSku, contagensSku,
+  escreverEstadoSku, lerEstadoSku, normalizarConfigSku, type EstadoSku, type FacetaSku,
+} from '@/lib/vendas-sku-url';
 
 // Idioma do app para "sem valor" (o mesmo de fmtMarkup e da aba Vendas).
 const NADA = '—';
@@ -27,9 +37,8 @@ const comDelta = (d: Delta | null, rot: string) => (!d ? {}
 const valorOrdem = (l: Pick<LinhaSku, 'acc' | 'm'>, k: ChaveOrdem): number =>
   k === 'lucro' ? l.m.lucro ?? -Infinity : k === 'lucroPorUnidade' ? l.m.lucroPorUnidade ?? -Infinity
     : k === 'bruto' ? l.acc.bruto : l.acc.unidades;
-// Radix não aceita item com value vazio: "todos" usa este sentinela e o estado segue ''.
-const TODOS = '__todos__';
-const SELECT = 'max-w-full text-xs';
+const OPCOES_ORIGEM: OpcaoFaceta[] = [{ valor: 'nacional', rotulo: 'Nacional' }, { valor: 'importado', rotulo: 'Importado' }];
+const SEM_FILTRO = { familia: null, fornecedor: null, origem: null } as const;
 const BOTAO = 'h-7 px-2.5 text-xs';
 
 /** Alíquota ilegível: o lucro saiu com imposto 0. A tela não pode mostrar esse número. */
@@ -73,39 +82,62 @@ function Painel({ icone: Icone, titulo, children }: { icone: typeof Lightbulb; t
   );
 }
 
-export function AbaVendasSku() {
-  // Período na URL: o dossiê recebe o mesmo e o "voltar" o devolve (ida e volta no mesmo período).
-  const [search, setSearch] = useSearchParams();
+export interface AbaVendasSkuProps {
+  /** Escritor único da página (Faturamento): aba, filtros, período e views partem da mesma URL viva. */
+  url?: UrlViva & { searchParams: URLSearchParams };
+  /** Decisão de montagem (favorita) uma vez por montagem da página, não a cada volta à aba. */
+  montagemDecidida?: MutableRefObject<boolean>;
+  /** Volta do dossiê: a favorita não abre por cima do que o operador tinha. */
+  bloqueiaFavorita?: () => boolean;
+  /** "Ir para Vendas" do estado vazio passa pelo setAba da página. */
+  onIrParaVendas?: () => void;
+}
+
+export function AbaVendasSku({ url: urlPagina, montagemDecidida, bloqueiaFavorita, onIrParaVendas }: AbaVendasSkuProps = {}) {
+  // Estado na URL (ADR-0219): filtros, atalhos, ABC, ordenação, busca e período voltam no reload e do dossiê.
+  // Sem a página (testes, uso solto), a aba tem o próprio escritor.
+  const [spProprio, setSpProprio] = useSearchParams();
+  const urlPropria = useUrlViva(spProprio, setSpProprio);
+  const { searchParams: search, urlViva, navegar, atualizarUrl } = urlPagina ?? { searchParams: spProprio, ...urlPropria };
   const periodo = useMemo(() => periodoDaQuery(search, MES_ATUAL), [search]);
-  const setPeriodo = (p: Periodo) => setSearch((prev) => comPeriodo(prev, p), { replace: true });
-  const [busca, setBusca] = useState('');
-  const [familia, setFamilia] = useState('');
-  const [fornecedor, setFornecedor] = useState('');
-  const [origem, setOrigem] = useState<'' | 'nacional' | 'importado'>('');
-  const [soSemCusto, setSoSemCusto] = useState(false);
-  const [porFamilia, setPorFamilia] = useState(false);
-  const [baseAbc, setBaseAbc] = useState<'lucro' | 'bruto'>('lucro');
-  const [ordem, setOrdem] = useState<ChaveOrdem>('lucro');
+  const setPeriodo = (p: Periodo) => atualizarUrl((sp) => comPeriodo(sp, p));
+  const estado = useMemo(() => lerEstadoSku(search), [search]);
+  const busca = search.get('q') ?? '';
+  const mudar = (m: (e: EstadoSku) => EstadoSku) => atualizarUrl((sp) => escreverEstadoSku(sp, m(lerEstadoSku(sp))));
+  const setBusca = (q: string) => atualizarUrl((sp) => { if (q) sp.set('q', q); else sp.delete('q'); return sp; });
+  const setFaceta = (f: FacetaSku, v: EstadoSku['filtros'][FacetaSku]) => mudar((e) => ({ ...e, filtros: { ...e.filtros, [f]: v } }));
+  const alternarSemCusto = () => mudar((e) => ({ ...e, semCusto: !e.semCusto }));
+  const { semCusto: soSemCusto, agrupar: porFamilia, abc: baseAbc, ord: ordem } = estado;
+  const { exibicao, setExibicao, editarPeloOperador, exibicaoNaSessao } = useExibicao<ColunaSku>(CHAVE_EXIBICAO_SKU, REGISTRO_SKU.normalizar);
+  const colunas = REGISTRO_SKU.visiveis(exibicao, () => true);
+  const viewsTela = useViewsDaTela<ColunaSku>({
+    tela: TELA_VENDAS_SKU, normalizar: normalizarConfigSku, configPadrao: CONFIG_PADRAO_SKU,
+    configAtual: configDoEstadoSku(estado, exibicao), chave: chaveConfigSku, paramsDeEstado: PARAMS_DE_ESTADO_SKU,
+    searchParams: search, urlViva, navegar, setExibicao, exibicaoNaSessao,
+    bloqueiaFavorita: bloqueiaFavorita && (() => bloqueiaFavorita()),
+    // Com a página, conclusão de mutação só escreve se a aba SKU ainda é a ativa (URL viva compartilhada).
+    podeEscrever: urlPagina && (() => urlViva.current.get('aba') === 'sku'),
+    montagemDecidida,
+  });
   const { dados, baseFiscal, isLoading, isFetching, isError, refetch } = useVendasSku(periodo);
   const aliquotasErro = baseFiscal != null && !baseFiscal.ok && baseFiscal.motivo === 'aliquotas_erro';
 
+  // Opções = valores do período ∪ marcados na URL (valor de view/link fora do período aparece com 0 e desmarca).
   const opcoes = useMemo(() => {
     const ls = dados?.linhas ?? [];
-    const uniq = (xs: (string | null)[]) => [...new Set(xs.filter((x): x is string => !!x))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
-    return { familias: uniq(ls.map((l) => l.nomeFamilia)), fornecedores: uniq(ls.map((l) => l.fornecedor)) };
-  }, [dados]);
-  const filtradas = useMemo(() => {
-    const q = normalizarParaBusca(busca);
-    return (dados?.linhas ?? [])
-      .filter((l) =>
-        (!q || normalizarParaBusca(`${l.codigo} ${l.titulo ?? ''} ${l.nomeFamilia ?? ''}`).includes(q))
-        && (!familia || l.nomeFamilia === familia)
-        && (!fornecedor || l.fornecedor === fornecedor)
-        && (!origem || l.origem === origem)
-        && (!soSemCusto || l.m.fonteCusto === 'sem_custo' || l.m.fonteCusto === 'parcial'))
-      .map((l) => (aliquotasErro ? { ...l, m: semLucroDeImposto(l.m) } : l))
-      .sort((a, b) => valorOrdem(b, ordem) - valorOrdem(a, ordem) || a.codigo.localeCompare(b.codigo));
-  }, [dados, busca, familia, fornecedor, origem, soSemCusto, ordem, aliquotasErro]);
+    const uniq = (xs: (string | null | undefined)[]) => [...new Set(xs.filter((x): x is string => !!x))].sort((x, y) => x.localeCompare(y, 'pt-BR'));
+    const com = (f: FacetaSku, xs: (string | null)[]) => uniq([...xs, ...(estado.filtros[f]?.valores ?? [])]);
+    return {
+      familias: com('familia', ls.map((l) => l.nomeFamilia)).map((v) => ({ valor: v, rotulo: formatarNomeProduto(v) || v })),
+      fornecedores: com('fornecedor', ls.map((l) => l.fornecedor)).map((v) => ({ valor: v, rotulo: v })),
+    };
+  }, [dados, estado.filtros]);
+  const contagens = useMemo(() => contagensSku(dados?.linhas ?? [], estado, busca), [dados, estado, busca]);
+  const filtradas = useMemo(() => (dados?.linhas ?? [])
+    .filter((l) => casaLinhaSku(l, estado, busca))
+    .map((l) => (aliquotasErro ? { ...l, m: semLucroDeImposto(l.m) } : l))
+    .sort((a, b) => valorOrdem(b, ordem) - valorOrdem(a, ordem) || a.codigo.localeCompare(b.codigo)),
+  [dados, estado, busca, ordem, aliquotasErro]);
   const familias = useMemo(() => (porFamilia
     ? agruparPorFamilia(filtradas)
       .map((f) => (aliquotasErro ? { ...f, m: semLucroDeImposto(f.m) } : f))
@@ -117,8 +149,55 @@ export function AbaVendasSku() {
   ), [familias, filtradas, baseAbc]);
 
   const tamanhos = useMemo(() => unidadesPorTamanho(filtradas), [filtradas]);
-  const filtrosAtivos = !!busca || !!familia || !!fornecedor || !!origem || soSemCusto;
-  const limparFiltros = () => { setBusca(''); setFamilia(''); setFornecedor(''); setOrigem(''); setSoSemCusto(false); };
+  const filtrosAtivos = !!busca || Object.values(estado.filtros).some((f) => !!f?.valores.length) || soSemCusto;
+  // Limpa filtros, Só sem custo e busca; agrupar, ABC, ordenação, view e período ficam.
+  const limparFiltros = () => atualizarUrl((sp) => {
+    const n = escreverEstadoSku(sp, { ...lerEstadoSku(sp), filtros: { ...SEM_FILTRO }, semCusto: false });
+    n.delete('q');
+    return n;
+  });
+  const irParaVendas = onIrParaVendas ?? (() => atualizarUrl((sp) => { sp.delete('aba'); return sp; }));
+
+  const barra = (
+    <>
+      <AbasViews {...viewsTela.props} />
+      <div className="flex flex-wrap items-center gap-2">
+        <Input className="h-8 w-full text-xs sm:w-56" placeholder="Buscar SKU ou produto…" aria-label="Buscar SKU"
+          value={busca} onChange={(e) => setBusca(e.target.value)} />
+        <FiltroFacetado titulo="Família" opcoes={opcoes.familias} filtro={estado.filtros.familia} contagens={contagens.familia}
+          onChange={(v) => setFaceta('familia', v)} />
+        <FiltroFacetado titulo="Fornecedor" opcoes={opcoes.fornecedores} filtro={estado.filtros.fornecedor} contagens={contagens.fornecedor}
+          onChange={(v) => setFaceta('fornecedor', v)} />
+        <FiltroFacetado titulo="Origem" opcoes={OPCOES_ORIGEM} filtro={estado.filtros.origem} contagens={contagens.origem}
+          onChange={(v) => setFaceta('origem', v)} />
+        <Button size="sm" className={BOTAO} variant={soSemCusto ? 'default' : 'outline'} aria-pressed={soSemCusto}
+          onClick={alternarSemCusto}>Só sem custo</Button>
+        <Button size="sm" className={BOTAO} variant={porFamilia ? 'default' : 'outline'} aria-pressed={porFamilia}
+          onClick={() => mudar((e) => ({ ...e, agrupar: !e.agrupar }))}>Agrupar por família</Button>
+        {/* Trocar a base também ordena por ela: a curva lê A→B→C de cima para baixo. Só o selo mudando parecia não fazer nada. */}
+        <div className="flex items-center gap-1" role="group" aria-label="Base da curva ABC">
+          <span className="text-xs text-muted-foreground">Curva ABC por</span>
+          {(['lucro', 'bruto'] as const).map((b) => (
+            <Button key={b} size="sm" className={BOTAO} variant={baseAbc === b ? 'secondary' : 'outline'} aria-pressed={baseAbc === b}
+              onClick={() => mudar((e) => ({ ...e, abc: b, ord: b }))}>{b === 'lucro' ? 'lucro' : 'faturamento'}</Button>
+          ))}
+        </div>
+        {filtrosAtivos && (
+          <Button variant="ghost" size="sm" className={cn(BOTAO, 'text-muted-foreground')} onClick={limparFiltros}>
+            Limpar <X className="size-3.5" />
+          </Button>
+        )}
+        <div className="ml-auto flex items-center gap-2">
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {fmtInt(familias ? familias.length : filtradas.length)} {familias ? (familias.length === 1 ? 'família' : 'famílias') : (filtradas.length === 1 ? 'SKU' : 'SKUs')}
+            {filtrosAtivos && ` de ${fmtInt(dados?.linhas.length ?? 0)}`}
+          </span>
+          <ExibicaoColunas registro={REGISTRO_SKU} fixasInicio={['SKU']} fixasFim={[]} exibicao={exibicao}
+            disponivel={() => true} onChange={editarPeloOperador} />
+        </div>
+      </div>
+    </>
+  );
 
   const seletor = (
     <SeletorPeriodo periodo={periodo} onPeriodo={setPeriodo} mostrarMesAtual rotulo="Período" carregando={isFetching && !isLoading} />
@@ -145,6 +224,7 @@ export function AbaVendasSku() {
     return (
       <div className="space-y-4">
         {seletor}
+        {barra}
         <EmptyState
           icon={Boxes}
           title="Nenhuma venda neste período"
@@ -152,7 +232,7 @@ export function AbaVendasSku() {
             ? 'Sem pedidos faturados nos últimos 90 dias. Sincronize as vendas na aba Vendas para trazê-las do Mercado Livre.'
             : 'Sem pedidos faturados no recorte escolhido. Amplie o período ou sincronize as vendas na aba Vendas.'}
           action={ja90
-            ? <Button asChild variant="outline" size="sm"><Link to={{ search: '' }}>Ir para Vendas</Link></Button>
+            ? <Button variant="outline" size="sm" onClick={irParaVendas}>Ir para Vendas</Button>
             : <Button variant="outline" size="sm" onClick={() => setPeriodo({ tipo: 'preset', dias: 90 })}>Ver últimos 90 dias</Button>}
         />
       </div>
@@ -174,7 +254,6 @@ export function AbaVendasSku() {
   const semCusto = dados.linhas.filter((l) => l.m.fonteCusto === 'sem_custo');
   const parciais = dados.linhas.filter((l) => l.m.fonteCusto === 'parcial');
   const brutoSemCusto = [...semCusto, ...parciais].reduce((s, l) => s + l.acc.bruto - l.acc.brutoComCusto, 0);
-  const totalLinhas = familias ? familias.length : filtradas.length;
   const nPrejuizo = aliquotasErro ? 0 : dados.linhas.filter((l) => l.codigo !== SEM_CODIGO && l.m.lucro != null && l.m.lucro < 0).length;
 
   return (
@@ -193,7 +272,7 @@ export function AbaVendasSku() {
       {(semCusto.length > 0 || parciais.length > 0) && (
         <button
           type="button"
-          onClick={() => setSoSemCusto((v) => !v)}
+          onClick={alternarSemCusto}
           aria-pressed={soSemCusto}
           className="group flex w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2.5 text-left text-sm transition-colors duration-(--motion-duration-state) hover:bg-warning/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
@@ -304,48 +383,7 @@ export function AbaVendasSku() {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-2">
-        <Input className="h-7 w-full text-xs sm:w-56" placeholder="Buscar SKU ou produto…" aria-label="Buscar SKU"
-          value={busca} onChange={(e) => setBusca(e.target.value)} />
-        <Select value={familia || TODOS} onValueChange={(v) => setFamilia(v === TODOS ? '' : v)}>
-          <SelectTrigger size="sm" className={SELECT} aria-label="Família"><SelectValue /></SelectTrigger>
-          <SelectContent className="max-w-(--radix-select-trigger-width) min-w-(--radix-select-trigger-width)">
-            <SelectItem value={TODOS}>Todas as famílias</SelectItem>
-            {opcoes.familias.map((f) => <SelectItem key={f} value={f}>{formatarNomeProduto(f)}</SelectItem>)}
-          </SelectContent>
-        </Select>
-        <Select value={fornecedor || TODOS} onValueChange={(v) => setFornecedor(v === TODOS ? '' : v)}>
-          <SelectTrigger size="sm" className={SELECT} aria-label="Fornecedor"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value={TODOS}>Todos os fornecedores</SelectItem>
-            {opcoes.fornecedores.map((f) => <SelectItem key={f} value={f}>{f}</SelectItem>)}
-          </SelectContent>
-        </Select>
-        <Select value={origem || TODOS} onValueChange={(v) => setOrigem((v === TODOS ? '' : v) as typeof origem)}>
-          <SelectTrigger size="sm" className={SELECT} aria-label="Origem"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value={TODOS}>Nacional e importado</SelectItem>
-            <SelectItem value="nacional">Nacional</SelectItem>
-            <SelectItem value="importado">Importado</SelectItem>
-          </SelectContent>
-        </Select>
-        <Button size="sm" className={BOTAO} variant={soSemCusto ? 'default' : 'outline'} aria-pressed={soSemCusto}
-          onClick={() => setSoSemCusto((v) => !v)}>Só sem custo</Button>
-        <Button size="sm" className={BOTAO} variant={porFamilia ? 'default' : 'outline'} aria-pressed={porFamilia}
-          onClick={() => setPorFamilia((v) => !v)}>Agrupar por família</Button>
-        {/* Trocar a base também ordena por ela: a curva lê A→B→C de cima para baixo. Só o selo mudando parecia não fazer nada. */}
-        <div className="flex items-center gap-1" role="group" aria-label="Base da curva ABC">
-          <span className="text-xs text-muted-foreground">Curva ABC por</span>
-          {(['lucro', 'bruto'] as const).map((b) => (
-            <Button key={b} size="sm" className={BOTAO} variant={baseAbc === b ? 'secondary' : 'outline'} aria-pressed={baseAbc === b}
-              onClick={() => { setBaseAbc(b); setOrdem(b); }}>{b === 'lucro' ? 'lucro' : 'faturamento'}</Button>
-          ))}
-        </div>
-        <span className="ml-auto text-xs text-muted-foreground tabular-nums">
-          {fmtInt(totalLinhas)} {familias ? (totalLinhas === 1 ? 'família' : 'famílias') : (totalLinhas === 1 ? 'SKU' : 'SKUs')}
-          {filtrosAtivos && ` de ${fmtInt(dados.linhas.length)}`}
-        </span>
-      </div>
+      {barra}
 
       {filtrosAtivos && tamanhos.porTamanho.length >= 2 && (
         <div className="flex flex-wrap items-center gap-1.5 text-xs" role="list" aria-label="Unidades por tamanho" data-testid="por-tamanho">
@@ -360,7 +398,7 @@ export function AbaVendasSku() {
       )}
 
       <RankingSku linhas={filtradas} familias={familias} tendencias={dados.tendencias} coberturas={dados.coberturas}
-        alertas={dados.alertas} abc={abc} ordem={ordem} onOrdem={setOrdem}
+        alertas={dados.alertas} abc={abc} ordem={ordem} onOrdem={(k) => mudar((e) => ({ ...e, ord: k }))} colunas={colunas}
         vazio={(
           <div className="px-4 py-10 text-center text-sm text-muted-foreground">
             Nenhum SKU com esses filtros.
