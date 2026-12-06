@@ -103,9 +103,10 @@ function avaliarPistaForte(input: InputCategoria, candidatos: CategoriaCandidata
 
 /** Função pura (deps injetadas). Resiliente: preditor que lança vira [] → fallback manual. */
 export async function resolverCategoria(input: InputCategoria, deps: DepsResolver): Promise<ResultadoCategoria> {
-  // 1. Override determinístico por vertical (zero regressão nos aviamentos).
+  // 1. Override determinístico por vertical (zero regressão nos aviamentos). Família em grade
+  // nunca é aviamento (ADR-0220: "meia de fio de algodão" caía em Fios e Cadarços).
   const { tipo } = detectarTipoAviamento(input.nome);
-  const catOverride = categoriaParaTipo(tipo);
+  const catOverride = input.grade ? null : categoriaParaTipo(tipo);
   if (catOverride) {
     return { categoriaId: catOverride, categoriaNome: rotuloParaTipo(tipo), tipo, origem: 'regex' };
   }

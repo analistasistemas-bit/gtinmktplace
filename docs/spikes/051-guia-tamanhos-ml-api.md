@@ -398,3 +398,29 @@ código de Fase 4/5, este ponto precisa do parecer do Fable: qual o modelo de da
 `anuncios_externos` (hoje pensado como 1 MLB por família) suportar N MLBs por família, e o que
 isso muda no ciclo de vida de pausar/reativar/remover (ADR-0060) e no UPDATE de estoque/preço por
 variação.
+
+## 14. "Tamanho Único" é possível com FILTRABLE_SIZE multivalorado (achado real, 2026-12-06)
+
+**Corrige a conclusão do §12.** O §12 testou a linha "Único" **sem** `FILTRABLE_SIZE`. Esse atributo é
+`multivalued` no schema, e mandar vários valores funciona. Chamadas reais feitas na conta Zaven:
+
+1. `POST /catalog/charts` em `DRESSES`, feminino, linha `SIZE` "Tamanho Único" (sem id): 400
+   `invalid_attribute_value` ("must contain only words related to SIZE").
+2. Mesma linha com `SIZE` = "Único" (id `6367305`), `FILTRABLE_SIZE` = P (`13853813`), M (`12917795`),
+   G (`13853814`) e `CHEST_CIRCUMFERENCE_FROM` "96 cm": **201, chart 14966289**, linha `14966289:1`.
+3. `POST /items/validate` de um vestido (`MLB108704`) com `SIZE_GRID_ID` 14966289 + `SIZE_GRID_ROW_ID`
+   14966289:1 + `SIZE` "Único": só os avisos de frete da conta (`lost_me1_by_user`,
+   `mandatory_free_shipping`), nenhum erro. Controle sem `SIZE_GRID_ROW_ID`: erro
+   `missing.fashion_grid.grid_row_id.values`.
+4. `SKIRTS` (quadril): chart "Único" + P/M/G + `HIP_CIRCUMFERENCE_FROM` "102 cm": **201, chart
+   14966395**. A saia (`MLB185489`) validou com só os avisos de frete.
+5. Sem guia: o macacão (`MLB27250`, `JUMPSUITS_AND_OVERALLS`) com `SIZE` "Único" (id 6367305) validou.
+6. `SOCKS` (`MLB108791`) não aparece em `/catalog/charts/MLB/configurations/active_domains`. A meia
+   validou sem guia com `SIZE` em texto: "39-43", "Único", "24-27" e "2 a 4 Anos".
+7. Payload exato do código (revisão Codex do plano): o macacão com `SIZE` só `value_name` "Único", sem
+   value_id, validou. A meia com "2 a 4 anos" em minúsculo e `GENDER` Sem gênero (110461) também validou.
+8. Revisão Codex do código: a mesma meia validou com `GENDER` Sem gênero infantil (`19159491`), Meninas
+   (`339668`) e Feminino (`339665`).
+
+O concorrente MLB2828046360 (via `/items/{id}/variations`, que aceita item de terceiro) usa `SIZE`
+"Tamanho Único" com value_id 63330233, que é o rótulo do guia dele. Decisão: [ADR-0220](../decisions/0220-tamanho-unico-e-grades-de-meia.md).

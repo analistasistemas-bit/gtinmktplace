@@ -426,10 +426,13 @@ export function tamanhosDaGradeCopy(variacoes: InputCopy['variacoes']): string[]
 }
 
 const PREFIXO_TAMANHOS = 'Tamanhos disponíveis:';
+const PREFIXO_UNICO = 'Tamanho único:';
 
 /** "Tamanhos disponíveis: 2, 4, 6 e 8 anos." — "anos" só quando a grade inteira é infantil
  *  (2–16, disjunta das outras grades). */
 export function linhaTamanhos(tamanhos: string[]): string {
+  // ADR-0220: P/M/G é a equivalência do guia do ML, decidida pelo Diego — não promessa de caimento.
+  if (tamanhos.length === 1 && tamanhos[0] === 'Único') return `${PREFIXO_UNICO} equivale a P, M e G.`;
   const lista = tamanhos.length > 1
     ? `${tamanhos.slice(0, -1).join(', ')} e ${tamanhos[tamanhos.length - 1]}`
     : tamanhos[0];
@@ -443,7 +446,7 @@ export function atualizarSecaoTamanhos(descricao: string, tamanhos: string[]): s
   if (tamanhos.length === 0) return descricao;
   return descricao
     .split('\n')
-    .map((l) => (l.trim().startsWith(PREFIXO_TAMANHOS) ? linhaTamanhos(tamanhos) : l))
+    .map((l) => ([PREFIXO_TAMANHOS, PREFIXO_UNICO].some((p) => l.trim().startsWith(p)) ? linhaTamanhos(tamanhos) : l))
     .join('\n');
 }
 

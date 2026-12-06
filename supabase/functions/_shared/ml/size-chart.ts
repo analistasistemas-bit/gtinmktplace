@@ -6,7 +6,7 @@ import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { ehCategoriaMlValida, lerSchemaAtributos } from '../categoria/schema.ts';
 import { COMPRIMENTO_PE_CM, tabelaQuadril } from './medidas-valores.ts';
 import {
-  GENEROS_INFANTIL, generosDaGrade, tamanhosDaGrade, type Genero, type GradeTamanho,
+  GENEROS_INFANTIL, GRADES_MEIA, generosDaGrade, tamanhosDaGrade, type Genero, type GradeTamanho,
 } from '../produto/tipos-produto-valores.ts';
 
 // ADR-0182: fonte única dos gêneros (adulto + infantil) em `tipos-produto-valores.ts`.
@@ -94,6 +94,9 @@ const SEM_GUIA_SIZE = [
   'BODYSUITS_AND_CATSUITS', 'SPORT_BRAS', 'CORSETS', 'BABYDOLLS', 'BODY_SHAPERS', 'PANTYHOSE',
   'CULINARY_UNIFORMS', 'WORK_COVERALLS_AND_OVERALLS', 'SCHOOL_UNIFORMS', 'DANCE_COSTUMES', 'WORK_JACKETS',
   'DOMESTIC_WORKER_UNIFORMS', 'FIREFIGHTER_UNIFORMS',
+  // ADR-0220: SOCKS fora de /catalog/charts/MLB/configurations/active_domains; /items/validate real
+  // passou com SIZE cru ("39-43", "2 a 4 anos", "16-19"). Só as grades de meia publicam aqui.
+  'SOCKS',
 ] as const;
 export const ATRIBUTO_TAMANHO_SEM_GUIA: Readonly<Record<string, AtributoTamanhoSemGuia>> = {
   CLOTHING_LOTS: 'CLOTHING_LOT_SIZE',
@@ -111,6 +114,10 @@ export const DOMINIOS_SUPORTADOS = new Set([
 /** ADR-0182 D8.1: a grade da família tem que caber no domínio da categoria — calça classificada
  *  como tênis (ou calçado em PANTS) recusa antes de qualquer chart/publicação. */
 export function dominioAceitaGrade(domainId: string, grade: GradeTamanho): boolean {
+  // ADR-0220: meia só em SOCKS, e SOCKS só aceita meia (uma Letras "M" numa meia é cadastro errado).
+  if (GRADES_MEIA.includes(grade)) return domainId === 'SOCKS';
+  if (domainId === 'SOCKS') return false;
+  if (grade === 'unico') grade = 'letras'; // Único publica onde Letras publica (Spike 051 §14).
   if (grade === 'calcado') return DOMINIOS_CALCADO_STANDARD.has(domainId) || DOMINIOS_CALCADO_SPECIFIC.has(domainId);
   const quadrilOuSemGuia = DOMINIOS_QUADRIL.has(domainId) || DOMINIOS_SEM_GUIA.has(domainId);
   return grade === 'letras' ? quadrilOuSemGuia || DOMINIOS_VESTUARIO.has(domainId) : quadrilOuSemGuia;
@@ -154,35 +161,18 @@ export function domainIdSemPrefixo(catalogDomain: string | null | undefined): st
 export function nomeChart(domainId: string, genero: Genero, tamanhos: readonly string[]): string {
   const dominioLegivel = domainId.replace(/_/g, ' ')
     .toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
-  return `PubliAI Guia ${dominioLegivel} ${genero.replace(/_/g, ' ')} ${tamanhos.join('-')}`.slice(0, 60);
+  // ADR-0220: sem acento ("Único") — só nomes ASCII foram testados no ML real.
+  return `PubliAI Guia ${dominioLegivel} ${genero.replace(/_/g, ' ')} ${tamanhos.join('-')}`
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '').slice(0, 60);
 }
-
-// Achado real (2026-09-19, Spike 051 §12): "Tamanho Único" foi testado a fundo (3 chamadas reais)
-// e é impossível no guia de tamanhos destes domínios — FILTRABLE_SIZE não tem essa opção no
-// catálogo do ML (confirmado em JACKETS_AND_COATS e SPORT_T_SHIRTS), e o item exige SIZE_GRID_ID
-// incondicionalmente, sem isenção para "Único". Mensagem específica para não parecer bug nosso.
-const MOTIVO_UNICO = (
-  'Mercado Livre não tem "Único" na lista de FILTRABLE_SIZE para este domínio — limite do '
-  + 'catálogo do ML, confirmado via API (Spike 051 §12), não é possível publicar com guia de tamanhos.'
-);
 
 /** Mensagem de erro quando um ou mais tamanhos pedidos não têm medida confirmada (fora do
  *  superset de `CONTORNO_PEITO_CM`). "Único" ganha uma explicação específica (achado real, não
  *  lacuna de mapeamento) — os demais mantêm a mensagem genérica de "publicação bloqueada em vez
  *  de inventar payload". */
 export function mensagemForaDoSuperset(foraDoSuperset: readonly string[]): string {
-  const semUnico = foraDoSuperset.filter((t) => t !== 'Único');
-  const partes: string[] = [];
-  if (semUnico.length > 0) {
-    partes.push(
-      `tamanho(s) ${semUnico.join(', ')} sem medida confirmada para esta categoria — `
-      + 'publicação bloqueada em vez de inventar payload',
-    );
-  }
-  if (foraDoSuperset.includes('Único')) {
-    partes.push(`tamanho "Único": ${MOTIVO_UNICO}`);
-  }
-  return `Guia de tamanhos: ${partes.join('; ')}.`;
+  return `Guia de tamanhos: tamanho(s) ${foraDoSuperset.join(', ')} sem medida confirmada para esta `
+    + 'categoria — publicação bloqueada em vez de inventar payload.';
 }
 
 /** Numeração fora de `COMPRIMENTO_PE_CM` (ex.: pares como "33/34", de `NUMERACOES_CALCADO`) não
@@ -229,6 +219,29 @@ export function montarLinhasChart(
       ],
     };
   });
+}
+
+/** ADR-0220 (Spike 051 §14): a linha única do Tamanho único — SIZE "Único" (o texto "Tamanho
+ *  Único" o ML recusa) com FILTRABLE_SIZE multivalorado P/M/G e a medida do M. Ids sempre do
+ *  schema da categoria (namespaces diferentes); falta qualquer um → falha alto. */
+export function montarLinhaUnico(
+  sizeValores: readonly { id: string; nome: string }[],
+  filtravelValores: readonly { id: string; nome: string }[],
+  cm: number,
+  coluna: 'CHEST_CIRCUMFERENCE_FROM' | 'HIP_CIRCUMFERENCE_FROM',
+): LinhaChart {
+  const unico = sizeValores.find((v) => v.nome === 'Único');
+  const filtraveis = ['P', 'M', 'G'].map((t) => filtravelValores.find((v) => v.nome === t));
+  if (!unico || filtraveis.some((f) => !f)) {
+    throw new Error('Guia de tamanhos: a categoria não tem "Único" em SIZE ou P/M/G em FILTRABLE_SIZE.');
+  }
+  return {
+    attributes: [
+      { id: 'SIZE', values: [{ id: unico.id, name: unico.nome }] },
+      { id: 'FILTRABLE_SIZE', values: filtraveis.map((f) => ({ id: f!.id, name: f!.nome })) },
+      { id: coluna, values: [{ name: `${cm} cm` }] },
+    ],
+  };
 }
 
 /** Extrai tamanho→{rowId, sizeLabel} da resposta real de `POST`/`GET /catalog/charts/{id}`
@@ -398,6 +411,15 @@ async function criarChartVestuario(
   }
   const quadril = DOMINIOS_QUADRIL.has(domainId);
   const tabela = quadril ? tabelaQuadril(genero) : CONTORNO_PEITO_CM;
+  if (grade === 'unico') {
+    // ADR-0220: superset da grade = só "Único"; medida = a do M da tabela do domínio.
+    const fora = tamanhos.filter((t) => t !== 'Único');
+    if (fora.length > 0) throw new Error(mensagemForaDoSuperset(fora));
+    const linha = montarLinhaUnico(sizeAttr.valores, filtravelAttr.valores, tabela.M,
+      quadril ? 'HIP_CIRCUMFERENCE_FROM' : 'CHEST_CIRCUMFERENCE_FROM');
+    const resp = await postCatalogChart(token, domainId, genero, ['Único'], 'SIZE', [linha]);
+    return { chartId: String(resp.id), linhaPorTamanho: parseLinhasResposta(resp.rows) };
+  }
   const infantil = (GENEROS_INFANTIL as readonly string[]).includes(genero);
   const nomeFiltravel = quadril && infantil ? (t: string) => `${t} anos` : (t: string) => t;
   const supersetTamanhos = (quadril ? tamanhosDaGrade(grade) : Object.keys(tabela))
