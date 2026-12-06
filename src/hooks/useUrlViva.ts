@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useRef } from 'react';
+import { useCallback, useContext, useLayoutEffect, useRef } from 'react';
 import { UNSAFE_NavigationContext, useLocation, type SetURLSearchParams } from 'react-router-dom';
 
 /** ADR-0218/0219: escritor único da URL de uma tela. O `prev` do setSearchParams é o da renderização em que o
@@ -8,22 +8,25 @@ import { UNSAFE_NavigationContext, useLocation, type SetURLSearchParams } from '
  *  confere a rota efetiva do history do router e devolve se escreveu. */
 export function useUrlViva(searchParams: URLSearchParams, setSearchParams: SetURLSearchParams) {
   const urlViva = useRef(searchParams);
+  const { navigator } = useContext(UNSAFE_NavigationContext);
   // Sincroniza no render (só quando a URL do router muda), não num efeito: o efeito do pai roda depois dos
   // efeitos dos filhos e desfaria a escrita que uma aba acabou de fazer no mesmo ciclo (ex.: a favorita).
+  // Render com search atrás do history (transição interrompida por render urgente) não sobrescreve.
   const ultimaDoRouter = useRef(searchParams);
   if (ultimaDoRouter.current !== searchParams) {
     ultimaDoRouter.current = searchParams;
-    urlViva.current = searchParams;
+    const efetiva = (navigator as { location?: { search: string } }).location?.search;
+    if (efetiva == null || new URLSearchParams(efetiva).toString() === searchParams.toString()) urlViva.current = searchParams;
   }
   const { pathname } = useLocation();
   const rotaDaTela = useRef(pathname);
   rotaDaTela.current = pathname;
   // Callback guardado de uma instância já desmontada (toast, mutação) não escreve: a tela pode ter sido
   // reaberta na mesma rota com outra query, que a comparação de pathname abaixo não distingue.
+  // Layout effect: no StrictMode rearma antes dos efeitos passivos dos filhos, que podem escrever.
   const montado = useRef(true);
-  useEffect(() => { montado.current = true; return () => { montado.current = false; }; }, []);
+  useLayoutEffect(() => { montado.current = true; return () => { montado.current = false; }; }, []);
   // Data router sem location libera a comparação de rota.
-  const { navigator } = useContext(UNSAFE_NavigationContext);
   const navegar = useCallback((next: URLSearchParams): boolean => {
     if (!montado.current) return false;
     const efetiva = (navigator as { location?: { pathname: string } }).location?.pathname;
