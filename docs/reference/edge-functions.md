@@ -661,6 +661,8 @@ mesmo por engano.
   #46 (`48251671`, importado), cujo CREATE inteiro caía com "Product Identifier [GTIN] contains
   values with invalid format". O mesmo predicado guarda a busca de catálogo
   (`buscarProdutoCatalogoPorGtin`). O operador corrige ou apaga o GTIN direto na Revisão.
+  **ADR-0220:** grade `unico` cria chart de 1 linha (`SIZE` "Único", `FILTRABLE_SIZE` P/M/G, medida do M);
+  grades de meia publicam em `SOCKS` sem chart, com a faixa crua em `SIZE`; meia fora de `SOCKS` é recusada.
   **Guia de tamanhos / Size Charts (ADR-0167):** quando a família tem `tipo_produto` preenchido
   (vestuário/calçado), resolve ou cria a tabela de medidas oficial no Mercado Livre via
   `_shared/ml/size-chart.ts` (cache imutável em `ml_size_charts`), associando `SIZE_GRID_ID` no
