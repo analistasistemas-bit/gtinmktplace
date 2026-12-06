@@ -22,6 +22,17 @@ import { useEnviosBadge } from '@/hooks/useEnvios';
 const ABAS = ['vendas', 'sku', 'posvenda', 'envios', 'perguntas', 'geografia'] as const;
 type Aba = (typeof ABAS)[number];
 
+/** Links antigos (?aba=devolucoes / ?aba=mensagens: Dashboard, cockpit, sino) caem no Pós-venda. */
+const legadoDe = (sp: URLSearchParams) => {
+  const a = sp.get('aba');
+  return a === 'devolucoes' || a === 'mensagens' ? a : null;
+};
+/** Aba ativa de uma URL (a renderizada ou a viva): única regra da página. */
+const abaDe = (sp: URLSearchParams): Aba => {
+  const a = sp.get('aba') ?? '';
+  return legadoDe(sp) ? 'posvenda' : (ABAS as readonly string[]).includes(a) ? (a as Aba) : 'vendas';
+};
+
 export default function Faturamento() {
   const { count: naoRespondidas } = usePerguntasNaoRespondidas();
   const badgePosvenda = usePosvendaBadge();
@@ -38,12 +49,11 @@ export default function Faturamento() {
   // Views da aba SKU: a favorita decide uma vez por entrada na página (o Radix desmonta a aba inativa), e não
   // abre na volta do dossiê (marca capturada aqui, na montagem: uma escrita da URL depois perde o `state`).
   const skuMontagemDecidida = useRef(false);
+  const vendasMontagemDecidida = useRef(false);
   const location = useLocation();
   const voltouDoDossie = useRef((location.state as { voltou?: unknown } | null)?.voltou === true);
-  const abaParam = searchParams.get('aba');
-  // Links antigos (?aba=devolucoes / ?aba=mensagens: Dashboard, cockpit, sino) caem no Pós-venda.
-  const legado = abaParam === 'devolucoes' || abaParam === 'mensagens' ? abaParam : null;
-  const aba: Aba = legado ? 'posvenda' : (ABAS as readonly string[]).includes(abaParam ?? '') ? (abaParam as Aba) : 'vendas';
+  const legado = legadoDe(searchParams);
+  const aba = abaDe(searchParams);
   const subParam = legado ?? searchParams.get('sub');
   const sub: SubAba = (SUB_ABAS as readonly string[]).includes(subParam ?? '') ? (subParam as SubAba) : 'reclamacoes';
   const setAba = (v: string) => atualizarUrl((p) => {
@@ -105,7 +115,10 @@ export default function Faturamento() {
             </TabsTrigger>
             <TabsTrigger value="geografia"><MapPin className="h-4 w-4" />Geografia</TabsTrigger>
           </TabsList>
-          <TabsContent value="vendas" className="mt-4"><AbaVendas /></TabsContent>
+          <TabsContent value="vendas" className="mt-4">
+            <AbaVendas url={{ ...url, searchParams }} montagemDecidida={vendasMontagemDecidida}
+              podeEscrever={() => abaDe(url.urlViva.current) === 'vendas'} />
+          </TabsContent>
           <TabsContent value="sku" className="mt-4">
             <AbaVendasSku url={{ ...url, searchParams }} montagemDecidida={skuMontagemDecidida}
               bloqueiaFavorita={() => voltouDoDossie.current} onIrParaVendas={() => setAba('vendas')} />

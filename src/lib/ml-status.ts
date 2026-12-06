@@ -49,6 +49,34 @@ export function labelStatusEnvio(
   return ENVIO[status] ?? { label: status, tom: 'muted' };
 }
 
+// ADR-0219 F5: valor da faceta Envio gravado na URL/view. Um por rótulo da tela (pending e handling = Preparando),
+// independente do texto: renomear um rótulo não quebra view salva.
+const CHAVE_ENVIO: Record<string, string> = {
+  pending: 'preparando', handling: 'preparando', shipped: 'enviado', delivered: 'entregue',
+  not_delivered: 'nao_entregue', cancelled: 'cancelado',
+};
+const EXEMPLO_DA_CHAVE: Record<string, [string, string | null]> = {
+  preparando: ['handling', null], aguardando_nf: ['ready_to_ship', 'invoice_pending'], a_caminho: ['ready_to_ship', 'in_route'],
+  pronto: ['ready_to_ship', null], enviado: ['shipped', null], entregue: ['delivered', null],
+  nao_entregue: ['not_delivered', null], cancelado: ['cancelled', null],
+};
+
+export function chaveStatusEnvio(status: string | null | undefined, substatus?: string | null): string {
+  if (!status) return 'sem';
+  if (status === 'ready_to_ship') {
+    if (substatus === 'invoice_pending') return 'aguardando_nf';
+    return substatus && SUBSTATUS_A_CAMINHO.has(substatus) ? 'a_caminho' : 'pronto';
+  }
+  return CHAVE_ENVIO[status] ?? status;
+}
+
+/** Rótulo de uma chave de `chaveStatusEnvio` (status desconhecido volta cru, como em `labelStatusEnvio`). */
+export function rotuloChaveEnvio(chave: string): string {
+  if (chave === 'sem') return labelStatusEnvio(null).label;
+  const ex = EXEMPLO_DA_CHAVE[chave];
+  return ex ? labelStatusEnvio(ex[0], ex[1]).label : labelStatusEnvio(chave).label;
+}
+
 const LOGISTICA: Record<string, string> = {
   fulfillment: 'Full',
   self_service: 'Flex',

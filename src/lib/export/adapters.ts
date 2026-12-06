@@ -1,6 +1,6 @@
 import { fmtBRL, fmtInt, fmtMarkup, fmtPct } from '@/lib/formato';
-import { fmtDataCurta, labelStatusPedido, labelStatusEnvio } from '@/lib/ml-status';
-import { filtroAtivo, rotuloTipo, textoFaceta, type PublicadoItem, type FiltroPublicados } from '@/lib/publicados';
+import { fmtDataCurta, labelStatusPedido, labelStatusEnvio, rotuloChaveEnvio } from '@/lib/ml-status';
+import { filtroAtivo, rotuloTipo, textoFaceta, type FiltroValores, type PublicadoItem, type FiltroPublicados } from '@/lib/publicados';
 import { calcularResumoPublicados } from '@/lib/resumo-publicados';
 import type { Periodo } from '@/lib/metricas';
 import type { ResumoViabilidade } from '@/lib/analise-viabilidade';
@@ -318,21 +318,24 @@ const COLS_ITENS_PEDIDO: Coluna[] = [
   { chave: 'markup', titulo: 'Markup', alinhamento: DIR },
 ];
 
-const ORIGEM_LABEL: Record<string, string> = { todos: 'Todos', publiai: 'PubliAI', fora: 'Fora' };
+const ORIGEM_LABEL: Record<string, string> = { publiai: 'PubliAI', fora: 'Fora' };
 
 interface VendasArgs {
   pedidos: Pedido[];
   kpis: KpisPedidos;
   periodo: Periodo;
-  origem: string;
-  filtroEnvio: string | null;
+  /** Facetas da aba (ADR-0219 F5); inativas não entram no relatório. */
+  filtros: { origem?: FiltroValores | null; envio?: FiltroValores | null };
+  busca: string;
   config: ExportConfig;
 }
 
 export function buildVendasReport(args: VendasArgs): ReportData {
-  const { pedidos, kpis, periodo, origem, filtroEnvio, config } = args;
-  const filtros = [`Origem: ${ORIGEM_LABEL[origem] ?? origem}`];
-  if (filtroEnvio) filtros.push(`Envio: ${filtroEnvio}`);
+  const { pedidos, kpis, periodo, filtros: f, busca, config } = args;
+  const filtros: string[] = [];
+  if (filtroAtivo(f.origem)) filtros.push(`Origem: ${textoFaceta(f.origem, (v) => ORIGEM_LABEL[v] ?? v)}`);
+  if (filtroAtivo(f.envio)) filtros.push(`Envio: ${textoFaceta(f.envio, rotuloChaveEnvio)}`);
+  if (busca.trim()) filtros.push(`Busca: ${busca.trim()}`);
   return {
     titulo: 'Faturamento · Vendas',
     periodo: rotuloPeriodo(periodo),
@@ -347,7 +350,7 @@ export function buildVendasReport(args: VendasArgs): ReportData {
           { label: 'Markup', valor: fmtMarkup(kpis.markup) },
           { label: 'Compradores', valor: fmtInt(kpis.compradoresUnicos) },
           { label: '% recompra', valor: `${kpis.pctRecompra.toFixed(1).replace('.', ',')}%` },
-          // "Pedidos por status de envio" — mesma distribuição mostrada na tela.
+          // Status de envio do recorte exportado (o card da tela ignora o próprio filtro de envio, ADR-0219 F5).
           ...Object.entries(kpis.porStatusEnvio)
             .sort((a, b) => b[1] - a[1])
             .map(([status, n]) => ({ label: `Envio · ${status}`, valor: String(n) })),

@@ -30,6 +30,9 @@ vi.mock('@/stores/support-store', () => ({ useSupportStore: (sel: (s: { context:
 type Id = 'a' | 'b';
 const registro = criarRegistroColunas<Id, { id: Id; rotulo: string }>([{ id: 'a', rotulo: 'A' }, { id: 'b', rotulo: 'B' }], ['b']);
 const ESTADO = ['f', 'nao', 'view'] as const;
+// ADR-0219 F5: aba com prefixo (mesma rota de outra aba que usa `view`).
+let estado: readonly string[] = ESTADO;
+let paramView: string | undefined;
 const PADRAO: ConfigView<Id> = { v: 1, q: '', exibicao: registro.padrao };
 const normalizar = (raw: unknown) => raw as ConfigView<Id>;
 const qDe = (sp: URLSearchParams) => new URLSearchParams([...sp].filter(([k]) => k === 'f' || k === 'nao')).toString();
@@ -51,7 +54,7 @@ function useHarness() {
   const r = useViewsDaTela<Id>({
     tela: 'teste', normalizar, configPadrao: PADRAO, configAtual,
     chave: (c) => JSON.stringify([c.q, c.exibicao]),
-    paramsDeEstado: ESTADO, searchParams: sp, urlViva: url.urlViva, navegar: url.navegar,
+    paramsDeEstado: estado, paramView, searchParams: sp, urlViva: url.urlViva, navegar: url.navegar,
     setExibicao: ex.setExibicao, exibicaoNaSessao: ex.exibicaoNaSessao, bloqueiaFavorita: naoBloqueia,
     podeEscrever, montagemDecidida: refPagina,
   });
@@ -70,6 +73,8 @@ beforeEach(() => {
   sessionStorage.clear();
   podeEscrever = undefined;
   refPagina = undefined;
+  estado = ESTADO;
+  paramView = undefined;
 });
 
 describe('useViewsDaTela', () => {
@@ -265,5 +270,56 @@ describe('useViewsDaTela', () => {
     views = [view('fav', 'f=1', { favorita: true })];
     montar('/t').unmount();
     expect(montar('/t').result.current.sp.get('view')).toBe('fav');
+  });
+});
+
+describe('useViewsDaTela com paramView (ADR-0219 F5)', () => {
+  const comPrefixo = () => { estado = ['f', 'nao', 'vview']; paramView = 'vview'; };
+
+  it('id inexistente no paramView sai; o `view` da outra aba fica', () => {
+    comPrefixo();
+    const { result } = montar('/t?view=sku1&vview=sumiu&f=1&q=x');
+    expect(result.current.sp.has('vview')).toBe(false);
+    expect(result.current.sp.get('view')).toBe('sku1');
+    expect(result.current.sp.get('f')).toBe('1');
+  });
+
+  it('abrir, descartar e apagar mexem só no paramView', () => {
+    comPrefixo();
+    views = [view('v1', 'f=1')];
+    const { result } = montar('/t?view=sku1&q=x&vq=y');
+    act(() => result.current.r.props.onAbrir('v1'));
+    expect(result.current.sp.get('vview')).toBe('v1');
+    expect(result.current.r.props.ativaId).toBe('v1');
+    expect(result.current.sp.get('view')).toBe('sku1');
+    act(() => result.current.r.props.onDescartar());
+    expect(result.current.sp.get('vview')).toBe('v1');
+    act(() => result.current.r.props.onApagar('v1'));
+    expect(result.current.sp.has('vview')).toBe(false);
+    expect(result.current.sp.has('f')).toBe(false);
+    expect([result.current.sp.get('view'), result.current.sp.get('q'), result.current.sp.get('vq')]).toEqual(['sku1', 'x', 'y']);
+  });
+
+  it('salvar como marca o paramView; favorita abre com `view` da outra aba na URL', async () => {
+    comPrefixo();
+    views = [view('fav', 'f=2', { favorita: true })];
+    const { result } = montar('/t?view=sku1');
+    expect(result.current.sp.get('vview')).toBe('fav');
+    expect(result.current.sp.get('f')).toBe('2');
+    views = [...views, view('nova', 'f=2')];
+    await act(async () => { await result.current.r.props.onSalvarComo('Nova'); });
+    expect(result.current.sp.get('vview')).toBe('nova');
+    expect(result.current.sp.get('view')).toBe('sku1');
+  });
+
+  it('tela inativa (podeEscrever falso): favorita não abre nem decide a montagem; id inválido não sai', () => {
+    comPrefixo();
+    views = [view('fav', 'f=2', { favorita: true })];
+    podeEscrever = () => false;
+    refPagina = { current: false };
+    const { result } = montar('/t?vview=sumiu');
+    expect(result.current.sp.get('vview')).toBe('sumiu');
+    expect(result.current.sp.has('f')).toBe(false);
+    expect(refPagina.current).toBe(false);
   });
 });

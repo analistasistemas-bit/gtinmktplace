@@ -33,10 +33,10 @@ interface Opcoes<Id extends string> {
   /** Ref da página: a decisão de montagem (favorita/colunas do link) vale uma vez por montagem da página,
    *  não a cada remontagem de uma aba. Sem ele, uma vez por montagem do hook. */
   montagemDecidida?: MutableRefObject<boolean>;
+  /** Parâmetro do id da view (default `view`). Aba que divide a rota com outra usa o próprio (ex.: `vview`). */
+  paramView?: string;
 }
 
-/** URL sem o `view`, para comparar "o operador mexeu na tela?". */
-const semView = (sp: URLSearchParams) => { const n = new URLSearchParams(sp); n.delete('view'); return n.toString(); };
 
 /** ADR-0218/0219: views salvas de uma tela. A URL é a verdade dos filtros; aba ativa = `view=<id>`;
  *  "modificada" compara a chave canônica. Devolve as props de AbasViews. */
@@ -45,29 +45,34 @@ export function useViewsDaTela<Id extends string>(o: Opcoes<Id>) {
   const { data: views = [], isSuccess: viewsCarregadas } = useViews<Id>(tela, o.normalizar);
   const mut = useMutacoesViews(tela);
   const somenteLeitura = useSupportStore((s) => s.context?.scope === 'read');
-  const viewId = searchParams.get('view');
+  const paramView = o.paramView ?? 'view';
+  /** URL sem o id da view, para comparar "o operador mexeu na tela?". */
+  const semView = (sp: URLSearchParams) => { const n = new URLSearchParams(sp); n.delete(paramView); return n.toString(); };
+  const viewId = searchParams.get(paramView);
   const viewAtiva = views.find((v) => v.id === viewId) ?? null;
   const modificada = chave(configAtual) !== chave(viewAtiva?.config ?? configPadrao);
 
   // Troca só os parâmetros de estado: busca, aba e deep links ficam.
   // Escrita barrada (operador saiu da rota) não aplica colunas sem `view` na URL.
   const aplicarConfig = useCallback((cfg: ConfigView<Id>, id: string | null) => {
-    if (navegar(paramsComView(urlViva.current, cfg, id, paramsDeEstado))) setExibicao(cfg.exibicao);
-  }, [navegar, urlViva, paramsDeEstado, setExibicao]);
+    if (navegar(paramsComView(urlViva.current, cfg, id, paramsDeEstado, paramView))) setExibicao(cfg.exibicao);
+  }, [navegar, urlViva, paramsDeEstado, setExibicao, paramView]);
   const marcarView = useCallback((id: string | null) => {
     const n = new URLSearchParams(urlViva.current);
-    if (id) n.set('view', id); else n.delete('view');
+    if (id) n.set(paramView, id); else n.delete(paramView);
     navegar(n);
-  }, [navegar, urlViva]);
+  }, [navegar, urlViva, paramView]);
   const abrirView = useCallback((id: string | null) => {
     const cfg = id ? views.find((v) => v.id === id)?.config : configPadrao;
     if (cfg) aplicarConfig(cfg, id);
   }, [views, configPadrao, aplicarConfig]);
 
-  // View apagada (ou de outra org) na URL: tira só o `view`, o resto da tela fica.
+  // Escrita automática (limpeza e favorita) só com a tela ativa: aba que divide a rota não mexe na URL da outra.
+  const ativa = o.podeEscrever;
+  // View apagada (ou de outra org) na URL: tira só o id, o resto da tela fica — se ele ainda é o da URL viva.
   useEffect(() => {
-    if (viewsCarregadas && viewId && !viewAtiva) marcarView(null);
-  }, [viewsCarregadas, viewId, viewAtiva, marcarView]);
+    if (viewsCarregadas && viewId && !viewAtiva && urlViva.current.get(paramView) === viewId && (ativa?.() ?? true)) marcarView(null);
+  }, [viewsCarregadas, viewId, viewAtiva, marcarView, urlViva, paramView, ativa]);
 
   // Na montagem, uma vez. A URL é a verdade dos filtros (view limpa até o padrão fica só `view=<id>` e não pode
   // voltar a filtrar no reload): link de view só traz as colunas, se a sessão não tem as suas. Sem nenhum
@@ -77,10 +82,10 @@ export function useViewsDaTela<Id extends string>(o: Opcoes<Id>) {
   const montagemDecidida = o.montagemDecidida ?? montagemPropria;
   const bloqueiaFavorita = o.bloqueiaFavorita;
   useEffect(() => {
-    if (montagemDecidida.current || !viewsCarregadas) return;
+    if (montagemDecidida.current || !viewsCarregadas || !(ativa?.() ?? true)) return;
     montagemDecidida.current = true;
     const sp = urlInicial.current;
-    const idUrl = sp.get('view');
+    const idUrl = sp.get(paramView);
     if (idUrl) {
       const v = views.find((x) => x.id === idUrl);
       if (v && !exibicaoNaSessao.current) setExibicao(v.config.exibicao);
@@ -93,7 +98,7 @@ export function useViewsDaTela<Id extends string>(o: Opcoes<Id>) {
         && semEstadoDeView(sp, paramsDeEstado) && semEstadoDeView(agora, paramsDeEstado)) {
       abrirView(fav.id);
     }
-  }, [viewsCarregadas, views, abrirView, urlViva, paramsDeEstado, bloqueiaFavorita, exibicaoNaSessao, setExibicao, montagemDecidida]);
+  }, [viewsCarregadas, views, abrirView, urlViva, paramsDeEstado, bloqueiaFavorita, exibicaoNaSessao, setExibicao, montagemDecidida, ativa, paramView]);
 
   // Conclusão de mutação chega depois: só escreve na URL com a tela montada e ainda ativa.
   const montado = useRef(true);
@@ -138,7 +143,7 @@ export function useViewsDaTela<Id extends string>(o: Opcoes<Id>) {
       mut.apagar.mutate(id, {
         onSuccess: () => {
           if (!podeEscrever()) return;
-          const naUrl = urlViva.current.get('view');
+          const naUrl = urlViva.current.get(paramView);
           if (naUrl !== id && !(eraAtiva && naUrl === null)) return;
           if (semView(urlViva.current) === antes) abrirView(null);
           else if (naUrl === id) marcarView(null);

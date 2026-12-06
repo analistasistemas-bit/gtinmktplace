@@ -40,12 +40,12 @@ export function semEstadoDeView(sp: URLSearchParams, paramsDeEstado: readonly st
  *  Lista de permitidos: a config é JSON gravável pelo usuário, então só chaves de `paramsDeEstado` (menos
  *  `view`, que vem do `id`) saem dela para a URL. */
 export function paramsComView(
-  atual: URLSearchParams, cfg: ConfigView, id: string | null, paramsDeEstado: readonly string[],
+  atual: URLSearchParams, cfg: ConfigView, id: string | null, paramsDeEstado: readonly string[], paramView = 'view',
 ): URLSearchParams {
   const out = new URLSearchParams(atual);
   paramsDeEstado.forEach((k) => out.delete(k));
-  out.delete('view');
-  new URLSearchParams(cfg.q).forEach((v, k) => { if (k !== 'view' && paramsDeEstado.includes(k)) out.append(k, v); });
-  if (id) out.set('view', id);
+  out.delete(paramView);
+  new URLSearchParams(cfg.q).forEach((v, k) => { if (k !== paramView && paramsDeEstado.includes(k)) out.append(k, v); });
+  if (id) out.set(paramView, id);
   return out;
 }

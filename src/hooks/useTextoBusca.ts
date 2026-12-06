@@ -7,13 +7,14 @@ import type { UrlViva } from '@/hooks/useUrlViva';
 export function useTextoBusca(
   { urlViva, atualizarUrl }: Pick<UrlViva, 'urlViva' | 'atualizarUrl'>,
   searchParams: URLSearchParams,
+  param = 'q',
 ): [string, (q: string) => void] {
-  const busca = searchParams.get('q') ?? '';
+  const busca = searchParams.get(param) ?? '';
   const [texto, setTexto] = useState(busca);
-  if (busca === (urlViva.current.get('q') ?? '') && texto !== busca) setTexto(busca);
+  if (busca === (urlViva.current.get(param) ?? '') && texto !== busca) setTexto(busca);
   const setBusca = (q: string) => {
     setTexto(q);
-    atualizarUrl((sp) => { if (q) sp.set('q', q); else sp.delete('q'); return sp; });
+    atualizarUrl((sp) => { if (q) sp.set(param, q); else sp.delete(param); return sp; });
   };
   return [texto, setBusca];
 }

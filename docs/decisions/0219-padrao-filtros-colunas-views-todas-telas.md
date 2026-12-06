@@ -67,3 +67,14 @@ lê `publicados_views` e a RPC de favorita é `publicados_view_favoritar`.
   qualquer mudança fecha o preview e o Executar recusa antes do envio.
 - Faceta que fica fora da view usa um parâmetro próprio para o "não é" (`paramNao`; PAI usa `naopai`), porque abrir
   uma view troca o `nao` inteiro.
+
+## Emenda 2026-12-06 — F5 (Faturamento › Vendas)
+
+- Duas abas na mesma rota (Vendas e Vendas SKU): a aba nova usa prefixo próprio em todos os parâmetros
+  (`vorigem`, `venvio`, `vnao`, `vq`, `vview`). `useViewsDaTela` aceita `paramView` (padrão `view`) em todo o ciclo
+  (ler, abrir, limpar id inexistente, montagem, apagar) e só faz escrita automática (limpeza e favorita) com a aba ativa.
+- Faceta cujo rótulo vem de código (status de envio) grava uma chave estável (`chaveStatusEnvio`), não o texto: renomear
+  um rótulo não quebra view salva.
+- Origem que filtrava no servidor passou para o cliente, por order antes do agrupamento em pack (mesmo resultado), com
+  os três agrupamentos (todos, PubliAI, Fora) memoizados por dados; busca e facetas não reagrupam.
+- KPIs e relatório seguem o recorte final; o card de envio é atalho da faceta e conta ignorando o próprio Envio.
