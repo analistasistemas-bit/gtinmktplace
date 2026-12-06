@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ArrowUp, ArrowDown, ChevronsUpDown, ChevronDown, ChevronRight, RefreshCw, Layers, CheckCircle2, RotateCcw } from 'lucide-react';
+import { Fragment, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link, UNSAFE_NavigationContext, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, ArrowUp, ArrowDown, ChevronsUpDown, ChevronDown, ChevronRight, RefreshCw, Layers, CheckCircle2, RotateCcw, X } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
@@ -19,20 +19,25 @@ import { KpiInfoButton } from '@/components/ui/kpi-card';
 import {
   Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table';
-import { registrarSaque, desfazerSaque } from '@/lib/faturamento';
+import { registrarSaque, desfazerSaque, type Venda } from '@/lib/faturamento';
 import {
-  resumoSelecaoSaque, selecionarPedidosFaturaveis, type ResumoSelecaoSaque,
+  digitalDoPedido, idsDaAcao, resumoSelecaoSaque, selecionarPedidosFaturaveis, type AcaoSaque,
 } from '@/lib/saque-selecao';
-import { periodoFromParams, resolverJanela, type Periodo } from '@/lib/metricas';
+import { resolverJanela, type Periodo } from '@/lib/metricas';
 import { calcularResumo } from '@/lib/resumo-vendas';
 import { orderIdsComDevolucaoReal } from '@/lib/devolucoes';
-import { agruparPorPedido, filtrarPedidosFinanceiro, nomeCurtoComprador, nomeExibicaoComprador, pedidoCasaBusca, retidoDoPedido, rotuloNaoFaturavel, totaisFinanceiro, type FiltroFinanceiro, type Pedido } from '@/lib/pedidos-faturamento';
+import { agruparPorPedido, nomeCurtoComprador, nomeExibicaoComprador, retidoDoPedido, rotuloNaoFaturavel, totaisFinanceiro, type Pedido } from '@/lib/pedidos-faturamento';
 import { useDevolucoes } from '@/hooks/useDevolucoes';
 import { aliquotasDeVenda, montarCustoResolver, montarPesoResolver, montarAliquotaResolver } from '@/lib/custos';
 import { montarFotoResolver } from '@/lib/fotos-produto';
 import { montarCorResolver } from '@/lib/cor-produto';
-import { labelStatusLiberacao, statusLiberacao, type StatusLiberacao } from '@/lib/status-liberacao';
-import { useVendas } from '@/hooks/useVendas';
+import { labelStatusLiberacao, statusLiberacao } from '@/lib/status-liberacao';
+import { chaveVendas, recortarVendas, useVendas } from '@/hooks/useVendas';
+import { useOrgEfetivaId } from '@/hooks/useOrgEfetivaId';
+import { useUrlViva } from '@/hooks/useUrlViva';
+import { useTextoBusca } from '@/hooks/useTextoBusca';
+import { useExibicao } from '@/hooks/useExibicao';
+import { useViewsDaTela } from '@/hooks/useViewsDaTela';
 import { useCustos } from '@/hooks/useCustos';
 import { useAliquotas } from '@/hooks/useConfiguracoes';
 import { useSessionState } from '@/hooks/useSessionState';
@@ -43,6 +48,16 @@ import { useNomesUsuarios } from '@/hooks/useNomesUsuarios';
 import { PilhaThumbs } from '@/components/faturamento/pilha-thumbs';
 import { DetalhePedidoItens } from '@/components/faturamento/detalhe-pedido-itens';
 import { AoVivo } from '@/components/ui/ao-vivo';
+import { FiltroFacetado, type OpcaoFaceta } from '@/components/filtro-facetado';
+import { ExibicaoColunas } from '@/components/exibicao-colunas';
+import { AbasViews } from '@/components/abas-views';
+import { filtroAtivo, textoFaceta, type FiltroValores } from '@/lib/faceta';
+import { CHAVE_EXIBICAO_FIN, REGISTRO_FIN, type ColunaFin } from '@/lib/financeiro-detalhe-colunas';
+import {
+  CONFIG_PADRAO_FIN, PARAMS_DE_ESTADO_FIN, PARAM_VIEW_FIN, ROTULO_STATUS_FIN, STATUS_FIN, TELA_FIN,
+  chaveConfigFin, chaveConfirmacaoFin, chaveFiltroFin, chavePeriodoFin, configDoEstadoFin, escreverEstadoFin,
+  lerEstadoFin, normalizarConfigFin, recorteFinanceiro, statusDoPedido, type EstadoFin, type StatusFin,
+} from '@/lib/financeiro-detalhe-url';
 
 function pct(n: number): string {
   return `${n.toFixed(1).replace('.', ',')}%`;
@@ -54,8 +69,10 @@ function fmtData(iso: string | null): string {
 }
 
 function CelulaLiberacao({
-  iso, sacadoEm, temMembrosSemDataLiberacao, faturavel, sacadoPorNome,
+  iso, sacadoEm, temMembrosSemDataLiberacao, faturavel, sacadoPorNome, agora,
 }: {
+  /** O mesmo instante do recorte e da faceta (F3). */
+  agora: number;
   iso: string | null;
   sacadoEm: string | null;
   temMembrosSemDataLiberacao: boolean;
@@ -68,7 +85,7 @@ function CelulaLiberacao({
     sacado_em: sacadoEm,
     temMembrosSemDataLiberacao,
     faturavel,
-  });
+  }, agora);
   if (status === 'sem_data') {
     return <TableCell className="align-top whitespace-nowrap text-sm tabular-nums text-muted-foreground">—</TableCell>;
   }
@@ -141,12 +158,16 @@ function ThSort({ k, label, sort, onSort, align = 'left' }: {
 /** Linha de um pedido — expansível (clique) para ver os itens com custo/líquido/markup, como no Faturamento. */
 function LinhaDetalhe({
   p,
+  colunas,
+  agora,
   selecionado,
   onSelecionar,
   sacadoPorNome,
   orderIdsDevolucao,
 }: {
   p: Pedido;
+  colunas: ColunaFin[];
+  agora: number;
   selecionado: boolean;
   onSelecionar: (checked: boolean) => void;
   sacadoPorNome: string | null;
@@ -160,6 +181,43 @@ function LinhaDetalhe({
   // Devolvido/cancelado: fora dos totais (ADR-0038). Sem a marca, a linha mostrava bruto cheio e
   // líquido zerado como se o ML tivesse retido tudo — na verdade o dinheiro voltou ao comprador.
   const naoFaturavel = rotuloNaoFaturavel(p, orderIdsDevolucao);
+  const celula: Record<ColunaFin, ReactNode> = {
+    produtos: (
+        <TableCell className="align-top"><PilhaThumbs itens={p.itens} /></TableCell>
+    ),
+    unidades: (
+        <TableCell className="align-top whitespace-nowrap text-right text-sm tabular-nums">{fmtInt(p.unidades)}</TableCell>
+    ),
+    bruto: (
+        <TableCell className={cn(
+          'align-top text-right text-sm tabular-nums',
+          naoFaturavel && 'text-muted-foreground line-through',
+        )}>{fmtBRL(p.bruto)}</TableCell>
+    ),
+    retido: (
+        <TableCell className={cn(
+          'align-top text-right text-sm tabular-nums',
+          naoFaturavel ? 'text-muted-foreground' : retido < 0 ? 'text-success' : 'text-warning',
+        )}>
+          {naoFaturavel ? '—' : retido < 0 ? `+${fmtBRL(-retido)}` : fmtBRL(retido)}
+          {!naoFaturavel && retido < 0 && <span className="block text-xs text-muted-foreground">crédito</span>}
+        </TableCell>
+    ),
+    liquido: (
+        <TableCell className={cn(
+          'align-top text-right text-sm tabular-nums',
+          naoFaturavel ? 'text-muted-foreground' : 'text-success',
+        )}>{naoFaturavel ? '—' : fmtBRL(p.liquido + p.imposto)}</TableCell>
+    ),
+    markup: (
+        <TableCell className={cn(
+          'align-top text-right text-sm font-medium tabular-nums',
+          p.markup == null ? 'text-muted-foreground' : p.markup >= 0 ? 'text-success' : 'text-destructive',
+        )}>
+          {p.markup != null ? fmtMarkup(p.markup) : '—'}
+        </TableCell>
+    ),
+  };
   return (
     <>
       <TableRow
@@ -202,40 +260,19 @@ function LinhaDetalhe({
             <span className="text-xs text-destructive">estornado {fmtBRL(p.estorno)}</span>
           )}
         </TableCell>
-        <TableCell className="align-top"><PilhaThumbs itens={p.itens} /></TableCell>
-        <TableCell className="align-top whitespace-nowrap text-right text-sm tabular-nums">{fmtInt(p.unidades)}</TableCell>
         <CelulaLiberacao
           iso={p.money_release_date}
           sacadoEm={p.sacado_em}
           temMembrosSemDataLiberacao={p.temMembrosSemDataLiberacao}
           faturavel={p.faturavel}
           sacadoPorNome={sacadoPorNome}
+          agora={agora}
         />
-        <TableCell className={cn(
-          'align-top text-right text-sm tabular-nums',
-          naoFaturavel && 'text-muted-foreground line-through',
-        )}>{fmtBRL(p.bruto)}</TableCell>
-        <TableCell className={cn(
-          'align-top text-right text-sm tabular-nums',
-          naoFaturavel ? 'text-muted-foreground' : retido < 0 ? 'text-success' : 'text-warning',
-        )}>
-          {naoFaturavel ? '—' : retido < 0 ? `+${fmtBRL(-retido)}` : fmtBRL(retido)}
-          {!naoFaturavel && retido < 0 && <span className="block text-xs text-muted-foreground">crédito</span>}
-        </TableCell>
-        <TableCell className={cn(
-          'align-top text-right text-sm tabular-nums',
-          naoFaturavel ? 'text-muted-foreground' : 'text-success',
-        )}>{naoFaturavel ? '—' : fmtBRL(p.liquido + p.imposto)}</TableCell>
-        <TableCell className={cn(
-          'align-top text-right text-sm font-medium tabular-nums',
-          p.markup == null ? 'text-muted-foreground' : p.markup >= 0 ? 'text-success' : 'text-destructive',
-        )}>
-          {p.markup != null ? fmtMarkup(p.markup) : '—'}
-        </TableCell>
+        {colunas.map((c) => <Fragment key={c}>{celula[c]}</Fragment>)}
       </TableRow>
       {aberto && (
         <TableRow className="bg-muted/20 hover:bg-muted/20">
-          <TableCell colSpan={10} className="p-0 motion-safe:animate-in fade-in-0 duration-(--motion-duration-state) ease-reversible">
+          <TableCell colSpan={FIXAS + colunas.length} className="p-0 motion-safe:animate-in fade-in-0 duration-(--motion-duration-state) ease-reversible">
             <DetalhePedidoItens pedido={p} liquidoBruto />
           </TableCell>
         </TableRow>
@@ -244,11 +281,57 @@ function LinhaDetalhe({
   );
 }
 
+const ROTULO_COLUNA: Record<ColunaFin, { label: string; sort?: SortKey; align?: 'right' }> = {
+  produtos: { label: 'Produtos' },
+  unidades: { label: 'Un.', sort: 'unidades', align: 'right' },
+  bruto: { label: 'Bruto', sort: 'bruto', align: 'right' },
+  retido: { label: 'Retido (ML)', sort: 'retido', align: 'right' },
+  liquido: { label: 'Líquido', sort: 'liquido', align: 'right' },
+  markup: { label: 'Markup', sort: 'markup', align: 'right' },
+};
+/** Seleção, Data, Comprador e Liberação: fixas, antes das configuráveis. */
+const FIXAS = 4;
+const OPCOES_LIB: OpcaoFaceta[] = STATUS_FIN.map((s) => ({ valor: s, rotulo: ROTULO_STATUS_FIN[s] }));
+const STATUS_DA_ACAO: Record<AcaoSaque, StatusFin> = { registrar: 'liberado', desfazer: 'sacado' };
+const VAZIO = new Map<string, string>();
+
+/** Candidato da confirmação, congelado na abertura (F3 do ADR-0219). */
+interface ItemSnap {
+  pedido: Pedido;
+  ids: string[];
+  parcial: boolean;
+  digital: string;
+  /** Estava no recorte ao abrir: o oculto incluído continua oculto e vai; o visível que sumiu recusa. */
+  noRecorte: boolean;
+  /** null = vai; senão fica pendente, desmarcado, até o operador incluir. */
+  motivo: null | 'fora' | 'mudou';
+}
+interface SnapSaque {
+  acao: AcaoSaque;
+  chave: string;
+  estado: EstadoFin;
+  busca: string;
+  itens: Map<string, ItemSnap>;
+  incluidas: Set<string>;
+  ignorados: number;
+}
+
 export default function DetalheFinanceiro() {
-  const [search] = useSearchParams();
+  const [search, setSearch] = useSearchParams();
+  const url = useUrlViva(search, setSearch);
+  const { urlViva, navegar, atualizarUrl } = url;
   const queryClient = useQueryClient();
-  const periodo = useMemo(() => periodoFromParams((k) => search.get(k)), [search]);
+  const orgId = useOrgEfetivaId();
+  // Período só pelos params dele, normalizados (F3): faceta, busca e view na URL não refazem a janela nem a carga.
+  const chavePeriodo = chavePeriodoFin(search);
+  const periodo = useMemo(() => JSON.parse(chavePeriodo) as Periodo, [chavePeriodo]);
   const janela = useMemo(() => resolverJanela(periodo), [periodo]);
+  // Um instante para recorte, célula, contagem e elegibilidade; anda sozinho (a liberação vira pelo relógio).
+  const [agora, setAgora] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setAgora(Date.now()), 60_000);
+    return () => clearInterval(t);
+  }, []);
 
   const vendasQ = useVendas(janela, 'todos');
   const devolucoesQ = useDevolucoes();
@@ -272,18 +355,20 @@ export default function DetalheFinanceiro() {
     ),
     [vendasQ.data, custosQ.data, aliquotasQ.data, aliquotasQ.isError],
   );
-  // Tabela por PEDIDO (pack agrupado), igual ao Faturamento, p/ análise detalhada por item.
-  const pedidos = useMemo(
-    () => agruparPorPedido(
-      vendasQ.data ?? [],
+  // Tabela por PEDIDO (pack agrupado), igual ao Faturamento. Os mesmos resolvers agrupam o cache no Confirmar.
+  const agrupar = useMemo(() => {
+    const resolvers = [
       montarCustoResolver(custosQ.data),
       montarPesoResolver(custosQ.data),
       montarFotoResolver(fotosQ.data, canonicoQ.data),
       montarAliquotaResolver(custosQ.data, aliquotasDeVenda({ data: aliquotasQ.data, isError: aliquotasQ.isError })),
       montarCorResolver(coresQ.data, canonicoQ.data),
-    ),
-    [vendasQ.data, custosQ.data, fotosQ.data, canonicoQ.data, aliquotasQ.data, aliquotasQ.isError, coresQ.data],
-  );
+    ] as const;
+    return (vs: Venda[]) => agruparPorPedido(vs, ...resolvers);
+  }, [custosQ.data, fotosQ.data, canonicoQ.data, aliquotasQ.data, aliquotasQ.isError, coresQ.data]);
+  const pedidos = useMemo(() => agrupar(vendasQ.data ?? []), [agrupar, vendasQ.data]);
+  const vendasPorId = useMemo(() => new Map((vendasQ.data ?? []).map((v) => [v.id, v])), [vendasQ.data]);
+  const pedidosPorChave = useMemo(() => new Map(pedidos.map((p) => [p.chave, p])), [pedidos]);
 
   const bruto = r.bruto;
   const liquido = r.liquido;
@@ -295,15 +380,32 @@ export default function DetalheFinanceiro() {
     [devolucoesQ.data],
   );
 
-  const [filtroLib, setFiltroLib] = useState<FiltroFinanceiro>('todos');
-  const [busca, setBusca] = useSessionState('busca:detalhe-financeiro', '');
-  const [selecionados, setSelecionados] = useState<Set<string>>(() => new Set());
-
-  const pedidosFiltrados = useMemo(
-    () => filtrarPedidosFinanceiro(pedidos, filtroLib, Date.now(), orderIdsDevolucao)
-      .filter((p) => pedidoCasaBusca(p, busca)),
-    [pedidos, filtroLib, busca, orderIdsDevolucao],
+  // ADR-0219 F3: Liberação (multi), busca e view na URL.
+  const estado = useMemo(() => lerEstadoFin(search), [search]);
+  const busca = search.get('q') ?? '';
+  const [textoBusca, setBusca] = useTextoBusca(url, search);
+  // A faceta só oferece STATUS_FIN; a leitura da URL descarta o resto de qualquer forma.
+  const setLib = (f: FiltroValores | null) => { atualizarUrl((sp) => escreverEstadoFin(sp, { filtros: { lib: f as EstadoFin['filtros']['lib'] } })); };
+  const filtrosAtivos = !!busca || filtroAtivo(estado.filtros.lib);
+  const limparFiltros = () => atualizarUrl((sp) => {
+    const n = escreverEstadoFin(sp, { filtros: {} });
+    n.delete('q');
+    return n;
+  });
+  const recorte = useMemo(
+    () => recorteFinanceiro(pedidos, estado, busca, agora, orderIdsDevolucao),
+    [pedidos, estado, busca, agora, orderIdsDevolucao],
   );
+  const pedidosFiltrados = recorte.pedidos;
+  const recorteSet = useMemo(() => new Set(pedidosFiltrados.map((p) => p.chave)), [pedidosFiltrados]);
+
+  const { exibicao, setExibicao, editarPeloOperador, exibicaoNaSessao } = useExibicao<ColunaFin>(CHAVE_EXIBICAO_FIN, REGISTRO_FIN.normalizar);
+  const colunas = REGISTRO_FIN.visiveis(exibicao, () => true);
+  const viewsTela = useViewsDaTela<ColunaFin>({
+    tela: TELA_FIN, normalizar: normalizarConfigFin, configPadrao: CONFIG_PADRAO_FIN,
+    configAtual: configDoEstadoFin(estado, exibicao), chave: chaveConfigFin, paramsDeEstado: PARAMS_DE_ESTADO_FIN,
+    paramView: PARAM_VIEW_FIN, searchParams: search, urlViva, navegar, setExibicao, exibicaoNaSessao,
+  });
 
   // Ordenação: colunas textuais começam em A→Z; numéricas/data em maior→menor (mais recente).
   const [sort, setSort] = useSessionState<Sort | null>('sort:detalhe-financeiro', null);
@@ -313,12 +415,14 @@ export default function DetalheFinanceiro() {
       ? { key: k, dir: s.dir === 'asc' ? 'desc' : 'asc' }
       : { key: k, dir: textual ? 'asc' : 'desc' }));
   };
+  // Ordenação gravada numa coluna oculta vale como "sem ordenação" (a escolha fica guardada para quando ela voltar).
+  const colunaDoSort = sort ? (Object.keys(ROTULO_COLUNA) as ColunaFin[]).find((c) => ROTULO_COLUNA[c].sort === sort.key) : undefined;
+  const sortEfetivo = sort && (!colunaDoSort || colunas.includes(colunaDoSort)) ? sort : null;
 
   const pedidosOrdenados = useMemo(() => {
-    if (!sort) {
+    if (!sortEfetivo) {
       // Padrão: o que vai liberar MAIS CEDO primeiro (a liberar, soonest no topo); depois o já
       // liberado (mais recente primeiro); pedidos sem data de liberação por último.
-      const agora = Date.now();
       return [...pedidosFiltrados].sort((a, b) => {
         const ta = a.money_release_date ? new Date(a.money_release_date).getTime() : null;
         const tb = b.money_release_date ? new Date(b.money_release_date).getTime() : null;
@@ -332,7 +436,7 @@ export default function DetalheFinanceiro() {
       });
     }
     const val = (p: Pedido): string | number | null => {
-      switch (sort.key) {
+      switch (sortEfetivo.key) {
         case 'data': return p.data;
         case 'comprador': return nomeExibicaoComprador(p);
         case 'unidades': return p.unidades;
@@ -352,9 +456,9 @@ export default function DetalheFinanceiro() {
       const cmp = typeof va === 'number' && typeof vb === 'number'
         ? va - vb
         : String(va).localeCompare(String(vb), 'pt-BR');
-      return sort.dir === 'asc' ? cmp : -cmp;
+      return sortEfetivo.dir === 'asc' ? cmp : -cmp;
     });
-  }, [pedidosFiltrados, sort]);
+  }, [pedidosFiltrados, sortEfetivo?.key, sortEfetivo?.dir, agora]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Paginação client-side: os dados já estão todos em memória (a query não muda). Sem isto a
   // tabela renderiza a base inteira do período — 985 pedidos em 30 dias, medido em 2026-08-12.
@@ -368,139 +472,183 @@ export default function DetalheFinanceiro() {
   );
   // Mudou o recorte, volta para a primeira página — senão o operador busca algo e cai numa página
   // vazia por estar na página 7 do resultado anterior.
-  useEffect(() => { setPagina(1); }, [busca, filtroLib]);
+  const chaveFiltro = chaveFiltroFin(search);
+  useEffect(() => { setPagina(1); }, [chaveFiltro]);
+
+  // Seleção (F3): marca → digital do pedido no clique. Vale só no período em que foi feita: trocar de período a
+  // descarta (A → B → A não a traz de volta). Sobrevive a filtro e busca.
+  const [sel, setSel] = useState<{ periodo: string; marcas: Map<string, string> }>(
+    () => ({ periodo: chavePeriodo, marcas: new Map() }),
+  );
+  if (sel.periodo !== chavePeriodo) setSel({ periodo: chavePeriodo, marcas: new Map() });
+  const marcas = sel.periodo === chavePeriodo ? sel.marcas : VAZIO;
+  const mudarMarcas = (f: (m: Map<string, string>) => Map<string, string>) =>
+    setSel((s) => ({ periodo: chavePeriodo, marcas: f(s.periodo === chavePeriodo ? s.marcas : new Map()) }));
+  // Poda a cada resposta da janela atual (inclusive vazia): pedido que sumiu ou deixou de ser faturável sai do
+  // estado — se reaparecer, não volta marcado. Até o efeito rodar, a leitura abaixo já filtra.
+  const carregado = vendasQ.isSuccess;
+  useEffect(() => {
+    if (!carregado) return;
+    setSel((s) => {
+      const sairam = [...s.marcas.keys()].filter((k) => !pedidosPorChave.get(k)?.faturavel);
+      if (sairam.length === 0) return s;
+      const n = new Map(s.marcas);
+      sairam.forEach((k) => n.delete(k));
+      return { ...s, marcas: n };
+    });
+  }, [pedidosPorChave, carregado]);
+  const marcadasValidas = carregado ? [...marcas.keys()].filter((k) => pedidosPorChave.get(k)?.faturavel) : [];
+  const marcadasNoFiltro = pedidosOrdenados.filter((p) => p.faturavel && marcas.has(p.chave));
+  const foraDoFiltro = marcadasValidas.filter((k) => !recorteSet.has(k)).map((k) => pedidosPorChave.get(k)!);
 
   // Selecionar todos cobre o filtro inteiro; a paginação limita apenas o que é renderizado.
-  const pedidosSelecionaveis = useMemo(
-    () => pedidosFiltrados.filter((p) => p.faturavel),
-    [pedidosFiltrados],
-  );
-  const selecionadosVisiveis = pedidosSelecionaveis.filter((p) => selecionados.has(p.chave));
+  const pedidosSelecionaveis = useMemo(() => pedidosFiltrados.filter((p) => p.faturavel), [pedidosFiltrados]);
   const todosVisiveisSelecionados = pedidosSelecionaveis.length > 0
-    && pedidosSelecionaveis.every((p) => selecionados.has(p.chave));
+    && pedidosSelecionaveis.every((p) => marcas.has(p.chave));
+  const digital = (p: Pedido) => digitalDoPedido(p, vendasPorId);
+  function setSelecionado(p: Pedido, checked: boolean) {
+    mudarMarcas((m) => {
+      const n = new Map(m);
+      if (checked) n.set(p.chave, digital(p)); else n.delete(p.chave);
+      return n;
+    });
+  }
+  function selecionarVisiveis(checked: boolean) {
+    mudarMarcas((m) => selecionarPedidosFaturaveis(m, pedidosFiltrados, checked, digital));
+  }
 
-  function setSelecionado(chave: string, checked: boolean) {
-    setSelecionados((prev) => {
-      const next = new Set(prev);
-      if (checked) next.add(chave); else next.delete(chave);
-      return next;
+  type SaqueMutationVars = { ids: string[]; pedidos: number; ignoradosCliente: number };
+  const aoTerminar = (verbo: string) => (atualizados: number, vars: SaqueMutationVars) => {
+    const ignorados = vars.ignoradosCliente + Math.max(0, vars.ids.length - atualizados);
+    toast.success(`${fmtInt(vars.pedidos)} pedido(s): ${atualizados} registro(s) ${verbo}`, {
+      description: ignorados > 0 ? `${ignorados} ignorado(s).` : undefined,
+    });
+    mudarMarcas(() => new Map());
+    queryClient.invalidateQueries({ queryKey: ['vendas'] });
+  };
+  const mutationRegistrar = useMutation({
+    mutationFn: ({ ids }: SaqueMutationVars) => registrarSaque(ids),
+    onSuccess: aoTerminar('marcado(s) como sacado(s)'),
+    onError: (e) => toast.error('Falha ao registrar saque', { description: e instanceof Error ? e.message : 'Erro desconhecido' }),
+  });
+  const mutationDesfazer = useMutation({
+    mutationFn: ({ ids }: SaqueMutationVars) => desfazerSaque(ids),
+    onSuccess: aoTerminar('voltaram para liberado'),
+    onError: (e) => toast.error('Falha ao desfazer saque', { description: e instanceof Error ? e.message : 'Erro desconhecido' }),
+  });
+  const ocupado = mutationRegistrar.isPending || mutationDesfazer.isPending;
+
+  // Confirmação de saque (F3): sempre abre, com snapshot do que o operador viu. Identidade = período + filtro + view
+  // do render que fez o recorte; a URL viva e a localização efetiva do router (à frente do render) têm de bater.
+  const chaveRender = chaveConfirmacaoFin(search);
+  const { navigator } = useContext(UNSAFE_NavigationContext);
+  const chavesAtuais = () => {
+    const l = (navigator as { location?: { search: string } }).location;
+    return [
+      chaveConfirmacaoFin(new URLSearchParams(l?.search ?? urlViva.current.toString())),
+      chaveConfirmacaoFin(urlViva.current),
+    ];
+  };
+  const [snap, setSnap] = useState<SnapSaque | null>(null);
+  const enviando = useRef(false);
+
+  function abrirConfirmacao(acao: AcaoSaque) {
+    if (chavesAtuais().some((c) => c !== chaveRender)) {
+      toast.error('A lista ainda está atualizando: tente de novo.');
+      return;
+    }
+    const itens = new Map<string, ItemSnap>();
+    let ignorados = 0;
+    for (const p of [...marcadasNoFiltro, ...foraDoFiltro]) {
+      const { ids, parcial } = idsDaAcao(p, vendasPorId, acao, agora);
+      if (statusDoPedido(p, agora, orderIdsDevolucao) !== STATUS_DA_ACAO[acao] || ids.length === 0) { ignorados++; continue; }
+      const d = digital(p);
+      const noRecorte = recorteSet.has(p.chave);
+      itens.set(p.chave, {
+        pedido: p, ids, parcial, digital: d, noRecorte,
+        motivo: !noRecorte ? 'fora' : marcas.get(p.chave) !== d ? 'mudou' : null,
+      });
+    }
+    if (itens.size === 0) {
+      toast.error(acao === 'registrar' ? 'Selecione pedido(s) liberado(s).' : 'Selecione pedido(s) sacado(s).');
+      return;
+    }
+    setSnap({ acao, chave: chaveRender, estado, busca, itens, incluidas: new Set(), ignorados });
+  }
+  // Vale para a URL e os pedidos que o operador viu ao abrir.
+  const snapQuebrado = (sn: SnapSaque) =>
+    chaveRender !== sn.chave || chavesAtuais().some((c) => c !== sn.chave) ||
+    [...sn.itens].some(([k, it]) => {
+      const p = pedidosPorChave.get(k);
+      return !p || digital(p) !== it.digital || recorteSet.has(k) !== it.noRecorte
+        || statusDoPedido(p, agora, orderIdsDevolucao) !== STATUS_DA_ACAO[sn.acao];
+    });
+  useEffect(() => {
+    if (snap && !enviando.current && snapQuebrado(snap)) {
+      setSnap(null);
+      toast.error('A lista mudou: confira de novo.');
+    }
+  });
+
+  // Alvo = os do filtro inalterados + os pendentes incluídos um a um. Título, valor, lista e payload saem dele.
+  const alvo = snap ? [...snap.itens.values()].filter((it) => it.motivo === null || snap.incluidas.has(it.pedido.chave)) : [];
+  const pendentes = snap ? [...snap.itens.values()].filter((it) => it.motivo !== null) : [];
+  const resumoAlvo = resumoSelecaoSaque(alvo.map((it) => it.pedido));
+  const parciais = alvo.filter((it) => it.parcial).length;
+  function alternarInclusao(chave: string, incluir: boolean) {
+    setSnap((sn) => {
+      if (!sn) return sn;
+      const n = new Set(sn.incluidas);
+      if (incluir) n.add(chave); else n.delete(chave);
+      return { ...sn, incluidas: n };
     });
   }
 
-  function selecionarVisiveis(checked: boolean) {
-    setSelecionados((prev) => selecionarPedidosFaturaveis(prev, pedidosFiltrados, checked));
-  }
-
-  type SaqueMutationVars = { ids: string[]; ignoradosCliente: number };
-
-  const mutationRegistrar = useMutation({
-    mutationFn: ({ ids }: SaqueMutationVars) => registrarSaque(ids),
-    onSuccess: (atualizados, vars) => {
-      const ignoradosBackend = vars.ids.length - atualizados;
-      const ignorados = vars.ignoradosCliente + ignoradosBackend;
-      toast.success(`${atualizados} registro(s) marcado(s) como sacado(s)`, {
-        description: ignorados > 0 ? `${ignorados} registro(s) ignorado(s).` : undefined,
-      });
-      setSelecionados(new Set());
-      queryClient.invalidateQueries({ queryKey: ['vendas'] });
-    },
-    onError: (e) => toast.error('Falha ao registrar saque', { description: e instanceof Error ? e.message : 'Erro desconhecido' }),
-  });
-
-  const mutationDesfazer = useMutation({
-    mutationFn: ({ ids }: SaqueMutationVars) => desfazerSaque(ids),
-    onSuccess: (atualizados, vars) => {
-      const ignoradosBackend = vars.ids.length - atualizados;
-      const ignorados = vars.ignoradosCliente + ignoradosBackend;
-      toast.success(`${atualizados} registro(s) voltaram para liberado`, {
-        description: ignorados > 0 ? `${ignorados} registro(s) ignorado(s).` : undefined,
-      });
-      setSelecionados(new Set());
-      queryClient.invalidateQueries({ queryKey: ['vendas'] });
-    },
-    onError: (e) => toast.error('Falha ao desfazer saque', { description: e instanceof Error ? e.message : 'Erro desconhecido' }),
-  });
-
-  function selecaoPorStatus(statusEsperado: StatusLiberacao): {
-    vars: SaqueMutationVars;
-    pedidos: Pedido[];
-  } {
-    const now = Date.now();
-    const ids: string[] = [];
-    const pedidos: Pedido[] = [];
-    let ignoradosCliente = 0;
-    for (const pedido of selecionadosVisiveis) {
-      // Trava final antes da RPC: pedido devolvido/cancelado não tem valor a sacar (ADR-0038).
-      if (!pedido.faturavel) { ignoradosCliente += pedido.vendaIds.length; continue; }
-      const status = statusLiberacao({
-        money_release_date: pedido.money_release_date,
-        sacado_em: pedido.sacado_em,
-        temMembrosSemDataLiberacao: pedido.temMembrosSemDataLiberacao,
-        faturavel: pedido.faturavel,
-      }, now);
-      if (status === statusEsperado) {
-        ids.push(...pedido.vendaIds);
-        pedidos.push(pedido);
-      } else {
-        ignoradosCliente += pedido.vendaIds.length;
-      }
-    }
-    return { vars: { ids, ignoradosCliente }, pedidos };
-  }
-
-  // Confirmação de saque em massa: guarda os dados da operação já validada até o operador
-  // confirmar. null = nada pendente. O resumo é congelado no clique junto com os ids: `useVendas`
-  // faz poll de 3min e refetch ao focar a aba, então recalcular em render mostraria uma quantidade
-  // diferente da que a RPC vai receber.
-  const [confirmarSaque, setConfirmarSaque] = useState<{
-    acao: 'registrar' | 'desfazer';
-    vars: SaqueMutationVars;
-    resumo: ResumoSelecaoSaque;
-  } | null>(null);
-
-  function onRegistrarSaque() {
-    const { vars, pedidos } = selecaoPorStatus('liberado');
-    if (vars.ids.length === 0) {
-      toast.error('Selecione pedido(s) liberado(s).');
-      return;
-    }
-    // Acima do limite, confirma antes: "selecionar todos" pode marcar centenas de pedidos.
-    const resumo = resumoSelecaoSaque(pedidos);
-    if (resumo.precisaConfirmar) {
-      setConfirmarSaque({ acao: 'registrar', vars, resumo });
-      return;
-    }
-    mutationRegistrar.mutate(vars);
-  }
-
-  function onDesfazerSaque() {
-    const { vars, pedidos } = selecaoPorStatus('sacado');
-    if (vars.ids.length === 0) {
-      toast.error('Selecione pedido(s) sacado(s).');
-      return;
-    }
-    const resumo = resumoSelecaoSaque(pedidos);
-    if (resumo.precisaConfirmar) {
-      setConfirmarSaque({ acao: 'desfazer', vars, resumo });
-      return;
-    }
-    mutationDesfazer.mutate(vars);
+  function confirmarSaque() {
+    if (!snap || enviando.current) return;
+    const recusar = () => { setSnap(null); toast.error('A lista mudou: confira de novo.'); };
+    // O cache pode já ter dado novo que este render ainda não mostrou: refaz o recorte dele com as mesmas regras.
+    const bruto = queryClient.getQueryData<Venda[]>(chaveVendas(janela, 'todos', 'todos', orgId));
+    if (!bruto) return recusar();
+    const vendasCache = recortarVendas(bruto, janela);
+    const porIdCache = new Map(vendasCache.map((v) => [v.id, v]));
+    const pedidosCache = agrupar(vendasCache);
+    const porChaveCache = new Map(pedidosCache.map((p) => [p.chave, p]));
+    const agoraClique = Date.now();
+    const noRecorteCache = new Set(
+      recorteFinanceiro(pedidosCache, snap.estado, snap.busca, agoraClique, orderIdsDevolucao).pedidos.map((p) => p.chave),
+    );
+    const cacheMudou = [...snap.itens].some(([k, it]) => {
+      const p = porChaveCache.get(k);
+      if (!p) return true;
+      return digitalDoPedido(p, porIdCache) !== it.digital || noRecorteCache.has(k) !== it.noRecorte
+        || statusDoPedido(p, agoraClique, orderIdsDevolucao) !== STATUS_DA_ACAO[snap.acao]
+        || idsDaAcao(p, porIdCache, snap.acao, agoraClique).ids.join() !== it.ids.join();
+    });
+    if (snapQuebrado(snap) || cacheMudou) return recusar();
+    if (alvo.length === 0) return;
+    enviando.current = true;
+    const vars = { ids: alvo.flatMap((it) => it.ids), pedidos: alvo.length, ignoradosCliente: snap.ignorados };
+    (snap.acao === 'desfazer' ? mutationDesfazer : mutationRegistrar)
+      .mutate(vars, { onSettled: () => { enviando.current = false; } });
+    setSnap(null);
   }
 
   // Totais e markup agregado sobre os pedidos FILTRADOS (coerente com o que está visível), contando
   // só faturáveis — igual ao banner de KPIs (ADR-0038).
   const totaisFiltrados = useMemo(() => totaisFinanceiro(pedidosFiltrados), [pedidosFiltrados]);
-
-  // Somatório do que o operador marcou — TODAS as linhas selecionadas, não só as elegíveis a saque:
-  // ele quer conferir o valor do que está lendo na tela, e uma linha já sacada continua marcada.
-  const resumoSelecao = resumoSelecaoSaque(selecionadosVisiveis);
-
+  // Somatório do que o operador marcou e está vendo (mesma base da coluna "Líquido").
+  const resumoSelecao = resumoSelecaoSaque(marcadasNoFiltro);
   const markupTotal = totaisFiltrados.markup;
 
-  // Com linhas marcadas, o export leva só elas (na ordem da tela); sem marcação, o filtro inteiro.
-  const pedidosExport = selecionadosVisiveis.length > 0
-    ? pedidosOrdenados.filter((p) => selecionados.has(p.chave))
-    : pedidosOrdenados;
+  // Relatório = o que está na tela: marcadas do filtro (na ordem da tela); sem marcada no filtro, o recorte inteiro.
+  const pedidosExport = marcadasNoFiltro.length > 0 ? marcadasNoFiltro : pedidosOrdenados;
+  const filtrosExport = [
+    ...(filtroAtivo(estado.filtros.lib)
+      ? [`Liberação: ${textoFaceta(estado.filtros.lib, (v) => ROTULO_STATUS_FIN[v as StatusFin] ?? v)}`] : []),
+    ...(busca ? [`Busca: ${busca}`] : []),
+  ];
+  const nCol = FIXAS + colunas.length;
 
   return (
     <div className="p-4 sm:p-6">
@@ -518,10 +666,11 @@ export default function DetalheFinanceiro() {
               montarReport={(config) =>
                 buildFinanceiroDetalheReport({
                   pedidos: pedidosExport,
-                  totais: selecionadosVisiveis.length > 0 ? totaisFinanceiro(pedidosExport) : totaisFiltrados,
-                  filtroLib,
+                  totais: marcadasNoFiltro.length > 0 ? totaisFinanceiro(pedidosExport) : totaisFiltrados,
+                  filtros: filtrosExport,
                   periodo,
                   config,
+                  orderIdsDevolucao,
                 })
               }
             />
@@ -562,42 +711,44 @@ export default function DetalheFinanceiro() {
         </div>
       </div>
 
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1">
-          {([
-            ['todos', 'Todos'],
-            ['liberado', 'Liberados'],
-            ['aliberar', 'A liberar'],
-            ['sacado', 'Sacados'],
-            ['cancelados', 'Cancelados'],
-            ['devolvidos', 'Devolvidos'],
-          ] as const).map(([k, lbl]) => (
-            <Button key={k} size="sm" variant={filtroLib === k ? 'default' : 'outline'}
-              className="h-7 px-2.5 text-xs" onClick={() => setFiltroLib(k)}>{lbl}</Button>
-          ))}
+      <AbasViews {...viewsTela.props} />
+      <div className="mb-3 mt-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <FiltroFacetado titulo="Liberação" opcoes={OPCOES_LIB} filtro={estado.filtros.lib}
+            contagens={recorte.contagens} onChange={setLib} />
           <Input
-            value={busca}
+            value={textoBusca}
             onChange={(e) => setBusca(e.target.value)}
             placeholder="Buscar comprador, nº do pedido, produto, código ou valor"
-            className="ml-0 mt-1 h-7 w-full min-w-0 text-xs sm:ml-2 sm:mt-0 sm:w-72"
+            className="h-7 w-full min-w-0 text-xs sm:w-72"
             aria-label="Buscar pedido"
           />
+          {filtrosAtivos && (
+            <Button variant="ghost" size="sm" className="h-7 px-2.5 text-xs text-muted-foreground"
+              onClick={limparFiltros} aria-label="Limpar filtros">
+              Limpar <X className="size-3.5" />
+            </Button>
+          )}
+          <ExibicaoColunas registro={REGISTRO_FIN} fixasInicio={['Data', 'Comprador', 'Liberação']} fixasFim={[]}
+            exibicao={exibicao} disponivel={() => true} onChange={editarPeloOperador} />
         </div>
         <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
           <span className="text-xs text-muted-foreground">
-            {selecionadosVisiveis.length} selecionado(s)
-            {/* Σ líquido da seleção, mesma base da coluna "Líquido" (resumoSelecaoSaque) — o
-                operador soma o que marcou sem depender da calculadora. */}
-            {selecionadosVisiveis.length > 0 && (
+            {marcadasNoFiltro.length} selecionado(s)
+            {marcadasNoFiltro.length > 0 && (
               <> · <span className="font-medium text-emerald-500">{fmtBRL(resumoSelecao.valor)}</span></>
             )}
+            {/* Marcada que o filtro escondeu não some calada: só vai se incluída no diálogo. */}
+            {foraDoFiltro.length > 0 && (
+              <> · <span className="font-medium text-warning">{foraDoFiltro.length} fora do filtro</span></>
+            )}
           </span>
-          <Button size="sm" variant="outline" onClick={onRegistrarSaque}
-            disabled={selecionadosVisiveis.length === 0 || mutationRegistrar.isPending || mutationDesfazer.isPending}>
+          <Button size="sm" variant="outline" onClick={() => abrirConfirmacao('registrar')}
+            disabled={marcadasValidas.length === 0 || ocupado}>
             <CheckCircle2 className="mr-1.5 h-4 w-4" />Registrar saque
           </Button>
-          <Button size="sm" variant="outline" onClick={onDesfazerSaque}
-            disabled={selecionadosVisiveis.length === 0 || mutationRegistrar.isPending || mutationDesfazer.isPending}>
+          <Button size="sm" variant="outline" onClick={() => abrirConfirmacao('desfazer')}
+            disabled={marcadasValidas.length === 0 || ocupado}>
             <RotateCcw className="mr-1.5 h-4 w-4" />Desfazer saque
           </Button>
         </div>
@@ -615,21 +766,21 @@ export default function DetalheFinanceiro() {
                   aria-label="Selecionar todos os pedidos do filtro"
                 />
               </TableHead>
-              <ThSort k="data" label="Data" sort={sort} onSort={toggleSort} />
-              <ThSort k="comprador" label="Comprador" sort={sort} onSort={toggleSort} />
-              <TableHead>Produtos</TableHead>
-              <ThSort k="unidades" label="Un." sort={sort} onSort={toggleSort} align="right" />
-              <ThSort k="liberacao" label="Liberação" sort={sort} onSort={toggleSort} />
-              <ThSort k="bruto" label="Bruto" sort={sort} onSort={toggleSort} align="right" />
-              <ThSort k="retido" label="Retido (ML)" sort={sort} onSort={toggleSort} align="right" />
-              <ThSort k="liquido" label="Líquido" sort={sort} onSort={toggleSort} align="right" />
-              <ThSort k="markup" label="Markup" sort={sort} onSort={toggleSort} align="right" />
+              <ThSort k="data" label="Data" sort={sortEfetivo} onSort={toggleSort} />
+              <ThSort k="comprador" label="Comprador" sort={sortEfetivo} onSort={toggleSort} />
+              <ThSort k="liberacao" label="Liberação" sort={sortEfetivo} onSort={toggleSort} />
+              {colunas.map((c) => {
+                const def = ROTULO_COLUNA[c];
+                return def.sort
+                  ? <ThSort key={c} k={def.sort} label={def.label} sort={sortEfetivo} onSort={toggleSort} align={def.align} />
+                  : <TableHead key={c}>{def.label}</TableHead>;
+              })}
             </TableRow>
           </TableHeader>
           <TableBody>
             {pedidosOrdenados.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={10} className="py-6 text-center text-sm text-muted-foreground">
+                <TableCell colSpan={nCol} className="py-6 text-center text-sm text-muted-foreground">
                   Sem vendas no período.
                 </TableCell>
               </TableRow>
@@ -638,8 +789,10 @@ export default function DetalheFinanceiro() {
                 <LinhaDetalhe
                   key={p.chave}
                   p={p}
-                  selecionado={selecionados.has(p.chave)}
-                  onSelecionar={(checked) => setSelecionado(p.chave, checked)}
+                  colunas={colunas}
+                  agora={agora}
+                  selecionado={marcas.has(p.chave)}
+                  onSelecionar={(checked) => setSelecionado(p, checked)}
                   sacadoPorNome={p.sacado_por ? nomesUsuarios?.get(p.sacado_por) ?? null : null}
                   orderIdsDevolucao={orderIdsDevolucao}
                 />
@@ -649,17 +802,24 @@ export default function DetalheFinanceiro() {
           {pedidosOrdenados.length > 0 && (
             <TableFooter>
               <TableRow className="border-t font-medium">
-                <TableCell colSpan={6} className="text-sm">Total</TableCell>
-                <TableCell className="text-right text-sm tabular-nums">{fmtBRL(totaisFiltrados.bruto)}</TableCell>
-                <TableCell className="text-right text-sm tabular-nums text-warning">{fmtBRL(totaisFiltrados.retido)}</TableCell>
-                <TableCell className="text-right text-sm tabular-nums text-success">{fmtBRL(totaisFiltrados.liquido)}</TableCell>
-                <TableCell className={cn(
-                  'text-right text-sm tabular-nums',
-                  markupTotal == null ? 'text-muted-foreground'
-                    : markupTotal >= 0 ? 'text-success' : 'text-destructive',
-                )}>
-                  {markupTotal == null ? '—' : fmtMarkup(markupTotal)}
-                </TableCell>
+                <TableCell colSpan={FIXAS} className="text-sm">Total</TableCell>
+                {colunas.map((c) => {
+                  if (c === 'bruto') return <TableCell key={c} className="text-right text-sm tabular-nums">{fmtBRL(totaisFiltrados.bruto)}</TableCell>;
+                  if (c === 'retido') return <TableCell key={c} className="text-right text-sm tabular-nums text-warning">{fmtBRL(totaisFiltrados.retido)}</TableCell>;
+                  if (c === 'liquido') return <TableCell key={c} className="text-right text-sm tabular-nums text-success">{fmtBRL(totaisFiltrados.liquido)}</TableCell>;
+                  if (c === 'markup') {
+                    return (
+                      <TableCell key={c} className={cn(
+                        'text-right text-sm tabular-nums',
+                        markupTotal == null ? 'text-muted-foreground'
+                          : markupTotal >= 0 ? 'text-success' : 'text-destructive',
+                      )}>
+                        {markupTotal == null ? '—' : fmtMarkup(markupTotal)}
+                      </TableCell>
+                    );
+                  }
+                  return <TableCell key={c} />;
+                })}
               </TableRow>
             </TableFooter>
           )}
@@ -687,32 +847,71 @@ export default function DetalheFinanceiro() {
         </div>
       )}
 
-      <Dialog open={confirmarSaque != null} onOpenChange={(o) => !o && setConfirmarSaque(null)}>
-        <DialogContent className="sm:max-w-md">
+      <Dialog open={snap != null} onOpenChange={(o) => !o && setSnap(null)}>
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>
-              {confirmarSaque?.acao === 'desfazer' ? 'Desfazer' : 'Registrar'} saque de{' '}
-              {fmtInt(confirmarSaque?.resumo.quantidade ?? 0)} pedidos?
+              {snap?.acao === 'desfazer' ? 'Desfazer' : 'Registrar'} saque de {fmtInt(alvo.length)}{' '}
+              {alvo.length === 1 ? 'pedido' : 'pedidos'}?
             </DialogTitle>
             <DialogDescription>
-              {confirmarSaque?.acao === 'desfazer' ? 'Remove' : 'Marca'}{' '}
-              {fmtBRL(confirmarSaque?.resumo.valor ?? 0)} {confirmarSaque?.acao === 'desfazer' ? 'do' : 'como já'}{' '}
-              sacado. Não movimenta dinheiro no Mercado Livre — é o seu controle de conciliação.
+              {snap?.acao === 'desfazer' ? 'Remove' : 'Marca'} {fmtBRL(resumoAlvo.valor)}{' '}
+              {snap?.acao === 'desfazer' ? 'do' : 'como já'} sacado. Não movimenta dinheiro no Mercado Livre — é o seu
+              controle de conciliação.
             </DialogDescription>
           </DialogHeader>
+          {alvo.length > 0 && (
+            <ul aria-label="Pedidos do envio" className="max-h-48 divide-y overflow-y-auto rounded-md border text-xs">
+              {alvo.map((it) => (
+                <li key={it.pedido.chave} className="flex items-center justify-between gap-2 px-2 py-1.5">
+                  <span className="truncate">
+                    {fmtData(it.pedido.data)} · {nomeExibicaoComprador(it.pedido)}
+                    {it.pedido.isPack && <span className="text-muted-foreground"> · {it.ids.length} venda(s)</span>}
+                  </span>
+                  <span className="shrink-0 tabular-nums">{fmtBRL(it.pedido.liquido + it.pedido.imposto)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          {parciais > 0 && (
+            <p className="text-xs text-warning">
+              {parciais} pack(s) parcial(is): só as vendas pendentes vão; o valor mostra o pedido inteiro.
+            </p>
+          )}
+          {(snap?.ignorados ?? 0) > 0 && (
+            <p className="text-xs text-muted-foreground">
+              {snap!.ignorados} ignorado(s): marcados, mas fora do status desta ação.
+            </p>
+          )}
+          {pendentes.length > 0 && (
+            <div className="space-y-1">
+              <p className="text-xs font-medium">Marcados que só vão se você incluir:</p>
+              <div className="max-h-40 space-y-1 overflow-y-auto rounded-md border p-2 text-xs">
+                {pendentes.map((it) => (
+                  <label key={it.pedido.chave} className="flex items-center gap-2">
+                    <Checkbox
+                      checked={snap!.incluidas.has(it.pedido.chave)}
+                      onCheckedChange={(c) => alternarInclusao(it.pedido.chave, c === true)}
+                      aria-label={`Incluir pedido ${it.pedido.chave}`}
+                    />
+                    <span className="truncate">
+                      {fmtData(it.pedido.data)} · {nomeExibicaoComprador(it.pedido)} · {fmtBRL(it.pedido.liquido + it.pedido.imposto)}
+                    </span>
+                    <span className="ml-auto shrink-0 text-warning">
+                      {it.motivo === 'fora' ? 'Fora do filtro atual' : 'Mudou desde que você marcou'}
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setConfirmarSaque(null)}>Cancelar</Button>
-            <Button
-              onClick={() => {
-                if (confirmarSaque?.acao === 'desfazer') mutationDesfazer.mutate(confirmarSaque.vars);
-                else if (confirmarSaque) mutationRegistrar.mutate(confirmarSaque.vars);
-                setConfirmarSaque(null);
-              }}
-            >
-              {confirmarSaque?.acao === 'desfazer'
+            <Button variant="outline" onClick={() => setSnap(null)}>Cancelar</Button>
+            <Button onClick={confirmarSaque} disabled={alvo.length === 0 || ocupado}>
+              {snap?.acao === 'desfazer'
                 ? <RotateCcw className="mr-1.5 h-4 w-4" />
                 : <CheckCircle2 className="mr-1.5 h-4 w-4" />}
-              {confirmarSaque?.acao === 'desfazer' ? 'Desfazer saque' : 'Registrar saque'}
+              {snap?.acao === 'desfazer' ? 'Confirmar desfazer' : 'Confirmar registro'}
             </Button>
           </DialogFooter>
         </DialogContent>

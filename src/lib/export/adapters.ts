@@ -587,25 +587,23 @@ const COLS_FIN_DETALHE: Coluna[] = [
   { chave: 'markup', titulo: 'Markup', alinhamento: DIR },
 ];
 
-const FILTRO_LIB_LABEL: Record<string, string> = {
-  todos: 'Todos', liberado: 'Liberado', aliberar: 'A liberar', sacado: 'Sacados',
-  cancelados: 'Cancelados', devolvidos: 'Devolvidos',
-};
-
 interface FinanceiroDetalheArgs {
   pedidos: Pedido[];
   totais: { bruto: number; retido: number; liquido: number; markup: number | null };
-  filtroLib: string;
+  /** Rótulos dos filtros da tela (ADR-0219 F3), ex.: "Liberação: Liberado, Sacado", "Busca: ana". */
+  filtros: string[];
   periodo: Periodo;
   config: ExportConfig;
+  /** Devoluções reais (type=returns): classifica devolvido × cancelado como a tabela (ADR-0106). */
+  orderIdsDevolucao?: Set<number>;
 }
 
 export function buildFinanceiroDetalheReport(args: FinanceiroDetalheArgs): ReportData {
-  const { pedidos, totais, filtroLib, periodo, config } = args;
+  const { pedidos, totais, filtros, periodo, config, orderIdsDevolucao } = args;
   return {
     titulo: 'Financeiro · Detalhe',
     periodo: rotuloPeriodo(periodo),
-    filtros: [`Situação: ${FILTRO_LIB_LABEL[filtroLib] ?? filtroLib}`],
+    filtros,
     kpis: config.incluirKpis
       ? [
           { label: 'Bruto', valor: fmtBRL(totais.bruto) },
@@ -619,7 +617,7 @@ export function buildFinanceiroDetalheReport(args: FinanceiroDetalheArgs): Repor
       celulas: {
         data: fmtData(p.data),
         comprador: (() => {
-          const motivo = rotuloNaoFaturavel(p);
+          const motivo = rotuloNaoFaturavel(p, orderIdsDevolucao);
           return motivo ? `${nomeExibicaoComprador(p)} (${motivo})` : nomeExibicaoComprador(p);
         })(),
         produtos: p.itens.map((it) => it.codigo ?? it.titulo ?? '?').join(', '),
@@ -642,9 +640,9 @@ export function buildFinanceiroDetalheReport(args: FinanceiroDetalheArgs): Repor
         bruto: fmtBRL(p.bruto),
         // Devolvido/cancelado não teve retenção nem líquido — imprimir "R$ 0,00" faria a linha
         // parecer uma venda que rendeu zero, em vez de dinheiro que voltou ao comprador.
-        retido: rotuloNaoFaturavel(p) ? '—' : fmtBRL(retidoDoPedido(p)),
+        retido: rotuloNaoFaturavel(p, orderIdsDevolucao) ? '—' : fmtBRL(retidoDoPedido(p)),
         // Bate com o Mercado Pago: não desconta imposto (ver DetalheFinanceiro.tsx).
-        liquido: rotuloNaoFaturavel(p) ? '—' : fmtBRL(p.liquido + p.imposto),
+        liquido: rotuloNaoFaturavel(p, orderIdsDevolucao) ? '—' : fmtBRL(p.liquido + p.imposto),
         markup: fmtMarkup(p.markup),
       },
       sublinhas: config.expandido

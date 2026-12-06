@@ -1,8 +1,9 @@
 // O diálogo de confirmação de saque anuncia quantidade e valor de uma ação sobre dinheiro. Os ids
-// enviados à RPC são congelados no clique, então os números do diálogo precisam vir da MESMA foto:
-// `useVendas` faz poll de 3min e refetch ao focar a aba (ADR-0081/0082), e recalcular em render
-// deixaria o título divergir do que a RPC recebe.
+// enviados à RPC são congelados no clique e, desde a F3 do ADR-0219, o diálogo vale só para a lista que o
+// operador viu: `useVendas` faz poll de 3min e refetch ao focar a aba (ADR-0081/0082); se o poll mudar um
+// pedido do envio, o diálogo fecha sem enviar (antes, só o título ficava congelado).
 import { render, screen } from '@testing-library/react';
+import { registrarSaque } from '@/lib/faturamento';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
@@ -13,7 +14,17 @@ import { buildFinanceiroDetalheReport } from '@/lib/export/adapters';
 import type { Venda, VendaItem } from '@/lib/faturamento';
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
-vi.mock('@/hooks/useVendas', () => ({ useVendas: vi.fn() }));
+vi.mock('@/hooks/useVendas', async (orig) => ({
+  ...(await orig<typeof import('@/hooks/useVendas')>()),
+  useVendas: vi.fn(),
+}));
+vi.mock('@/hooks/useViews', () => {
+  const m = () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false });
+  return {
+    useViews: () => ({ data: [], isSuccess: true }),
+    useMutacoesViews: () => ({ criar: m(), atualizar: m(), apagar: m(), favoritar: m() }),
+  };
+});
 vi.mock('@/hooks/useDevolucoes', () => ({ useDevolucoes: () => ({ data: [], isLoading: false }) }));
 vi.mock('@/hooks/useCustos', () => ({ useCustos: () => ({ data: undefined, isLoading: false }) }));
 vi.mock('@/hooks/useFotosProduto', () => ({ useFotosProduto: () => ({ data: undefined, isLoading: false }) }));
@@ -67,7 +78,7 @@ const vendasComSaque = (n: number, sacadas: number) =>
 
 function mockVendas(vendas: Venda[]) {
   vi.mocked(useVendas).mockReturnValue({
-    data: vendas, isLoading: false, isFetching: false, isError: false, error: null, refetch: vi.fn(),
+    data: vendas, isLoading: false, isFetching: false, isError: false, isSuccess: true, error: null, refetch: vi.fn(),
   } as never);
 }
 
@@ -89,8 +100,7 @@ describe('DetalheFinanceiro — confirmação de saque em massa', () => {
     vi.mocked(useVendas).mockReset();
   });
 
-  it('congela quantidade do diálogo: pedido sacado por outro operador durante a confirmação não muda o anunciado', async () => {
-    // 25 > LIMITE_CONFIRMA_SAQUE (20), então "Registrar saque" abre a confirmação.
+  it('pedido do envio sacado por outro operador durante a confirmação: o diálogo fecha sem enviar', async () => {
     mockVendas(vendasDe(25));
     const user = userEvent.setup();
     const { rerender } = render(tela());
@@ -101,13 +111,13 @@ describe('DetalheFinanceiro — confirmação de saque em massa', () => {
     expect(await screen.findByText(/Registrar saque de 25 pedidos\?/)).toBeInTheDocument();
 
     // Com o diálogo aberto, o poll de 3min traz 8 dos pedidos MARCADOS já sacados por outro
-    // operador da org. Sem congelar, o título recalcularia para 17 enquanto o botão ainda manda
-    // os 25 ids do clique.
+    // operador da org. O diálogo anunciava 25: não pode seguir valendo nem recalcular calado para 17.
     mockVendas(vendasComSaque(25, 8));
     rerender(tela());
 
-    expect(screen.getByText(/Registrar saque de 25 pedidos\?/)).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.queryByText(/Registrar saque de 17 pedidos\?/)).not.toBeInTheDocument();
+    expect(registrarSaque).not.toHaveBeenCalled();
   });
 });
 

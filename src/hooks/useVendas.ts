@@ -65,19 +65,29 @@ function noRecorte(data: string | null, desde: string, ate: string): boolean {
   return t >= Date.parse(desde) && (t < limite || (t === limite && !FRACAO_ALEM_DO_MS.test(data)));
 }
 
+/** Vendas da janela da tela a partir do cache bruto da chave (o mesmo recorte do `select`). */
+export function recortarVendas(vs: Venda[], janela: Janela): Venda[] {
+  return vs.filter((v) => noRecorte(v.date_closed, janela.desde, janela.ate));
+}
+
+/** Chave do cache do `useVendas`. Exportada para quem confere o cache à frente do render (saque, F3 do ADR-0219).
+ *  Org no fim: invalidateQueries(['vendas']) casa pelo prefixo, e o delta (ADR-0082) lê a marca d'água só
+ *  do cache da própria org — resposta tardia de outra org cai na chave dela. */
+export function chaveVendas(janela: Janela, origem: OrigemVenda, canal: CanalAtivo, orgId: string | null | undefined) {
+  const [desdeChave, ateChave] = chaveJanela(janela);
+  return ['vendas', desdeChave, ateChave, origem, canal, orgId] as const;
+}
+
 export function useVendas(janela: Janela, origem: OrigemVenda, canal: CanalAtivo = 'todos', enabled = true) {
   const qc = useQueryClient();
   const orgId = useOrgEfetivaId();
-  const [desdeChave, ateChave] = chaveJanela(janela);
-  // Org no fim: invalidateQueries(['vendas']) casa pelo prefixo, e o delta (ADR-0082) lê a marca d'água só
-  // do cache da própria org — resposta tardia de outra org cai na chave dela.
-  const queryKey = ['vendas', desdeChave, ateChave, origem, canal, orgId] as const;
+  const queryKey = chaveVendas(janela, origem, canal, orgId);
   // O cache da chave pode ir além do `ate` desta tela (vai até o fim do dia): o recorte é o que impede KPI,
   // tabela e comparativo de cortes diferentes — e contagem em dobro no anterior de "range só hoje", que
   // termina hoje 00:00 e cai numa chave com o dia inteiro. Estável por limites: delta só com venda fora do
   // corte devolve a MESMA referência (structural sharing), sem recalcular KPIs nem o selo "Novo".
   const { desde, ate } = janela;
-  const recortar = useCallback((vs: Venda[]) => vs.filter((v) => noRecorte(v.date_closed, desde, ate)), [desde, ate]);
+  const recortar = useCallback((vs: Venda[]) => recortarVendas(vs, { desde, ate }), [desde, ate]);
   return useQuery<Venda[], Error, Venda[], typeof queryKey>({
     queryKey,
     // Tempo real "leve": re-busca enquanto a aba está aberta e ao voltar o foco, para a venda
