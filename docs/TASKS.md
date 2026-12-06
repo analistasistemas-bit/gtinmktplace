@@ -1,5 +1,17 @@
 # PubliAI — Tasks
 
+## Tamanho único e grades de meia (ADR-0220) — 2026-12-06
+
+Plano: `docs/superpowers/plans/2026-12-06-tamanho-unico-e-meias.md` (revisado pelo Codex). Base factual: Spike 051 §14.
+
+- [x] Testes reais no ML (Zaven): "Único" com equivalência P/M/G publica em `DRESSES` e `SKIRTS`; `JUMPSUITS` e `SOCKS` sem guia.
+- [x] Grades novas no tipo Roupa: Tamanho único, Meia adulto, Meia infantil por idade, Meia infantil por numeração (fonte única + rótulos).
+- [x] Migration `20261206130734_adr220_grades_unico_e_meias` (CHECKs de `grade_tamanho`) aplicada em 06/12.
+- [x] Publicação: chart de 1 linha do Único (medida do M), meia sem guia em `SOCKS`, domínio × grade, família em grade fora do override de aviamento.
+- [x] Copy ("Tamanho único: equivale a P, M e G.") e ordem das faixas nas telas.
+- [ ] Aceite real: 1 vestido Único e 1 meia publicados na Zaven pelo fluxo normal.
+- [ ] Fora do escopo: converter publicados com "M" no lugar do Único; meia de bebê; kit de pares de meia.
+
 ## Preço mínimo de venda nas telas de kit e Aderir (ADR-0212) — 2026-12-06
 
 - [x] Criar kit (vinculado): com `piso_planilha = preco_venda`, o preview mostra "Preço mínimo de venda" = N × `PRECO` da base e avisa quando o kit fica abaixo (`BaseParaKit.precoMinimo`, `PrecoMinimoKit`). Antes o editor só recebia o preço publicado.
