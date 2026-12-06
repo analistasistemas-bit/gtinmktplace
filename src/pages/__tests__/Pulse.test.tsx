@@ -1,10 +1,26 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, useLocation } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Pulse from '../Pulse';
 import type { PulseProduto, PulseResumoOfertas } from '@/lib/pulse';
-import { contarPulseAlertas } from '@/lib/pulse';
+import { contarPulseAlertas, fetchPulseResumoOfertas } from '@/lib/pulse';
+import type { ViewSalva } from '@/lib/views';
+import { REGISTRO_RADAR } from '@/lib/pulse-radar-colunas';
+
+const views = vi.hoisted(() => ({ lista: [] as ViewSalva[] }));
+const mut = () => ({ mutate: vi.fn(), isPending: false, mutateAsync: vi.fn() });
+vi.mock('@/hooks/useViews', () => ({
+  useViews: () => ({ data: views.lista, isSuccess: true }),
+  useMutacoesViews: () => ({ criar: mut(), atualizar: mut(), apagar: mut(), favoritar: mut() }),
+  erroView: (e: unknown) => e,
+}));
+// Sonar e Alertas têm testes próprios; aqui só importa a troca de aba e o atalho "Ver no Radar".
+vi.mock('../PulseSonar', () => ({ default: () => <p>conteúdo do sonar</p> }));
+vi.mock('@/components/pulse/aba-alertas', () => ({
+  AbaAlertas: ({ onVerRadar }: { onVerRadar: () => void }) => <button type="button" onClick={onVerRadar}>Ver mais caros no Radar</button>,
+}));
 
 vi.mock('@/hooks/useModulosHabilitados', () => ({
   useModulosHabilitados: () => ({ data: ['pulse'], isLoading: false }),
@@ -43,16 +59,22 @@ const resumo = (menorRelevante: number | null): PulseResumoOfertas => ({
   precosRelevantes: menorRelevante == null ? [] : [menorRelevante], abaixoDaReferencia: null,
 });
 
-export async function renderPulse(lista: PulseProduto[], mapa: Map<string, PulseResumoOfertas>) {
+function Url() {
+  return <output data-testid="url">{useLocation().search}</output>;
+}
+const url = () => new URLSearchParams(screen.getByTestId('url').textContent!.replace(/^\?/, ''));
+
+export async function renderPulse(lista: PulseProduto[], mapa: Map<string, PulseResumoOfertas>, rota = '/pulse') {
   produtos.lista = lista;
   resumos.mapa = mapa;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const r = render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[rota]}>
+      <Url />
       <QueryClientProvider client={client}><Pulse /></QueryClientProvider>
     </MemoryRouter>,
   );
-  await waitFor(() => expect(screen.getByText('No radar')).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByText(rota.includes('tab=') && !rota.includes('tab=radar') && !rota.includes('tab=xyz') ? 'Radar' : 'No radar')).toBeInTheDocument());
   return r;
 }
 
@@ -98,5 +120,113 @@ describe('Pulse — contador de alertas pulsa só quando há pendência', () => 
     expect(badge).toHaveTextContent('3');
     expect(badge).toHaveClass('animate-pulse');
     expect(badge).toHaveClass('motion-reduce:animate-none');
+  });
+});
+
+// ADR-0219 F7: facetas Situação e Foco na URL, cards como atalho, abas, Exibição e views.
+describe('Pulse › Radar: filtros e views (ADR-0219 F7)', () => {
+  // CARO +30%, BARATO -10%, PAUSADO sem comparação (pausado no ML), DIV sem vínculo.
+  const lista = [
+    produto({ id: 'barato', titulo: 'Gel Barato', codigo_pai: 'P1', meu_preco: 90 }),
+    produto({ id: 'caro', titulo: 'Gel Caro', codigo_pai: 'P2', meu_preco: 130 }),
+    produto({ id: 'pausado', titulo: 'Solar Pausado', codigo_pai: 'P3', anuncio_status: 'paused', meu_preco: null }),
+    produto({ id: 'div', titulo: 'Creme Divergente', codigo_pai: 'P4', catalogo_status: 'ficha_divergente', meu_preco: null }),
+  ];
+  const mapa = new Map(lista.map((p) => [p.id, resumo(100)]));
+  const nomes = ['Gel Barato', 'Gel Caro', 'Solar Pausado', 'Creme Divergente'];
+  const visiveis = () => nomes.filter((n) => screen.queryByText(n));
+  const view = (id: string, q: string, extra: Partial<ViewSalva> = {}): ViewSalva => ({
+    id, nome: id, favorita: false, config: { v: 1, q, exibicao: REGISTRO_RADAR.padrao }, ...extra,
+  });
+  beforeEach(() => { views.lista = []; });
+
+  it('filtros e busca vêm da URL (recarregar mantém o recorte)', async () => {
+    await renderPulse(lista, mapa, '/pulse?situacao=pausado&nao=situacao&q=gel');
+    await waitFor(() => expect(visiveis()).toEqual(['Gel Barato', 'Gel Caro']));
+    expect(screen.getByRole('textbox', { name: 'Buscar produto no radar' })).toHaveValue('gel');
+    expect(screen.getByRole('button', { name: 'Situação: não é Pausado' })).toBeInTheDocument();
+  });
+
+  it('card de foco liga só aquele valor e desliga no 2º clique; situação fica', async () => {
+    await renderPulse(lista, mapa, '/pulse?situacao=ativo');
+    await userEvent.click(await screen.findByRole('button', { name: 'Filtrar por Mais caro que o mercado' }));
+    await waitFor(() => expect(visiveis()).toEqual(['Gel Caro']));
+    expect([url().getAll('foco'), url().getAll('situacao')]).toEqual([['mais_caro'], ['ativo']]);
+    await userEvent.click(screen.getByRole('button', { name: 'Remover filtro Mais caro que o mercado' }));
+    expect([url().has('foco'), url().getAll('situacao')]).toEqual([false, ['ativo']]);
+  });
+
+  it('faceta Foco com 2 valores não acende card; "No radar" limpa facetas e busca, view fica', async () => {
+    views.lista = [view('v1', '')];
+    await renderPulse(lista, mapa, '/pulse?foco=mais_caro&foco=sem_vinculo&q=e&view=v1');
+    await waitFor(() => expect(visiveis()).toEqual(['Gel Caro', 'Creme Divergente']));
+    expect(screen.getByRole('button', { name: 'Filtrar por Mais caro que o mercado' })).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(screen.getByRole('button', { name: 'Filtrar por No radar' }));
+    expect(['foco', 'q', 'view'].map((k) => url().has(k))).toEqual([false, false, true]);
+  });
+
+  it('trocar para Sonar e voltar mantém filtros, busca e view; controles só no Radar', async () => {
+    await renderPulse(lista, mapa, '/pulse?situacao=pausado&q=solar');
+    await userEvent.click(screen.getByRole('tab', { name: 'Sonar' }));
+    expect([url().get('tab'), url().get('situacao'), url().get('q')]).toEqual(['sonar', 'pausado', 'solar']);
+    expect(screen.queryByRole('button', { name: /Situação/ })).toBeNull();
+    await userEvent.click(screen.getByRole('tab', { name: 'Radar' }));
+    expect([url().has('tab'), url().get('situacao'), url().get('q')]).toEqual([false, 'pausado', 'solar']);
+    await waitFor(() => expect(visiveis()).toEqual(['Solar Pausado']));
+  });
+
+  it('?tab=xyz e ?tab=radar: só a aba sai da URL e a favorita abre', async () => {
+    for (const t of ['xyz', 'radar']) {
+      views.lista = [view('v1', 'situacao=pausado', { favorita: true })];
+      const r = await renderPulse(lista, mapa, `/pulse?tab=${t}&q=s`);
+      await waitFor(() => expect([url().has('tab'), url().get('view'), url().get('situacao'), url().get('q')]).toEqual([false, 'v1', 'pausado', 's']));
+      r.unmount();
+    }
+  });
+
+  it('entrar por Alertas não abre a favorita; ao ir para o Radar ela abre', async () => {
+    views.lista = [view('v1', 'situacao=pausado', { favorita: true })];
+    await renderPulse(lista, mapa, '/pulse?tab=alertas');
+    expect(url().has('view')).toBe(false);
+    await userEvent.click(screen.getByRole('tab', { name: 'Radar' }));
+    await waitFor(() => expect([url().get('view'), url().get('situacao')]).toEqual(['v1', 'pausado']));
+  });
+
+  it('"Ver no Radar" partindo de Foco negado: Foco = só Mais caro (positivo), situação e busca ficam', async () => {
+    await renderPulse(lista, mapa, '/pulse?tab=alertas&foco=sem_vinculo&nao=foco&situacao=ativo&q=gel');
+    await userEvent.click(screen.getByRole('button', { name: 'Ver mais caros no Radar' }));
+    expect([url().has('tab'), url().getAll('foco'), url().getAll('nao'), url().get('situacao'), url().get('q')])
+      .toEqual([false, ['mais_caro'], [], 'ativo', 'gel']);
+    await waitFor(() => expect(visiveis()).toEqual(['Gel Caro']));
+  });
+
+  it('Foco de posição na URL com ofertas carregando: nem vazio nem lista inteira', async () => {
+    for (const q of ['foco=mais_caro', 'foco=mais_caro&nao=foco']) {
+      vi.mocked(fetchPulseResumoOfertas).mockImplementationOnce(() => new Promise(() => {}));
+      const r = await renderPulse(lista, mapa, `/pulse?${q}`);
+      await waitFor(() => expect(screen.getByText('Comparando com o mercado…')).toBeInTheDocument());
+      expect(screen.queryByText('Nenhum produto neste filtro.')).toBeNull();
+      expect(visiveis()).toEqual([]);
+      r.unmount();
+    }
+  });
+
+  it('Exibição: ocultar Sobra hoje tira o Reprecificar; ocultar Sua posição mantém a fila (mais caro primeiro)', async () => {
+    await renderPulse(lista, mapa);
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /^Reprecificar/ }).length).toBeGreaterThan(0));
+    await userEvent.click(screen.getByRole('button', { name: /Exibição/ }));
+    await userEvent.click(screen.getByRole('switch', { name: 'Mostrar coluna Sobra hoje' }));
+    await userEvent.click(screen.getByRole('switch', { name: 'Mostrar coluna Sua posição' }));
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('button', { name: /^Reprecificar/ })).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: /Sua posição/ })).toBeNull();
+    const ordem = screen.getAllByRole('row').map((r) => nomes.find((n) => within(r).queryByText(n))).filter(Boolean);
+    expect(ordem.slice(0, 2)).toEqual(['Gel Caro', 'Gel Barato']);
+  });
+
+  it('lista curta com filtro vindo de link: a barra de filtros aparece', async () => {
+    await renderPulse(lista.slice(0, 2), mapa, '/pulse?foco=mais_caro');
+    expect(screen.getByRole('button', { name: 'Foco: Mais caro que o mercado' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Buscar produto no radar' })).toBeInTheDocument();
   });
 });

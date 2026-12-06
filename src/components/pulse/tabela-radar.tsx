@@ -19,6 +19,7 @@ import { insumoFaltante, margemEhEstimativa, margemEstimada } from '@/lib/pulse-
 import { fmtBRL } from '@/lib/formato';
 import { formatarNomeProduto } from '@/lib/texto';
 import { cn } from '@/lib/utils';
+import { REGISTRO_RADAR, type ColunaRadar } from '@/lib/pulse-radar-colunas';
 
 function relativo(iso: string | null): string {
   if (!iso) return 'nunca';
@@ -31,9 +32,12 @@ function relativo(iso: string | null): string {
 }
 
 export function TabelaRadar({
-  produtos, resumo, resumoCarregando, contextos, contextosErro, historico, onAbrirDetalhe, onReprecificar,
+  produtos, colunas: visiveis = REGISTRO_RADAR.padrao.ordem, resumo, resumoCarregando, contextos, contextosErro, historico,
+  onAbrirDetalhe, onReprecificar,
 }: {
   produtos: PulseProduto[];
+  /** Colunas configuráveis visíveis, na ordem do operador (Exibição, ADR-0219 F7). Produto e Ações são fixas. */
+  colunas?: readonly ColunaRadar[];
   /** Ofertas por produto — a query vive na página, para KPIs e tabela lerem o mesmo dado. */
   resumo: Map<string, PulseResumoOfertas> | undefined;
   resumoCarregando: boolean;
@@ -65,6 +69,8 @@ export function TabelaRadar({
     onError: (e: Error) => toast.error(e.message),
   });
 
+  // O atalho de reagir nunca aparece sem o número que o justifica (ADR-0119 Errata 12), nem com a coluna oculta.
+  const comSobra = visiveis.includes('sobra');
   const menorDe = (p: PulseProduto) => resumo?.get(p.id)?.menorRelevante ?? null;
   const posicaoDe = (p: PulseProduto) => posicaoVsMercado(precoComparavel(p), menorDe(p));
 
@@ -83,7 +89,7 @@ export function TabelaRadar({
     });
   };
 
-  const colunas: Column<PulseProduto>[] = [
+  const todas: Column<PulseProduto>[] = [
     {
       key: 'produto',
       header: 'Produto',
@@ -350,7 +356,7 @@ export function TabelaRadar({
       stickyRight: true,
       cell: (p) => (
         <div className="flex items-center justify-end gap-1">
-          {p.codigo_pai && (
+          {p.codigo_pai && comSobra && (
             <Button
               variant="outline"
               size="sm"
@@ -396,10 +402,19 @@ export function TabelaRadar({
     },
   ];
 
+  const porChave = new Map(todas.map((c) => [c.key, c]));
+  const colunas = ['produto', ...visiveis, 'acoes'].map((k) => porChave.get(k)!);
+  // Fila do dia (posição desc, sem comparação no fim) como base: esconder "Sua posição" não perde a ordem.
+  const fila = [...produtos].sort((a, b) => {
+    const x = posicaoDe(a)?.deltaPct ?? null;
+    const y = posicaoDe(b)?.deltaPct ?? null;
+    return x === null ? (y === null ? 0 : 1) : y === null ? -1 : y - x;
+  });
+
   return (
     <DataTable
       columns={colunas}
-      rows={produtos}
+      rows={fila}
       rowKey={(p) => p.id}
       loading={resumoCarregando && produtos.length === 0}
       defaultSort={{ key: 'posicao', dir: 'desc' }}

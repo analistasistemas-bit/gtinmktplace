@@ -92,3 +92,21 @@ lê `publicados_views` e a RPC de favorita é `publicados_view_favoritar`.
 - Linhas mantidas por exceção (`?produto=`, expandida, consulta de fora de linha) ficam na lista e não contam nas
   facetas; fora de linha vence `?produto=` sem o switch. `?produto=` fica fora da view e impede a favorita de abrir.
 - Rota de uma tela só com aba local (Pedidos não lê a URL): sem `podeEscrever`.
+
+## Emenda 2026-12-06 — F7 (Pulse › Radar)
+
+- Facetas **Situação** (`ativo`, `pausado`, `nao_lida` — situação ainda não lida vira valor próprio) e **Foco**
+  (`mais_caro`, `menor_preco`, `sem_vinculo`, regra `casaFoco` intacta). "Não é" não particiona: "não é Mais caro"
+  inclui empatado e sem comparação; "não é Ativo" inclui não lida.
+- Cards como na F6: total da lista inteira; o card de foco acende só com Foco = exatamente aquele valor ("é") e
+  troca só o Foco (Situação e busca ficam). "No radar" = Limpar (facetas e busca; `view` e `tab` ficam).
+- `tab` fora da view; trocar de aba mexe só nele. `?tab=` desconhecido ou `radar` some sozinho. "Ver no Radar" dos
+  Alertas: uma escrita (sai a aba, Foco = só Mais caro positivo). A aba Radar é componente dentro do `TabsContent`
+  (favorita decide 1x por entrada na página; mutação pendente não escreve fora do Radar).
+- Foco de posição com o resumo de ofertas carregando mostra "Comparando com o mercado…", nunca vazio nem a lista
+  inteira.
+- Exibição das 7 colunas (Produto e Ações fixas). A tabela pré-ordena pela fila do dia (posição desc), então esconder
+  "Sua posição" não perde a ordem; "Reprecificar" some com "Sobra hoje" oculta (ADR-0119 Errata 12). Colunas que já
+  eram só md/xl seguem só nesses tamanhos.
+- Barra de filtros sempre com itens (antes só acima de 3): filtro vindo de link ou view precisa ser editável.
+- Risco aceito: `?foco=<valor inválido>` montado à mão ainda impede a favorita de abrir.

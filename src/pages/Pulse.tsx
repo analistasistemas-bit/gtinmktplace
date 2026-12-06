@@ -1,6 +1,6 @@
 // Pulse (ADR-0119): radar dirigido de concorrência — preços e vendedores dos produtos de
 // catálogo dos nossos anúncios, com price-to-win e simulador de margem.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type MutableRefObject } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -8,14 +8,24 @@ import { Activity, Plus, RefreshCw, Search, TrendingUp, Unlink, X } from 'lucide
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { KpiCard } from '@/components/ui/kpi-card';
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
-  contarPulse, filtrarProdutos, temFiltroAtivo, FILTROS_VAZIOS,
-  type FiltrosPulse, type FocoPulse, type StatusAnuncio,
+  contarPulse, focoDependeDoResumo, recorteRadar, temFiltroAtivo, FOCOS, SITUACOES,
+  type FiltrosPulse, type FocoPulse,
 } from '@/lib/pulse-filtros';
+import {
+  abaDoPulse, chaveConfigRadar, configDoEstadoRadar, CONFIG_PADRAO_RADAR, escreverEstadoRadar, irParaRadarMaisCaro,
+  lerEstadoRadar, normalizarConfigRadar, PARAMS_DE_ESTADO_RADAR, TELA_RADAR, type EstadoRadar,
+} from '@/lib/pulse-radar-url';
+import { CHAVE_EXIBICAO_RADAR, REGISTRO_RADAR, type ColunaRadar } from '@/lib/pulse-radar-colunas';
+import type { FiltroValores } from '@/lib/faceta';
+import { FiltroFacetado } from '@/components/filtro-facetado';
+import { ExibicaoColunas } from '@/components/exibicao-colunas';
+import { AbasViews } from '@/components/abas-views';
+import { useUrlViva, type UrlViva } from '@/hooks/useUrlViva';
+import { useTextoBusca } from '@/hooks/useTextoBusca';
+import { useExibicao } from '@/hooks/useExibicao';
+import { useViewsDaTela } from '@/hooks/useViewsDaTela';
 import { PageHeader } from '@/components/ui/page-header';
 import { BorderTrail } from '@/components/ui/border-trail';
 import { PulsoAoVivo } from '@/components/ui/ao-vivo';
@@ -30,6 +40,7 @@ import { QK } from '@/lib/queries';
 import {
   fetchPulseProdutos, fetchPulseResumoOfertas, coletarPulseAgora, contarPulseAlertas,
   fetchContextoMargemEmLote, fetchPulseHistoricoOfertas, type PulseProduto,
+  type PulseResumoOfertas,
 } from '@/lib/pulse';
 import { cn } from '@/lib/utils';
 import { fmtInt } from '@/lib/formato';
@@ -61,23 +72,244 @@ function ValorAnimado({ n }: { n: number }) {
   return <>{fmtInt(useCountUp(n))}</>;
 }
 
+const ROTULO_FOCO: Record<FocoPulse, string> = {
+  mais_caro: 'Mais caro que o mercado', menor_preco: 'Você é o menor preço', sem_vinculo: 'Sem vínculo de catálogo',
+};
+const OPCOES_FOCO = FOCOS.map((v) => ({ valor: v, rotulo: ROTULO_FOCO[v] }));
+// Situação do anúncio no Mercado Livre — é o que o operador quer saber ("quais dos meus anúncios estão
+// parados?"). O pausar/reativar do menu da linha é outra coisa: só tira o produto do acompanhamento.
+const OPCOES_SITUACAO = SITUACOES.map((v) => ({
+  valor: v, rotulo: { ativo: 'Ativo', pausado: 'Pausado', nao_lida: 'Situação não lida' }[v],
+}));
+
+interface AbaRadarProps {
+  url: UrlViva & { searchParams: URLSearchParams };
+  montagemDecidida: MutableRefObject<boolean>;
+  podeEscrever: () => boolean;
+  lista: PulseProduto[];
+  isLoading: boolean;
+  isError: boolean;
+  error: unknown;
+  onTentarDeNovo: () => void;
+  resumoOfertas: Map<string, PulseResumoOfertas> | undefined;
+  resumoCarregando: boolean;
+  contextos: ComponentProps<typeof TabelaRadar>['contextos'];
+  contextosErro: boolean;
+  historico: ComponentProps<typeof TabelaRadar>['historico'];
+  onAdicionar: () => void;
+  onAbrirDetalhe: (id: string) => void;
+  onReprecificar: (p: PulseProduto) => void;
+}
+
+/** Aba Radar (ADR-0219 F7): facetas Situação e Foco na URL, cards como atalho, Exibição e views. Vive dentro do
+ *  TabsContent (desmonta fora do Radar): a escrita pós-mutação e a favorita nunca tocam a URL de outra aba. */
+function AbaRadar({
+  url, montagemDecidida, podeEscrever, lista, isLoading, isError, error, onTentarDeNovo, resumoOfertas,
+  resumoCarregando, contextos, contextosErro, historico, onAdicionar, onAbrirDetalhe, onReprecificar,
+}: AbaRadarProps) {
+  const { searchParams, urlViva, navegar, atualizarUrl } = url;
+  const estado = useMemo(() => lerEstadoRadar(searchParams), [searchParams]);
+  const [textoBusca, setBusca] = useTextoBusca({ urlViva, atualizarUrl }, searchParams);
+  const filtros: FiltrosPulse = { busca: searchParams.get('q') ?? '', ...estado };
+  const mudar = (m: (e: EstadoRadar) => EstadoRadar) =>
+    atualizarUrl((sp) => escreverEstadoRadar(sp, m(lerEstadoRadar(sp))));
+  const setFaceta = (f: keyof EstadoRadar, v: FiltroValores | null) => mudar((e) => ({ ...e, [f]: v }));
+  // Card aceso = Foco é exatamente aquele valor ("é"). Clicar no aceso desliga; nos outros vira só aquele.
+  const focoDoCard = estado.foco && !estado.foco.negar && estado.foco.valores.length === 1 ? estado.foco.valores[0] : null;
+  const alternarFoco = (foco: FocoPulse) =>
+    mudar((e) => ({ ...e, foco: focoDoCard === foco ? null : { valores: [foco] } }));
+  // "No radar" e Limpar: facetas e busca saem; `view` e `tab` ficam (padrão F2).
+  const limparFiltros = () => atualizarUrl((sp) => {
+    const n = escreverEstadoRadar(sp, { situacao: null, foco: null });
+    n.delete('q');
+    return n;
+  });
+
+  const menorRelevanteDe = useCallback(
+    (p: PulseProduto) => resumoOfertas?.get(p.id)?.menorRelevante ?? null,
+    [resumoOfertas],
+  );
+  // Cards: lista inteira, pela mesma regra que filtra (sem outro filtro, card de 12 → 12 linhas).
+  // O menu de cada faceta conta com os outros filtros aplicados.
+  const contagens = useMemo(() => contarPulse(lista, menorRelevanteDe), [lista, menorRelevanteDe]);
+  const recorte = recorteRadar(lista, filtros, menorRelevanteDe);
+  const filtrada = recorte.produtos;
+  const filtrando = temFiltroAtivo(filtros);
+  // Foco de posição antes das ofertas: "é" daria vazio e "não é" a lista inteira — nenhum dos dois é verdade.
+  const aguardandoOfertas = resumoCarregando && focoDependeDoResumo(filtros);
+
+  const { exibicao, setExibicao, editarPeloOperador, exibicaoNaSessao } =
+    useExibicao<ColunaRadar>(CHAVE_EXIBICAO_RADAR, REGISTRO_RADAR.normalizar);
+  const colunas = REGISTRO_RADAR.visiveis(exibicao, () => true);
+  const viewsTela = useViewsDaTela<ColunaRadar>({
+    tela: TELA_RADAR, normalizar: normalizarConfigRadar, configPadrao: CONFIG_PADRAO_RADAR,
+    configAtual: configDoEstadoRadar(estado, exibicao), chave: chaveConfigRadar, paramsDeEstado: PARAMS_DE_ESTADO_RADAR,
+    searchParams, urlViva, navegar, setExibicao, exibicaoNaSessao, podeEscrever, montagemDecidida,
+  });
+
+  return (
+    <>
+      <p className="mb-4 text-sm text-muted-foreground">
+        Acompanha os anúncios de catálogo que você já vende, compara o preço com o dos
+        concorrentes e avisa quando o mercado se move — o par do Sonar, que prospecta antes de
+        você cadastrar.
+      </p>
+
+      {lista.length > 0 && (
+        // Cada card é o atalho para as linhas que ele conta. "No radar" não filtra nada — ele
+        // limpa: é o caminho de volta para a lista inteira depois de qualquer recorte.
+        <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <KpiCard
+            size="compact"
+            label="No radar"
+            value={<ValorAnimado n={contagens.total} />}
+            icon={Activity}
+            tom="info"
+            onClick={limparFiltros}
+            ativo={!filtrando}
+          />
+          <KpiCard
+            size="compact"
+            label="Mais caro que o mercado"
+            value={<ValorAnimado n={contagens.maisCaro} />}
+            icon={TrendingUp}
+            tom={contagens.maisCaro > 0 ? 'warning' : 'success'}
+            hint={contagens.comparaveis > 0 ? `de ${contagens.comparaveis} comparáveis` : 'sem comparação ainda'}
+            onClick={() => alternarFoco('mais_caro')}
+            ativo={focoDoCard === 'mais_caro'}
+          />
+          <KpiCard
+            size="compact"
+            label="Você é o menor preço"
+            value={<ValorAnimado n={contagens.menorPreco} />}
+            icon={TrendingUp}
+            // Zero em "menor preço" não é bom nem ruim — verde com 0 lê como parabéns por nada.
+            // Mesma alternância que "Mais caro que o mercado" já usa logo acima.
+            tom={contagens.menorPreco > 0 ? 'success' : 'info'}
+            onClick={() => alternarFoco('menor_preco')}
+            ativo={focoDoCard === 'menor_preco'}
+          />
+          <KpiCard
+            size="compact"
+            label="Sem vínculo de catálogo"
+            value={<ValorAnimado n={contagens.semVinculo} />}
+            icon={Unlink}
+            tom={contagens.semVinculo > 0 ? 'warning' : 'info'}
+            hint={contagens.semVinculo > 0 ? 'não disputam a página' : undefined}
+            onClick={() => alternarFoco('sem_vinculo')}
+            ativo={focoDoCard === 'sem_vinculo'}
+          />
+        </div>
+      )}
+
+      {/* Sempre com itens (não só acima de 3): filtro vindo de link ou view precisa ser editável. */}
+      {lista.length > 0 && (
+        <div className="mb-3 flex flex-col gap-3">
+          <AbasViews {...viewsTela.props} />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-full max-w-xs">
+              <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={textoBusca}
+                onChange={(e) => setBusca(e.target.value)}
+                placeholder="Buscar por nome ou EAN"
+                aria-label="Buscar produto no radar"
+                className="h-9 pl-8"
+              />
+            </div>
+            <FiltroFacetado titulo="Situação" opcoes={OPCOES_SITUACAO} filtro={estado.situacao}
+              contagens={recorte.contagens.situacao} onChange={(v) => setFaceta('situacao', v)} />
+            <FiltroFacetado titulo="Foco" opcoes={OPCOES_FOCO} filtro={estado.foco}
+              contagens={recorte.contagens.foco} onChange={(v) => setFaceta('foco', v)} />
+            {filtrando && (
+              <Button variant="ghost" size="sm" className="h-9" onClick={limparFiltros}>
+                <X className="mr-1.5 h-3.5 w-3.5" />
+                Limpar filtros
+              </Button>
+            )}
+            {filtrando && !aguardandoOfertas && (
+              <span className="text-sm text-muted-foreground" role="status">
+                {filtrada.length} de {lista.length}
+              </span>
+            )}
+            <div className="ml-auto">
+              <ExibicaoColunas registro={REGISTRO_RADAR} fixasInicio={['Produto']} fixasFim={['Ações']} exibicao={exibicao}
+                disponivel={() => true} onChange={editarPeloOperador} />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isLoading ? (
+        <CarregandoMarca variante="compacta" rotulo="Carregando" mensagem="Lendo o radar…" />
+      ) : isError ? (
+        // Falha de leitura não pode se disfarçar de "radar vazio" — o operador leria "sem
+        // concorrência nova" quando na verdade a consulta caiu.
+        <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-4">
+          <p className="text-sm font-medium text-destructive">Não foi possível carregar o radar.</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {error instanceof Error ? error.message : 'Erro desconhecido ao consultar os produtos.'}
+          </p>
+          <Button variant="outline" size="sm" className="mt-3" onClick={onTentarDeNovo}>
+            Tentar de novo
+          </Button>
+        </div>
+      ) : lista.length === 0 ? (
+        <EmptyState
+          icon={Activity}
+          title="Nenhum produto no radar ainda."
+          description="O radar acompanha automaticamente os concorrentes dos seus anúncios de catálogo. Publique anúncios ou adicione um produto manualmente."
+          action={<Button onClick={onAdicionar}>Adicionar produto</Button>}
+        />
+      ) : aguardandoOfertas ? (
+        <CarregandoMarca variante="compacta" rotulo="Carregando" mensagem="Comparando com o mercado…" />
+      ) : filtrada.length === 0 ? (
+        <EmptyState
+          icon={Search}
+          title={filtros.busca.trim() ? `Nenhum produto para “${filtros.busca}”.` : 'Nenhum produto neste filtro.'}
+          description="Ajuste o filtro, ou busque pelo nome do produto ou pelo EAN exibido sob ele."
+          action={<Button variant="outline" onClick={limparFiltros}>Limpar filtros</Button>}
+        />
+      ) : (
+        <TabelaRadar
+          produtos={filtrada}
+          colunas={colunas}
+          resumo={resumoOfertas}
+          resumoCarregando={resumoCarregando}
+          contextos={contextos}
+          // A tabela precisa saber POR QUE o Map caiu vazio — senão "falhou a consulta" e "consultei
+          // e não achei custo" viram o mesmo travessão com o motivo errado.
+          contextosErro={contextosErro}
+          historico={historico}
+          onAbrirDetalhe={onAbrirDetalhe}
+          onReprecificar={onReprecificar}
+        />
+      )}
+    </>
+  );
+}
+
 export default function Pulse() {
   const { data: modulos, isLoading: modulosLoading } = useModulosHabilitados();
   const [searchParams, setSearchParams] = useSearchParams();
+  // Escritor único da página (ADR-0219 F7): aba e filtros do Radar partem da mesma URL viva.
+  const url = useUrlViva(searchParams, setSearchParams);
+  const { atualizarUrl } = url;
   const tabParam = searchParams.get('tab');
-  const tab = tabParam === 'sonar' || tabParam === 'alertas' ? tabParam : 'radar';
+  const tab = abaDoPulse(searchParams);
+  // Views do Radar: a favorita decide uma vez por entrada na página (o Radix desmonta a aba inativa).
+  const radarMontagemDecidida = useRef(false);
   const qc = useQueryClient();
 
-  // `?tab=xyz` cai no Radar, mas o parâmetro mentiroso ficava na URL: o Radix não dispara
-  // `onValueChange` para a aba já selecionada, então só sumia quando o operador clicava em outra.
+  // `?tab=xyz` (ou `?tab=radar`) cai no Radar, mas o parâmetro ficava na URL: o Radix não dispara
+  // `onValueChange` para a aba já selecionada. Sai só ele — filtros, busca e view ficam.
   useEffect(() => {
-    if (tabParam !== null && tabParam !== tab) setSearchParams({}, { replace: true });
-  }, [tabParam, tab, setSearchParams]);
+    if (tabParam !== null && tab === 'radar') atualizarUrl((p) => { p.delete('tab'); return p; });
+  }, [tabParam, tab, atualizarUrl]);
 
   const [adicionarAberto, setAdicionarAberto] = useState(false);
   const [detalheId, setDetalheId] = useState<string | null>(null);
   const [reprecificar, setReprecificar] = useState<AlvoReprecificar | null>(null);
-  const [filtros, setFiltros] = useState<FiltrosPulse>(FILTROS_VAZIOS);
 
   const { data: produtos, isLoading, isError, error, refetch } = useQuery({
     queryKey: QK.pulseProdutos,
@@ -127,21 +359,6 @@ export default function Pulse() {
     staleTime: 60_000,
   });
 
-  const menorRelevanteDe = useCallback(
-    (p: PulseProduto) => resumoOfertas?.get(p.id)?.menorRelevante ?? null,
-    [resumoOfertas],
-  );
-
-  // Os números que respondem "tenho trabalho hoje?". Saem da mesma regra que filtra a lista, para
-  // clicar num card de 12 devolver 12 linhas.
-  const contagens = useMemo(
-    () => contarPulse(produtos ?? [], menorRelevanteDe),
-    [produtos, menorRelevanteDe],
-  );
-  /** Clicar no card já aplicado remove o recorte — o card é um interruptor, não um destino. */
-  const alternarFoco = (foco: FocoPulse) =>
-    setFiltros((f) => ({ ...f, foco: f.foco === foco ? null : foco }));
-
   const atualizar = useMutation({
     mutationFn: coletarPulseAgora,
     onSuccess: (r) => {
@@ -165,8 +382,6 @@ export default function Pulse() {
     .reduce((total, resumo) => total + resumo.nOfertasRelevantes, 0);
   const ultimaColeta = coletaMaisRecente(lista);
   const produtoDetalhe = lista.find((p) => p.id === detalheId) ?? null;
-  const filtrada = filtrarProdutos(lista, filtros, menorRelevanteDe);
-  const filtrando = temFiltroAtivo(filtros);
 
   return (
     <div className="p-4 md:p-6">
@@ -213,7 +428,7 @@ export default function Pulse() {
 
       <Tabs
         value={tab}
-        onValueChange={(v) => setSearchParams(v === 'radar' ? {} : { tab: v }, { replace: true })}
+        onValueChange={(v) => atualizarUrl((p) => { if (v === 'radar') p.delete('tab'); else p.set('tab', v); return p; })}
       >
         <TabsList className="mb-4" aria-label="Seções do Pulse">
           <TabsTrigger value="radar">Radar</TabsTrigger>
@@ -233,154 +448,23 @@ export default function Pulse() {
         </TabsList>
 
         <TabsContent value="radar">
-      <p className="mb-4 text-sm text-muted-foreground">
-        Acompanha os anúncios de catálogo que você já vende, compara o preço com o dos
-        concorrentes e avisa quando o mercado se move — o par do Sonar, que prospecta antes de
-        você cadastrar.
-      </p>
-
-      {lista.length > 0 && (
-        // Cada card é o atalho para as linhas que ele conta. "No radar" não filtra nada — ele
-        // limpa: é o caminho de volta para a lista inteira depois de qualquer recorte.
-        <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <KpiCard
-            size="compact"
-            label="No radar"
-            value={<ValorAnimado n={contagens.total} />}
-            icon={Activity}
-            tom="info"
-            onClick={() => setFiltros(FILTROS_VAZIOS)}
-            ativo={!filtrando}
+          <AbaRadar
+            url={{ ...url, searchParams }} montagemDecidida={radarMontagemDecidida}
+            podeEscrever={() => abaDoPulse(url.urlViva.current) === 'radar'}
+            lista={lista} isLoading={isLoading} isError={isError} error={error} onTentarDeNovo={() => refetch()}
+            resumoOfertas={resumoOfertas} resumoCarregando={resumoCarregando}
+            // Falha de leitura não pode virar esqueleto eterno: como na query irmã de ofertas, o
+            // carregamento termina e a célula cai no travessão.
+            contextos={codigosPai.length === 0 || contextoErro ? new Map() : contextosMargem}
+            contextosErro={contextoErro}
+            // Em falha, Map vazio = célula vazia, que é a verdade ("não temos série").
+            historico={historicoErro ? new Map() : historicoOfertas}
+            onAdicionar={() => setAdicionarAberto(true)}
+            onAbrirDetalhe={setDetalheId}
+            onReprecificar={(p) => setReprecificar({
+              codigoPai: p.codigo_pai!, precoInicial: p.meu_preco, produtoId: p.id,
+            })}
           />
-          <KpiCard
-            size="compact"
-            label="Mais caro que o mercado"
-            value={<ValorAnimado n={contagens.maisCaro} />}
-            icon={TrendingUp}
-            tom={contagens.maisCaro > 0 ? 'warning' : 'success'}
-            hint={contagens.comparaveis > 0 ? `de ${contagens.comparaveis} comparáveis` : 'sem comparação ainda'}
-            onClick={() => alternarFoco('mais_caro')}
-            ativo={filtros.foco === 'mais_caro'}
-          />
-          <KpiCard
-            size="compact"
-            label="Você é o menor preço"
-            value={<ValorAnimado n={contagens.menorPreco} />}
-            icon={TrendingUp}
-            // Zero em "menor preço" não é bom nem ruim — verde com 0 lê como parabéns por nada.
-            // Mesma alternância que "Mais caro que o mercado" já usa logo acima.
-            tom={contagens.menorPreco > 0 ? 'success' : 'info'}
-            onClick={() => alternarFoco('menor_preco')}
-            ativo={filtros.foco === 'menor_preco'}
-          />
-          <KpiCard
-            size="compact"
-            label="Sem vínculo de catálogo"
-            value={<ValorAnimado n={contagens.semVinculo} />}
-            icon={Unlink}
-            tom={contagens.semVinculo > 0 ? 'warning' : 'info'}
-            hint={contagens.semVinculo > 0 ? 'não disputam a página' : undefined}
-            onClick={() => alternarFoco('sem_vinculo')}
-            ativo={filtros.foco === 'sem_vinculo'}
-          />
-        </div>
-      )}
-
-      {lista.length > 3 && (
-        <div className="mb-3 flex flex-wrap items-center gap-2">
-          <div className="relative w-full max-w-xs">
-            <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={filtros.busca}
-              onChange={(e) => setFiltros((f) => ({ ...f, busca: e.target.value }))}
-              placeholder="Buscar por nome ou EAN"
-              aria-label="Buscar produto no radar"
-              className="h-9 pl-8"
-            />
-          </div>
-
-          {/* Situação do anúncio no Mercado Livre — é o que o operador quer saber ("quais dos meus
-              anúncios estão parados?"). O pausar/reativar do menu da linha é outra coisa: ele só
-              tira o produto do acompanhamento, e a linha continua visível, esmaecida. */}
-          <Select
-            value={filtros.status}
-            onValueChange={(v) => setFiltros((f) => ({ ...f, status: v as StatusAnuncio }))}
-          >
-            <SelectTrigger className="h-9 w-[205px]" aria-label="Filtrar por situação do anúncio">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="todos">Todos os produtos</SelectItem>
-              <SelectItem value="ativo">Só anúncios ativos</SelectItem>
-              <SelectItem value="pausado">Só anúncios pausados</SelectItem>
-            </SelectContent>
-          </Select>
-
-          {filtrando && (
-            <Button variant="ghost" size="sm" className="h-9" onClick={() => setFiltros(FILTROS_VAZIOS)}>
-              <X className="mr-1.5 h-3.5 w-3.5" />
-              Limpar filtros
-            </Button>
-          )}
-          {filtrando && (
-            <span className="text-sm text-muted-foreground" role="status">
-              {filtrada.length} de {lista.length}
-            </span>
-          )}
-        </div>
-      )}
-
-      {isLoading ? (
-        <CarregandoMarca variante="compacta" rotulo="Carregando" mensagem="Lendo o radar…" />
-      ) : isError ? (
-        // Falha de leitura não pode se disfarçar de "radar vazio" — o operador leria "sem
-        // concorrência nova" quando na verdade a consulta caiu.
-        <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-4">
-          <p className="text-sm font-medium text-destructive">Não foi possível carregar o radar.</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {error instanceof Error ? error.message : 'Erro desconhecido ao consultar os produtos.'}
-          </p>
-          <Button variant="outline" size="sm" className="mt-3" onClick={() => refetch()}>
-            Tentar de novo
-          </Button>
-        </div>
-      ) : lista.length === 0 ? (
-        <EmptyState
-          icon={Activity}
-          title="Nenhum produto no radar ainda."
-          description="O radar acompanha automaticamente os concorrentes dos seus anúncios de catálogo. Publique anúncios ou adicione um produto manualmente."
-          action={<Button onClick={() => setAdicionarAberto(true)}>Adicionar produto</Button>}
-        />
-      ) : filtrada.length === 0 ? (
-        <EmptyState
-          icon={Search}
-          title={filtros.busca.trim() ? `Nenhum produto para “${filtros.busca}”.` : 'Nenhum produto neste filtro.'}
-          description="Ajuste o filtro, ou busque pelo nome do produto ou pelo EAN exibido sob ele."
-          action={
-            <Button variant="outline" onClick={() => setFiltros(FILTROS_VAZIOS)}>Limpar filtros</Button>
-          }
-        />
-      ) : (
-        <TabelaRadar
-          produtos={filtrada}
-          resumo={resumoOfertas}
-          resumoCarregando={resumoCarregando}
-          // Falha de leitura não pode virar esqueleto eterno: como na query irmã de ofertas, o
-          // carregamento termina e a célula cai no travessão.
-          contextos={codigosPai.length === 0 || contextoErro ? new Map() : contextosMargem}
-          // A tabela precisa saber POR QUE o Map caiu vazio — senão "falhou a consulta" e "consultei
-          // e não achei custo" viram o mesmo travessão com o motivo errado.
-          contextosErro={contextoErro}
-          // Como na query irmã de contexto de margem: sem isto, uma falha de leitura deixa o valor
-          // `undefined` para sempre e a coluna inteira fica em esqueleto eterno, sem nunca cair no
-          // estado vazio. Em falha, Map vazio = célula vazia, que é a verdade ("não temos série").
-          historico={historicoErro ? new Map() : historicoOfertas}
-          onAbrirDetalhe={setDetalheId}
-          onReprecificar={(p) => setReprecificar({
-            codigoPai: p.codigo_pai!, precoInicial: p.meu_preco, produtoId: p.id,
-          })}
-        />
-      )}
         </TabsContent>
 
         <TabsContent value="sonar">
@@ -395,10 +479,7 @@ export default function Pulse() {
               precoInicial: Number(a.payload.para),
               produtoId: a.produto_id,
             })}
-            onVerRadar={() => {
-              setSearchParams({}, { replace: true });
-              setFiltros((f) => ({ ...f, foco: 'mais_caro' }));
-            }}
+            onVerRadar={() => atualizarUrl(irParaRadarMaisCaro)}
           />
         </TabsContent>
       </Tabs>
