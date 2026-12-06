@@ -1,6 +1,6 @@
 import { cloneElement, type ReactElement } from 'react';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import type { PainelAds } from '@/lib/ads-painel';
@@ -1507,9 +1507,11 @@ describe('Ads — filtros, Exibição e views (ADR-0219 F8)', () => {
 
   it('card escreve a faixa na URL; filtro de campanhas não mexe no ranking (e vice-versa)', async () => {
     comCampanhas([campanhaPeriodo(), campanhaPeriodo({ id: 8, nome: 'Camp Inverno', statusAtual: 'paused' })]);
-    montar(ACIMA);
+    montar(ACIMA, {}, 'desempenho', '/ads?cq=camp&cvisao=eficiencia');
     fireEvent.click(screen.getByRole('button', { name: 'Filtrar por Acima do equilíbrio' }));
     expect(local().getAll('ffaixa')).toEqual(['acima']);
+    expect(local().get('cq')).toBe('camp');
+    expect(local().get('cvisao')).toBe('eficiencia');
     fireEvent.mouseDown(screen.getByRole('tab', { name: /Campanhas/ }));
     fireEvent.click(screen.getByRole('tab', { name: /Campanhas/ }));
     const user = userEvent.setup();
@@ -1521,7 +1523,7 @@ describe('Ads — filtros, Exibição e views (ADR-0219 F8)', () => {
     expect(screen.queryByRole('row', { name: /Camp Verão/ })).toBeNull();
   });
 
-  it('"Ver famílias acima" limpa busca e "não é"; a favorita que chega depois não abre por cima', () => {
+  it('"Ver famílias acima" limpa busca e "não é"; a Faixa escrita barra a favorita que chega depois', () => {
     views.carregadas = false;
     views.porTela['ads-familias'] = [fav('f1', 'ffaixa=dentro')];
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation(cb => { cb(0); return 0; });
@@ -1549,6 +1551,30 @@ describe('Ads — filtros, Exibição e views (ADR-0219 F8)', () => {
     expect(local().get('fview')).toBe('f1');
   });
 
+  it('"Salvar como" com a aba vinda do localStorage marca a view nova; os parâmetros de campanhas ficam', async () => {
+    montar(ACIMA, {}, 'desempenho', '/ads?cstatus=paused&cview=c1');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Nova view com o estado atual' }));
+    await user.type(screen.getByRole('textbox', { name: 'Nome da view' }), 'Minha');
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    // A view nova é marcada na conclusão da mutação (assíncrona).
+    await waitFor(() => expect(local().get('fview')).toBe('nova'));
+    expect(local().get('cstatus')).toBe('paused');
+    expect(local().get('cview')).toBe('c1');
+    expect(local().get('aba')).toBeNull();
+  });
+
+  it('Padrão do ranking limpa só a faixa e o fview; os parâmetros de campanhas ficam', async () => {
+    views.porTela['ads-familias'] = [{ id: 'f1', nome: 'Minha', favorita: false, config: { v: 1, q: 'ffaixa=acima', exibicao: { ordem: [], ocultas: [] } } }];
+    montar(ACIMA, {}, 'desempenho', '/ads?fview=f1&ffaixa=acima&cstatus=paused&cvisao=eficiencia&cq=x');
+    fireEvent.click(screen.getByRole('tab', { name: /^Padrão/ }));
+    expect(local().get('fview')).toBeNull();
+    expect(local().get('ffaixa')).toBeNull();
+    expect(local().get('cstatus')).toBe('paused');
+    expect(local().get('cvisao')).toBe('eficiencia');
+    expect(local().get('cq')).toBe('x');
+  });
+
   it('favorita do ranking não abre com a aba Campanhas ativa', () => {
     comCampanhas();
     views.porTela['ads-familias'] = [fav('f1', 'ffaixa=dentro')];
@@ -1557,13 +1583,26 @@ describe('Ads — filtros, Exibição e views (ADR-0219 F8)', () => {
     expect(local().get('ffaixa')).toBeNull();
   });
 
-  it('sem Ads no período com faixa na URL: a barra aparece e Limpar mantém período e view', () => {
+  it('sem Ads no período com faixa na URL: a barra aparece e Limpar mantém período, view e a própria barra', () => {
+    views.porTela['ads-familias'] = [{ id: 'v9', nome: 'Minha view', favorita: false, config: { v: 1, q: '', exibicao: { ordem: [], ocultas: [] } } }];
     montar({ ...PAINEL, estado: 'sem_ads', conta: null, familias: [], compartilhados: [] }, {}, 'desempenho',
       '/ads?periodo=30&ffaixa=acima&fq=x&fview=v9');
     fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
     expect(local().get('ffaixa')).toBeNull();
     expect(local().get('fq')).toBeNull();
     expect(local().get('periodo')).toBe('30');
+    expect(local().get('fview')).toBe('v9');
+    expect(screen.getByRole('button', { name: 'Filtrar por faixa' })).toBeInTheDocument();
+  });
+
+  it('visitar só Campanhas não grava colunas do ranking: link de view depois ainda traz as colunas dela', () => {
+    comCampanhas();
+    const a = montar(ACIMA, {}, 'campanhas');
+    a.unmount();
+    views.porTela['ads-familias'] = [{ id: 'v1', nome: 'v1', favorita: false,
+      config: { v: 1, q: '', exibicao: { ordem: ['resultado', 'investimento', 'acos_direto', 'equilibrio'], ocultas: ['equilibrio'] } } }];
+    montar(ACIMA, {}, 'desempenho', '/ads?fview=v1');
+    expect(ranking().queryByRole('columnheader', { name: /Equilíbrio observado/ })).toBeNull();
   });
 
   it('Exibição: ocultar ACOS direto tira a coluna da tabela e do cartão; o selo do semáforo fica na Família', () => {

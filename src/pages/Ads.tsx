@@ -171,7 +171,8 @@ export default function Ads() {
   const exibF = useExibicao<ColunaFamilias>(CHAVE_EXIBICAO_FAMILIAS, REGISTRO_FAMILIAS.normalizar);
   const colunasF = REGISTRO_FAMILIAS.visiveis(exibF.exibicao, () => true);
   const familiasDecidida = useRef(false);
-  // "Ver desempenho"/"acima" já escreveram o filtro: a favorita não abre por cima (as colunas de um link ficam).
+  // "Ver desempenho" limpou o ranking para a família aparecer: a favorita não abre por cima (as colunas de um link
+  // ficam). "Ver famílias acima" não precisa: a Faixa que ele escreve já barra a favorita.
   const atalhoFamilias = useRef(false);
   const bloqueiaFavoritaF = useCallback(() => atalhoFamilias.current, []);
   const viewsF = useViewsDaTela<ColunaFamilias>({
@@ -182,6 +183,8 @@ export default function Ads() {
     bloqueiaFavorita: bloqueiaFavoritaF, podeEscrever: () => abaEfetiva() === 'desempenho',
   });
   const filtrandoF = !!estadoF.faixa || !!buscaF.trim();
+  // Sem lista para mostrar (sem Ads, zero famílias), a barra fica com filtro ou view ativa: sempre há como sair.
+  const barraSemListaF = filtrandoF || params.has(PARAM_VIEW_FAMILIAS);
   const mudarF = (e: EstadoFamilias) => atualizarUrl(sp => escreverEstadoFamilias(sp, e));
   // Decide pela URL viva: dois cliques antes do re-render ligam e desligam.
   const alternarCardF = (f: FaixaAds) => atualizarUrl(sp =>
@@ -408,7 +411,6 @@ export default function Ads() {
   );
   const rankingRef = useRef<HTMLDivElement>(null);
   const verAcima = () => {
-    atalhoFamilias.current = true;
     setFoco(null);
     setAtalho(n => n + 1);
     atualizarUrl(urlVerAcima);
@@ -532,6 +534,7 @@ export default function Ads() {
           historicoDesde={historicoDesde} focoCodigoPai={foco} controle={{
             lista: recorteF?.familias ?? [], faixaDoCard: faixaDoCardDe(estadoF), semFiltro: !filtrandoF,
             buscando: !!buscaF.trim(), alternarCard: alternarCardF, limpar: limparF, colunas: colunasF, barra: barraFamilias,
+            barraSemLista: barraSemListaF,
           }} />
         {integridade(true)}
         </div>
@@ -552,7 +555,7 @@ export default function Ads() {
         <>
           {blocoConta(true)}
           {/* Sem ranking (sem Ads no período, coleta, erro): filtro vindo de link ou view continua removível. */}
-          {!rankingNoCorpo && filtrandoF && barraFamilias}
+          {!rankingNoCorpo && barraSemListaF && barraFamilias}
           {corpo}
         </>
       )}

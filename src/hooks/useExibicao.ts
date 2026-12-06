@@ -8,10 +8,15 @@ export function useExibicao<Id extends string>(chaveSessao: string, normalizar: 
   const exibicaoNaSessao = useRef(((): boolean => {
     try { return sessionStorage.getItem(chaveSessao) !== null; } catch { return false; }
   })());
-  const [exibicao, setExibicao] = useState<Exibicao<Id>>(() => {
+  const [exibicao, setExibicaoBruta] = useState<Exibicao<Id>>(() => {
     try { return normalizar(JSON.parse(sessionStorage.getItem(chaveSessao) ?? 'null')); } catch { return normalizar(null); }
   });
+  // Só grava depois de mudar: só visitar a tela (ou a aba vizinha, no Ads) não fixa o padrão na sessão, senão um
+  // link de view aberto depois leria "a sessão já tem colunas próprias" e perderia as da view (ADR-0219 F8).
+  const mudou = useRef(false);
+  const setExibicao = useCallback((e: Exibicao<Id>) => { mudou.current = true; setExibicaoBruta(e); }, []);
   useEffect(() => {
+    if (!mudou.current) return;
     // Sessão cheia/bloqueada não derruba a tela: a exibição segue valendo em memória.
     try { sessionStorage.setItem(chaveSessao, JSON.stringify(exibicao)); } catch { /* sem persistência */ }
   }, [chaveSessao, exibicao]);

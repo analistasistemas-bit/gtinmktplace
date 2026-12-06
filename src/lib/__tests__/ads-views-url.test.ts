@@ -82,6 +82,8 @@ describe('ads-campanhas-url', () => {
 
   it('opções: presentes ∪ URL (status que sumiu continua removível)', () => {
     expect(opcoesStatus(CAMPS, { status: { valores: ['error'] }, visao: 'resultado' })).toEqual(['active', 'paused', 'error']);
+    // Status fora do formato aceito na URL não vira opção (clicar não filtraria nada).
+    expect(opcoesStatus([...CAMPS, camp(4, 'X', 'in-review')], { status: null, visao: 'resultado' })).toEqual(['active', 'paused']);
   });
 
   it('views: q canônica com visão; normalizar lixo; chave ignora ordem dos valores', () => {

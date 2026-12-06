@@ -142,3 +142,14 @@ Ordenação na URL/view; Sonar; `SerieDiaria`, `ResumoConta`, `FaixaKpis` e deta
   (APROVADO COM AJUSTES: 4 menores, aplicados).
 - Testes: 11 de página (F8) + 2 migrados (período mantém filtro; Status facetado). Provas de vermelho: bloqueio da
   favorita no "Ver desempenho", favorita só com a aba ativa, ordem efetiva.
+
+## Revisão do diff (r1)
+
+- Codex r1 APROVADO COM AJUSTES (2 importantes, 3 menores) e Fable r1 APROVADO COM AJUSTES (2 importantes, 7 menores).
+- Corrigido: `useExibicao` grava só depois de mudar (visitar Campanhas fixava o padrão do ranking e um link `fview`
+  perdia as colunas); barra sem lista também com view ativa (Limpar em `sem_ads` sumia com Padrão/Exibição); opção de
+  Status só no formato da URL; Família 94% com zero métricas; `atalhoFamilias` só no "Ver desempenho"; sem `export`
+  em `ordemEfetivaFamilias`; testes: isolamento nos dois sentidos, view real no `sem_ads`, "Salvar como" com aba do
+  localStorage, Padrão do ranking não toca campanhas (provas de vermelho no "Salvar como" e na Exibição).
+- Aceito (ADR): `cnao`/`fnao` órfãos de link adulterado, favorita escrevendo com o Desempenho bloqueado, re-render
+  da página por tecla na busca.

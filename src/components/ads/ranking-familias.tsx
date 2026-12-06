@@ -238,7 +238,7 @@ const CARD_FILTRO = 'sm:min-w-36 max-sm:[&_button]:p-[15px] max-sm:[&_button]:-m
 type Ordem = { coluna: ColunaFamiliasAds; direcao: DirecaoAds };
 
 /** Ordem que a tela mostra: coluna oculta cai na primeira métrica visível (nenhuma → Família). */
-export function ordemEfetivaFamilias(ordem: Ordem, colunas: readonly ColunaFamilias[]): Ordem {
+function ordemEfetivaFamilias(ordem: Ordem, colunas: readonly ColunaFamilias[]): Ordem {
   if (ordem.coluna === 'nome' || colunas.includes(ordem.coluna)) return ordem;
   return colunas.length > 0 ? { coluna: colunas[0], direcao: 'desc' } : { coluna: 'nome', direcao: 'asc' };
 }
@@ -258,12 +258,14 @@ export interface ControleFamilias {
   colunas: readonly ColunaFamilias[];
   /** Busca, Faixa, Exibição, views e Limpar (montados pela página). */
   barra: ReactNode;
+  /** Mostrar a barra mesmo sem famílias no período (filtro ou view ativa). */
+  barraSemLista: boolean;
 }
 
 export function RankingFamilias({ painel, historicoDesde, focoCodigoPai, controle }: {
   painel: PainelAds; historicoDesde: string | null; focoCodigoPai?: string | null; controle: ControleFamilias;
 }) {
-  const { lista, faixaDoCard, semFiltro, buscando, alternarCard, limpar, colunas, barra } = controle;
+  const { lista, faixaDoCard, semFiltro, buscando, alternarCard, limpar, colunas, barra, barraSemLista } = controle;
   const [ordem, setOrdem] = useState<Ordem>({ coluna: 'investimento', direcao: 'desc' });
   const efetiva = ordemEfetivaFamilias(ordem, colunas);
   const { conta, familias, semaforoLiberado: liberado } = painel;
@@ -319,7 +321,8 @@ export function RankingFamilias({ painel, historicoDesde, focoCodigoPai, control
         <Table aria-label="Famílias por gasto" className="table-fixed">
           <TableHeader>
             <TableRow>
-              <CabecalhoOrdenavel rotulo="Família" coluna="nome" ordem={efetiva} onOrdenar={ordenarPor} className="w-[28%]" />
+              <CabecalhoOrdenavel rotulo="Família" coluna="nome" ordem={efetiva} onOrdenar={ordenarPor}
+                className={colunas.length > 0 ? 'w-[28%]' : 'w-[94%]'} />
               {colunas.map(c => (
                 <CabecalhoOrdenavel key={c} rotulo={REGISTRO_FAMILIAS.def(c).rotulo} coluna={c} ordem={efetiva}
                   onOrdenar={ordenarPor} largura={larguras[c]} direita />
@@ -347,7 +350,7 @@ export function RankingFamilias({ painel, historicoDesde, focoCodigoPai, control
           <>
             <p className="text-sm text-muted-foreground">Nenhum gasto de Ads por família no período.</p>
             {/* Filtro vindo de link ou view continua removível. */}
-            {!semFiltro && barra}
+            {barraSemLista && barra}
           </>
         ) : <>{filtros}{conteudoRanking}</>}
       </Section>

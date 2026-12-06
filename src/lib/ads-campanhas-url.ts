@@ -47,7 +47,8 @@ export function recorteCampanhas<C extends CampanhaFiltravel>(campanhas: readonl
 
 /** Status presentes ∪ os da URL (um status que sumiu do período continua removível). */
 export function opcoesStatus(campanhas: readonly CampanhaFiltravel[], e: EstadoCampanhas): string[] {
-  return [...new Set([...campanhas.map((c) => c.statusAtual), ...(e.status?.valores ?? [])])];
+  // Mesmo formato da leitura: status fora dele seria descartado ao reler a URL (clicar não filtraria nada).
+  return [...new Set([...campanhas.map((c) => c.statusAtual), ...(e.status?.valores ?? [])])].filter((v) => STATUS_VALIDO.test(v));
 }
 
 // Views (telas_views, tela 'ads-campanhas'). Sem colunas configuráveis: exibição vazia.

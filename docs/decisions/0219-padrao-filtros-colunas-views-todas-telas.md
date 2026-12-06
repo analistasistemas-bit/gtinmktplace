@@ -132,5 +132,12 @@ lê `publicados_views` e a RPC de favorita é `publicados_view_favoritar`.
   primeira métrica dela.
 - Barra do ranking aparece também sem ranking (sem Ads no período, coleta, erro) quando há filtro: o filtro vindo de
   link ou view continua removível.
+- `useExibicao` (todas as telas) só grava a Exibição na sessão depois de mudar (edição ou view aplicada): só visitar
+  a tela não fixa o padrão, e um link de view aberto depois ainda traz as colunas dela.
+- Sem ranking (sem Ads, coleta, erro) a barra aparece com filtro **ou** view ativa; opção de Status só com o formato
+  aceito na URL.
 - Risco aceito: marcas de custo e "Composição da conta divergente" moram no Resultado após Ads; ocultar a coluna
   oculta as marcas daquele número.
+- Riscos aceitos: `cnao`/`fnao` sozinhos (link montado à mão) impedem a favorita; a favorita pode escrever na URL
+  com o Desempenho bloqueado (sem acesso, período inválido), sem efeito visível; a busca do ranking agora re-renderiza
+  a página por tecla (mesmo padrão das outras telas).
