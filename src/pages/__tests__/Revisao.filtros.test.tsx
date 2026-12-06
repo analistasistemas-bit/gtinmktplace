@@ -13,6 +13,7 @@ import type { Familia, Variacao } from '@/lib/tipos-dominio';
 // ADR-0219 F9 (CRÍTICA): filtro facetado na URL e publicar só o que o operador viu ou incluiu.
 const dados: { familias: Familia[] } = { familias: [] };
 const publicar = vi.fn();
+const promo = { carregando: false };
 
 vi.mock('@/hooks/useLoteRealtime', () => ({ useLoteRealtime: vi.fn() }));
 vi.mock('@/hooks/useLotes', () => ({
@@ -27,8 +28,8 @@ vi.mock('@/hooks/useCanaisHabilitados', () => ({
   useCanaisHabilitados: () => ({ data: ['mercado_livre'], isLoading: false }),
 }));
 vi.mock('@/hooks/usePromocoes', () => ({
-  useItensUpPorCodigoPai: () => ({ data: new Map(), isLoading: false, isError: false }),
-  useParticipacoesPorItem: () => ({ data: new Map(), isLoading: false, isError: false }),
+  useItensUpPorCodigoPai: () => ({ data: new Map(), isFetching: false, isError: false }),
+  useParticipacoesPorItem: () => ({ data: new Map(), isFetching: promo.carregando, isError: false }),
 }));
 vi.mock('@/hooks/useFamiliaMutations', () => ({
   useToggleDescontoLote: () => ({ mutate: vi.fn(), isPending: false }),
@@ -97,6 +98,7 @@ beforeEach(() => {
   Element.prototype.scrollTo = () => {};
   dados.familias = [criar, atualizar];
   publicar.mockReset();
+  promo.carregando = false;
   publicar.mockResolvedValue({ enfileiradas: 2 });
 });
 afterEach(() => vi.restoreAllMocks());
@@ -145,7 +147,7 @@ describe('Revisão — publicar só o alvo (F9, crítico)', () => {
     faceta('Tipo', /^CREATE/);
     expect(screen.getByText(/1 fora do filtro/)).toBeInTheDocument();
     abrirPublicar();
-    const inc = within(dialogo()).getByRole('checkbox', { name: 'Incluir Lençol Branco' });
+    const inc = within(dialogo()).getByRole('checkbox', { name: 'Incluir PAI-b Lençol Branco' });
     expect(inc).not.toBeChecked();
     expect(dialogo()).toHaveTextContent('Vou publicar 1 família(s)');
     confirmar();
@@ -161,7 +163,7 @@ describe('Revisão — publicar só o alvo (F9, crítico)', () => {
     marcar('Lençol Branco');
     faceta('Tipo', /^CREATE/);
     abrirPublicar();
-    fireEvent.click(within(dialogo()).getByRole('checkbox', { name: 'Incluir Lençol Branco' }));
+    fireEvent.click(within(dialogo()).getByRole('checkbox', { name: 'Incluir PAI-b Lençol Branco' }));
     expect(dialogo()).toHaveTextContent('Vou publicar/atualizar 2 família(s)');
     confirmar();
     await waitFor(() => expect(publicar).toHaveBeenCalledTimes(1));
@@ -183,6 +185,65 @@ describe('Revisão — publicar só o alvo (F9, crítico)', () => {
     expect(publicar.mock.calls[0][3]).toEqual({ somenteEstoqueGlobal: false, somenteEstoqueOverrides: [] });
   });
 
+  it('payload completo: global "Somente estoque" + exceção visível da família incluída', async () => {
+    montar();
+    await screen.findByText('Toalha Azul');
+    marcar('Toalha Azul');
+    marcar('Lençol Branco');
+    faceta('Tipo', /^CREATE/);
+    abrirPublicar();
+    fireEvent.click(within(dialogo()).getByRole('checkbox', { name: 'Incluir PAI-b Lençol Branco' }));
+    fireEvent.click(within(dialogo()).getByRole('button', { name: /Somente estoque/ }));
+    fireEvent.click(within(dialogo()).getByRole('checkbox', { name: 'Exceção para Lençol Branco' }));
+    confirmar();
+    await waitFor(() => expect(publicar).toHaveBeenCalledTimes(1));
+    expect(publicar.mock.calls[0]).toEqual([
+      ['a', 'b'], 'gold_special', ['mercado_livre'], { somenteEstoqueGlobal: true, somenteEstoqueOverrides: ['b'] },
+    ]);
+  });
+
+  it('família que mudou entre a marcação e a abertura só vai se confirmada no diálogo', async () => {
+    const v = montar();
+    await screen.findByText('Toalha Azul');
+    marcar('Toalha Azul');
+    marcar('Lençol Branco');
+    dados.familias = [{ ...criar, precoMax: 999 }, atualizar];
+    v.rerender(
+      <ThemeProvider><QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={['/revisao/lote-1']}>
+          <Routes><Route path="/revisao/:loteId" element={<Revisao />} /></Routes><Espia />
+        </MemoryRouter>
+      </QueryClientProvider></ThemeProvider>,
+    );
+    await screen.findByText('Toalha Azul');
+    abrirPublicar();
+    expect(dialogo()).toHaveTextContent('mudou desde que você marcou');
+    expect(within(dialogo()).getByRole('checkbox', { name: 'Incluir PAI-a Toalha Azul' })).not.toBeChecked();
+    confirmar();
+    await waitFor(() => expect(publicar).toHaveBeenCalledTimes(1));
+    expect(publicar.mock.calls[0][0]).toEqual(['b']);
+  });
+
+  it('diálogo lista todas as famílias do envio com o código PAI (inclusive de outras páginas)', async () => {
+    dados.familias = Array.from({ length: 12 }, (_, i) => fam(`f${i}`, `Produto ${String(i).padStart(2, '0')}`));
+    montar();
+    await screen.findAllByText(/Produto \d\d/);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar todas as famílias publicáveis' }));
+    abrirPublicar();
+    const lista = within(dialogo()).getByRole('list', { name: 'Famílias do envio' });
+    expect(within(lista).getAllByRole('listitem')).toHaveLength(12);
+    expect(lista).toHaveTextContent('PAI-f11');
+  });
+
+  it('promoção em conferência trava o Confirmar', async () => {
+    promo.carregando = true;
+    montar();
+    await screen.findByText('Toalha Azul');
+    marcar('Lençol Branco');
+    abrirPublicar();
+    expect(within(dialogo()).getByRole('button', { name: 'Confirmar publicação' })).toBeDisabled();
+  });
+
   it('todas ocultas: Confirmar desabilitado; cancelar e reabrir zera a inclusão', async () => {
     montar();
     await screen.findByText('Toalha Azul');
@@ -190,11 +251,11 @@ describe('Revisão — publicar só o alvo (F9, crítico)', () => {
     faceta('Tipo', /^CREATE/);
     abrirPublicar();
     expect(within(dialogo()).getByRole('button', { name: 'Confirmar publicação' })).toBeDisabled();
-    fireEvent.click(within(dialogo()).getByRole('checkbox', { name: 'Incluir Lençol Branco' }));
+    fireEvent.click(within(dialogo()).getByRole('checkbox', { name: 'Incluir PAI-b Lençol Branco' }));
     expect(within(dialogo()).getByRole('button', { name: 'Confirmar publicação' })).toBeEnabled();
     fireEvent.click(within(dialogo()).getByRole('button', { name: 'Cancelar' }));
     abrirPublicar();
-    expect(within(dialogo()).getByRole('checkbox', { name: 'Incluir Lençol Branco' })).not.toBeChecked();
+    expect(within(dialogo()).getByRole('checkbox', { name: 'Incluir PAI-b Lençol Branco' })).not.toBeChecked();
   });
 
   it('voltar no histórico com o diálogo aberto fecha sem enviar', async () => {

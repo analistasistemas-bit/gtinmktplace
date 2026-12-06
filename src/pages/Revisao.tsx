@@ -142,6 +142,8 @@ export default function Revisao() {
   // que dorme até reposição) ficam escondidas até ele clicar para mostrá-las.
   const [ocultarSemEstoque, setOcultarSemEstoque] = useState(true);
   const [selecionadas, setSelecionadas] = useState<Set<string>>(new Set());
+  // Versão (digital) de cada família quando o operador a marcou: mudou depois → só vai se confirmada no diálogo.
+  const versaoMarcada = useRef(new Map<string, string>());
   // Expansão persistida por lista (sobrevive a sair/voltar da tela e ao refetch das famílias),
   // como o sort. Array em vez de Set porque sessionStorage é JSON (Set não serializa).
   const [expandidas, setExpandidas] = useSessionState<string[]>('expand:revisao', []);
@@ -150,7 +152,8 @@ export default function Revisao() {
   // Confirmação de publicar (F9): snapshot do que o operador viu ao abrir. Envio só se a URL e as famílias seguem
   // iguais; as marcadas fora do filtro só vão se incluídas uma a uma no diálogo.
   const [snap, setSnap] = useState<{
-    chave: string; noFiltro: string[]; fora: string[]; digital: Map<string, string>; incluidas: Set<string>;
+    chave: string; noFiltro: string[]; fora: { id: string; motivo: 'fora do filtro' | 'mudou desde que você marcou' }[];
+    digital: Map<string, string>; incluidas: Set<string>;
   } | null>(null);
   const confirmando = snap !== null;
   const [publicando, setPublicando] = useState(false);
@@ -316,6 +319,7 @@ export default function Revisao() {
       if (valor) {
         const familia = familias.find((f) => f.id === id);
         if (familia && !familiaPublicavel(familia).ok) return prev;
+        if (familia) versaoMarcada.current.set(id, JSON.stringify(familia));
         novo.add(id);
       } else {
         novo.delete(id);
@@ -328,8 +332,10 @@ export default function Revisao() {
     setSelecionadas((prev) => {
       const novo = new Set(prev);
       for (const id of idsSelecionaveis) {
-        if (marcar) novo.add(id);
-        else novo.delete(id);
+        if (marcar) {
+          if (!novo.has(id)) versaoMarcada.current.set(id, JSON.stringify(porId.get(id)));
+          novo.add(id);
+        } else novo.delete(id);
       }
       return novo;
     });
@@ -370,8 +376,13 @@ export default function Revisao() {
       toast.error('A lista ainda está atualizando: tente de novo.');
       return;
     }
+    const mudou = (id: string) => versaoMarcada.current.get(id) !== JSON.stringify(porId.get(id));
     setSnap({
-      chave: chaveRender, noFiltro: marcadasNoFiltro, fora: marcadasFora, incluidas: new Set(),
+      chave: chaveRender, noFiltro: marcadasNoFiltro.filter((id) => !mudou(id)), incluidas: new Set(),
+      fora: [
+        ...marcadasNoFiltro.filter(mudou).map((id) => ({ id, motivo: 'mudou desde que você marcou' as const })),
+        ...marcadasFora.map((id) => ({ id, motivo: 'fora do filtro' as const })),
+      ],
       digital: new Map(marcadas.map((id) => [id, JSON.stringify(porId.get(id))])),
     });
   }
@@ -387,7 +398,7 @@ export default function Revisao() {
   });
 
   // Alvo = marcadas no filtro ao abrir + as de fora incluídas uma a uma. Tudo no diálogo e no envio sai dele.
-  const alvo = snap ? [...snap.noFiltro, ...snap.fora.filter((id) => snap.incluidas.has(id))] : [];
+  const alvo = snap ? [...snap.noFiltro, ...snap.fora.map((x) => x.id).filter((id) => snap.incluidas.has(id))] : [];
   const familiasAlvo = alvo.map((id) => porId.get(id)).filter((f): f is Familia => !!f);
   const coresSelecionadas = variacoesDe(alvo);
   const selecaoTemCreate = familiasAlvo.some((f) => f.operacao === 'CREATE');
@@ -411,7 +422,7 @@ export default function Revisao() {
   const codigosPaiUp = confirmando
     ? familiasComPrecoAlterado.filter((f) => f.formatoPublicacaoMl === 'user_products').map((f) => f.codigoPai)
     : [];
-  const { data: itensUp, isLoading: itensUpCarregando, isError: itensUpFalhou } = useItensUpPorCodigoPai(codigosPaiUp);
+  const { data: itensUp, isFetching: itensUpCarregando, isError: itensUpFalhou } = useItensUpPorCodigoPai(codigosPaiUp);
   const idsParaChecarPromocao = confirmando
     ? [
         ...familiasComPrecoAlterado.map((f) => f.mlItemId).filter((id): id is string => !!id),
@@ -419,7 +430,7 @@ export default function Revisao() {
       ]
     : [];
   const {
-    data: participacoesPromocao, isLoading: participacoesCarregando, isError: participacoesFalhou,
+    data: participacoesPromocao, isFetching: participacoesCarregando, isError: participacoesFalhou,
   } = useParticipacoesPorItem(idsParaChecarPromocao);
   // Fix round 1 (achado 3): sem isto, a busca atrasar ou falhar passava batido — o diálogo ficava
   // liberado pra publicar sem o aviso mesmo quando a conferência ainda não tinha terminado.
@@ -443,7 +454,7 @@ export default function Revisao() {
       toast.error('A lista mudou: confira de novo antes de publicar.');
       return;
     }
-    if (alvo.length === 0) return;
+    if (alvo.length === 0 || conferindoPromocao) return;
     setPublicando(true);
     const total = alvo.length;
     try {
@@ -718,9 +729,11 @@ export default function Revisao() {
            desmarcar não pode atrasar a próxima ação (contrato §8.2 e regra 5). */
         <div className="sticky bottom-0 flex items-center justify-between border-t bg-background/95 px-4 py-3 shadow-md backdrop-blur motion-safe:animate-in fade-in-0 slide-in-from-bottom-2 duration-(--motion-duration-state) ease-enter">
           <div role="status" className="text-sm text-muted-foreground">
-            {marcadasNoFiltro.length} família(s) · {variacoesDe(marcadasNoFiltro)} variação(ões) incluída(s)
+            {marcadasNoFiltro.length > 0 && (
+              <>{marcadasNoFiltro.length} família(s) · {variacoesDe(marcadasNoFiltro)} variação(ões) incluída(s)</>
+            )}
             {marcadasFora.length > 0 && (
-              <strong className="text-warning"> · {marcadasFora.length} fora do filtro</strong>
+              <strong className="text-warning">{marcadasNoFiltro.length > 0 && ' · '}{marcadasFora.length} fora do filtro</strong>
             )}
           </div>
           <Button onClick={abrirConfirmacao}>
@@ -755,7 +768,7 @@ export default function Revisao() {
         </DialogContent>
       </Dialog>
       <Dialog open={confirmando} onOpenChange={(o) => { if (!o) setSnap(null); }}>
-        <DialogContent className="sm:max-w-xl" processando={publicando} rotuloProcessando="Enfileirando publicação">
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl" processando={publicando} rotuloProcessando="Enfileirando publicação">
           <DialogHeader>
             <DialogTitle>Publicar no Mercado Livre</DialogTitle>
           </DialogHeader>
@@ -770,13 +783,29 @@ export default function Revisao() {
               <>Vou publicar <strong>{alvo.length}</strong> família(s) como anúncios novos no Mercado Livre, com <strong>{coresSelecionadas}</strong> variação(ões) incluída(s).</>
             )}
           </p>
+          {familiasAlvo.length > 0 && (
+            <details className="rounded border px-3 py-2 text-xs">
+              <summary className="cursor-pointer font-semibold text-muted-foreground">
+                Ver as {familiasAlvo.length} família(s) do envio
+              </summary>
+              <ul className="mt-1 max-h-40 space-y-0.5 overflow-y-auto" aria-label="Famílias do envio">
+                {familiasAlvo.map((f) => (
+                  <li key={f.id} className="flex min-w-0 gap-1.5">
+                    <span className="shrink-0 font-mono">{f.codigoPai}</span>
+                    <span className="min-w-0 truncate" title={f.titulo}>{f.titulo}</span>
+                    <span className="shrink-0 text-muted-foreground">({f.operacao})</span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
           {snap && snap.fora.length > 0 && (
             <div className="rounded border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
               <p className="font-semibold text-warning">
-                {snap.fora.length} selecionada(s) fora do filtro atual: só vão se você marcar aqui
+                {snap.fora.length} selecionada(s) que você não conferiu agora: só vão se você marcar aqui
               </p>
               <div className="mt-1 max-h-40 space-y-1 overflow-y-auto">
-                {snap.fora.map((id) => {
+                {snap.fora.map(({ id, motivo }) => {
                   const f = porId.get(id);
                   if (!f) return null;
                   return (
@@ -784,10 +813,11 @@ export default function Revisao() {
                       <Checkbox
                         checked={snap.incluidas.has(id)}
                         onCheckedChange={(v) => alternarInclusao(id, v === true)}
-                        aria-label={`Incluir ${f.titulo}`}
+                        aria-label={`Incluir ${f.codigoPai} ${f.titulo}`}
                       />
+                      <span className="shrink-0 font-mono">{f.codigoPai}</span>
                       <span className="min-w-0 truncate" title={f.titulo}>{f.titulo}</span>
-                      <span className="shrink-0 text-muted-foreground">({f.operacao})</span>
+                      <span className="shrink-0 text-muted-foreground">({f.operacao} · {motivo})</span>
                     </label>
                   );
                 })}

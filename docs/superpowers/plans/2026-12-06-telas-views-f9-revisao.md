@@ -121,3 +121,13 @@ limpeza.
    de página, da abertura e da confirmação; Limpar remove os cinco.
 6. **Teste de páginas** (r1 #5): lote com mais de uma página — Selecionar todos marca as publicáveis do recorte
    inteiro, mudar filtro volta à página 1; "Ocultar sem estoque" não muda a lista de famílias.
+
+## Revisão do diff (Fable: APROVADO COM AJUSTES; Codex rodada 3: REPROVADO → rodada 4 com o Fable)
+- **Versão da marcação** (Codex P1): cada marcação guarda a digital da família no clique; família que mudou entre marcar e
+  abrir o diálogo vai para a lista de pendentes ("mudou desde que você marcou"), desmarcada, como as de fora do filtro.
+- **Diálogo lista o envio** (Codex P2): "Ver as N família(s) do envio" com código PAI, título e operação (cobre o
+  Selecionar todos de páginas não abertas). Pendentes mostram o código PAI e o levam no nome acessível (homônimas).
+- **Promoção** (Codex P2): `isFetching` (não só `isLoading`) trava Confirmar e o handler.
+- **Altura** (Codex P2): diálogo limitado à viewport, com rolagem; rodapé alcançável.
+- **Testes** (Fable): payload completo com global "Somente estoque" + exceção da incluída; promoção pendente trava;
+  barra sem "0 família(s)" quando todas estão fora do filtro. Provas de vermelho: 10 mutações, todas vermelhas.

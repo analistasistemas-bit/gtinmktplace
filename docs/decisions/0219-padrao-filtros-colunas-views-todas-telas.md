@@ -153,6 +153,8 @@ lê `publicados_views` e a RPC de favorita é `publicados_view_favoritar`.
   família marcada): mudança na URL, no render ou no cache do React Query fecha o diálogo e recusa o envio. O servidor
   não confere versão por família (fora do escopo).
 - Marcada que some do lote ou deixa de ser publicável é podada da seleção (o checkbox dela fica desabilitado).
+- Família que mudou entre a marcação e a abertura do diálogo também só vai se incluída de novo; o diálogo lista todas as
+  famílias do envio com o código PAI (Selecionar todos alcança páginas não abertas).
 - Outro lote = outra montagem (`RevisaoRota` com `key`): a seleção nunca atravessa lotes.
 - Riscos aceitos: `cnao`/`fnao` sozinhos (link montado à mão) impedem a favorita; a favorita pode escrever na URL
   com o Desempenho bloqueado (sem acesso, período inválido), sem efeito visível; a busca do ranking agora re-renderiza
