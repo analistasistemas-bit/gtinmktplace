@@ -151,7 +151,7 @@ describe('buildFinanceiroDetalheReport', () => {
 
   it('Liberação inclui "liberado" quando data no passado (sem coluna Situação separada, como a tela)', () => {
     const p = pedido('1', { comprador_nome: 'Maria de Fatima Braga', money_release_date: '2020-01-01T00:00:00Z' });
-    const r = buildFinanceiroDetalheReport({ pedidos: [p], totais, filtroLib: 'todos', periodo: { tipo: 'preset', dias: 30 }, config: cfg() });
+    const r = buildFinanceiroDetalheReport({ pedidos: [p], totais, filtros: [], periodo: { tipo: 'preset', dias: 30 }, config: cfg() });
     expect(r.linhas[0].celulas.situacao).toBeUndefined();
     expect(String(r.linhas[0].celulas.liberacao)).toContain('liberado');
     expect(r.colunas.some((c) => c.chave === 'situacao')).toBe(false);
@@ -159,7 +159,7 @@ describe('buildFinanceiroDetalheReport', () => {
 
   it('primeiras colunas espelham o Faturamento: Data, Comprador, Produtos, Un.', () => {
     const p = pedido('1', { comprador_nome: 'Maria de Fatima Braga' });
-    const r = buildFinanceiroDetalheReport({ pedidos: [p], totais, filtroLib: 'todos', periodo: { tipo: 'preset', dias: 30 }, config: cfg() });
+    const r = buildFinanceiroDetalheReport({ pedidos: [p], totais, filtros: [], periodo: { tipo: 'preset', dias: 30 }, config: cfg() });
     expect(r.colunas.slice(0, 4).map((c) => c.titulo)).toEqual(['Data', 'Comprador', 'Produtos', 'Un.']);
     expect(r.linhas[0].celulas.comprador).toBe('Maria de Fatima Braga');
     expect(r.linhas[0].celulas.unidades).toBe('2');
@@ -168,20 +168,20 @@ describe('buildFinanceiroDetalheReport', () => {
 
   it('Liberação inclui "a liberar" quando data no futuro', () => {
     const p = pedido('1', { money_release_date: '2099-01-01T00:00:00Z' });
-    const r = buildFinanceiroDetalheReport({ pedidos: [p], totais: { ...totais, markup: null }, filtroLib: 'aliberar', periodo: { tipo: 'preset', dias: 30 }, config: cfg() });
+    const r = buildFinanceiroDetalheReport({ pedidos: [p], totais: { ...totais, markup: null }, filtros: ['Liberação: A liberar'], periodo: { tipo: 'preset', dias: 30 }, config: cfg() });
     expect(String(r.linhas[0].celulas.liberacao)).toContain('a liberar');
   });
 
   it('expandido: inclui sublinhas com os itens do pedido', () => {
     const p = pedido('1');
-    const r = buildFinanceiroDetalheReport({ pedidos: [p], totais, filtroLib: 'todos', periodo: { tipo: 'preset', dias: 30 }, config: cfg({ expandido: true }) });
+    const r = buildFinanceiroDetalheReport({ pedidos: [p], totais, filtros: [], periodo: { tipo: 'preset', dias: 30 }, config: cfg({ expandido: true }) });
     expect(r.linhas[0].sublinhas?.linhas).toHaveLength(1);
     expect(r.linhas[0].sublinhas?.linhas[0].item).toBe('Fita');
   });
 
   it('líquido nunca desconta imposto — tem que bater com o Mercado Pago; markup continua líquido de imposto', () => {
     const p = pedido('1'); // liquido=120, imposto=12 → líquido bruto 132; markup=0.5 (inalterado)
-    const r = buildFinanceiroDetalheReport({ pedidos: [p], totais, filtroLib: 'todos', periodo: { tipo: 'preset', dias: 30 }, config: cfg({ expandido: true }) });
+    const r = buildFinanceiroDetalheReport({ pedidos: [p], totais, filtros: [], periodo: { tipo: 'preset', dias: 30 }, config: cfg({ expandido: true }) });
     expect(r.linhas[0].celulas.liquido).toBe(fmtBRL(132));
     expect(r.linhas[0].sublinhas?.linhas[0].liquido).toBe(fmtBRL(132));
     expect(r.linhas[0].celulas.markup).toBe('+50%');

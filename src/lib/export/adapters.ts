@@ -596,10 +596,12 @@ interface FinanceiroDetalheArgs {
   config: ExportConfig;
   /** Devoluções reais (type=returns): classifica devolvido × cancelado como a tabela (ADR-0106). */
   orderIdsDevolucao?: Set<number>;
+  /** O instante do recorte da tela: a coluna Liberação bate com o filtro impresso. */
+  agora?: number;
 }
 
 export function buildFinanceiroDetalheReport(args: FinanceiroDetalheArgs): ReportData {
-  const { pedidos, totais, filtros, periodo, config, orderIdsDevolucao } = args;
+  const { pedidos, totais, filtros, periodo, config, orderIdsDevolucao, agora = Date.now() } = args;
   return {
     titulo: 'Financeiro · Detalhe',
     periodo: rotuloPeriodo(periodo),
@@ -628,7 +630,7 @@ export function buildFinanceiroDetalheReport(args: FinanceiroDetalheArgs): Repor
             sacado_em: p.sacado_em,
             temMembrosSemDataLiberacao: p.temMembrosSemDataLiberacao,
             faturavel: p.faturavel,
-          });
+          }, agora);
           if (status === 'sem_data') return '—';
           // 'sem_direito' (devolvido): a data do ML continua gravada mas não vale mais — imprimi-la
           // ao lado do rótulo sugeriria um recebimento que não existe.

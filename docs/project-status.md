@@ -15,7 +15,7 @@
 - Corrigido bug antigo em todas as telas de vendas (Faturamento, Dashboard, Financeiro, Vendas SKU): uma venda fechada depois do horário em que a tela abriu podia sumir até a próxima carga completa. Agora entra no cache no tick seguinte e aparece ao reabrir a tela ou trocar de período.
 - Com a tela aberta o corte continua o da abertura (KPIs, tabela e comparativo no mesmo horário). Fazer o corte avançar sozinho é decisão pendente.
 
-## Filtros, colunas e views em todas as telas (ADR-0219): F0, F1, F2, F4, F5, F6, F7, F8 e F9 no ar (2026-12-06)
+## Filtros, colunas e views em todas as telas (ADR-0219): F0 a F9 no ar (2026-12-06)
 
 - **F0 (generalização, sem mudança visível):** tabela `telas_views` (coluna `tela`) no lugar de `publicados_views`; componentes e hooks genéricos (`useViewsDaTela`, `useExibicao`, `useUrlViva`, `faceta.ts`, `colunas.ts`, `views.ts`). No ar em 06/12; `publicados_views` apagada pela migration-portão.
 - **F1 (Vendas SKU):** filtros facetados (Família, Fornecedor, Origem), atalhos, curva ABC, ordenação e busca na URL (voltam no reload e do dossiê); Exibição de colunas e views salvas (`tela = vendas-sku`). O Faturamento passou a ter um escritor único de URL (aba, sub-aba, canal e a aba SKU); escrita atrasada não muda de rota.
@@ -26,7 +26,8 @@
 - **F7 (Pulse › Radar):** Situação e Foco facetados (é/não é, contagem), busca na URL, Exibição das colunas e views salvas (`tela = pulse-radar`). Os cards continuam como atalho; trocar para Sonar ou Alertas e voltar não perde mais o filtro; "Ver no Radar" dos alertas mantém a situação e a busca. Esconder "Sua posição" mantém a fila; "Reprecificar" só aparece com "Sobra hoje" visível.
 - **F8 (Ads):** ranking de famílias com Faixa facetada (os cards viram atalho), Exibição das 4 métricas (o selo do semáforo fica junto do nome) e views (`ads-familias`); campanhas com Status de vários valores e a Visão Resultado/Eficiência salva na view (`ads-campanhas`). Trocar o período não apaga mais os filtros; "Ver famílias acima" e "Ver desempenho" continuam levando ao ranking certo.
 - **F9 (Revisão):** as abas viram filtros Tipo e Situação (vários valores, "é / não é", contagem) e ficam na URL com a busca e "Só com cores novas". Publicar envia só as famílias marcadas que estão na tela; as marcadas que o filtro esconde aparecem no diálogo desmarcadas e só vão se incluídas. Se a lista mudar com o diálogo aberto, ele fecha sem enviar.
-- **Próximas fatias:** Ads → Revisão (só facetado) → Financeiro Detalhe (adiada para o fim). Fora: Admin e Pulse Sonar.
+- **F3 (Financeiro › Detalhe do líquido):** Liberação vira filtro de vários valores ("é / não é", contagem), com a busca e a view na URL; Exibição das colunas e views salvas (`tela = financeiro-detalhe`). Filtrar ou buscar não recarrega mais as vendas. Registrar e Desfazer saque sempre confirmam: o diálogo lista todos os pedidos do envio, as marcadas que o filtro esconde (ou que mudaram desde a marcação) só vão se incluídas, e só as vendas que a ação alcança são enviadas. Se a lista mudar com o diálogo aberto, ele fecha sem enviar. Trocar de período limpa a seleção.
+- **Padrão completo** nas telas previstas. Fora: Admin e Pulse Sonar.
 
 ## Publicados: filtros facetados, colunas e views salvas (ADR-0218): no ar desde 2026-12-05
 

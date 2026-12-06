@@ -1,5 +1,5 @@
 import { Fragment, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, UNSAFE_NavigationContext, useSearchParams } from 'react-router-dom';
+import { Link, UNSAFE_NavigationContext, useLocation, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowUp, ArrowDown, ChevronsUpDown, ChevronDown, ChevronRight, RefreshCw, Layers, CheckCircle2, RotateCcw, X } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -294,6 +294,9 @@ const FIXAS = 4;
 const OPCOES_LIB: OpcaoFaceta[] = STATUS_FIN.map((s) => ({ valor: s, rotulo: ROTULO_STATUS_FIN[s] }));
 const STATUS_DA_ACAO: Record<AcaoSaque, StatusFin> = { registrar: 'liberado', desfazer: 'sacado' };
 const VAZIO = new Map<string, string>();
+/** Números das vendas (order_id) do pack que este envio altera: no pack parcial o operador vê quais vão. */
+const vendasDoEnvio = (it: { pedido: Pedido; ids: string[] }) =>
+  it.ids.map((id) => it.pedido.orderIds[it.pedido.vendaIds.indexOf(id)]);
 
 /** Candidato da confirmação, congelado na abertura (F3 do ADR-0219). */
 interface ItemSnap {
@@ -314,6 +317,8 @@ interface SnapSaque {
   itens: Map<string, ItemSnap>;
   incluidas: Set<string>;
   ignorados: number;
+  /** Carimbo de custos e alíquotas do render (peso rateia o frete, alíquota dá o imposto: mudam líquido e busca). */
+  auxEm: [number, number];
 }
 
 export default function DetalheFinanceiro() {
@@ -497,7 +502,7 @@ export default function DetalheFinanceiro() {
       return { ...s, marcas: n };
     });
   }, [pedidosPorChave, carregado]);
-  const marcadasValidas = carregado ? [...marcas.keys()].filter((k) => pedidosPorChave.get(k)?.faturavel) : [];
+  const marcadasValidas = vendasQ.data !== undefined ? [...marcas.keys()].filter((k) => pedidosPorChave.get(k)?.faturavel) : [];
   const marcadasNoFiltro = pedidosOrdenados.filter((p) => p.faturavel && marcas.has(p.chave));
   const foraDoFiltro = marcadasValidas.filter((k) => !recorteSet.has(k)).map((k) => pedidosPorChave.get(k)!);
 
@@ -517,18 +522,28 @@ export default function DetalheFinanceiro() {
     mudarMarcas((m) => selecionarPedidosFaturaveis(m, pedidosFiltrados, checked, digital));
   }
 
-  type SaqueMutationVars = { ids: string[]; pedidos: number; ignoradosCliente: number };
+  type SaqueMutationVars = { ids: string[]; chaves: string[]; periodo: string; pedidosIgnorados: number };
   const aoTerminar = (verbo: string) => (atualizados: number, vars: SaqueMutationVars) => {
-    const ignorados = vars.ignoradosCliente + Math.max(0, vars.ids.length - atualizados);
-    toast.success(`${fmtInt(vars.pedidos)} pedido(s): ${atualizados} registro(s) ${verbo}`, {
-      description: ignorados > 0 ? `${ignorados} ignorado(s).` : undefined,
+    const semMudanca = Math.max(0, vars.ids.length - atualizados);
+    const avisos = [
+      vars.pedidosIgnorados > 0 ? `${vars.pedidosIgnorados} pedido(s) ignorado(s)` : '',
+      semMudanca > 0 ? `${semMudanca} venda(s) sem mudança` : '',
+    ].filter(Boolean);
+    toast.success(`${fmtInt(vars.chaves.length)} pedido(s): ${atualizados} venda(s) ${verbo}`, {
+      description: avisos.length > 0 ? `${avisos.join(' · ')}.` : undefined,
     });
-    mudarMarcas(() => new Map());
+    // Tira só o que foi enviado, e só se a seleção ainda é daquele período (marcas feitas depois ficam).
+    setSel((sl) => {
+      if (sl.periodo !== vars.periodo) return sl;
+      const n = new Map(sl.marcas);
+      vars.chaves.forEach((k) => n.delete(k));
+      return { ...sl, marcas: n };
+    });
     queryClient.invalidateQueries({ queryKey: ['vendas'] });
   };
   const mutationRegistrar = useMutation({
     mutationFn: ({ ids }: SaqueMutationVars) => registrarSaque(ids),
-    onSuccess: aoTerminar('marcado(s) como sacado(s)'),
+    onSuccess: aoTerminar('marcada(s) como sacada(s)'),
     onError: (e) => toast.error('Falha ao registrar saque', { description: e instanceof Error ? e.message : 'Erro desconhecido' }),
   });
   const mutationDesfazer = useMutation({
@@ -540,13 +555,14 @@ export default function DetalheFinanceiro() {
 
   // Confirmação de saque (F3): sempre abre, com snapshot do que o operador viu. Identidade = período + filtro + view
   // do render que fez o recorte; a URL viva e a localização efetiva do router (à frente do render) têm de bater.
-  const chaveRender = chaveConfirmacaoFin(search);
+  const { pathname } = useLocation();
+  const chaveRender = `${pathname}|${chaveConfirmacaoFin(search)}`;
   const { navigator } = useContext(UNSAFE_NavigationContext);
   const chavesAtuais = () => {
-    const l = (navigator as { location?: { search: string } }).location;
+    const l = (navigator as { location?: { pathname: string; search: string } }).location;
     return [
-      chaveConfirmacaoFin(new URLSearchParams(l?.search ?? urlViva.current.toString())),
-      chaveConfirmacaoFin(urlViva.current),
+      `${l?.pathname ?? pathname}|${chaveConfirmacaoFin(new URLSearchParams(l?.search ?? urlViva.current.toString()))}`,
+      `${pathname}|${chaveConfirmacaoFin(urlViva.current)}`,
     ];
   };
   const [snap, setSnap] = useState<SnapSaque | null>(null);
@@ -573,7 +589,10 @@ export default function DetalheFinanceiro() {
       toast.error(acao === 'registrar' ? 'Selecione pedido(s) liberado(s).' : 'Selecione pedido(s) sacado(s).');
       return;
     }
-    setSnap({ acao, chave: chaveRender, estado, busca, itens, incluidas: new Set(), ignorados });
+    setSnap({
+      acao, chave: chaveRender, estado, busca, itens, incluidas: new Set(), ignorados,
+      auxEm: [custosQ.dataUpdatedAt ?? 0, aliquotasQ.dataUpdatedAt ?? 0],
+    });
   }
   // Vale para a URL e os pedidos que o operador viu ao abrir.
   const snapQuebrado = (sn: SnapSaque) =>
@@ -591,10 +610,17 @@ export default function DetalheFinanceiro() {
   });
 
   // Alvo = os do filtro inalterados + os pendentes incluídos um a um. Título, valor, lista e payload saem dele.
-  const alvo = snap ? [...snap.itens.values()].filter((it) => it.motivo === null || snap.incluidas.has(it.pedido.chave)) : [];
-  const pendentes = snap ? [...snap.itens.values()].filter((it) => it.motivo !== null) : [];
-  const resumoAlvo = resumoSelecaoSaque(alvo.map((it) => it.pedido));
-  const parciais = alvo.filter((it) => it.parcial).length;
+  const alvoDe = (sn: SnapSaque | null) =>
+    sn ? [...sn.itens.values()].filter((it) => it.motivo === null || sn.incluidas.has(it.pedido.chave)) : [];
+  const alvo = alvoDe(snap);
+  // Conteúdo do diálogo: o último snapshot segue visível enquanto ele anima a saída (sem "0 pedidos, R$ 0,00").
+  const ultimoSnap = useRef<SnapSaque | null>(null);
+  if (snap) ultimoSnap.current = snap;
+  const sv = snap ?? ultimoSnap.current;
+  const alvoVisivel = alvoDe(sv);
+  const pendentes = sv ? [...sv.itens.values()].filter((it) => it.motivo !== null) : [];
+  const resumoAlvo = resumoSelecaoSaque(alvoVisivel.map((it) => it.pedido));
+  const parciais = alvoVisivel.filter((it) => it.parcial).length;
   function alternarInclusao(chave: string, incluir: boolean) {
     setSnap((sn) => {
       if (!sn) return sn;
@@ -625,10 +651,16 @@ export default function DetalheFinanceiro() {
         || statusDoPedido(p, agoraClique, orderIdsDevolucao) !== STATUS_DA_ACAO[snap.acao]
         || idsDaAcao(p, porIdCache, snap.acao, agoraClique).ids.join() !== it.ids.join();
     });
-    if (snapQuebrado(snap) || cacheMudou) return recusar();
+    const auxNovo = ([['custos', orgId], ['configuracoes', 'aliquotas', orgId]] as const).some(
+      (k, i) => (queryClient.getQueryState(k)?.dataUpdatedAt ?? 0) > snap.auxEm[i],
+    );
+    if (snapQuebrado(snap) || cacheMudou || auxNovo) return recusar();
     if (alvo.length === 0) return;
     enviando.current = true;
-    const vars = { ids: alvo.flatMap((it) => it.ids), pedidos: alvo.length, ignoradosCliente: snap.ignorados };
+    const vars = {
+      ids: alvo.flatMap((it) => it.ids), chaves: alvo.map((it) => it.pedido.chave), periodo: chavePeriodo,
+      pedidosIgnorados: snap.ignorados,
+    };
     (snap.acao === 'desfazer' ? mutationDesfazer : mutationRegistrar)
       .mutate(vars, { onSettled: () => { enviando.current = false; } });
     setSnap(null);
@@ -671,6 +703,7 @@ export default function DetalheFinanceiro() {
                   periodo,
                   config,
                   orderIdsDevolucao,
+                  agora,
                 })
               }
             />
@@ -851,22 +884,24 @@ export default function DetalheFinanceiro() {
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>
-              {snap?.acao === 'desfazer' ? 'Desfazer' : 'Registrar'} saque de {fmtInt(alvo.length)}{' '}
-              {alvo.length === 1 ? 'pedido' : 'pedidos'}?
+              {sv?.acao === 'desfazer' ? 'Desfazer' : 'Registrar'} saque de {fmtInt(alvoVisivel.length)}{' '}
+              {alvoVisivel.length === 1 ? 'pedido' : 'pedidos'}?
             </DialogTitle>
             <DialogDescription>
-              {snap?.acao === 'desfazer' ? 'Remove' : 'Marca'} {fmtBRL(resumoAlvo.valor)}{' '}
-              {snap?.acao === 'desfazer' ? 'do' : 'como já'} sacado. Não movimenta dinheiro no Mercado Livre — é o seu
+              {sv?.acao === 'desfazer' ? 'Remove' : 'Marca'} {fmtBRL(resumoAlvo.valor)}{' '}
+              {sv?.acao === 'desfazer' ? 'do' : 'como já'} sacado. Não movimenta dinheiro no Mercado Livre — é o seu
               controle de conciliação.
             </DialogDescription>
           </DialogHeader>
-          {alvo.length > 0 && (
+          {alvoVisivel.length > 0 && (
             <ul aria-label="Pedidos do envio" className="max-h-48 divide-y overflow-y-auto rounded-md border text-xs">
-              {alvo.map((it) => (
+              {alvoVisivel.map((it) => (
                 <li key={it.pedido.chave} className="flex items-center justify-between gap-2 px-2 py-1.5">
                   <span className="truncate">
-                    {fmtData(it.pedido.data)} · {nomeExibicaoComprador(it.pedido)}
-                    {it.pedido.isPack && <span className="text-muted-foreground"> · {it.ids.length} venda(s)</span>}
+                    <span className="font-mono">#{it.pedido.chave}</span> · {fmtData(it.pedido.data)} · {nomeExibicaoComprador(it.pedido)}
+                    {it.pedido.isPack && (
+                      <span className="text-muted-foreground"> · vendas {vendasDoEnvio(it).join(', ')}</span>
+                    )}
                   </span>
                   <span className="shrink-0 tabular-nums">{fmtBRL(it.pedido.liquido + it.pedido.imposto)}</span>
                 </li>
@@ -878,9 +913,9 @@ export default function DetalheFinanceiro() {
               {parciais} pack(s) parcial(is): só as vendas pendentes vão; o valor mostra o pedido inteiro.
             </p>
           )}
-          {(snap?.ignorados ?? 0) > 0 && (
+          {(sv?.ignorados ?? 0) > 0 && (
             <p className="text-xs text-muted-foreground">
-              {snap!.ignorados} ignorado(s): marcados, mas fora do status desta ação.
+              {sv!.ignorados} ignorado(s): marcados, mas fora do status desta ação.
             </p>
           )}
           {pendentes.length > 0 && (
@@ -890,12 +925,12 @@ export default function DetalheFinanceiro() {
                 {pendentes.map((it) => (
                   <label key={it.pedido.chave} className="flex items-center gap-2">
                     <Checkbox
-                      checked={snap!.incluidas.has(it.pedido.chave)}
+                      checked={sv!.incluidas.has(it.pedido.chave)}
                       onCheckedChange={(c) => alternarInclusao(it.pedido.chave, c === true)}
-                      aria-label={`Incluir pedido ${it.pedido.chave}`}
+                      aria-label={`Incluir pedido ${it.pedido.chave}, ${nomeExibicaoComprador(it.pedido)}, ${fmtBRL(it.pedido.liquido + it.pedido.imposto)}: ${it.motivo === 'fora' ? 'fora do filtro atual' : 'mudou desde que você marcou'}`}
                     />
                     <span className="truncate">
-                      {fmtData(it.pedido.data)} · {nomeExibicaoComprador(it.pedido)} · {fmtBRL(it.pedido.liquido + it.pedido.imposto)}
+                      <span className="font-mono">#{it.pedido.chave}</span> · {fmtData(it.pedido.data)} · {nomeExibicaoComprador(it.pedido)} · {fmtBRL(it.pedido.liquido + it.pedido.imposto)}
                     </span>
                     <span className="ml-auto shrink-0 text-warning">
                       {it.motivo === 'fora' ? 'Fora do filtro atual' : 'Mudou desde que você marcou'}
@@ -908,10 +943,10 @@ export default function DetalheFinanceiro() {
           <DialogFooter>
             <Button variant="outline" onClick={() => setSnap(null)}>Cancelar</Button>
             <Button onClick={confirmarSaque} disabled={alvo.length === 0 || ocupado}>
-              {snap?.acao === 'desfazer'
+              {sv?.acao === 'desfazer'
                 ? <RotateCcw className="mr-1.5 h-4 w-4" />
                 : <CheckCircle2 className="mr-1.5 h-4 w-4" />}
-              {snap?.acao === 'desfazer' ? 'Confirmar desfazer' : 'Confirmar registro'}
+              {sv?.acao === 'desfazer' ? 'Confirmar desfazer' : 'Confirmar registro'}
             </Button>
           </DialogFooter>
         </DialogContent>

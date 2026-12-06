@@ -2,7 +2,13 @@
 // devolvido) fica fora da lista por padrão. O que não está na lista não pode ser selecionado nem
 // sacado — a trava vira estrutural em vez de depender de o operador não clicar (code-review-v11).
 import { describe, it, expect } from 'vitest';
-import { agruparPorPedido, filtrarPedidosFinanceiro, totaisFinanceiro } from '@/lib/pedidos-faturamento';
+import { agruparPorPedido, totaisFinanceiro, type Pedido } from '@/lib/pedidos-faturamento';
+import { lerEstadoFin, recorteFinanceiro } from '@/lib/financeiro-detalhe-url';
+
+// Os filtros de escolha única de antes, agora pela faceta Liberação da F3 (ADR-0219): mesma semântica.
+const FACETA = { todos: '', liberado: 'lib=liberado', sacado: 'lib=sacado', devolvidos: 'lib=devolvido', cancelados: 'lib=cancelado' };
+const filtrarPedidosFinanceiro = (ps: Pedido[], f: keyof typeof FACETA, agora: number, devol?: Set<number>) =>
+  recorteFinanceiro(ps, lerEstadoFin(new URLSearchParams(FACETA[f])), '', agora, devol).pedidos;
 import type { Venda, VendaItem } from '@/lib/faturamento';
 
 function item(over: Partial<VendaItem> = {}): VendaItem {
@@ -39,7 +45,7 @@ const CANCELADA = venda({
   itens: [item({ id: 'i3', unit_price: 50 })],
 });
 
-describe('filtrarPedidosFinanceiro', () => {
+describe('faceta Liberação (antigo filtrarPedidosFinanceiro)', () => {
   it('"todos" mostra só venda faturável — a devolvida e cancelada ficam fora', () => {
     const pedidos = agruparPorPedido([PAGA_LIBERADA, DEVOLVIDA, CANCELADA]);
     const visiveis = filtrarPedidosFinanceiro(pedidos, 'todos', AGORA);

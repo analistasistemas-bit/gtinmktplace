@@ -159,3 +159,26 @@ lê `publicados_views` e a RPC de favorita é `publicados_view_favoritar`.
 - Riscos aceitos: `cnao`/`fnao` sozinhos (link montado à mão) impedem a favorita; a favorita pode escrever na URL
   com o Desempenho bloqueado (sem acesso, período inválido), sem efeito visível; a busca do ranking agora re-renderiza
   a página por tecla (mesmo padrão das outras telas).
+
+## Emenda 2026-12-06 — F3 (Financeiro › Detalhe do líquido)
+
+- URL: Liberação facetada (`lib` com `nao`; A liberar, Liberado, Sacado, Sem data, Cancelado, Devolvido), `q` e `view`
+  (views `financeiro-detalhe`, guardam Liberação e Exibição; período e busca ficam fora). Faceta inativa = só os
+  faturáveis (o "Todos" de antes); cancelado e devolvido só aparecem por "é"; "não é" fica entre os faturáveis
+  ("não é Cancelado" = faceta inativa, aceito). Exibição de Produtos, Un., Bruto, Retido, Líquido e Markup; seleção,
+  Data, Comprador e Liberação são fixas (Liberação decide a ação de saque).
+- **Período estável:** a janela depende só dos parâmetros de período normalizados; faceta, busca e view não refazem a
+  carga. A seleção vale só no período em que foi feita (descartada ao trocar, sem remontar a tela) e é podada a cada
+  resposta (pedido que some ou deixa de ser faturável não volta marcado).
+- **Saque só do alvo:** Registrar/Desfazer sempre confirmam. O diálogo lista o alvo inteiro (Selecionar todos alcança
+  páginas não abertas); marcadas fora do filtro ou que mudaram desde a marcação aparecem desmarcadas e só vão se
+  incluídas uma a uma. Payload por venda e por ação, espelhando as travas das RPCs (registrar: faturável, liberada,
+  não sacada; desfazer: faturável sacada); pack parcial avisa que o valor é do pedido inteiro.
+- Snapshot: identidade (rota + período + filtro + view) do render conferida com a URL viva e a localização do router; por
+  candidato, digital do que o diálogo mostra (data, comprador, líquido, membros e, por venda, status, saque, liberação,
+  líquido e estorno; não `atualizado_em`, que todo upsert bumpa), ids da ação e pertencimento ao recorte. Render ou
+  cache do React Query (recortado e agrupado com as mesmas regras, com a hora do clique) divergente fecha o diálogo e
+  recusa o envio; custos ou alíquotas mais novos no cache também recusam. O diálogo mostra o número de cada pedido e,
+  no pack, das vendas enviadas. O servidor não confere versão por venda (as travas das RPCs seguem valendo).
+- Relatório: o que está na tela (marcadas do filtro, senão o recorte), com "Liberação: …" e "Busca: …" e devolução
+  classificada como na tabela.

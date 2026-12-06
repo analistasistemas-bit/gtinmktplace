@@ -124,7 +124,7 @@ describe('buildFinanceiroDetalheReport', () => {
     const rel = buildFinanceiroDetalheReport({
       pedidos,
       totais: totaisFinanceiro(pedidos),
-      filtroLib: 'todos',
+      filtros: [],
       periodo: { tipo: 'range', desde: '2026-07-01', ate: '2026-07-31' },
       config: { formato: 'pdf', incluirKpis: true, expandido: false },
     });

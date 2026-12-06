@@ -1,7 +1,7 @@
 // Registrar ou desfazer saque é ação em massa sobre dinheiro: "selecionar todos" cobre o filtro
 // inteiro, então um clique pode atingir centenas de pedidos.
 import { describe, it, expect } from 'vitest';
-import { resumoSelecaoSaque, LIMITE_CONFIRMA_SAQUE } from '@/lib/saque-selecao';
+import { resumoSelecaoSaque } from '@/lib/saque-selecao';
 import { agruparPorPedido } from '@/lib/pedidos-faturamento';
 import type { Venda, VendaItem } from '@/lib/faturamento';
 
@@ -34,17 +34,8 @@ describe('resumoSelecaoSaque', () => {
     expect(r.valor).toBe(270); // 3 × 90
   });
 
-  it('não pede confirmação numa seleção pequena', () => {
-    expect(resumoSelecaoSaque(pedidosDe(1)).precisaConfirmar).toBe(false);
-    expect(resumoSelecaoSaque(pedidosDe(LIMITE_CONFIRMA_SAQUE)).precisaConfirmar).toBe(false);
-  });
-
-  it('pede confirmação ao passar do limite', () => {
-    expect(resumoSelecaoSaque(pedidosDe(LIMITE_CONFIRMA_SAQUE + 1)).precisaConfirmar).toBe(true);
-  });
-
-  it('seleção vazia não pede confirmação e soma zero', () => {
-    expect(resumoSelecaoSaque([])).toEqual({ quantidade: 0, valor: 0, precisaConfirmar: false });
+  it('seleção vazia soma zero (a confirmação agora é sempre: F3 do ADR-0219)', () => {
+    expect(resumoSelecaoSaque([])).toEqual({ quantidade: 0, valor: 0 });
   });
 
   it('usa o líquido com imposto (o mesmo número que a coluna Líquido mostra)', () => {

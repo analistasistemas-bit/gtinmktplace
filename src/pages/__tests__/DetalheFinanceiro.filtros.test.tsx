@@ -220,6 +220,9 @@ describe('Detalhe do líquido — saque só do alvo (F3, crítico)', () => {
     marcar('70');
     abrirRegistrar();
     expect(within(dialogo()).getByText(/1 pack\(s\) parcial/)).toBeInTheDocument();
+    // Quais vendas vão: o número de cada uma aparece no item do pack.
+    expect(within(dialogo()).getByText(/#70/).closest('li')!.textContent).toContain('vendas 8');
+    expect(within(dialogo()).getByText(/#50/).closest('li')!.textContent).toContain('vendas 5');
     await confirmar();
     expect(registrarSaque).toHaveBeenCalledWith(['p1', 'q2']);
   });
@@ -245,6 +248,44 @@ describe('Detalhe do líquido — saque só do alvo (F3, crítico)', () => {
     expect(vi.mocked(registrarSaque).mock.calls[0][0]).toHaveLength(55);
   });
 
+  it('pedidos com a mesma data, comprador e valor ficam distinguíveis pelo número', async () => {
+    dados = [venda('x1', 11, 'Igual Silva'), venda('x2', 12, 'Igual Silva')];
+    mockVendas();
+    montar();
+    marcar('11');
+    marcar('12');
+    abrirRegistrar();
+    const itens = within(dialogo()).getAllByRole('listitem').map((li) => li.textContent);
+    expect(itens.some((t) => t?.includes('#11'))).toBe(true);
+    expect(itens.some((t) => t?.includes('#12'))).toBe(true);
+    await confirmar();
+    expect(registrarSaque).toHaveBeenCalledWith(['x1', 'x2']);
+  });
+
+  it('resposta tardia do envio não apaga marcas feitas depois, em outro período', async () => {
+    let terminar: (n: number) => void = () => {};
+    vi.mocked(registrarSaque).mockImplementation(() => new Promise((r) => { terminar = r; }));
+    montar();
+    marcar('1');
+    abrirRegistrar();
+    await confirmar();
+    act(() => { navegar('/financeiro/detalhe?de=2026-07-01&ate=2026-07-31'); });
+    marcar('2');
+    await act(async () => { terminar(1); await Promise.resolve(); });
+    expect(marcado('2')).toBe(true);
+  });
+
+  it('export: marcada oculta pelo filtro não entra; o relatório usa o instante da tela', () => {
+    montar();
+    marcar('1');
+    marcar('2');
+    buscar('ana');
+    fireEvent.click(screen.getByRole('button', { name: 'Exportar' }));
+    const args = vi.mocked(buildFinanceiroDetalheReport).mock.calls[0][0];
+    expect(args.pedidos.map((x) => x.chave)).toEqual(['1']);
+    expect(typeof args.agora).toBe('number');
+  });
+
   it('duplo clique em Confirmar = uma chamada', async () => {
     montar();
     marcar('1');
@@ -259,7 +300,7 @@ describe('Detalhe do líquido — saque só do alvo (F3, crítico)', () => {
 
 describe('Detalhe do líquido — confirmação recusa quando a lista mudou (F3)', () => {
   it('Voltar no histórico com o diálogo aberto fecha sem enviar', () => {
-    montar(undefined, [`/financeiro/detalhe?${PERIODO}&lib=sacado`, `/financeiro/detalhe?${PERIODO}`]);
+    montar(undefined, [`/financeiro/detalhe?${PERIODO}&q=ana`, `/financeiro/detalhe?${PERIODO}`]);
     marcar('1');
     abrirRegistrar();
     act(() => { navegar(-1); });
@@ -286,7 +327,7 @@ describe('Detalhe do líquido — confirmação recusa quando a lista mudou (F3)
     expect(toast.error).toHaveBeenCalledWith('A lista mudou: confira de novo.');
   });
 
-  it('cache com comprador corrigido ou membro novo no pack: recusa', async () => {
+  it('cache com comprador corrigido: recusa', async () => {
     const { qc } = montar();
     marcar('1');
     abrirRegistrar();
@@ -309,6 +350,45 @@ describe('Detalhe do líquido — confirmação recusa quando a lista mudou (F3)
     await confirmar();
     expect(registrarSaque).not.toHaveBeenCalled();
     expect(toast.error).toHaveBeenCalledWith('A lista mudou: confira de novo.');
+  });
+
+  it('cache com membro novo no pack: recusa', async () => {
+    dados = [venda('p1', 5, 'Paula Pack', { pack_id: 50 }), B];
+    mockVendas();
+    const { qc } = montar();
+    marcar('50');
+    abrirRegistrar();
+    semear(qc, [...dados, venda('p3', 9, 'Paula Pack', { pack_id: 50, money_release_date: FUTURA })]);
+    await confirmar();
+    expect(registrarSaque).not.toHaveBeenCalled();
+  });
+
+  it('venda do alvo some do cache: recusa', async () => {
+    const { qc } = montar();
+    marcar('1');
+    abrirRegistrar();
+    semear(qc, [B, C, D]);
+    await confirmar();
+    expect(registrarSaque).not.toHaveBeenCalled();
+  });
+
+  it('custos atualizados no cache à frente do render (rateio/imposto): recusa', async () => {
+    const { qc } = montar();
+    marcar('1');
+    abrirRegistrar();
+    qc.setQueryData(['custos', null], []);
+    await confirmar();
+    expect(registrarSaque).not.toHaveBeenCalled();
+  });
+
+  it('só pendentes: o diálogo abre e Confirmar fica travado até incluir', () => {
+    montar();
+    marcar('2');
+    buscar('ana');
+    abrirRegistrar();
+    expect(within(dialogo()).getByRole('button', { name: /^Confirmar/ })).toBeDisabled();
+    fireEvent.click(within(dialogo()).getByRole('checkbox', { name: /Incluir pedido 2/ }));
+    expect(within(dialogo()).getByRole('button', { name: /^Confirmar/ })).toBeEnabled();
   });
 
   it('cache só com bump de atualizado_em: envia', async () => {

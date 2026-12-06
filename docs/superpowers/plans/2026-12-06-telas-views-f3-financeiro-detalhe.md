@@ -142,3 +142,12 @@ ADR-0219, `TASKS.md`, `project-status.md`) → push → CI → ff na main → Ve
 - Codex r2: REVISE — seleção A → B → A e poda no estado; pertencimento ao recorte congelado por candidato; digital
   pela projeção exibida + recorte refeito do cache com os mesmos resolvers; `view` na identidade da confirmação;
   `agora` com tick próprio e revalidação no clique. Todos aceitos (v3). Próximas rodadas: Codex r3 e Fable no diff.
+- Codex r3 (diff, última rodada dele): REVISE — testes de `tests/lib` na API removida (migrados); diálogo sem número
+  do pedido/vendas (agora `#pedido` e "vendas N" no pack); `pathname` fora da identidade e custos/alíquotas do cache
+  à frente do render (ambos conferidos no Confirmar); resposta tardia limpava marcas de outro período (agora tira só
+  as enviadas, no mesmo período); export com outro instante (agora o `agora` da tela). Todos aceitos.
+- Fable r3 (diff): APROVADO COM AJUSTES — testes de recusa que faltavam (membro novo no pack, venda some do cache,
+  custos à frente, só pendentes, Voltar isolado), diálogo vazio na animação de saída (último snapshot), botões por
+  `data` e não `isSuccess`, toast separando pedidos e vendas, `aria-label` completo. Aceitos. Não aplicado: `agora`
+  do clique na abertura (erro para o lado seguro; reabriria a corrida com o render).
+- Provas de vermelho: 14/14 mutações derrubam testes.

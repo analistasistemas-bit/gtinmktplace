@@ -69,7 +69,7 @@ export function recorteFinanceiro(
   return { pedidos: saida, contagens };
 }
 
-/** Chave do filtro que a confirmação de saque amarra: `lib` (conjunto), `nao` e `q`. Período vai na rota (`key`). */
+/** Chave do filtro que a confirmação de saque amarra: `lib` (conjunto), `nao` e `q` (o período entra em `chaveConfirmacaoFin`). */
 export function chaveFiltroFin(sp: URLSearchParams): string {
   const f = lerEstadoFin(sp).filtros.lib;
   return JSON.stringify([f ? [...f.valores].sort() : [], !!f?.negar, sp.get('q') ?? '']);

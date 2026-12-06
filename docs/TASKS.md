@@ -39,7 +39,8 @@ Plano: `docs/superpowers/plans/2026-12-06-telas-views.md` (revisão Fable 5.2 + 
 - [ ] Pendências compartilhadas das views (revisão da F7): favorita sobrescreve edição de Exibição feita enquanto as views carregam (`useViewsDaTela`); `FiltroFacetado` perde a 1ª seleção com 2 cliques antes do re-render; diálogo de nova view promete "ordenação" em telas que não a salvam; `negarPendente` fica velho quando a faceta é zerada por fora.
 - [x] F9 Revisão (06/12): Tipo e Situação facetados + "Só com cores novas" na URL; publicar envia só as marcadas visíveis e as de fora incluídas uma a uma no diálogo, com snapshot que recusa envio se a URL, o render ou o cache mudarem; seleção podada e por lote. Plano `docs/superpowers/plans/2026-12-06-telas-views-f9-revisao.md`.
 - [ ] Pré-existente (revisão Fable da F9): na Revisão, enquanto `useModulosHabilitados` carrega, a conferência de promoção fica desligada e o Confirmar liberado (`usePromocoes.ts`); a edge recusa de qualquer forma.
-- [ ] F3 Financeiro Detalhe (adiada para o fim, pedido do Diego 06/12).
+- [x] F3 Financeiro Detalhe (06/12): Liberação facetada, busca e view na URL, Exibição; período estável; saque só do alvo (diálogo lista o envio, pendentes incluídos um a um, ids por venda e ação, snapshot conferido com render, URL e cache). Plano `docs/superpowers/plans/2026-12-06-telas-views-f3-financeiro-detalhe.md`. Padrão do ADR-0219 completo.
+- [ ] F3, fora do escopo: rateio do valor por venda em pack parcialmente sacado (hoje o diálogo avisa); RPC de saque sem conferência de versão por venda.
 - [ ] Pendência pré-existente achada na revisão da F4 (backend): adesão SMART envia `preco: null` e o executor usa a oferta atual do ML — o preço mostrado no preview não é conferido no envio.
 
 ## Publicados: filtros facetados, colunas e views salvas (ADR-0218) — 2026-12-05
