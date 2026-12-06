@@ -419,6 +419,8 @@ variação.
    validou sem guia com `SIZE` em texto: "39-43", "Único", "24-27" e "2 a 4 Anos".
 7. Payload exato do código (revisão Codex do plano): o macacão com `SIZE` só `value_name` "Único", sem
    value_id, validou. A meia com "2 a 4 anos" em minúsculo e `GENDER` Sem gênero (110461) também validou.
+8. Revisão Codex do código: a mesma meia validou com `GENDER` Sem gênero infantil (`19159491`), Meninas
+   (`339668`) e Feminino (`339665`).
 
 O concorrente MLB2828046360 (via `/items/{id}/variations`, que aceita item de terceiro) usa `SIZE`
 "Tamanho Único" com value_id 63330233, que é o rótulo do guia dele. Decisão: [ADR-0220](../decisions/0220-tamanho-unico-e-grades-de-meia.md).
