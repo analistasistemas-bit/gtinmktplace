@@ -23,6 +23,15 @@ const deps = (candidatos: CategoriaCandidata[], llm?: DepsResolver['llm']): Deps
 });
 
 describe('resolverCategoria', () => {
+  it('ADR-0220: família em grade nunca cai no override de aviamento ("fio" numa meia)', async () => {
+    const meia: CategoriaCandidata[] = [
+      { domainId: 'MLB-SOCKS', domainName: 'Meias', categoriaId: 'MLB108791', categoriaNome: 'Meias' },
+    ];
+    const r = await resolverCategoria({ nome: 'Meia Infantil Fio de Algodão', grade: 'meia_idade' }, deps(meia));
+    expect(r.origem).not.toBe('regex');
+    expect(r.categoriaId).toBe('MLB108791');
+  });
+
   it('(a) override casa → regex, sem chamar o preditor', async () => {
     let chamou = false;
     const r = await resolverCategoria({ nome: 'FITA CETIM PROGRESSO N.3 10MT' }, {

@@ -4,7 +4,7 @@ import {
   COMPRIMENTO_PE_CM, CONTORNO_PEITO_CM, DOMINIOS_CALCADO_SPECIFIC, DOMINIOS_QUADRIL, DOMINIOS_SEM_GUIA,
   DOMINIOS_SUPORTADOS, DOMINIOS_VESTUARIO, GENDER_VALUE, domainIdSemPrefixo,
   dominioAceitaGrade, garantirChart, mensagemForaDoSuperset, mensagemNumeracaoNaoSuportada,
-  montarLinhasChart, montarLinhasChartCalcado, nomeChart, parseLinhasCalcado, parseLinhasResposta,
+  montarLinhaUnico, montarLinhasChart, montarLinhasChartCalcado, nomeChart, ATRIBUTO_TAMANHO_SEM_GUIA, parseLinhasCalcado, parseLinhasResposta,
   tabelaComprimentoPe,
 } from '../size-chart.ts';
 import { tabelaQuadril } from '../medidas-valores.ts';
@@ -59,24 +59,28 @@ describe('domainIdSemPrefixo (ADR-0167)', () => {
 // JACKETS_AND_COATS/SPORT_T_SHIRTS — FILTRABLE_SIZE não tem essa opção no catálogo do ML, e o
 // item exige SIZE_GRID_ID incondicionalmente (nenhuma isenção pra Único). A mensagem de erro
 // precisa deixar claro que é limite do ML, não lacuna nossa — senão parece um bug a corrigir.
-describe('mensagemForaDoSuperset (ADR-0167 / achado real "Tamanho Único")', () => {
-  it('tamanho Único cita a causa real (FILTRABLE_SIZE sem essa opção no ML)', () => {
-    const msg = mensagemForaDoSuperset(['Único']);
-    expect(msg).toMatch(/FILTRABLE_SIZE/);
-    expect(msg).toMatch(/Mercado Livre|ML/);
-  });
-
-  it('outros tamanhos fora do superset mantêm a mensagem genérica', () => {
-    const msg = mensagemForaDoSuperset(['XG']);
-    expect(msg).toMatch(/sem medida confirmada/);
-    expect(msg).not.toMatch(/FILTRABLE_SIZE/);
-  });
-
-  it('mistura de Único com outro tamanho cita os dois casos', () => {
+describe('mensagemForaDoSuperset (ADR-0167; ADR-0220 tirou o "Único impossível")', () => {
+  it('tamanhos fora do superset têm a mensagem genérica, inclusive "Único" (agora é grade própria)', () => {
+    expect(mensagemForaDoSuperset(['XG'])).toMatch(/sem medida confirmada/);
     const msg = mensagemForaDoSuperset(['XG', 'Único']);
-    expect(msg).toMatch(/XG/);
-    expect(msg).toMatch(/Único/);
-    expect(msg).toMatch(/FILTRABLE_SIZE/);
+    expect(msg).toMatch(/XG, Único/);
+    expect(msg).not.toMatch(/limite do catálogo|FILTRABLE_SIZE/);
+  });
+});
+
+describe('montarLinhaUnico (ADR-0220 / Spike 051 §14)', () => {
+  const size = [{ id: '17552780', nome: 'P' }, { id: '6367305', nome: 'Único' }];
+  const filt = [{ id: '12917795', nome: 'M' }, { id: '13853813', nome: 'P' }, { id: '13853814', nome: 'G' }];
+  it('1 linha: SIZE Único (id do schema), FILTRABLE_SIZE P/M/G e a medida', () => {
+    expect(montarLinhaUnico(size, filt, 96, 'CHEST_CIRCUMFERENCE_FROM')).toEqual({ attributes: [
+      { id: 'SIZE', values: [{ id: '6367305', name: 'Único' }] },
+      { id: 'FILTRABLE_SIZE', values: [{ id: '13853813', name: 'P' }, { id: '12917795', name: 'M' }, { id: '13853814', name: 'G' }] },
+      { id: 'CHEST_CIRCUMFERENCE_FROM', values: [{ name: '96 cm' }] },
+    ] });
+  });
+  it('schema sem "Único" ou sem G no filtrável falha alto', () => {
+    expect(() => montarLinhaUnico(size.slice(0, 1), filt, 96, 'CHEST_CIRCUMFERENCE_FROM')).toThrow(/Único/);
+    expect(() => montarLinhaUnico(size, filt.slice(0, 2), 96, 'CHEST_CIRCUMFERENCE_FROM')).toThrow(/Único/);
   });
 });
 
@@ -643,6 +647,69 @@ describe('ADR-0182 — guia de quadril e domínio sem guia', () => {
     expect(await garantirChart(admin, 'token', 'conexao-1', 'MLB108789', 'unissex', ['M'], 'letras')).toMatchObject({ chartId: '7' });
     fetchFake('SUITS');
     expect(await garantirChart(adminFake().admin, 'token', 'conexao-1', 'MLB108831', 'unissex', ['M'], 'letras')).toEqual({ semGuia: 'SIZE' });
+  });
+
+  it('ADR-0220 dominioAceitaGrade: meia só em SOCKS; SOCKS só aceita meia; Único onde Letras vai', () => {
+    for (const g of ['meia_adulto', 'meia_idade', 'meia_numeracao'] as const) {
+      expect(dominioAceitaGrade('SOCKS', g)).toBe(true);
+      expect(dominioAceitaGrade('DRESSES', g)).toBe(false);
+      expect(dominioAceitaGrade('CLOTHING_LOTS', g)).toBe(false);
+    }
+    for (const g of ['letras', 'unico', 'infantil', 'calca', 'calcado'] as const) expect(dominioAceitaGrade('SOCKS', g)).toBe(false);
+    for (const d of ['DRESSES', 'SKIRTS', 'JUMPSUITS_AND_OVERALLS', 'CLOTHING_LOTS']) expect(dominioAceitaGrade(d, 'unico')).toBe(true);
+    expect(dominioAceitaGrade('SNEAKERS', 'unico')).toBe(false);
+    expect(ATRIBUTO_TAMANHO_SEM_GUIA.SOCKS).toBe('SIZE');
+    expect(DOMINIOS_SUPORTADOS.has('SOCKS')).toBe(true);
+  });
+
+  it('ADR-0220 nomeChart do Único sai sem acento', () => {
+    expect(nomeChart('DRESSES', 'feminino', ['Único'])).toBe('PubliAI Guia Dresses feminino Unico');
+  });
+
+  const schemaUnico = [
+    { id: 'SIZE', valores: [{ id: '2282666', nome: 'M' }, { id: '6367305', nome: 'Único' }] },
+    { id: 'FILTRABLE_SIZE', valores: [{ id: '13853813', nome: 'P' }, { id: '12917795', nome: 'M' }, { id: '13853814', nome: 'G' }] },
+  ];
+  it.each([
+    ['DRESSES', 'feminino', 'CHEST_CIRCUMFERENCE_FROM', '96 cm'],
+    ['SKIRTS', 'feminino', 'HIP_CIRCUMFERENCE_FROM', '102 cm'],
+    ['SKIRTS', 'masculino', 'HIP_CIRCUMFERENCE_FROM', '100 cm'],
+  ] as const)('ADR-0220 Único em %s/%s: 1 linha com %s %s, cache gravado na grade unico', async (dominio, genero, coluna, cm) => {
+    vi.mocked(lerSchemaAtributos).mockResolvedValue(schemaUnico as never);
+    const { admin, inserts } = adminFake();
+    const f = fetchFake(dominio);
+    const r = await garantirChart(admin, 'token', 'conexao-1', 'MLB1', genero, ['Único'], 'unico');
+    expect(f.posts).toHaveLength(1);
+    expect(f.posts[0].body.rows).toHaveLength(1);
+    expect(f.posts[0].body.rows[0].attributes.find((a) => a.id === coluna)?.values).toEqual([{ name: cm }]);
+    expect(r).toMatchObject({ chartId: '999' });
+    expect((r as { linhaPorTamanho: Map<string, unknown> }).linhaPorTamanho.get('Único')).toEqual({ rowId: '999:1', sizeLabel: 'Único' });
+    expect(inserts[0]).toMatchObject({ grade_tamanho: 'unico', domain_id: dominio });
+  });
+
+  it('ADR-0220 cache: Único reaproveita o chart da própria grade, nunca o de Letras, sem POST', async () => {
+    const { admin } = adminFake({
+      'conexao-1|DRESSES|feminino|letras': { chart_id: '1', linhas: { M: { rowId: '1:2', sizeLabel: 'M' } } },
+      'conexao-1|DRESSES|feminino|unico': { chart_id: '14966289', linhas: { 'Único': { rowId: '14966289:1', sizeLabel: 'Único' } } },
+    });
+    const f = fetchFake('DRESSES');
+    const r = await garantirChart(admin, 'token', 'conexao-1', 'MLB108704', 'feminino', ['Único'], 'unico');
+    expect(r).toMatchObject({ chartId: '14966289' });
+    expect(f.posts).toHaveLength(0);
+  });
+
+  it('ADR-0220 meia em SOCKS: sem guia, sem cache e sem POST', async () => {
+    const { admin, from } = adminFake();
+    const f = fetchFake('SOCKS');
+    expect(await garantirChart(admin, 'token', 'conexao-1', 'MLB108791', 'meninos', ['2 a 4 anos'], 'meia_idade')).toEqual({ semGuia: 'SIZE' });
+    expect(from).not.toHaveBeenCalled();
+    expect(f.posts).toHaveLength(0);
+  });
+
+  it('ADR-0220 meia em categoria que não é SOCKS falha alto antes de publicar', async () => {
+    fetchFake('DRESSES');
+    await expect(garantirChart(adminFake().admin, 'token', 'c', 'MLB108704', 'masculino', ['39-43'], 'meia_adulto'))
+      .rejects.toThrow(/incompatível/);
   });
 
   it('nomeChart normaliza o gênero infantil e mantém os nomes adultos', () => {
