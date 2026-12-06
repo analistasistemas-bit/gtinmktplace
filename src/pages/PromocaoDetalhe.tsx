@@ -159,7 +159,11 @@ export default function PromocaoDetalhe() {
   // aba nunca troca a ação, e o sync que tira a validade derruba a marcação.
   const [selecionados, setSelecionados] = useState<Map<string, Marcacao>>(new Map());
   // Snapshot do que o operador viu ao abrir: envio só se URL, seleção e dados do sync seguem iguais (F4).
-  const [preview, setPreview] = useState<{ acao: AcaoPromocao; itens: ItemPromocao[]; foraDoFiltro: Set<string>; snap: SnapshotPreview } | null>(null);
+  const [preview, setPreview] = useState<{
+    acao: AcaoPromocao; itens: ItemPromocao[]; foraDoFiltro: Set<string>; snap: SnapshotPreview;
+    /** Congelado na abertura: um refetch não pode refazer as linhas que o operador já editou no painel. */
+    simulados: Map<string, number> | undefined;
+  } | null>(null);
   const paisPorItem = usePaisPorItem();
   const [modo, setModo] = useState<ModoAlvo>('preco');
   const [valorTexto, setValorTexto] = useState('');
@@ -249,12 +253,17 @@ export default function PromocaoDetalhe() {
   const simuladosValidos = useMemo(() => (simulacao
     ? new Map([...simulacao.precos].filter(([id]) => simulacao.itens.get(id)?.status === baseSync.get(id)?.status))
     : undefined), [simulacao, baseSync]);
-  const abrirPreview = (acao: AcaoPromocao, alvo: ItemPromocao[]) => setPreview({
-    acao, itens: alvo, foraDoFiltro: new Set(alvo.filter((i) => foraDoFiltro.has(i.ml_item_id)).map((i) => i.ml_item_id)),
-    snap: criarSnapshot(urlEfetiva(), acao, alvo.map((i) => i.ml_item_id), baseSync, simuladosValidos),
-  });
+  // URL do render (de onde vêm `alvo` e `foraDoFiltro`), não a efetiva: clique antes de o render alcançar uma troca
+  // de filtro abre com a URL velha e a validação contra a efetiva fecha o painel.
+  const abrirPreview = (acao: AcaoPromocao, alvo: ItemPromocao[]) => {
+    const fora = new Set(alvo.filter((i) => foraDoFiltro.has(i.ml_item_id)).map((i) => i.ml_item_id));
+    setPreview({
+      acao, itens: alvo, foraDoFiltro: fora, simulados: simuladosValidos,
+      snap: criarSnapshot(chaveUrlPromo(pathname, searchParams.toString()), acao, alvo.map((i) => i.ml_item_id), baseSync, simuladosValidos, fora),
+    });
+  };
   const motivoPreviewInvalido = () => (preview
-    ? motivoSnapshotInvalido(preview.snap, { url: urlEfetiva(), base: baseSync, selecionados, simulados: simuladosValidos })
+    ? motivoSnapshotInvalido(preview.snap, { url: urlEfetiva(), base: baseSync, selecionados, simulados: simuladosValidos, fora: foraDoFiltro })
     : null);
   // Mudou o contexto com a confirmação aberta (histórico, view, sync, seleção): fecha sem enviar.
   const previewInvalido = motivoPreviewInvalido();
@@ -594,7 +603,7 @@ export default function PromocaoDetalhe() {
         aberto={preview != null} onClose={() => setPreview(null)}
         // Confirmar leva para a aba Operações (o detalhe desmonta): a seleção inteira encerra (revisão Grok).
         onSucesso={() => { setSelecionados(new Map()); limparSimulacao(); }}
-        simulados={simuladosValidos}
+        simulados={preview?.simulados}
         foraDoFiltro={preview?.foraDoFiltro} validar={motivoPreviewInvalido}
       />
     </div>

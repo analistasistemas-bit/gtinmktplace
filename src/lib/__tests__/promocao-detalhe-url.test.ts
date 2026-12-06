@@ -99,8 +99,8 @@ describe('confirmação pendente', () => {
   const base = new Map(ITENS.map((i) => [i.ml_item_id, { ...i, preco_avaliado: 80, preco_min: 70, preco_max: 90 } as ItemPromocao]));
   const sel = new Map([['A', { acao: 'aderir' as const, status: 'candidate' }], ['B', { acao: 'sair' as const, status: 'started' }]]);
   const url = chaveUrlPromo('/promocoes/P1', 'q=x&semaforo=verde&view=V1');
-  const snap = criarSnapshot(url, 'aderir', ['A'], base, new Map([['A', 75]]));
-  const ok = { url, base, selecionados: sel, simulados: new Map([['A', 75]]) };
+  const snap = criarSnapshot(url, 'aderir', ['A'], base, new Map([['A', 75]]), new Set());
+  const ok = { url, base, selecionados: sel, simulados: new Map([['A', 75]]), fora: new Set<string>() };
   it('mesmo contexto vale; `view` não conta', () => {
     expect(motivoSnapshotInvalido(snap, ok)).toBeNull();
     expect(motivoSnapshotInvalido(snap, { ...ok, url: chaveUrlPromo('/promocoes/P1', 'semaforo=verde&q=x') })).toBeNull();
@@ -120,8 +120,13 @@ describe('confirmação pendente', () => {
     expect(motivoSnapshotInvalido(snap, { ...ok, base: new Map([...base, ['A', { ...base.get('A')!, preco_max: 95 }]]) })).toMatch(/atualizados/);
     expect(motivoSnapshotInvalido(snap, { ...ok, simulados: new Map() })).toMatch(/atualizados/);
   });
+  it('mesma URL, mas o alvo saiu do filtro (sync, vínculo PAI) → recusa; já estava fora → vale', () => {
+    expect(motivoSnapshotInvalido(snap, { ...ok, fora: new Set(['A']) })).toMatch(/filtro/);
+    const jaFora = criarSnapshot(url, 'aderir', ['A'], base, new Map([['A', 75]]), new Set(['A']));
+    expect(motivoSnapshotInvalido(jaFora, { ...ok, fora: new Set(['A']) })).toBeNull();
+  });
   it('alterar preço espera marcação de sair', () => {
-    const alt = criarSnapshot(url, 'alterar_preco', ['B'], base);
+    const alt = criarSnapshot(url, 'alterar_preco', ['B'], base, undefined, new Set());
     expect(motivoSnapshotInvalido(alt, { ...ok, simulados: undefined })).toBeNull();
   });
 });

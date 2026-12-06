@@ -203,10 +203,6 @@ export function naVisao(i: Pick<ItemPromocao, 'status' | 'convite_aberto'>, visa
   return visao === 'participando' ? participa(i) : visao === 'convidados' ? convidado(i) : participa(i) || convidado(i);
 }
 
-export function filtrarItens(itens: ItemPromocao[], f: { semaforo: SemaforoPromo | null; visao: VisaoParticipacao }): ItemPromocao[] {
-  return itens.filter((i) => naVisao(i, f.visao) && (f.semaforo == null || i.pior_semaforo === f.semaforo));
-}
-
 /** Ação gravada no clique (revisão Codex 04/12): a aba decide; no Todos o status decide, e o convite de outro horário
  * da Relâmpago conta como participando (aderir a ele é pela aba Convidados). */
 export function acaoDaMarcacao(i: Pick<ItemPromocao, 'status' | 'convite_aberto'>, visao: VisaoParticipacao): AcaoMarcada {

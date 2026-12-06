@@ -109,21 +109,31 @@ export function chaveUrlPromo(pathname: string, search: string): string {
 const digital = (i: ItemPromocao, simulado: number | undefined) =>
   [i.status, i.pior_semaforo, i.preco_avaliado, i.preco_min, i.preco_max, !!i.convite_aberto, simulado ?? ''].join('|');
 
-export interface SnapshotPreview { url: string; acao: AcaoPromocao; digitais: Map<string, string> }
+export interface SnapshotPreview {
+  url: string; acao: AcaoPromocao; digitais: Map<string, string>;
+  /** Alvos que já estavam fora do filtro ao abrir (abriram desmarcados). */
+  fora: ReadonlySet<string>;
+}
 
 export function criarSnapshot(
-  url: string, acao: AcaoPromocao, ids: string[], base: ReadonlyMap<string, ItemPromocao>, simulados?: ReadonlyMap<string, number>,
+  url: string, acao: AcaoPromocao, ids: string[], base: ReadonlyMap<string, ItemPromocao>, simulados: ReadonlyMap<string, number> | undefined,
+  fora: ReadonlySet<string>,
 ): SnapshotPreview {
   const digitais = new Map<string, string>();
   for (const id of ids) { const i = base.get(id); if (i) digitais.set(id, digital(i, simulados?.get(id))); }
-  return { url, acao, digitais };
+  return { url, acao, digitais, fora };
 }
 
 /** Motivo para recusar o envio (texto ao operador) ou null. `url` = localização efetiva do router agora. */
 export function motivoSnapshotInvalido(s: SnapshotPreview, atual: {
   url: string; base: ReadonlyMap<string, ItemPromocao>; selecionados: ReadonlyMap<string, Marcacao>; simulados?: ReadonlyMap<string, number>;
+  /** Marcados fora do filtro agora (mesma URL, mas o sync ou o vínculo PAI mudou quem passa). */
+  fora: ReadonlySet<string>;
 }): string | null {
   if (atual.url !== s.url) return 'O filtro da tela mudou. Revise e abra a confirmação de novo.';
+  for (const id of s.digitais.keys()) {
+    if (atual.fora.has(id) && !s.fora.has(id)) return 'O filtro da tela mudou. Revise e abra a confirmação de novo.';
+  }
   const esperada = s.acao === 'aderir' ? 'aderir' : 'sair';
   for (const [id, d] of s.digitais) {
     const i = atual.base.get(id);

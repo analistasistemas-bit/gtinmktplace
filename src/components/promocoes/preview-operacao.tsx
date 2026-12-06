@@ -239,6 +239,8 @@ export function PreviewOperacao({ acao, tipo, promocaoId, promocaoNome, itens, o
   const faltaCalcular = podeEditarPreco && editaveis.some((l) => l.preco != null && l.preco > 0 && !exatoVale(l));
 
   async function executar() {
+    // Fechando (animação de saída): as props já podem ser de outro preview (ação padrão) — nada sai daqui.
+    if (!aberto) return;
     const mudou = validar?.();
     if (mudou) { toast.error(mudou); onClose(); return; }
     const pedido = marcadas.map((l) => ({
@@ -263,6 +265,8 @@ export function PreviewOperacao({ acao, tipo, promocaoId, promocaoNome, itens, o
           const semaforo = r.semaforo === 'verde' || r.semaforo === 'amarelo' || r.semaforo === 'vermelho' || r.semaforo === 'indisponivel' ? r.semaforo : l.semaforo;
           return { ...l, motivoErro: r.motivo, semaforo };
         }));
+        // O painel pode ter fechado com o envio em voo (sync): o aviso não pode depender dele.
+        toast.error(`${erro.itens.length} anúncio(s) recusado(s): ${erro.itens[0].motivo}`);
       } else {
         toast.error(erro.message ?? 'Não foi possível criar a operação.');
       }
@@ -422,7 +426,7 @@ export function PreviewOperacao({ acao, tipo, promocaoId, promocaoNome, itens, o
             </div>
           )}
           {podeExecutar ? (
-            <Button onClick={executar} disabled={!podeEnviar || criar.isPending}>Executar</Button>
+            <Button onClick={executar} disabled={!aberto || !podeEnviar || criar.isPending}>Executar</Button>
           ) : (
             <p className="text-sm text-muted-foreground">Só administradores executam operações em massa.</p>
           )}

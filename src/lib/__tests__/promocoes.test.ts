@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  abaDa, acaoDaMarcacao, ateQuantoDaLinha, corDeReferencia, descontoPct, ehCupom, emLeitura, filtrarItens, marcacaoValida, marcar, prazoUrgente, seloPreco,
+  abaDa, acaoDaMarcacao, ateQuantoDaLinha, corDeReferencia, descontoPct, ehCupom, emLeitura, marcacaoValida, naVisao, marcar, prazoUrgente, seloPreco,
   avisoAtualizacao, rotuloSemLiquido, rotuloTipo, sincronizandoAgora, type CorProjetada, type ItemPromocao,
   agruparParticipacoes, rotuloMlb, type Participacao, type Promocao, aguardandoMl,
 } from '../promocoes';
@@ -85,21 +85,20 @@ describe('linha da tabela', () => {
   });
 });
 
-describe('filtrarItens', () => {
+describe('naVisao', () => {
   const it2 = (id: string, status: string, pior: ItemPromocao['pior_semaforo']) =>
     ({ ml_item_id: id, status, pior_semaforo: pior, projecao: [] }) as unknown as ItemPromocao;
   const itens = [it2('A', 'candidate', 'verde'), it2('B', 'started', 'vermelho'), it2('C', 'candidate', 'vermelho'), it2('D', 'pending', 'verde')];
-  it('convidados × participando × todos e semáforo', () => {
-    expect(filtrarItens(itens, { semaforo: null, visao: 'convidados' }).map((i) => i.ml_item_id)).toEqual(['A', 'C']);
-    expect(filtrarItens(itens, { semaforo: null, visao: 'participando' }).map((i) => i.ml_item_id)).toEqual(['B', 'D']);
-    expect(filtrarItens(itens, { semaforo: 'vermelho', visao: 'convidados' }).map((i) => i.ml_item_id)).toEqual(['C']);
-    expect(filtrarItens(itens, { semaforo: null, visao: 'todos' }).map((i) => i.ml_item_id)).toEqual(['A', 'B', 'C', 'D']);
-    expect(filtrarItens(itens, { semaforo: 'vermelho', visao: 'todos' }).map((i) => i.ml_item_id)).toEqual(['B', 'C']);
+  const na = (xs: ItemPromocao[], v: Parameters<typeof naVisao>[1]) => xs.filter((i) => naVisao(i, v)).map((i) => i.ml_item_id);
+  it('convidados × participando × todos', () => {
+    expect(na(itens, 'convidados')).toEqual(['A', 'C']);
+    expect(na(itens, 'participando')).toEqual(['B', 'D']);
+    expect(na(itens, 'todos')).toEqual(['A', 'B', 'C', 'D']);
   });
   it('todos: Relâmpago com convite de outro horário aparece uma vez; status fora da campanha fica de fora', () => {
     const convite = { ...it2('E', 'pending', 'verde'), convite_aberto: true } as ItemPromocao;
     const fora = it2('F', 'finished', 'verde');
-    expect(filtrarItens([convite, fora], { semaforo: null, visao: 'todos' }).map((i) => i.ml_item_id)).toEqual(['E']);
+    expect(na([convite, fora], 'todos')).toEqual(['E']);
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aplicarSimulacao, detalheLiquido, filtrarPorBusca, filtrarPorPai, foraDaFaixa, opcoesPai, precoAlvo, resumoLucro, sobreporSimulacao } from '@/lib/promocao-simulacao';
+import { aplicarSimulacao, detalheLiquido, filtrarPorBusca, foraDaFaixa, paiDoItem, opcoesPai, precoAlvo, resumoLucro, sobreporSimulacao } from '@/lib/promocao-simulacao';
 import { chaveSku, type ItemPromocao, type PaiDoItem } from '@/lib/promocoes';
 
 const item = (o: Partial<ItemPromocao> & { ml_item_id: string }): ItemPromocao => ({
@@ -176,9 +176,10 @@ describe('filtro por produto PAI', () => {
   it('lista os PAIs em ordem alfabética com a quantidade de anúncios', () => {
     expect(opcoesPai(itens, mapa)).toEqual([{ ...bermuda, qtd: 2 }, { ...short, qtd: 3 }]);
   });
-  it('filtra só os anúncios do PAI (catálogo herda o do normal; SKU é fallback); null não filtra', () => {
-    expect(filtrarPorPai(itens, mapa, '200').map((i) => i.ml_item_id)).toEqual(['MLB3', 'MLB4']);
-    expect(filtrarPorPai(itens, mapa, '100').map((i) => i.ml_item_id)).toEqual(['MLB1', 'MLB2', 'MLB6']);
-    expect(filtrarPorPai(itens, mapa, null)).toHaveLength(6);
+  it('PAI do anúncio: catálogo herda o do normal; SKU é fallback; sem vínculo fica sem PAI', () => {
+    const doPai = (c: string) => itens.filter((i) => paiDoItem(i, mapa)?.codigo_pai === c).map((i) => i.ml_item_id);
+    expect(doPai('200')).toEqual(['MLB3', 'MLB4']);
+    expect(doPai('100')).toEqual(['MLB1', 'MLB2', 'MLB6']);
+    expect(paiDoItem(itens.find((i) => i.ml_item_id === 'MLB5')!, mapa)).toBeUndefined();
   });
 });

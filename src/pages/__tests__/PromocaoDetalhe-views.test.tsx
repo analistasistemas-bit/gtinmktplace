@@ -111,6 +111,22 @@ describe('estado na URL e views', () => {
     expect(url().toString()).toBe('visao=convidados');
   });
 
+  it('abrir e descartar view mantém o PAI com "não é" e a busca', async () => {
+    viewsMock.lista = [{ id: 'V1', nome: 'Vermelhos', favorita: false, config: { v: 1, q: 'visao=convidados&semaforo=vermelho', exibicao: { ordem: ['preco', 'banca', 'liquido', 'markup', 'ate'], ocultas: [] } } }];
+    const user = userEvent.setup();
+    montar(['/promocoes/P1?pai=A&naopai=pai&q=short&semaforo=verde&nao=semaforo']);
+    await user.click(screen.getByRole('tab', { name: /Vermelhos/ }));
+    expect(url().get('view')).toBe('V1');
+    expect(url().getAll('semaforo')).toEqual(['vermelho']);
+    expect(url().getAll('nao')).toEqual([]);
+    expect(url().get('pai')).toBe('A');
+    expect(url().get('naopai')).toBe('pai');
+    expect(url().get('q')).toBe('short');
+    await user.click(screen.getByRole('tab', { name: /Padrão/ }));
+    expect(url().get('semaforo')).toBeNull();
+    expect(url().get('naopai')).toBe('pai');
+  });
+
   it('PAI "não é" com vínculos carregando falha fechado: sem linhas nem Selecionar todos', () => {
     vi.mocked(usePaisPorItem).mockReturnValue({ data: undefined, isError: false } as never);
     montar(['/promocoes/P1?pai=A&naopai=pai']);
@@ -130,7 +146,7 @@ describe('confirmação: IDs enviados (crítico)', () => {
   const casos = [
     { acao: 'aderir', marcar: 'MLB1', botao: 'Aderir 1', preco: 80 },
     { acao: 'sair', marcar: 'MLB2', botao: 'Sair 1', preco: null },
-    { acao: 'alterar_preco', marcar: 'MLB2', botao: 'Alterar preço 1', preco: 80, visao: 'participando' },
+    { acao: 'alterar_preco', marcar: 'MLB2', botao: 'Alterar preço 1', preco: 78, visao: 'participando' },
   ] as const;
   it.each(casos)('$acao: marcado oculto abre desmarcado; marcado no preview → envia exatamente ele', async (c) => {
     const user = userEvent.setup();
@@ -148,6 +164,13 @@ describe('confirmação: IDs enviados (crítico)', () => {
     expect(caixa).not.toBeChecked();
     expect(dialogo.getByRole('button', { name: 'Executar' })).toBeDisabled();
     await user.click(caixa);
+    if (c.acao === 'alterar_preco') {
+      // O preço editado no painel é o que sai no pedido.
+      const campo = dialogo.getByRole('textbox', { name: `Preço de ${c.marcar}` });
+      await user.clear(campo);
+      await user.type(campo, '78');
+    }
+    await waitFor(() => expect(dialogo.getByRole('button', { name: 'Executar' })).toBeEnabled());
     await user.click(dialogo.getByRole('button', { name: 'Executar' }));
     await waitFor(() => expect(criacoes()).toHaveLength(1));
     const body = (criacoes()[0][1] as { body: { acao: string; promocao_id: string; itens: { ml_item_id: string; preco: number | null }[] } }).body;
@@ -212,6 +235,32 @@ describe('confirmação: IDs enviados (crítico)', () => {
     await user.click(screen.getByRole('button', { name: 'Aderir 1' }));
     const dialogo = within(await screen.findByRole('dialog'));
     expect(dialogo.getByRole('checkbox', { name: /Selecionar MLB1/ })).not.toBeChecked();
+  });
+
+  it('refetch sem mudar a digital (simulação ativa) não refaz o painel: a linha que o operador mexeu fica', async () => {
+    const user = userEvent.setup();
+    const { rerender } = montar(['/promocoes/P1?visao=convidados']);
+    await user.click(tabela().getByLabelText('Selecionar MLB1'));
+    await user.type(screen.getByRole('textbox', { name: 'Preço em reais' }), '75');
+    await user.click(screen.getByRole('button', { name: /^Simular/ }));
+    await waitFor(() => expect(screen.getAllByText('simulado').length).toBeGreaterThan(0));
+    await user.click(screen.getByRole('button', { name: 'Aderir 1' }));
+    const dialogo = within(await screen.findByRole('dialog'));
+    const caixa = () => dialogo.getByRole('checkbox', { name: /Selecionar MLB1/ });
+    const antes = (caixa() as HTMLButtonElement).getAttribute('data-state');
+    await user.click(caixa());
+    const mexida = (caixa() as HTMLButtonElement).getAttribute('data-state');
+    expect(mexida).not.toBe(antes);
+    vi.mocked(useItensPromocao).mockReturnValue({ data: ITENS.map((i) => ({ ...i, titulo: `${i.titulo} ` })), isLoading: false } as never);
+    rerender(
+      <MemoryRouter initialEntries={['/promocoes/P1?visao=convidados']}>
+        <QueryClientProvider client={new QueryClient()}>
+          <Routes><Route path="/promocoes/:promocaoId" element={<><PromocaoDetalhe /><Sonda /></>} /></Routes>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect((caixa() as HTMLButtonElement).getAttribute('data-state')).toBe(mexida);
   });
 
   it('simulação some em A→B→A (não ressuscita o preço da aba)', async () => {

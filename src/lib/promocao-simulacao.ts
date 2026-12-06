@@ -48,10 +48,6 @@ export function opcoesPai(itens: ItemPromocao[], mapa: Map<string, PaiDoItem>): 
   return [...porCodigo.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR') || a.codigo_pai.localeCompare(b.codigo_pai));
 }
 
-export function filtrarPorPai(itens: ItemPromocao[], mapa: Map<string, PaiDoItem>, codigoPai: string | null): ItemPromocao[] {
-  return codigoPai ? itens.filter((it) => paiDoItem(it, mapa)?.codigo_pai === codigoPai) : itens;
-}
-
 /** Preço pedido para o anúncio: desconto % sobre o preço original, ou o mesmo preço para todos. */
 export function precoAlvo(it: ItemPromocao, modo: ModoAlvo, valor: number): number | null {
   if (!Number.isFinite(valor)) return null;
