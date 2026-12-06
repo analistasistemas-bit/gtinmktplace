@@ -1,6 +1,6 @@
 import { fmtBRL, fmtInt, fmtMarkup, fmtPct } from '@/lib/formato';
 import { fmtDataCurta, labelStatusPedido, labelStatusEnvio } from '@/lib/ml-status';
-import { rotuloTipo, type PublicadoItem, type FiltroPublicados } from '@/lib/publicados';
+import { filtroAtivo, rotuloTipo, textoFaceta, type PublicadoItem, type FiltroPublicados } from '@/lib/publicados';
 import { calcularResumoPublicados } from '@/lib/resumo-publicados';
 import type { Periodo } from '@/lib/metricas';
 import type { ResumoViabilidade } from '@/lib/analise-viabilidade';
@@ -203,9 +203,9 @@ interface PublicadosArgs {
 function filtrosPublicados(f: FiltroPublicados): string[] {
   const out: string[] = [];
   if (f.busca) out.push(`Busca: "${f.busca}"`);
-  if (f.fornecedor) out.push(`Fornecedor: ${f.fornecedor}`);
-  if (f.status) out.push(`Status: ${STATUS_LABEL_PUB[f.status] ?? f.status}`);
-  if (f.tipo) out.push(`Tipo: ${f.tipo}`);
+  if (filtroAtivo(f.fornecedor)) out.push(`Fornecedor: ${textoFaceta(f.fornecedor)}`);
+  if (filtroAtivo(f.status)) out.push(`Status: ${textoFaceta(f.status, (s) => STATUS_LABEL_PUB[s] ?? s)}`);
+  if (filtroAtivo(f.tipo)) out.push(`Tipo: ${textoFaceta(f.tipo)}`);
   if (f.somenteEncalhados) out.push('Somente encalhados');
   return out;
 }

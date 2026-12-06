@@ -15,7 +15,7 @@ const idx = indiceKits(itens, [], [
 
 describe('filtro kit="variacao"', () => {
   it('deixa só a base e o kit', () => {
-    expect(filtrarPublicados(itens, { kit: 'variacao' }, idx).map((i) => i.codigoPai))
+    expect(filtrarPublicados(itens, { kit: { valores: ['variacao'] } }, idx).map((i) => i.codigoPai))
       .toEqual(['00000140', '00000250']);
   });
   it('sem o filtro a lista não muda', () => {
@@ -25,11 +25,11 @@ describe('filtro kit="variacao"', () => {
     const enc = indiceKits(itens, [], [
       { codigoPaiBase: '00000140', codigoPaiKit: '00000250', pecasPorKit: 3, status: 'encerrado' },
     ]);
-    expect(filtrarPublicados(itens, { kit: 'variacao' }, enc)).toEqual([]);
+    expect(filtrarPublicados(itens, { kit: { valores: ['variacao'] } }, enc)).toEqual([]);
   });
   it('vai e volta pela URL', () => {
-    const e = { filtro: { kit: 'variacao' as const }, ord: null, pagina: 1, tamanho: 10 };
+    const e = { filtro: { kit: { valores: ['variacao' as const] } }, ord: null, pagina: 1, tamanho: 10 };
     expect(estadoParaParams(e).get('comkit')).toBe('variacao');
-    expect(paramsParaEstado(estadoParaParams(e)).filtro.kit).toBe('variacao');
+    expect(paramsParaEstado(estadoParaParams(e)).filtro.kit).toEqual({ valores: ['variacao'] });
   });
 });

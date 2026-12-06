@@ -28,28 +28,28 @@ describe('filtro por kits', () => {
     ['compoe_virtual', ['A']],
     ['sem', ['SOLO']],
   ] as const)('kit=%s', (kit, esperado) => {
-    expect(filtrarPublicados(itens, { kit }, idx).map((i) => i.codigoPai)).toEqual(esperado);
+    expect(filtrarPublicados(itens, { kit: { valores: [kit] } }, idx).map((i) => i.codigoPai)).toEqual(esperado);
   });
   it('sem índice (carregando ou falha), kit="sem" não esconde nenhuma linha', () => {
-    expect(filtrarPublicados(itens, { kit: 'sem' }, undefined)).toHaveLength(itens.length);
+    expect(filtrarPublicados(itens, { kit: { valores: ['sem'] } }, undefined)).toHaveLength(itens.length);
   });
   it('URL: comkit=virtual vai e volta', () => {
-    const p = estadoParaParams(estado({ kit: 'virtual' }));
+    const p = estadoParaParams(estado({ kit: { valores: ['virtual'] } }));
     expect(p.toString()).toBe('comkit=virtual');
-    expect(paramsParaEstado(p).filtro.kit).toBe('virtual');
+    expect(paramsParaEstado(p).filtro.kit).toEqual({ valores: ['virtual'] });
   });
   it('URL: comkit=compoe_virtual vai e volta', () => {
-    const p = estadoParaParams(estado({ kit: 'compoe_virtual' }));
-    expect(paramsParaEstado(p).filtro.kit).toBe('compoe_virtual');
+    const p = estadoParaParams(estado({ kit: { valores: ['compoe_virtual'] } }));
+    expect(paramsParaEstado(p).filtro.kit).toEqual({ valores: ['compoe_virtual'] });
   });
   it('URL: comkit=1 antigo vira kit variacao', () => {
-    expect(paramsParaEstado(new URLSearchParams('comkit=1')).filtro.kit).toBe('variacao');
+    expect(paramsParaEstado(new URLSearchParams('comkit=1')).filtro.kit).toEqual({ valores: ['variacao'] });
   });
   it('URL: comkit inválido é ignorado', () => {
     expect(paramsParaEstado(new URLSearchParams('comkit=xyz')).filtro.kit).toBeUndefined();
   });
   it('URL: o filtro nunca escreve o parâmetro kit', () => {
-    expect(estadoParaParams(estado({ kit: 'variacao' })).has('kit')).toBe(false);
+    expect(estadoParaParams(estado({ kit: { valores: ['variacao'] } })).has('kit')).toBe(false);
   });
   it('URL: o deep link ?kit=<id> não vira filtro', () => {
     expect(paramsParaEstado(new URLSearchParams('kit=abc-123')).filtro.kit).toBeUndefined();

@@ -69,9 +69,9 @@ describe('planejarAtacado', () => {
 
 describe('filtro de atacado na URL', () => {
   it('ida e volta; lixo é ignorado', () => {
-    const p = estadoParaParams({ filtro: { atacado: 'com' }, ord: null, pagina: 1, tamanho: 10 });
+    const p = estadoParaParams({ filtro: { atacado: { valores: ['com' as const] } }, ord: null, pagina: 1, tamanho: 10 });
     expect(p.get('atacado')).toBe('com');
-    expect(paramsParaEstado(p).filtro.atacado).toBe('com');
+    expect(paramsParaEstado(p).filtro.atacado).toEqual({ valores: ['com'] });
     expect(paramsParaEstado(new URLSearchParams('atacado=x')).filtro.atacado).toBeUndefined();
   });
 });
@@ -81,7 +81,7 @@ describe('filtro de atacado', () => {
   const cor = item({ mlItemId: 'MLB2', atacado: { tipo: 'por_cor' } });
   const sem = item({ mlItemId: 'MLB3' });
   it('com = qualquer selo; sem = nenhum', () => {
-    expect(filtrarPublicados([com, cor, sem], { atacado: 'com' }).map((i) => i.mlItemId)).toEqual(['MLB1', 'MLB2']);
-    expect(filtrarPublicados([com, cor, sem], { atacado: 'sem' }).map((i) => i.mlItemId)).toEqual(['MLB3']);
+    expect(filtrarPublicados([com, cor, sem], { atacado: { valores: ['com'] } }).map((i) => i.mlItemId)).toEqual(['MLB1', 'MLB2']);
+    expect(filtrarPublicados([com, cor, sem], { atacado: { valores: ['sem'] } }).map((i) => i.mlItemId)).toEqual(['MLB3']);
   });
 });

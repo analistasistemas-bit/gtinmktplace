@@ -11,7 +11,7 @@ describe('filtrarPublicados — filtro virtual "problema"', () => {
   it('inclui apenas moderado e inativo; exclui ativo/pausado/encerrado/sem status', () => {
     const itens = (['ativo', 'pausado', 'encerrado', 'moderado', 'inativo', 'indisponivel', undefined] as const)
       .map((s) => item(s));
-    const filtrados = filtrarPublicados(itens, { status: 'problema' });
+    const filtrados = filtrarPublicados(itens, { status: { valores: ['moderado', 'inativo'] } });
     expect(filtrados.map((i) => i.status)).toEqual(['moderado', 'inativo']);
   });
 });

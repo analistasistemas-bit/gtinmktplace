@@ -289,12 +289,20 @@ export const STATUS_PROBLEMA: ReadonlySet<StatusPublicado> = new Set<StatusPubli
   'inativo',
 ]);
 
+/** Filtro facetado (ADR-0218): OU entre os valores; `negar` = "não é" (nenhum dos valores). Lista vazia = inativo. */
+export interface FiltroValores<T extends string = string> {
+  valores: T[];
+  negar?: boolean;
+}
+
+export type FacetaPublicados = 'fornecedor' | 'status' | 'tipo' | 'kit' | 'atacado';
+
 export interface FiltroPublicados {
-  fornecedor?: string | null;
-  /** 'problema' é um filtro virtual: qualquer status em STATUS_PROBLEMA (não é um StatusPublicado real). */
-  status?: StatusPublicado | 'problema' | null;
+  fornecedor?: FiltroValores | null;
+  /** Encerrado só aparece marcado com "é" (ou com busca digitada) — ver filtrarPublicados. */
+  status?: FiltroValores<StatusPublicado> | null;
   /** Rótulo exibido de tipo (categoria real do ML, ou o rótulo grosso como "Outro"). */
-  tipo?: string | null;
+  tipo?: FiltroValores | null;
   busca?: string;
   /** Só "encalhados": anúncios ativos sem nenhuma venda no período (candidatos a revisão). */
   somenteEncalhados?: boolean;
@@ -305,10 +313,19 @@ export interface FiltroPublicados {
    *  passou um mês em `sem_produto` com o catálogo já ativo no ML sem ninguém notar. */
   somenteSemCatalogo?: boolean;
   /** Filtro por kits: qualquer marca, um tipo (papel "tem" ou "é") ou nenhuma marca. */
-  kit?: FiltroKit | null;
+  kit?: FiltroValores<FiltroKit> | null;
   /** 'com' = qualquer selo de atacado (faixas, por cor ou entre lotes). */
-  atacado?: FiltroAtacado | null;
+  atacado?: FiltroValores<FiltroAtacado> | null;
 }
+
+/** "A, B" ou "≠ A, B" — rótulo de uma faceta para relatório/botão. */
+export function textoFaceta(f: FiltroValores, rotulo: (v: string) => string = (v) => v): string {
+  const lista = f.valores.map(rotulo).join(', ');
+  return f.negar ? `≠ ${lista}` : lista;
+}
+
+/** Filtro com pelo menos um valor marcado. */
+export const filtroAtivo = (f: FiltroValores | null | undefined): f is FiltroValores => !!f && f.valores.length > 0;
 
 export type FiltroAtacado = 'com' | 'sem';
 
@@ -466,9 +483,13 @@ export function indiceKits(
 }
 
 /** Filtro de kit que vale na tela: 'variacao' sem o módulo `kit_variacao` (ex.: `?comkit=1` antigo) não filtra. */
-export function filtroKitEfetivo(kit: FiltroKit | null | undefined, temKitVariacao: boolean): FiltroKit | null {
-  if (!kit || (kit === 'variacao' && !temKitVariacao)) return null;
-  return kit;
+export function filtroKitEfetivo(
+  kit: FiltroValores<FiltroKit> | null | undefined,
+  temKitVariacao: boolean,
+): FiltroValores<FiltroKit> | null {
+  if (!filtroAtivo(kit)) return null;
+  const valores = temKitVariacao ? kit.valores : kit.valores.filter((v) => v !== 'variacao');
+  return valores.length > 0 ? { ...kit, valores } : null;
 }
 
 /** Índice da tela, ou undefined enquanto alguma leitura necessária carrega ou falhou (o filtro então não esconde nada).
@@ -485,6 +506,51 @@ export function indiceKitsDaTela(
   return indiceKits(itens, vinculados, temKitVariacao ? variacao ?? [] : []);
 }
 
+/** Faceta inativa → passa; "é" → algum valor casa; "não é" → nenhum casa. */
+function casaFaceta<T extends string>(f: FiltroValores<T> | null | undefined, casa: (v: T) => boolean): boolean {
+  if (!filtroAtivo(f)) return true;
+  return f.valores.some(casa) !== !!f.negar;
+}
+
+function casaKit(marcas: MarcaKit[], v: FiltroKit): boolean {
+  switch (v) {
+    case 'sem': return marcas.length === 0;
+    case 'qualquer': return marcas.length > 0;
+    case 'compoe_virtual': return marcas.some((m) => m.tipo === 'virtual' && m.papel === 'tem');
+    case 'virtual': return marcas.some((m) => m.tipo === 'virtual' && m.papel === 'e');
+    default: return marcas.some((m) => m.tipo === v);
+  }
+}
+
+const TODOS_STATUS: StatusPublicado[] = ['ativo', 'pausado', 'encerrado', 'moderado', 'inativo', 'indisponivel'];
+
+/** Contagem por opção de uma faceta: aplica todos os filtros MENOS a própria faceta (padrão facetado).
+ *  Status conta com todos os status liberados (inclui encerrado). Kit conta por predicado: um item
+ *  pode somar em várias opções. Valor sem item não entra no mapa. */
+export function contarFaceta(
+  itens: PublicadoItem[],
+  f: FiltroPublicados,
+  faceta: FacetaPublicados,
+  kits?: IndiceKits,
+): Map<string, number> {
+  const base = filtrarPublicados(
+    itens,
+    { ...f, [faceta]: faceta === 'status' ? { valores: TODOS_STATUS } : null },
+    kits,
+  );
+  const out = new Map<string, number>();
+  const soma = (v: string | null | undefined) => { if (v) out.set(v, (out.get(v) ?? 0) + 1); };
+  const OPCOES_KIT: FiltroKit[] = ['qualquer', 'vinculado', 'variacao', 'virtual', 'compoe_virtual', 'sem'];
+  for (const i of base) {
+    if (faceta === 'fornecedor') soma(i.fornecedor);
+    else if (faceta === 'status') soma(i.status);
+    else if (faceta === 'tipo') soma(rotuloTipo(i));
+    else if (faceta === 'atacado') soma(i.atacado ? 'com' : 'sem');
+    else if (kits) for (const k of OPCOES_KIT) if (casaKit(kits.get(i.codigoPai) ?? [], k)) soma(k);
+  }
+  return out;
+}
+
 export function filtrarPublicados(
   itens: PublicadoItem[],
   f: FiltroPublicados,
@@ -496,26 +562,19 @@ export function filtrarPublicados(
   const termosBusca = queryStr ? queryStr.split(/\s+/) : [];
 
   return itens.filter((i) => {
-    if (f.fornecedor && i.fornecedor !== f.fornecedor) return false;
-    if (f.status === 'problema') { if (!i.status || !STATUS_PROBLEMA.has(i.status)) return false; }
-    else if (f.status && i.status !== f.status) return false;
-    // "Todos" sem busca esconde encerrados (com venda não podem ser removidos — ADR-0168); busca
-    // digitada ainda os acha (código, foco vindo de pedido), e o filtro "Encerrado" lista todos.
-    else if (!f.status && termosBusca.length === 0 && i.status === 'encerrado') return false;
-    if (f.tipo && rotuloTipo(i) !== f.tipo) return false;
+    if (!casaFaceta(f.fornecedor, (v) => i.fornecedor === v)) return false;
+    // Status: item sem status não casa com "é"; com "não é" passa (não é nenhum dos marcados).
+    if (filtroAtivo(f.status) && !f.status.negar && !i.status) return false;
+    if (!casaFaceta(f.status, (v) => i.status === v)) return false;
+    // Sem "é Encerrado" e sem busca, encerrados ficam ocultos (com venda não podem ser removidos — ADR-0168);
+    // busca digitada ainda os acha (código, foco vindo de pedido). Vale também para "não é".
+    if (i.status === 'encerrado' && termosBusca.length === 0 && !(filtroAtivo(f.status) && !f.status.negar)) return false;
+    if (!casaFaceta(f.tipo, (v) => rotuloTipo(i) === v)) return false;
     if (f.somenteEncalhados && !ehEncalhado(i)) return false;
     if (f.somenteIncompletos && !i.publicacaoIncompleta) return false;
     if (f.somenteSemCatalogo && !i.catalogRetentavel) return false;
-    if (f.atacado && (f.atacado === 'com') !== !!i.atacado) return false;
-    if (f.kit && kits) {
-      const marcas = kits.get(i.codigoPai) ?? [];
-      const ok = f.kit === 'sem' ? marcas.length === 0
-        : f.kit === 'qualquer' ? marcas.length > 0
-        : f.kit === 'compoe_virtual' ? marcas.some((m) => m.tipo === 'virtual' && m.papel === 'tem')
-        : f.kit === 'virtual' ? marcas.some((m) => m.tipo === 'virtual' && m.papel === 'e')
-        : marcas.some((m) => m.tipo === f.kit);
-      if (!ok) return false;
-    }
+    if (!casaFaceta(f.atacado, (v) => (v === 'com') === !!i.atacado)) return false;
+    if (kits && !casaFaceta(f.kit, (v) => casaKit(kits.get(i.codigoPai) ?? [], v))) return false;
 
     if (termosBusca.length > 0) {
       const textoBuscavel = normalizarParaBusca([

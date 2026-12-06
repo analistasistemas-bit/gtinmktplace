@@ -30,7 +30,7 @@ describe('filtro "somenteIncompletos"', () => {
       base({ mlItemId: 'M1', publicacaoIncompleta: true, fornecedor: 'ACME' }),
       base({ mlItemId: 'M2', publicacaoIncompleta: true, fornecedor: 'OUTRO' }),
     ];
-    const r = filtrarPublicados(itens, { somenteIncompletos: true, fornecedor: 'ACME' });
+    const r = filtrarPublicados(itens, { somenteIncompletos: true, fornecedor: { valores: ['ACME'] } });
     expect(r.map((i) => i.mlItemId)).toEqual(['M1']);
   });
 });

@@ -15,7 +15,7 @@ describe('filtrarPublicados — encerrados ocultos por padrão', () => {
   });
 
   it('filtro Encerrado → mostra só encerrados', () => {
-    expect(codigos(filtrarPublicados(lista, { status: 'encerrado' }))).toEqual(['2']);
+    expect(codigos(filtrarPublicados(lista, { status: { valores: ['encerrado'] } }))).toEqual(['2']);
   });
 
   it('com busca digitada → encerrado aparece (achar pelo código/pedido)', () => {

@@ -31,7 +31,7 @@ describe('filtro "somenteSemCatalogo"', () => {
       base({ mlItemId: 'M1', catalogRetentavel: true, fornecedor: 'ACME' }),
       base({ mlItemId: 'M2', catalogRetentavel: true, fornecedor: 'OUTRO' }),
     ];
-    expect(filtrarPublicados(itens, { somenteSemCatalogo: true, fornecedor: 'ACME' }).map((i) => i.mlItemId))
+    expect(filtrarPublicados(itens, { somenteSemCatalogo: true, fornecedor: { valores: ['ACME'] } }).map((i) => i.mlItemId))
       .toEqual(['M1']);
   });
 

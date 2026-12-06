@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactElement, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { RefreshCw, ExternalLink, Trash2, Pause, Play, PackageOpen, PackagePlus, ArrowUp, ArrowDown, ChevronsUpDown, Wallet, ChevronRight, AlertTriangle, RotateCcw, XCircle, Boxes, Package, Split, Loader2, Layers, Settings2, MoreHorizontal } from 'lucide-react';
+import { RefreshCw, ExternalLink, Trash2, Pause, Play, PackageOpen, PackagePlus, ArrowUp, ArrowDown, ChevronsUpDown, Wallet, ChevronRight, AlertTriangle, RotateCcw, XCircle, Boxes, Package, Split, Loader2, Layers, Settings2, MoreHorizontal, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -35,17 +35,10 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { fmtBRL } from '@/lib/formato';
 import { formatarNomeProduto } from '@/lib/texto';
-import { filtrarPublicados, filtroKitEfetivo, indiceKitsDaTela, ordenarPublicados, rotuloTipo, fiscalPendente, agregarStatusUP, alvosStatus, resumirVariacoesPorCor, vendasDoAnuncio, kitsVirtuaisDoProduto, componentesDoKitVirtual, dadosDoComponente, kitsVinculadosDaBase, kitsVariacaoDaBase, PALAVRA_ESTADO_KIT, type DadosAoVivo } from '@/lib/publicados';
+import { contarFaceta, filtrarPublicados, filtroAtivo, filtroKitEfetivo, STATUS_PROBLEMA, indiceKitsDaTela, ordenarPublicados, rotuloTipo, fiscalPendente, agregarStatusUP, alvosStatus, resumirVariacoesPorCor, vendasDoAnuncio, kitsVirtuaisDoProduto, componentesDoKitVirtual, dadosDoComponente, kitsVinculadosDaBase, kitsVariacaoDaBase, PALAVRA_ESTADO_KIT, type DadosAoVivo } from '@/lib/publicados';
 import { urlAnuncioML } from '@/lib/ml-status';
 import { PopoverKitVirtual, type LinhaPopoverKit } from '@/components/kit-virtual/popover-kit-virtual';
 import { CanalTabs } from '@/components/canal-tabs';
@@ -64,7 +57,7 @@ import { agruparCatalogoRisco, filtrarCatalogForewarning } from '@/lib/catalogo-
 import { useCatalogoEmRisco } from '@/hooks/useCatalogoEmRisco';
 import { useCanalAtivo } from '@/hooks/useCanalAtivo';
 import { traduzirMotivoModeracao } from '@/lib/moderacao';
-import type { PublicadoItem, StatusPublicado, FiltroPublicados, ColunaOrdenavel, OrdenacaoPublicados } from '@/lib/publicados';
+import type { PublicadoItem, StatusPublicado, FiltroPublicados, FiltroValores, ColunaOrdenavel, OrdenacaoPublicados } from '@/lib/publicados';
 import { MES_ATUAL, resolverJanela, type Periodo } from '@/lib/metricas';
 import { DashboardPublicados } from '@/components/dashboard-publicados';
 import { PainelAnalise } from '@/components/painel-analise';
@@ -105,7 +98,7 @@ import { fetchBaseCanonicaId, type KitVariacaoResumo, type LinkCombinacaoKit } f
 import { AnunciosOrfaos } from '@/components/anuncios-orfaos';
 import { paginar } from '@/lib/paginacao';
 import { paramsParaEstado, estadoParaParams, type EstadoPublicados } from '@/lib/publicados-url';
-import { FiltrosAtivos, type ChaveFiltro } from '@/components/filtros-ativos';
+import { FiltroFacetado } from '@/components/filtro-facetado';
 import { Pagination } from '@/components/ui/pagination';
 import { motivoNaoSelecionavel, separarSelecao, type AcaoStatus } from '@/lib/operacoes';
 import { useAcompanharOperacao, usePodeExecutarOperacao } from '@/hooks/useOperacoes';
@@ -1253,6 +1246,19 @@ interface ThOrdenavelProps {
   className?: string;
 }
 
+const OPCOES_STATUS: { valor: StatusPublicado; rotulo: string }[] = [
+  { valor: 'ativo', rotulo: 'Ativo' }, { valor: 'pausado', rotulo: 'Pausado' }, { valor: 'encerrado', rotulo: 'Encerrado' },
+  { valor: 'moderado', rotulo: 'Moderado' }, { valor: 'inativo', rotulo: 'Inativo' }, { valor: 'indisponivel', rotulo: 'Indisponível' },
+];
+const OPCOES_KIT: { valor: FiltroKit; rotulo: string }[] = [
+  { valor: 'qualquer', rotulo: 'Com qualquer kit' }, { valor: 'vinculado', rotulo: 'Kit vinculado' },
+  { valor: 'variacao', rotulo: 'Kit com variação' }, { valor: 'virtual', rotulo: 'Kit virtual' },
+  { valor: 'compoe_virtual', rotulo: 'Compõe kit virtual' }, { valor: 'sem', rotulo: 'Sem kit' },
+];
+const OPCOES_ATACADO: { valor: FiltroAtacado; rotulo: string }[] = [
+  { valor: 'com', rotulo: 'Com atacado' }, { valor: 'sem', rotulo: 'Sem atacado' },
+];
+
 function ThOrdenavel({ coluna, label, ord, onOrdenar, className }: ThOrdenavelProps) {
   const ativo = ord?.coluna === coluna;
   return (
@@ -1684,6 +1690,7 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
   // Módulos ainda carregando: não descarta ?comkit=1 (o índice undefined já impede esconder linhas).
   const filtroKit = filtroKitEfetivo(filtro.kit, modulos ? temKitVariacao : true);
   const filtroDaTela = useMemo(() => ({ ...filtro, kit: filtroKit }), [filtro, filtroKit]);
+  const soModerado = filtro.status?.valores.length === 1 && filtro.status.valores[0] === 'moderado' && !filtro.status.negar;
   // Módulos em erro também deixa o índice sem fechar ("não sei", ADR-0153 D5): avisa em vez de mostrar tudo calado.
   const kitsFalhou = !indiceDeKits && (kitsVinculadosErro || (temKitVariacao && kitsVariacaoErro) || (modulos === undefined && modulosErro));
   const itensExibidos = useMemo(
@@ -1897,23 +1904,35 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
   };
   const setTamanho = (n: number) => aplicar(() => ({ tamanho: n, pagina: 1 }));
 
-  const removerFiltro = (chave: ChaveFiltro) =>
-    setFiltro((f) => ({ ...f, [chave]: chave === 'busca' ? '' : null }));
   const limparFiltros = () =>
     aplicar((a) => ({ filtro: {}, pagina: 1, ord: a.ord, tamanho: a.tamanho }));
 
-  // Fornecedores distintos para o filtro
+  // Opções das facetas (ADR-0218): valores existentes ∪ valores já marcados (link antigo/view salva
+  // com fornecedor que sumiu continua visível no popover, com contagem 0, para poder desmarcar).
+  const opcoesTexto = (existentes: string[], marcados: string[] | undefined) =>
+    Array.from(new Set([...existentes, ...(marcados ?? [])]))
+      .sort((a, b) => a.localeCompare(b, 'pt-BR', { sensitivity: 'base' }))
+      .map((v) => ({ valor: v, rotulo: v }));
   const fornecedores = useMemo(
-    () => Array.from(new Set(publicados.map((i) => i.fornecedor).filter(Boolean) as string[])).sort(),
-    [publicados],
+    () => opcoesTexto(publicados.map((i) => i.fornecedor).filter(Boolean) as string[], filtro.fornecedor?.valores),
+    [publicados, filtro.fornecedor],
   );
-
-  // Tipos distintos (rótulo exibido = categoria real do ML, ou "Outro") para o filtro.
+  // Tipo = rótulo exibido (categoria real do ML, ou "Outro").
   const tipos = useMemo(
-    () => Array.from(new Set(publicados.map(rotuloTipo))).sort((a, b) =>
-      a.localeCompare(b, 'pt-BR', { sensitivity: 'base' })),
-    [publicados],
+    () => opcoesTexto(publicados.map(rotuloTipo), filtro.tipo?.valores),
+    [publicados, filtro.tipo],
   );
+  // Contagem por opção sobre a mesma base da tabela (doCanal), sem a própria faceta.
+  const contagens = useMemo(() => ({
+    fornecedor: contarFaceta(doCanal, filtroDaTela, 'fornecedor', indiceDeKits),
+    status: contarFaceta(doCanal, filtroDaTela, 'status', indiceDeKits),
+    tipo: contarFaceta(doCanal, filtroDaTela, 'tipo', indiceDeKits),
+    // Sem índice de kits não há número confiável: a faceta Kits fica sem contagem.
+    kit: indiceDeKits ? contarFaceta(doCanal, filtroDaTela, 'kit', indiceDeKits) : undefined,
+    atacado: contarFaceta(doCanal, filtroDaTela, 'atacado', indiceDeKits),
+  }), [doCanal, filtroDaTela, indiceDeKits]);
+  const temFiltro = !!filtro.busca?.trim() || !!filtro.somenteEncalhados || !!filtro.somenteIncompletos
+    || !!filtro.somenteSemCatalogo || (['fornecedor', 'status', 'tipo', 'kit', 'atacado'] as const).some((k) => filtroAtivo(filtro[k]));
 
   // Exportação: monta o relatório do estado atual (filtrado/ordenado). Quando o
   // usuário pede "linhas expandidas", busca as famílias dos itens exibidos para
@@ -2044,11 +2063,11 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
       {totalModerados > 0 && (
         <button
           type="button"
-          onClick={() => setFiltro((f) => ({ ...f, status: f.status === 'moderado' ? null : 'moderado' }))}
-          aria-pressed={filtro.status === 'moderado'}
+          onClick={() => setFiltro((f) => ({ ...f, status: soModerado ? null : { valores: ['moderado'] } }))}
+          aria-pressed={soModerado}
           className={cn(
             'mb-4 flex w-full items-center gap-2 rounded-md border border-warning/30 bg-warning/10 px-4 py-3 text-left text-sm text-warning transition-colors hover:bg-warning/20 motion-safe:animate-in fade-in-0 duration-(--motion-duration-state) ease-enter',
-            filtro.status === 'moderado' && 'ring-2 ring-warning/50',
+            soModerado && 'ring-2 ring-warning/50',
           )}
         >
           <AlertTriangle className="h-4 w-4 shrink-0" />
@@ -2057,7 +2076,7 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
               ? '1 anúncio moderado pelo Mercado Livre — clique para ver.'
               : `${totalModerados} anúncios moderados pelo Mercado Livre — clique para ver.`}
           </span>
-          {filtro.status === 'moderado' && <span className="font-medium">• filtrando</span>}
+          {soModerado && <span className="font-medium">• filtrando</span>}
         </button>
       )}
 
@@ -2167,105 +2186,25 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
               className="h-8 w-full min-w-0 text-sm sm:w-[200px]"
             />
 
-            <div className="w-full sm:w-auto">
-              <Select
-                value={filtro.fornecedor ?? '__todos'}
-                onValueChange={(v) => setFiltro((f) => ({ ...f, fornecedor: v === '__todos' ? null : v }))}
-              >
-                <SelectTrigger className="h-8 w-full min-w-0 text-sm sm:w-[160px]">
-                  <SelectValue placeholder="Fornecedor" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__todos">Todos fornecedores</SelectItem>
-                  {fornecedores.map((fn) => (
-                    <SelectItem key={fn} value={fn}>{fn}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="w-full sm:w-auto">
-              <Select
-                value={filtro.status ?? '__todos'}
-                onValueChange={(v) =>
-                  setFiltro((f) => ({ ...f, status: v === '__todos' ? null : (v as StatusPublicado | 'problema') }))
-                }
-              >
-                <SelectTrigger className="h-8 w-full min-w-0 text-sm sm:w-[150px]">
-                  <SelectValue placeholder="Status" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__todos">Todos exceto encerrados</SelectItem>
-                  <SelectItem value="ativo">Ativo</SelectItem>
-                  <SelectItem value="pausado">Pausado</SelectItem>
-                  <SelectItem value="encerrado">Encerrado</SelectItem>
-                  <SelectItem value="moderado">Moderado</SelectItem>
-                  <SelectItem value="inativo">Inativo</SelectItem>
-                  <SelectItem value="indisponivel">Indisponível</SelectItem>
-                  <SelectItem value="problema">Com problema</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="w-full sm:w-auto">
-              <Select
-                value={filtro.tipo ?? '__todos'}
-                onValueChange={(v) =>
-                  setFiltro((f) => ({ ...f, tipo: v === '__todos' ? null : v }))
-                }
-              >
-                <SelectTrigger className="h-8 w-full min-w-0 text-sm sm:w-[180px]">
-                  <SelectValue placeholder="Tipo" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__todos">Todos tipos</SelectItem>
-                  {tipos.map((t) => (
-                    <SelectItem key={t} value={t}>{t}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="w-full sm:w-auto">
-              <Select
-                value={filtroKit ?? '__todos'}
-                onValueChange={(v) =>
-                  setFiltro((f) => ({ ...f, kit: v === '__todos' ? null : (v as FiltroKit) }))
-                }
-              >
-                <SelectTrigger className="h-8 w-full min-w-0 text-sm sm:w-[180px]">
-                  <SelectValue placeholder="Kits" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__todos">Todos kits</SelectItem>
-                  <SelectItem value="qualquer">Com qualquer kit</SelectItem>
-                  <SelectItem value="vinculado">Kit vinculado</SelectItem>
-                  {temKitVariacao && <SelectItem value="variacao">Kit com variação</SelectItem>}
-                  <SelectItem value="virtual">Kit virtual</SelectItem>
-                  <SelectItem value="compoe_virtual">Compõe kit virtual</SelectItem>
-                  <SelectItem value="sem">Sem kit</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="w-full sm:w-auto">
-              <Select
-                value={filtro.atacado ?? '__todos'}
-                onValueChange={(v) => setFiltro((f) => ({ ...f, atacado: v === '__todos' ? null : (v as FiltroAtacado) }))}
-              >
-                <SelectTrigger className="h-8 w-full min-w-0 text-sm sm:w-[170px]" aria-label="Filtrar por atacado">
-                  <SelectValue placeholder="Atacado" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__todos">Todos atacados</SelectItem>
-                  <SelectItem value="com">Com atacado</SelectItem>
-                  <SelectItem value="sem">Sem atacado</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+            <FiltroFacetado titulo="Fornecedor" opcoes={fornecedores} filtro={filtro.fornecedor} contagens={contagens.fornecedor}
+              onChange={(v) => setFiltro((f) => ({ ...f, fornecedor: v }))} />
+            <FiltroFacetado titulo="Status" opcoes={OPCOES_STATUS} filtro={filtro.status} contagens={contagens.status}
+              atalhos={[{ rotulo: 'Com problema', valores: [...STATUS_PROBLEMA] }]}
+              onChange={(v) => setFiltro((f) => ({ ...f, status: v as FiltroValores<StatusPublicado> | null }))} />
+            <FiltroFacetado titulo="Tipo" opcoes={tipos} filtro={filtro.tipo} contagens={contagens.tipo}
+              onChange={(v) => setFiltro((f) => ({ ...f, tipo: v }))} />
+            <FiltroFacetado titulo="Kits" opcoes={temKitVariacao ? OPCOES_KIT : OPCOES_KIT.filter((o) => o.valor !== 'variacao')}
+              filtro={filtroKit} contagens={contagens.kit}
+              onChange={(v) => setFiltro((f) => ({ ...f, kit: v as FiltroValores<FiltroKit> | null }))} />
+            <FiltroFacetado titulo="Atacado" opcoes={OPCOES_ATACADO} filtro={filtro.atacado} contagens={contagens.atacado}
+              onChange={(v) => setFiltro((f) => ({ ...f, atacado: v as FiltroValores<FiltroAtacado> | null }))} />
+            {temFiltro && (
+              <Button variant="ghost" size="sm" className="h-8 px-2 text-sm text-muted-foreground" onClick={limparFiltros}>
+                Limpar <X className="size-3.5" />
+              </Button>
+            )}
           </div>
 
-          <FiltrosAtivos filtro={filtroDaTela} onRemover={removerFiltro} onLimpar={limparFiltros} />
           {filtroKit && kitsFalhou && (
             <p role="status" className="text-xs text-muted-foreground">
               Não foi possível ler os kits. A lista está sem o filtro de kits.
