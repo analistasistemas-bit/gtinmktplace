@@ -88,6 +88,10 @@ vi.mock('@/hooks/useViews', () => ({
   erroView: (e: unknown) => e,
 }));
 const empresaFiscalMock = vi.hoisted(() => ({ data: undefined as unknown }));
+const filaFiscal = vi.hoisted(() => ({ atual: [] as string[] }));
+vi.mock('@/components/estoque/dialog-fiscal-produto', () => ({
+  DialogFiscalProduto: ({ fila }: { fila: string[] }) => { filaFiscal.atual = fila; return null; },
+}));
 vi.mock('@/hooks/useConfiguracoes', async (orig) => ({
   ...(await orig<typeof import('@/hooks/useConfiguracoes')>()),
   useEmpresaFiscal: () => ({ data: empresaFiscalMock.data }),
@@ -240,6 +244,51 @@ describe('Estoque', () => {
 
 describe('Estoque — filtros na URL, Exibição e views (ADR-0219 F2)', () => {
   afterEach(() => { viewsMock.lista = []; modulosMock.mockReturnValue({ data: ['estoque'], isLoading: false }); empresaFiscalMock.data = undefined; sessionStorage.clear(); });
+
+  it('ordenação da URL reordena a lista; a fila do Fiscal segue a lista filtrada e ordenada', async () => {
+    modulosMock.mockReturnValue({ data: ['estoque', 'fiscal'], isLoading: false });
+    empresaFiscalMock.data = { regime_tributario: 'simples' };
+    const original = resumoMock.produtos;
+    const p = (codigoPai: string, nomePai: string, saldoTotal: number, fornecedor: string) =>
+      ({ ...produto, codigoPai, nomePai, saldoTotal, fornecedor, familiaId: `fam-${codigoPai}`, ncm: null });
+    resumoMock.produtos = [p('A', 'Alfa', 9, 'X'), p('B', 'Beta', 1, 'Y'), p('C', 'Gama', 3, 'X')];
+    try {
+      renderEstoque('/estoque?ord=saldo-asc&fornecedor=X');
+      await screen.findByText('Gama');
+      const nomes = screen.getAllByText(/^(Alfa|Beta|Gama)$/).map((e) => e.textContent);
+      expect(nomes).toEqual(['Gama', 'Alfa']); // Beta (Y) fora; menor saldo primeiro
+      expect(filaFiscal.atual).toEqual(['fam-C', 'fam-A']);
+    } finally { resumoMock.produtos = original; }
+  });
+
+  it('canais em erro com produto publicado: ele volta à lista (filtro suspenso), URL intacta', async () => {
+    const original = resumoMock.produtos;
+    resumoMock.produtos = [produto, { ...produto, codigoPai: '00000009', nomePai: 'Publicado X', mlItemId: 'MLB9' }];
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(QK.canaisPorProduto, new Map());
+    try {
+      renderEstoque('/estoque?situacao=nao-publicado', qc);
+      await screen.findByText('Protetor Solar');
+      expect(screen.queryByText('Publicado X')).toBeNull();
+      fetchCanaisPorProdutoMock.mockRejectedValueOnce(new Error('falhou'));
+      await qc.refetchQueries({ queryKey: QK.canaisPorProduto });
+      await screen.findByText('Publicado X');
+      expect(urlAtual().toString()).toBe('situacao=nao-publicado');
+      expect(screen.queryByRole('button', { name: /^Limpar$/ })).toBeNull(); // suspenso não é filtro ativo
+      expect(screen.getByRole('button', { name: /Situação: Não publicado \(suspenso\)/ })).toBeInTheDocument();
+    } finally { resumoMock.produtos = original; }
+  });
+
+  it('fiscal sem o módulo: esvaziar as visíveis ou trocar o operador não apaga o valor oculto', async () => {
+    const user = userEvent.setup();
+    renderEstoque('/estoque?situacao=fiscal-pendente&situacao=sem-estoque');
+    await screen.findByText(/Nenhum produto encontrado/);
+    await abrirFaceta(user, /Situação: Sem estoque/);
+    await user.click(screen.getByRole('option', { name: /Sem estoque/ }));
+    expect(urlAtual().getAll('situacao')).toEqual(['fiscal-pendente']);
+    await user.click(screen.getByRole('button', { name: 'não é' }));
+    expect(urlAtual().getAll('situacao')).toEqual(['fiscal-pendente']);
+  });
 
   it('fiscal sem o módulo: opção oculta e valor da URL preservado ao marcar outra situação', async () => {
     const user = userEvent.setup();

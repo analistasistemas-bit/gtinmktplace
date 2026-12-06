@@ -30,7 +30,7 @@ import { useTipoPessoaOrg } from '@/hooks/useTipoPessoaOrg';
 import { canaisEfetivos, produtoFiscalPendente } from '@/lib/produtos-saldo-filtro';
 import {
   CONFIG_PADRAO_ESTOQUE, PARAMS_DE_ESTADO_ESTOQUE, ROTULO_SITUACAO, SITUACOES, TELA_ESTOQUE, casaBuscaEstoque,
-  casaProdutoEstoque, chaveConfigEstoque, configDoEstadoEstoque, contagensEstoque, escreverEstadoEstoque,
+  casaProdutoEstoque, chaveConfigEstoque, situacaoEfetiva, configDoEstadoEstoque, contagensEstoque, escreverEstadoEstoque,
   lerEstadoEstoque, normalizarConfigEstoque, ordenarProdutos, situacaoDisponivel, type CtxEstoque, type EstadoEstoque,
   type FacetaEstoque,
 } from '@/lib/estoque-url';
@@ -189,7 +189,10 @@ export default function Estoque() {
   // Fiscal pendente sem o módulo: opção oculta. Valor oculto na URL é preservado ao mexer nas outras opções.
   const opcoesSituacao = SITUACOES
     .filter((v) => v !== 'fiscal-pendente' || mostrarFiscal)
-    .map((v) => ({ valor: v, rotulo: ROTULO_SITUACAO[v], semContagem: !situacaoDisponivel(v, ctx), bloqueada: !situacaoDisponivel(v, ctx) }));
+    .map((v) => {
+      const ok = situacaoDisponivel(v, ctx);
+      return { valor: v, rotulo: ok ? ROTULO_SITUACAO[v] : `${ROTULO_SITUACAO[v]} (suspenso)`, semContagem: !ok, bloqueada: !ok };
+    });
   const situacaoUrl = estado.filtros.situacao;
   const ocultosSituacao = (situacaoUrl?.valores ?? []).filter((v) => !opcoesSituacao.some((o) => o.valor === v));
   const situacaoNaBarra = situacaoUrl && situacaoUrl.valores.length > ocultosSituacao.length
@@ -197,7 +200,13 @@ export default function Estoque() {
   const fornecedores = [...new Set([
     ...produtos.map((p) => p.fornecedor), ...(estado.filtros.fornecedor?.valores ?? []),
   ].filter((f): f is string => !!f))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
-  const filtrosAtivos = !!busca || !!situacaoNaBarra || !!estado.filtros.fornecedor?.valores.length;
+  // Ativo = o que filtra de verdade (Situação suspensa não conta; ela segue marcada e removível no menu).
+  const filtrosAtivos = !!busca || !!situacaoEfetiva(situacaoNaBarra, ctx) || !!estado.filtros.fornecedor?.valores.length;
+  // Valor oculto (fiscal sem o módulo) sobrevive a qualquer edição da faceta, inclusive esvaziá-la; só o Limpar da
+  // página o apaga. ponytail: "não é" de uma faceta só com ocultos não é herdado pela 1ª opção visível marcada.
+  const mudarSituacao = (f: FiltroValores | null) => setFaceta('situacao', f
+    ? { ...f, valores: [...f.valores, ...ocultosSituacao] }
+    : ocultosSituacao.length ? { valores: ocultosSituacao, ...(situacaoUrl?.negar && { negar: true }) } : null);
   // Limpa busca e facetas; ordenação, view e Exibição ficam (padrão F1).
   const limparFiltros = () => url.atualizarUrl((sp) => {
     const n = escreverEstadoEstoque(sp, { ...lerEstadoEstoque(sp), filtros: { situacao: null, fornecedor: null } });
@@ -291,7 +300,7 @@ export default function Estoque() {
             views={viewsTela.props} termo={textoBusca} onTermo={setBusca}
             situacao={{
               opcoes: opcoesSituacao, filtro: situacaoNaBarra, contagens: contagens.situacao,
-              onChange: (f) => setFaceta('situacao', f ? { ...f, valores: [...f.valores, ...ocultosSituacao] } : null),
+              onChange: mudarSituacao,
             }}
             fornecedor={{
               opcoes: fornecedores.map((f) => ({ valor: f, rotulo: f })), filtro: estado.filtros.fornecedor,

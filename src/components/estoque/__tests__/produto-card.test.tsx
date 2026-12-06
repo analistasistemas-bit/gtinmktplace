@@ -3,7 +3,8 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import { ProdutoCard, CabecalhoProdutos, GRID_LINHA_PRODUTO, estiloGridProduto, VARIACOES_VIRTUAL_THRESHOLD, VARIACAO_ROW_ESTIMATE_PX } from '../produto-card';
+import { estiloGridProduto } from '@/lib/estoque-colunas';
+import { ProdutoCard, CabecalhoProdutos, GRID_LINHA_PRODUTO, VARIACOES_VIRTUAL_THRESHOLD, VARIACAO_ROW_ESTIMATE_PX } from '../produto-card';
 import { QK } from '@/lib/queries';
 import type { ProdutoEstoqueResumo, VariacaoComSaldo } from '@/lib/produtos-saldo';
 import * as produtosSaldo from '@/lib/produtos-saldo';
@@ -188,6 +189,17 @@ describe('ProdutoCard', () => {
     expect(cab.style.getPropertyValue('--grid-md')).toBe('minmax(0,1fr) 8rem 3.5rem 21rem');
     expect(cab.style.getPropertyValue('--grid-sm')).toBe('minmax(0,1fr) 5.5rem');
     expect(estiloGridProduto(['saldo'])).toMatchObject({ '--grid-sm': 'minmax(0,1fr) 3.25rem 5.5rem' });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <ProdutoCard produto={produto} canais={['mercado_livre']} onDarEntrada={vi.fn()} colunas={cols} />
+      </QueryClientProvider>,
+    );
+    const linha = document.querySelectorAll<HTMLElement>(`[class*="${GRID_LINHA_PRODUTO.split(' ')[0]}"][style]`)[1];
+    expect(linha.style.getPropertyValue('--grid-md')).toBe(cab.style.getPropertyValue('--grid-md'));
+    expect(linha.children).toHaveLength(4); // produto · canais · skus · ações (sem saldo)
+    expect(linha.children[1].textContent).toMatch(/Mercado Livre/);
+    expect(linha.children[2].textContent).toBe(String(produto.qtdSkus));
   });
 
   // `sr-only` é `position:absolute`: um item assim não ocupa track e desliza todos os rótulos

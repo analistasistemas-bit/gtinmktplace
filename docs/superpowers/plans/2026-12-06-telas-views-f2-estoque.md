@@ -90,3 +90,13 @@ apagada no fim) → docs (`TASKS.md`, `project-status.md`) → push → CI → f
    carregando → prontos aplica sem mexer na URL; fiscal com regime carregando; valor oculto preservado ao alternar
    outra; `ord` na URL e na view; reordenar coluna reflete no cabeçalho e no card; Saldo oculto no mobile; chave
    canônica; "Salvar e próximo" do fiscal segue a lista filtrada; migrar `Estoque.test.tsx` e `produto-card.test.tsx`.
+
+## v3 — ajustes da revisão do código (Fable e Codex: APROVADO COM AJUSTES)
+- Valor oculto (fiscal sem módulo) sobrevive a qualquer edição da faceta, inclusive esvaziá-la ou trocar o operador;
+  só o Limpar da página apaga. Limite aceito: "não é" de faceta só com ocultos não passa à 1ª opção visível marcada.
+- Situação suspensa: rótulo "(suspenso)", sem número, marcada e removível; não conta em `filtrosAtivos` (Limpar some).
+- `useTextoBusca({ urlViva, atualizarUrl }, searchParams)`; `estiloGridProduto` mora em `estoque-colunas.ts`.
+- Testes: card com colunas reordenadas/ocultas (4 filhos, mesmo `--grid-md` do cabeçalho), ordenação e fila do Fiscal
+  na página, canais em erro com produto publicado voltando à lista.
+- Pré-existente, fora do escopo: no celular (390) os botões de ação do card ficam apertados na track de 5,5rem
+  (template igual ao de antes da F2, medido: `178px 52px 88px`).
