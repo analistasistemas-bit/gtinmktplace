@@ -13,10 +13,10 @@ const acoes = {
   salvarConfig: vi.fn(), salvarRascunho: vi.fn(), aprovar: vi.fn(), marcarEnviado: vi.fn(), editarPedido: vi.fn(),
   encerrarSaldo: vi.fn(), reabrirSaldo: vi.fn(), naoRepor: vi.fn(), removerNaoRepor: vi.fn(), definirMultiplo: vi.fn(),
 };
-const estado: { data: RespostaReposicao | undefined; isError: boolean; admin: boolean; views: ViewSalva[] } = { data: undefined, isError: false, admin: true, views: [] };
+const estado: { data: RespostaReposicao | undefined; isError: boolean; admin: boolean; views: ViewSalva[]; viewsCarregadas: boolean } = { data: undefined, isError: false, admin: true, views: [], viewsCarregadas: true };
 const mut = () => ({ mutate: vi.fn(), isPending: false, mutateAsync: vi.fn() });
 vi.mock('@/hooks/useViews', () => ({
-  useViews: () => ({ data: estado.views, isSuccess: true }),
+  useViews: () => (estado.viewsCarregadas ? { data: estado.views, isSuccess: true } : { data: undefined, isSuccess: false }),
   useMutacoesViews: () => ({ criar: mut(), atualizar: mut(), apagar: mut(), favoritar: mut() }),
   erroView: (e: unknown) => e,
 }));
@@ -108,6 +108,7 @@ beforeEach(() => {
   estado.isError = false;
   estado.admin = true;
   estado.views = [];
+  estado.viewsCarregadas = true;
   for (const f of Object.values(acoes)) f.mockReset().mockResolvedValue({ ok: true });
 });
 afterEach(cleanup);
@@ -641,17 +642,45 @@ describe('Reposição: filtros e views (ADR-0219 F6)', () => {
     expect(visiveis()).toEqual(['Short Bermuda Mauricinho', 'Calça Sarja Masculina', 'Cinto Couro']);
   });
 
-  it('cards exclusivos: compra e depois Ruptura troca o recorte (limpa comprar)', async () => {
+  it('cards exclusivos: compra e depois Ruptura troca o recorte (limpa comprar); clicar no ativo desliga', async () => {
+    // CALCA em ruptura SEM compra: com o atalho de compra ela some; com o card Ruptura só ela aparece.
+    const d = estado.data!;
+    d.resultado!.familias[1] = { ...d.resultado!.familias[1]!, pedir: 0, pedirAntesMultiplo: 0 };
+    d.resultado!.skus = d.resultado!.skus.map((x) => (x.codigo === 'C1' ? { ...x, pedir: 0, pedirAntesMultiplo: 0 } : x));
     renderTela();
     const compra = screen.getByRole('button', { name: /^Sugerido para comprar/ });
     const rup = screen.getByRole('button', { name: /^Ruptura/ });
     await userEvent.click(compra);
     expect([url().get('comprar'), compra.getAttribute('aria-pressed')]).toEqual(['1', 'true']);
+    expect(visiveis()).toEqual(['Short Bermuda Mauricinho']);
     await userEvent.click(rup);
     expect([url().getAll('urgencia'), url().has('comprar')]).toEqual([['ruptura'], false]);
     expect([rup.getAttribute('aria-pressed'), compra.getAttribute('aria-pressed')]).toEqual(['true', 'false']);
+    expect(visiveis()).toEqual(['Calça Sarja Masculina']);
+    await userEvent.click(rup);
+    expect([url().has('urgencia'), rup.getAttribute('aria-pressed')]).toEqual([false, 'false']);
+    expect(visiveis()).toEqual(['Short Bermuda Mauricinho', 'Calça Sarja Masculina']);
     await userEvent.click(compra);
     expect([url().has('urgencia'), url().get('comprar')]).toEqual([false, '1']);
+  });
+
+  it('faceta com "não é" ou combinada com compra: nenhum card aceso; card substitui o filtro', async () => {
+    renderTela('/reposicao?urgencia=ruptura&nao=urgencia');
+    expect(visiveis()).toEqual(['Short Bermuda Mauricinho']);
+    const rup = screen.getByRole('button', { name: /^Ruptura/ });
+    expect(rup).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(rup);
+    expect([url().getAll('urgencia'), url().has('nao')]).toEqual([['ruptura'], false]);
+    cleanup();
+    renderTela('/reposicao?urgencia=ruptura&comprar=1');
+    expect(screen.getByRole('button', { name: /^Ruptura/ })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: /^Sugerido para comprar/ })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('link antigo ?urgencia=comprar: a 1ª busca já grava o formato novo', async () => {
+    renderTela('/reposicao?urgencia=comprar');
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Buscar produto' }), 'c');
+    expect([url().has('urgencia'), url().get('comprar'), url().get('q')]).toEqual([false, '1', 'c']);
   });
 
   it('?urgencia=comprar (link antigo) entra com o atalho de compra, chip visível', () => {
@@ -678,9 +707,38 @@ describe('Reposição: filtros e views (ADR-0219 F6)', () => {
     expect(url().has('view')).toBe(false);
     await userEvent.click(screen.getByRole('tab', { name: /^v1/ }));
     expect([url().get('view'), url().getAll('urgencia'), url().get('produto'), url().get('q')]).toEqual(['v1', ['ruptura'], 'SHORT', 'x']);
+    await userEvent.click(screen.getByRole('tab', { name: 'Padrão' }));
+    expect([url().has('view'), url().has('urgencia'), url().get('produto'), url().get('q')]).toEqual([false, false, 'SHORT', 'x']);
     cleanup();
     renderTela();
     expect(url().get('view')).toBe('v1');
+  });
+
+  it('favorita que carrega depois da entrada por ?produto= não abre', () => {
+    estado.viewsCarregadas = false;
+    estado.views = [view('v1', 'urgencia=ruptura', { favorita: true })];
+    const { rerender } = renderTela('/reposicao?produto=SHORT');
+    estado.viewsCarregadas = true;
+    rerender(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={['/reposicao?produto=SHORT']}><Url /><Reposicao /></MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(url().has('view')).toBe(false);
+    expect(url().get('produto')).toBe('SHORT');
+  });
+
+  it('view com ordem própria: desktop segue a ordem (order), o DOM (celular) fica na ordem padrão; Urgência oculta some', () => {
+    estado.views = [{ ...view('vv', ''), config: { v: 1, q: '', exibicao: { ordem: ['sugestao', 'fornecedor', 'urgencia', 'tendencia', 'dias', 'a_caminho'], ocultas: ['urgencia'] } } }];
+    renderTela();
+    fireEvent.click(screen.getByRole('tab', { name: 'vv' }));
+    expect(screen.getByTestId('cabecalho-reposicao').textContent).toBe('ProdutoSugestãoFornecedorTendênciaDiasA caminho');
+    const linha = screen.getByRole('button', { name: /Short Bermuda Mauricinho/ });
+    const rotulos = [...linha.querySelectorAll('.md\\:hidden')].map((el) => el.textContent);
+    expect(rotulos).toEqual(['Tendência', 'Dias de estoque', 'A caminho', 'Sugestão']);
+    const sugestao = [...linha.querySelectorAll('span')].find((el) => el.firstChild?.textContent === 'Sugestão')!;
+    expect(sugestao.style.getPropertyValue('--o')).toBe('1');
+    expect(within(linha).queryByText('Pedir agora')).toBeNull();
   });
 
   it('Exibição: ocultar Tendência tira a coluna do cabeçalho do desktop', async () => {

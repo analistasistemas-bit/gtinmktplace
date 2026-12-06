@@ -65,6 +65,8 @@ function Multiplo({ f, onDefinir, pendente }: { f: FamiliaVisao; onDefinir?: Aco
 // usa nenhum dos dois: segue o layout empilhado, só sem as ocultas.
 const COLUNAS = 'md:grid md:grid-cols-[var(--grid-md)] md:items-center md:gap-3';
 const ordem = (i: number) => ({ '--o': i } as CSSProperties);
+type Metrica = 'tendencia' | 'dias' | 'a_caminho' | 'sugestao';
+const METRICAS_VAZIAS: Record<Metrica, true> = { tendencia: true, dias: true, a_caminho: true, sugestao: true };
 const CEL = 'md:order-[var(--o)]';
 
 function Foto({ codigo }: { codigo: string }) {
@@ -147,9 +149,11 @@ export function ListaFamilias({ familias, colunas = REGISTRO_REPOSICAO.padrao.or
   mostrarForaDeLinha?: boolean;
 }) {
   const grid = estiloGridReposicao(colunas);
-  const pos = (c: ColunaReposicao) => colunas.indexOf(c);
-  const vis = (c: ColunaReposicao) => pos(c) >= 0;
-  const metricas = colunas.filter((c) => REGISTRO_REPOSICAO.def(c).metrica);
+  // +1: Foto e Produto ficam em 0 (antes de qualquer coluna configurável, sem depender da ordem do DOM).
+  const pos = (c: ColunaReposicao) => colunas.indexOf(c) + 1;
+  const vis = (c: ColunaReposicao) => colunas.includes(c);
+  // DOM na ordem PADRÃO (o celular segue o DOM); a ordem do operador vale só no desktop, por `order`.
+  const metricas = REGISTRO_REPOSICAO.padrao.ordem.filter((c): c is Metrica => vis(c) && c in METRICAS_VAZIAS);
   return (
     <div className="overflow-hidden rounded-xl bg-card shadow-sm ring-1 ring-foreground/5" style={grid}>
       <div data-testid="cabecalho-reposicao" className={cn('hidden border-b border-border bg-muted/40 px-3 py-2 text-xs font-medium text-muted-foreground', COLUNAS)} aria-hidden>
@@ -161,8 +165,8 @@ export function ListaFamilias({ familias, colunas = REGISTRO_REPOSICAO.padrao.or
           const aberto = expandidos.has(f.codigoPai);
           const Seta = aberto ? ChevronDown : ChevronRight;
           const fora = familiaForaDeLinha(f);
-          const selo = fora ? <StatusPill tone="neutral">Fora de linha</StatusPill> : <Pill f={f} />;
-          const dados: Record<string, { rotulo: string; valor: React.ReactNode; cls?: string }> = {
+          const seloFora = <StatusPill tone="neutral">Fora de linha</StatusPill>;
+          const dados: Record<Metrica, { rotulo: string; valor: React.ReactNode; cls?: string }> = {
             tendencia: { rotulo: 'Tendência', valor: f.tendencia ? pctSinal(f.tendencia.fator - 1) : <Vazio nome="sem tendência" /> },
             dias: { rotulo: 'Dias de estoque', valor: f.diasDeEstoque === null ? <Vazio nome="sem previsão" /> : `${fmtInt(f.diasDeEstoque)} d` },
             a_caminho: { rotulo: 'A caminho', valor: f.aCaminho ? `${fmtInt(f.aCaminho)} un.` : <Vazio nome="nada a caminho" /> },
@@ -186,12 +190,14 @@ export function ListaFamilias({ familias, colunas = REGISTRO_REPOSICAO.padrao.or
                 <span className="flex min-w-0 items-center gap-1.5">
                   <Seta className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
                   <span className="truncate font-medium">{f.nome}</span>
-                  {/* Urgência oculta: o selo (e o "chega dd/mm") vai junto do nome. */}
-                  {!vis('urgencia') && <span className="hidden shrink-0 md:inline">{selo}</span>}
+                  {/* Urgência oculta: só o selo "Fora de linha" fica, junto do nome. */}
+                  {!vis('urgencia') && fora && <span className="shrink-0">{seloFora}</span>}
                 </span>
-                <span className={cn('col-start-3 row-start-1 md:col-auto md:row-auto', CEL, !vis('urgencia') && 'md:hidden')} style={ordem(pos('urgencia'))}>
-                  {selo}
-                </span>
+                {vis('urgencia') && (
+                  <span className={cn('col-start-3 row-start-1 md:col-auto md:row-auto', CEL)} style={ordem(pos('urgencia'))}>
+                    {fora ? seloFora : <Pill f={f} />}
+                  </span>
+                )}
                 {vis('fornecedor') && (
                   <span className={cn('col-span-3 truncate text-muted-foreground md:col-auto md:row-auto', CEL)} style={ordem(pos('fornecedor'))}>
                     {f.fornecedor.nome || 'Sem fornecedor'}

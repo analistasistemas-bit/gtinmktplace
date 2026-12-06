@@ -24,7 +24,7 @@ import type { FiltroValores } from '@/lib/faceta';
 import { CHAVE_EXIBICAO_REPOSICAO, REGISTRO_REPOSICAO, type ColunaReposicao } from '@/lib/reposicao-colunas';
 import {
   CONFIG_PADRAO_REPOSICAO, PARAMS_DE_ESTADO_REPOSICAO, SEM_FORNECEDOR, TELA_REPOSICAO, URGENCIAS, chaveConfigReposicao,
-  configDoEstadoReposicao, escreverEstadoReposicao, lerEstadoReposicao, normalizarConfigReposicao, opcoesFornecedor,
+  configDoEstadoReposicao, escreverEstadoReposicao, lerEstadoReposicao, normalizarConfigReposicao, normalizarUrlReposicao, opcoesFornecedor,
   recorteReposicao, type EstadoReposicao, type FacetaReposicao,
 } from '@/lib/reposicao-url';
 import { diaBRT } from '@/lib/calendario-brt';
@@ -67,7 +67,9 @@ export default function Reposicao() {
   // Config e múltiplo valem para a org inteira: só quem aprova pedido muda (a edge também recusa).
   const admin = usePodeExecutarOperacao();
   const [searchParams, setSearchParams] = useSearchParams();
-  const url = useUrlViva(searchParams, setSearchParams);
+  const urlBruta = useUrlViva(searchParams, setSearchParams);
+  // Toda escrita (filtros e busca) sai no formato canônico: link antigo não sobrevive à 1ª edição.
+  const url = { ...urlBruta, atualizarUrl: (f: (sp: URLSearchParams) => URLSearchParams) => urlBruta.atualizarUrl((sp) => normalizarUrlReposicao(f(sp))) };
   const produto = searchParams.get('produto');
   const estado = useMemo(() => lerEstadoReposicao(searchParams), [searchParams]);
   const busca = searchParams.get('q') ?? '';
@@ -213,7 +215,8 @@ export default function Reposicao() {
                   opcoes={opcoesFornecedor(visao.familias, estado).map((v) => ({ valor: v, rotulo: rotuloFornecedor(v) }))}
                   onChange={(v) => setFaceta('fornecedor', v)} />
                 {estado.comprar && (
-                  <Button variant="outline" size="sm" className="h-11 gap-1 md:h-8" onClick={() => mudar((e) => ({ ...e, comprar: false }))}>
+                  <Button variant="outline" size="sm" className="h-11 gap-1 md:h-8" aria-label="Remover filtro: Com sugestão de compra"
+                    onClick={() => mudar((e) => ({ ...e, comprar: false }))}>
                     Com sugestão de compra <X className="h-3.5 w-3.5" aria-hidden />
                   </Button>
                 )}

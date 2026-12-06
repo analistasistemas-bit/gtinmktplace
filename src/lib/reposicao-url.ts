@@ -86,20 +86,26 @@ export function recorteReposicao(familias: FamiliaVisao[], e: EstadoReposicao, b
   const fornecedor = new Map<string, number>();
   const lista: FamiliaVisao[] = [];
   for (const f of familias) {
-    if (!e.fora && familiaForaDeLinha(f)) continue;
-    if (casaMerito(f, e, q, 'urgencia')) for (const u of URGENCIAS) if (casaUrgencia(f, u)) urgencia.set(u, (urgencia.get(u) ?? 0) + 1);
-    if (casaMerito(f, e, q, 'fornecedor')) fornecedor.set(fornecedorDe(f), (fornecedor.get(fornecedorDe(f)) ?? 0) + 1);
+    const foraInteira = familiaForaDeLinha(f);
+    if (!e.fora && foraInteira) continue;
+    // Fora de linha inteira só aparece para consulta: nunca conta nas facetas (cor fora parcial conta).
+    if (!foraInteira && casaMerito(f, e, q, 'urgencia')) for (const u of URGENCIAS) if (casaUrgencia(f, u)) urgencia.set(u, (urgencia.get(u) ?? 0) + 1);
+    if (!foraInteira && casaMerito(f, e, q, 'fornecedor')) fornecedor.set(fornecedorDe(f), (fornecedor.get(fornecedorDe(f)) ?? 0) + 1);
     const consultaFora = e.fora && temForaDeLinha(f) && casaFaceta(e.filtros.fornecedor, (v) => fornecedorDe(f) === v) && casaBusca(f, q);
     if (fixos.has(f.codigoPai) || casaMerito(f, e, q) || consultaFora) lista.push(f);
   }
   return { familias: lista, contagens: { urgencia, fornecedor } };
 }
 
-/** Opções da faceta Fornecedor: todos da visão ∪ os da URL (view com fornecedor que sumiu continua removível). */
+/** Opções da faceta Fornecedor: todos da visão ∪ os da URL (view com fornecedor que sumiu continua removível).
+ *  Ordem alfabética, "Sem fornecedor" no fim. */
 export function opcoesFornecedor(familias: FamiliaVisao[], e: EstadoReposicao): string[] {
   return [...new Set([...familias.map(fornecedorDe), ...(e.filtros.fornecedor?.valores ?? [])])]
-    .sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    .sort((a, b) => Number(a === SEM_FORNECEDOR) - Number(b === SEM_FORNECEDOR) || a.localeCompare(b, 'pt-BR'));
 }
+
+/** Reescreve o estado no formato canônico (legado `urgencia=comprar|precisa` sai na 1ª escrita). */
+export const normalizarUrlReposicao = (sp: URLSearchParams) => escreverEstadoReposicao(sp, lerEstadoReposicao(sp));
 
 // Views (telas_views, tela 'reposicao'): q = estado no formato da URL (sem `view`), exibição normalizada.
 export const TELA_REPOSICAO = 'reposicao';

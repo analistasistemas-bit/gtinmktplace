@@ -5,7 +5,7 @@ import {
   chaveConfigReposicao, configDoEstadoReposicao, escreverEstadoReposicao, lerEstadoReposicao, normalizarConfigReposicao,
   opcoesFornecedor, recorteReposicao, SEM_FORNECEDOR, type EstadoReposicao,
 } from '@/lib/reposicao-url';
-import { REGISTRO_REPOSICAO } from '@/lib/reposicao-colunas';
+import { estiloGridReposicao, REGISTRO_REPOSICAO } from '@/lib/reposicao-colunas';
 
 type U = FamiliaVisao['urgencia'];
 const sku = (urgencia: U, cor: string | null = null): SkuVisao =>
@@ -111,7 +111,7 @@ describe('reposicao-url: recorte', () => {
 
 describe('reposicao-url: opções e views', () => {
   it('fornecedores da visão inteira ∪ URL; vazio vira Sem fornecedor', () => {
-    expect(opcoesFornecedor(TODAS, e('fornecedor=Sumiu'))).toEqual(['Forn A', 'Forn B', SEM_FORNECEDOR, 'Sumiu'].sort((a, b) => a.localeCompare(b, 'pt-BR')));
+    expect(opcoesFornecedor(TODAS, e('fornecedor=Sumiu'))).toEqual(['Forn A', 'Forn B', 'Sumiu', SEM_FORNECEDOR]);
   });
 
   it('config guarda o estado; chave ignora ordem; JSON estranho vira Padrão; q e produto ficam fora', () => {
@@ -125,6 +125,17 @@ describe('reposicao-url: opções e views', () => {
 });
 
 describe('reposicao-url: contagens não dependem de fixos', () => {
+  it('fora de linha inteira aparece para consulta mas não conta (nem em Em dia nem no fornecedor)', () => {
+    const r = rec(TODAS, 'fora=1&emdia=1');
+    expect(ids(r.familias)).toContain('FORA');
+    expect(r.contagens.urgencia.get('em_dia')).toBe(2); // EMC + EMD
+    expect(r.contagens.fornecedor.get('Forn A')).toBe(2); // RUP + EMC
+  });
+
+  it('grid do desktop: Foto, Produto e as visíveis na ordem do operador', () => {
+    expect(estiloGridReposicao(['sugestao', 'fornecedor'])).toEqual({ '--grid-md': '2.5rem minmax(0,2.4fr) 7.5rem minmax(0,1fr)' });
+  });
+
   it('expandir a única família em Ruptura não zera a contagem; cor fora parcial conta', () => {
     const sem = rec(TODAS, 'urgencia=ruptura').contagens.urgencia.get('ruptura');
     expect(rec(TODAS, 'urgencia=ruptura', '', ['RUP']).contagens.urgencia.get('ruptura')).toBe(sem);
