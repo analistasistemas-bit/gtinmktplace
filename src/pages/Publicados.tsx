@@ -1787,7 +1787,8 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
     });
   };
   const apagarView = (id: string) =>
-    mutViews.apagar.mutate(id, { onSuccess: () => { if (id === viewId) abrirView(null); }, onError: avisarErro });
+    // Na conclusão, não no clique: se o operador já abriu outra view, ela fica.
+    mutViews.apagar.mutate(id, { onSuccess: () => { if (urlViva.current.get('view') === id) abrirView(null); }, onError: avisarErro });
   const soModerado = filtro.status?.valores.length === 1 && filtro.status.valores[0] === 'moderado' && !filtro.status.negar;
   // Módulos em erro também deixa o índice sem fechar ("não sei", ADR-0153 D5): avisa em vez de mostrar tudo calado.
   const kitsFalhou = !indiceDeKits && (kitsVinculadosErro || (temKitVariacao && kitsVariacaoErro) || (modulos === undefined && modulosErro));
@@ -2318,7 +2319,12 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
               </Button>
             )}
             <div className="ml-auto">
-              <ExibicaoColunas exibicao={exibicao} disponivel={colunaDisponivel} onChange={setExibicao} />
+              <ExibicaoColunas
+                exibicao={exibicao}
+                disponivel={colunaDisponivel}
+                // Edição do operador vence as colunas de um link de view que ainda está carregando.
+                onChange={(e) => { exibicaoNaSessao.current = true; setExibicao(e); }}
+              />
             </div>
           </div>
 
