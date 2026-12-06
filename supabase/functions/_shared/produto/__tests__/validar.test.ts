@@ -210,6 +210,13 @@ describe('grade e gênero (ADR-0182)', () => {
     expect(validarProdutoNovo(com('infantil', 'masculino', '4')).map((e) => e.campo)).toEqual(['genero']);
   });
 
+  it('ADR-0220: Único só adulto; meia por idade só infantil', () => {
+    expect(validarProdutoNovo(com('unico', 'feminino', 'Único'))).toEqual([]);
+    expect(validarProdutoNovo(com('unico', 'meninas', 'Único')).map((e) => e.campo)).toEqual(['genero']);
+    expect(validarProdutoNovo(com('meia_idade', 'meninos', '2 a 4 anos'))).toEqual([]);
+    expect(validarProdutoNovo(com('meia_idade', 'masculino', '2 a 4 anos')).map((e) => e.campo)).toEqual(['genero']);
+  });
+
   it('gênero inventado erra e a mensagem lista as opções da grade', () => {
     const e = validarProdutoNovo(com('infantil', 'xyz' as never, '4'));
     expect(e[0].mensagem).toMatch(/meninos, meninas, sem_genero_infantil/);

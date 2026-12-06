@@ -16,6 +16,7 @@
 // tamanho fora da lista do tipo da org. Este arquivo guarda apenas o que é de UI.
 import {
   TAMANHOS_ROUPA, TAMANHOS_INFANTIL, TAMANHOS_CALCA, NUMERACOES_CALCADO, classificarFamilia,
+  TAMANHO_UNICO, TAMANHOS_MEIA_ADULTO, TAMANHOS_MEIA_IDADE, TAMANHOS_MEIA_NUMERACAO,
   tipoDaGrade, tamanhosDoTipo, tamanhosDaGrade, gradeDaFamilia, generosDaGrade,
   GRADES_DO_TIPO, GRADES_VALIDAS, GENEROS_ADULTO, GENEROS_INFANTIL, GENEROS_VALIDOS,
   numeracaoPublicavel as numeracaoPublicavelNoMl,
@@ -26,6 +27,7 @@ import {
 // vivem em `_shared` — a edge `adicionar-variacoes-familia` e o dialog decidem com a MESMA função.
 export {
   TAMANHOS_ROUPA, TAMANHOS_INFANTIL, TAMANHOS_CALCA, NUMERACOES_CALCADO, classificarFamilia,
+  TAMANHO_UNICO, TAMANHOS_MEIA_ADULTO, TAMANHOS_MEIA_IDADE, TAMANHOS_MEIA_NUMERACAO,
   tipoDaGrade, tamanhosDoTipo, tamanhosDaGrade, gradeDaFamilia, generosDaGrade,
   GRADES_DO_TIPO, GRADES_VALIDAS, GENEROS_ADULTO, GENEROS_INFANTIL, GENEROS_VALIDOS,
 };
@@ -34,6 +36,8 @@ export type { GradeTamanho, Genero };
 // ADR-0182: rótulos de UI das grades e dos gêneros (o backend só conhece os ids).
 export const ROTULO_GRADE: Record<GradeTamanho, string> = {
   letras: 'Letras (P–GGG)', infantil: 'Infantil (2–16)', calca: 'Calça (34–48)', calcado: 'Numeração',
+  unico: 'Tamanho único', meia_adulto: 'Meia adulto', meia_idade: 'Meia infantil por idade',
+  meia_numeracao: 'Meia infantil por numeração',
 };
 export const ROTULO_GENERO: Record<Genero, string> = {
   masculino: 'Masculino', feminino: 'Feminino', unissex: 'Unissex',

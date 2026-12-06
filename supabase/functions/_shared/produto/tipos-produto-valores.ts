@@ -15,10 +15,9 @@ export type TipoProduto = 'roupa' | 'calcado';
 /** Ordem canônica: toda saída saneada respeita esta ordem, não a do payload. */
 export const TIPOS_PRODUTO_VALIDOS = ['roupa', 'calcado'] as const;
 
-/** Conjunto fechado decidido no grilling de 2026-09-18. "Tamanho Único" saiu em 2026-09-19:
- *  o Spike 051 §12 confirmou, com 3 chamadas reais, que o ML não tem guia de tamanhos para esse
- *  valor nos domínios de vestuário suportados — publicar com ele falha sempre. Sair daqui é sair
- *  da whitelist que a edge `cadastrar-produto` valida, não só da tela. */
+/** Conjunto fechado decidido no grilling de 2026-09-18. "Único" não mora aqui: virou grade
+ *  própria (`unico`, ADR-0220) — o Spike 051 §14 mostrou que ele publica com FILTRABLE_SIZE
+ *  multivalorado (P/M/G), o que o §12 não tinha testado. */
 export const TAMANHOS_ROUPA = ['P', 'M', 'G', 'GG', 'GGG'] as const;
 
 /** Numeração adulta brasileira + os pares de meio-número que o ML usa. A seção 10 do spike 051
@@ -41,11 +40,26 @@ export const NUMERACOES_CALCADO = [
 export const TAMANHOS_INFANTIL = ['2', '4', '6', '8', '10', '12', '14', '16'] as const;
 export const TAMANHOS_CALCA = ['34', '36', '38', '40', '42', '44', '46', '48'] as const;
 
-export type GradeTamanho = 'letras' | 'infantil' | 'calca' | 'calcado';
-export const GRADES_VALIDAS: readonly GradeTamanho[] = ['letras', 'infantil', 'calca', 'calcado'];
+/** ADR-0220: Tamanho único (equivale a P/M/G no guia do ML) e as faixas de meia. Meia não tem
+ *  guia no ML (SOCKS fora dos domínios ativos): a faixa vai crua no SIZE, por isso a lista é
+ *  fechada — "39 a 43" e "39-43" virariam dois tamanhos na Reposição. */
+export const TAMANHO_UNICO = ['Único'] as const;
+export const TAMANHOS_MEIA_ADULTO = ['34-38', '35-39', '39-43', '39-44', '40-46', '44-46'] as const;
+export const TAMANHOS_MEIA_IDADE = ['2 a 4 anos', '4 a 6 anos', '6 a 8 anos', '8 a 10 anos', '10 a 12 anos'] as const;
+export const TAMANHOS_MEIA_NUMERACAO = ['16-19', '20-23', '24-27', '28-31', '32-35'] as const;
+
+export type GradeTamanho =
+  | 'letras' | 'infantil' | 'calca' | 'calcado'
+  | 'unico' | 'meia_adulto' | 'meia_idade' | 'meia_numeracao';
+// Lida por categoria-familia, publicar-familia-up e cadastrar-produto: o TypeScript NÃO acusa
+// grade faltando aqui — o teste de grades relê cada uma (revisão Codex do plano ADR-0220).
+export const GRADES_VALIDAS: readonly GradeTamanho[] = [
+  'letras', 'infantil', 'calca', 'calcado', 'unico', 'meia_adulto', 'meia_idade', 'meia_numeracao',
+];
+export const GRADES_MEIA: readonly GradeTamanho[] = ['meia_adulto', 'meia_idade', 'meia_numeracao'];
 
 export const GRADES_DO_TIPO: Record<TipoProduto, readonly GradeTamanho[]> = {
-  roupa: ['letras', 'infantil', 'calca'],
+  roupa: ['letras', 'infantil', 'calca', 'unico', 'meia_adulto', 'meia_idade', 'meia_numeracao'],
   calcado: ['calcado'],
 };
 
@@ -55,6 +69,10 @@ export function tamanhosDaGrade(g: GradeTamanho): readonly string[] {
     case 'infantil': return TAMANHOS_INFANTIL;
     case 'calca': return TAMANHOS_CALCA;
     case 'calcado': return NUMERACOES_CALCADO;
+    case 'unico': return TAMANHO_UNICO;
+    case 'meia_adulto': return TAMANHOS_MEIA_ADULTO;
+    case 'meia_idade': return TAMANHOS_MEIA_IDADE;
+    case 'meia_numeracao': return TAMANHOS_MEIA_NUMERACAO;
   }
 }
 
@@ -68,7 +86,7 @@ export const GENEROS_INFANTIL = ['meninos', 'meninas', 'sem_genero_infantil'] as
 export const GENEROS_VALIDOS: readonly Genero[] = [...GENEROS_ADULTO, ...GENEROS_INFANTIL];
 
 export function generosDaGrade(g: GradeTamanho): readonly Genero[] {
-  return g === 'infantil' ? GENEROS_INFANTIL : GENEROS_ADULTO;
+  return g === 'infantil' || g === 'meia_idade' || g === 'meia_numeracao' ? GENEROS_INFANTIL : GENEROS_ADULTO;
 }
 
 /** Grade de uma família: a gravada (válida) vence. Sem ela (família legada) só Letras e Calçado

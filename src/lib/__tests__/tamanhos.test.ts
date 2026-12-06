@@ -49,6 +49,8 @@ describe('rotulos de grade e genero', () => {
   it('ROTULO_GRADE', () => {
     expect(ROTULO_GRADE).toEqual({
       letras: 'Letras (P–GGG)', infantil: 'Infantil (2–16)', calca: 'Calça (34–48)', calcado: 'Numeração',
+      unico: 'Tamanho único', meia_adulto: 'Meia adulto', meia_idade: 'Meia infantil por idade',
+      meia_numeracao: 'Meia infantil por numeração',
     });
   });
   it('ROTULO_GENERO cobre os 6 generos', () => {
