@@ -171,8 +171,8 @@ export default function Ads() {
   const exibF = useExibicao<ColunaFamilias>(CHAVE_EXIBICAO_FAMILIAS, REGISTRO_FAMILIAS.normalizar);
   const colunasF = REGISTRO_FAMILIAS.visiveis(exibF.exibicao, () => true);
   const familiasDecidida = useRef(false);
-  // "Ver desempenho" limpou o ranking para a família aparecer: a favorita não abre por cima (as colunas de um link
-  // ficam). "Ver famílias acima" não precisa: a Faixa que ele escreve já barra a favorita.
+  // "Ver desempenho"/"acima" já decidiram o ranking: a favorita não abre por cima, nem depois de um Limpar (as
+  // colunas de um link de view ficam).
   const atalhoFamilias = useRef(false);
   const bloqueiaFavoritaF = useCallback(() => atalhoFamilias.current, []);
   const viewsF = useViewsDaTela<ColunaFamilias>({
@@ -411,6 +411,7 @@ export default function Ads() {
   );
   const rankingRef = useRef<HTMLDivElement>(null);
   const verAcima = () => {
+    atalhoFamilias.current = true;
     setFoco(null);
     setAtalho(n => n + 1);
     atualizarUrl(urlVerAcima);

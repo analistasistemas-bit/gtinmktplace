@@ -1551,6 +1551,19 @@ describe('Ads — filtros, Exibição e views (ADR-0219 F8)', () => {
     expect(local().get('fview')).toBe('f1');
   });
 
+  it('"Ver famílias acima" e Limpar antes de as views chegarem: a favorita não reaplica o filtro', () => {
+    views.carregadas = false;
+    views.porTela['ads-familias'] = [fav('f1', 'ffaixa=dentro')];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(cb => { cb(0); return 0; });
+    const v = montar(ACIMA, {}, 'desempenho', '/ads');
+    fireEvent.click(linhaResumo().getByRole('button', { name: 'Ver famílias acima do equilíbrio' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+    views.carregadas = true;
+    v.rerender(<MemoryRouter><Ads /><Local /></MemoryRouter>);
+    expect(local().get('fview')).toBeNull();
+    expect(local().get('ffaixa')).toBeNull();
+  });
+
   it('"Salvar como" com a aba vinda do localStorage marca a view nova; os parâmetros de campanhas ficam', async () => {
     montar(ACIMA, {}, 'desempenho', '/ads?cstatus=paused&cview=c1');
     const user = userEvent.setup();

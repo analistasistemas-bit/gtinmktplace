@@ -23,6 +23,6 @@ export function useExibicao<Id extends string>(chaveSessao: string, normalizar: 
   const editarPeloOperador = useCallback((e: Exibicao<Id>) => {
     exibicaoNaSessao.current = true;
     setExibicao(e);
-  }, []);
+  }, [setExibicao]);
   return { exibicao, setExibicao, editarPeloOperador, exibicaoNaSessao };
 }
