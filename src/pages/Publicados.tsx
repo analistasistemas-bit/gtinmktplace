@@ -1732,15 +1732,20 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
   const urlViva = useRef(searchParams);
   useEffect(() => { urlViva.current = searchParams; }, [searchParams]);
   // Troca só os parâmetros de estado: busca, aba e deep links (kit=) ficam.
-  const aplicarConfig = useCallback((cfg: ConfigView, id: string | null) => {
-    setSearchParams(() => paramsComView(urlViva.current, cfg, id), { replace: true });
-    setExibicao(cfg.exibicao);
+  // Atualiza urlViva já na escrita: dois escritores no mesmo ciclo (limpeza + volta ao Padrão) não se desfazem.
+  const navegar = useCallback((next: URLSearchParams) => {
+    urlViva.current = next;
+    setSearchParams(next, { replace: true });
   }, [setSearchParams]);
-  const marcarView = useCallback((id: string | null) => setSearchParams(() => {
+  const aplicarConfig = useCallback((cfg: ConfigView, id: string | null) => {
+    navegar(paramsComView(urlViva.current, cfg, id));
+    setExibicao(cfg.exibicao);
+  }, [navegar]);
+  const marcarView = useCallback((id: string | null) => {
     const n = new URLSearchParams(urlViva.current);
     if (id) n.set('view', id); else n.delete('view');
-    return n;
-  }, { replace: true }), [setSearchParams]);
+    navegar(n);
+  }, [navegar]);
   const abrirView = useCallback((id: string | null) => {
     const cfg = id ? views.find((v) => v.id === id)?.config : CONFIG_PADRAO;
     if (cfg) aplicarConfig(cfg, id);
@@ -1786,9 +1791,18 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
       onSuccess: (novo) => aplicarConfig(v.config, novo), onError: avisarErro,
     });
   };
-  const apagarView = (id: string) =>
-    // Na conclusão, não no clique: se o operador já abriu outra view, ela fica.
-    mutViews.apagar.mutate(id, { onSuccess: () => { if (urlViva.current.get('view') === id) abrirView(null); }, onError: avisarErro });
+  const apagarView = (id: string) => {
+    const eraAtiva = id === viewId;
+    // Decide na conclusão: se o operador já abriu outra view, ela fica. Sem `view` na URL = o refetch já
+    // tirou o id apagado (efeito de limpeza), e a tela ainda tem os filtros dele: volta para a Padrão.
+    mutViews.apagar.mutate(id, {
+      onSuccess: () => {
+        const naUrl = urlViva.current.get('view');
+        if (naUrl === id || (eraAtiva && naUrl === null)) abrirView(null);
+      },
+      onError: avisarErro,
+    });
+  };
   const soModerado = filtro.status?.valores.length === 1 && filtro.status.valores[0] === 'moderado' && !filtro.status.negar;
   // Módulos em erro também deixa o índice sem fechar ("não sei", ADR-0153 D5): avisa em vez de mostrar tudo calado.
   const kitsFalhou = !indiceDeKits && (kitsVinculadosErro || (temKitVariacao && kitsVariacaoErro) || (modulos === undefined && modulosErro));

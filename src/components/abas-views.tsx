@@ -71,7 +71,7 @@ export function AbasViews(p: Props) {
               <MoreHorizontal className="size-4" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
+          <DropdownMenuContent align="start" className="w-60">
             <DropdownMenuItem onSelect={() => p.onFavoritar(ativa.favorita ? null : ativa.id)}>
               <Star className={cn('size-4', ativa.favorita && 'fill-current text-warning')} />
               {ativa.favorita ? 'Deixar de abrir ao entrar' : 'Abrir esta view ao entrar'}
@@ -134,7 +134,7 @@ export function AbasViews(p: Props) {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
-            <AlertDialogAction onClick={() => { if (dialogo?.tipo === 'apagar') p.onApagar(dialogo.view.id); setDialogo(null); }}>
+            <AlertDialogAction variant="destructive" onClick={() => { if (dialogo?.tipo === 'apagar') p.onApagar(dialogo.view.id); setDialogo(null); }}>
               Apagar
             </AlertDialogAction>
           </AlertDialogFooter>
