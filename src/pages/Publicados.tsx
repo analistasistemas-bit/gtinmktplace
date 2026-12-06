@@ -1688,8 +1688,14 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
     [doCanal, kitsVinculados, kitsVariacao, modulos, temKitVariacao],
   );
   // Módulos ainda carregando: não descarta ?comkit=1 (o índice undefined já impede esconder linhas).
-  const filtroKit = filtroKitEfetivo(filtro.kit, modulos ? temKitVariacao : true);
-  const filtroDaTela = useMemo(() => ({ ...filtro, kit: filtroKit }), [filtro, filtroKit]);
+  // `filtro` é recriado a cada mudança de URL (página/ordem também): a chave estável evita refiltrar e
+  // recontar as facetas ao paginar, ordenar ou a cada render (revisão Codex F1).
+  const chaveFiltroTela = JSON.stringify(filtro);
+  const kitEfetivoChave = modulos ? temKitVariacao : true;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const filtroKit = useMemo(() => filtroKitEfetivo(filtro.kit, kitEfetivoChave), [chaveFiltroTela, kitEfetivoChave]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const filtroDaTela = useMemo(() => ({ ...filtro, kit: filtroKit }), [chaveFiltroTela, filtroKit]);
   const soModerado = filtro.status?.valores.length === 1 && filtro.status.valores[0] === 'moderado' && !filtro.status.negar;
   // Módulos em erro também deixa o índice sem fechar ("não sei", ADR-0153 D5): avisa em vez de mostrar tudo calado.
   const kitsFalhou = !indiceDeKits && (kitsVinculadosErro || (temKitVariacao && kitsVariacaoErro) || (modulos === undefined && modulosErro));
