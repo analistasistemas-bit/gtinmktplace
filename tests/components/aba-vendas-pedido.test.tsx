@@ -52,6 +52,15 @@ const VENDA2B: Venda = {
 
 let mockVendas: Venda[] = [];
 
+vi.mock('@/hooks/useViews', () => {
+  const mut = () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false });
+  return {
+    useViews: () => ({ data: [], isSuccess: true }),
+    useMutacoesViews: () => ({ criar: mut(), atualizar: mut(), apagar: mut(), favoritar: mut() }),
+    erroView: (e: unknown) => e,
+  };
+});
+vi.mock('@/hooks/useOrgEfetivaId', () => ({ useOrgEfetivaId: () => 'org-teste' }));
 vi.mock('@/hooks/useVendas', () => ({
   useVendas: () => ({ data: mockVendas, isFetching: false, refetch: vi.fn() }),
 }));

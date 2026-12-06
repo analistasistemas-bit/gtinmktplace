@@ -119,28 +119,28 @@ describe('rotuloPeriodo', () => {
 
 describe('buildVendasReport', () => {
   it('inclui kpis só quando incluirKpis', () => {
-    const com = buildVendasReport({ pedidos: [pedido('1')], kpis: kpisVendas, periodo: { tipo: 'preset', dias: 30 }, origem: 'publiai', filtroEnvio: null, config: cfg() });
+    const com = buildVendasReport({ pedidos: [pedido('1')], kpis: kpisVendas, periodo: { tipo: 'preset', dias: 30 }, filtros: {}, busca: '', config: cfg() });
     expect(com.kpis?.some((k) => k.label === 'Faturamento')).toBe(true);
-    const sem = buildVendasReport({ pedidos: [pedido('1')], kpis: kpisVendas, periodo: { tipo: 'preset', dias: 30 }, origem: 'publiai', filtroEnvio: null, config: cfg({ incluirKpis: false }) });
+    const sem = buildVendasReport({ pedidos: [pedido('1')], kpis: kpisVendas, periodo: { tipo: 'preset', dias: 30 }, filtros: {}, busca: '', config: cfg({ incluirKpis: false }) });
     expect(sem.kpis).toBeUndefined();
   });
 
   it('inclui sublinhas de itens só quando expandido', () => {
-    const exp = buildVendasReport({ pedidos: [pedido('1')], kpis: kpisVendas, periodo: { tipo: 'preset', dias: 30 }, origem: 'todos', filtroEnvio: null, config: cfg({ expandido: true }) });
+    const exp = buildVendasReport({ pedidos: [pedido('1')], kpis: kpisVendas, periodo: { tipo: 'preset', dias: 30 }, filtros: {}, busca: '', config: cfg({ expandido: true }) });
     expect(exp.linhas[0].sublinhas?.linhas).toHaveLength(1);
-    const rec = buildVendasReport({ pedidos: [pedido('1')], kpis: kpisVendas, periodo: { tipo: 'preset', dias: 30 }, origem: 'todos', filtroEnvio: null, config: cfg({ expandido: false }) });
+    const rec = buildVendasReport({ pedidos: [pedido('1')], kpis: kpisVendas, periodo: { tipo: 'preset', dias: 30 }, filtros: {}, busca: '', config: cfg({ expandido: false }) });
     expect(rec.linhas[0].sublinhas).toBeUndefined();
   });
 
   it('reflete o filtro de origem e envio no cabeçalho', () => {
-    const r = buildVendasReport({ pedidos: [], kpis: kpisVendas, periodo: { tipo: 'preset', dias: 7 }, origem: 'fora', filtroEnvio: 'A caminho', config: cfg() });
+    const r = buildVendasReport({ pedidos: [], kpis: kpisVendas, periodo: { tipo: 'preset', dias: 7 }, filtros: { origem: { valores: ['fora'] }, envio: { valores: ['a_caminho'] } }, busca: '', config: cfg() });
     expect(r.filtros).toContain('Origem: Fora');
     expect(r.filtros).toContain('Envio: A caminho');
   });
 
   it('líquido continua líquido de imposto (ADR-0055) — fora do escopo da correção do Financeiro', () => {
     const p = pedido('1');
-    const r = buildVendasReport({ pedidos: [p], kpis: kpisVendas, periodo: { tipo: 'preset', dias: 30 }, origem: 'todos', filtroEnvio: null, config: cfg({ expandido: true }) });
+    const r = buildVendasReport({ pedidos: [p], kpis: kpisVendas, periodo: { tipo: 'preset', dias: 30 }, filtros: {}, busca: '', config: cfg({ expandido: true }) });
     expect(r.linhas[0].celulas.liquido).toBe(fmtBRL(p.liquido));
     expect(r.linhas[0].sublinhas?.linhas[0].liquido).toBe(fmtBRL(p.itens[0].liquido));
   });
@@ -249,7 +249,7 @@ describe('buildPublicadosReport — KPIs batem com a tela', () => {
 
 describe('buildVendasReport — KPIs completos', () => {
   it('inclui Itens / pedido e % recompra', () => {
-    const r = buildVendasReport({ pedidos: [], kpis: kpisVendas, periodo: { tipo: 'preset', dias: 30 }, origem: 'todos', filtroEnvio: null, config: cfg() });
+    const r = buildVendasReport({ pedidos: [], kpis: kpisVendas, periodo: { tipo: 'preset', dias: 30 }, filtros: {}, busca: '', config: cfg() });
     expect(labels(r)).toContain('Itens / pedido');
     expect(labels(r)).toContain('% recompra');
     expect(labels(r)).toContain('Compradores');
