@@ -102,7 +102,9 @@ import { FiltroFacetado } from '@/components/filtro-facetado';
 import { ExibicaoColunas } from '@/components/exibicao-colunas';
 import { AbasViews } from '@/components/abas-views';
 import { useMutacoesViews, usePublicadosViews } from '@/hooks/usePublicadosViews';
-import { chaveConfig, CONFIG_PADRAO, configDoEstado, nomeDeCopia } from '@/lib/publicados-views';
+import {
+  chaveConfig, CONFIG_PADRAO, configDoEstado, nomeDeCopia, paramsComView, semEstadoDeView, type ConfigView,
+} from '@/lib/publicados-views';
 import { colunasVisiveis, defColuna, normalizarExibicao, type ColunaId, type Exibicao } from '@/lib/publicados-colunas';
 import { Pagination } from '@/components/ui/pagination';
 import { motivoNaoSelecionavel, separarSelecao, type AcaoStatus } from '@/lib/operacoes';
@@ -1378,6 +1380,8 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
   const { data: modulos, isError: modulosErro } = useModulosHabilitados();
   const temFiscal = !!modulos?.includes('fiscal');
   // Exibição de colunas (ADR-0218 F2): vale na sessão do navegador; a F3 a guarda nas views salvas.
+  // Lido antes do efeito que grava: a sessão já tinha colunas próprias? (link de view não as sobrescreve)
+  const exibicaoNaSessao = useRef(((): boolean => { try { return sessionStorage.getItem(CHAVE_EXIBICAO) !== null; } catch { return false; } })());
   const [exibicao, setExibicao] = useState<Exibicao>(() => {
     try { return normalizarExibicao(JSON.parse(sessionStorage.getItem(CHAVE_EXIBICAO) ?? 'null')); } catch { return normalizarExibicao(null); }
   });
@@ -1721,27 +1725,46 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
   const somenteLeituraSuporte = useSupportStore((s) => s.context?.scope === 'read');
   const viewAtiva = views.find((v) => v.id === viewId) ?? null;
   const configAtual = configDoEstado({ filtro, ord, pagina, tamanho }, exibicao);
-  const viewModificada = chaveConfig(configAtual, kitEfetivoChave)
-    !== chaveConfig(viewAtiva?.config ?? CONFIG_PADRAO, kitEfetivoChave);
+  const viewModificada = chaveConfig(configAtual, kitEfetivoChave, colunaDisponivel)
+    !== chaveConfig(viewAtiva?.config ?? CONFIG_PADRAO, kitEfetivoChave, colunaDisponivel);
+  // Troca só os parâmetros de estado: busca, aba e deep links (kit=) ficam.
+  const aplicarConfig = useCallback((cfg: ConfigView, id: string | null) => {
+    setSearchParams((prev) => paramsComView(prev, cfg, id), { replace: true });
+    setExibicao(cfg.exibicao);
+  }, [setSearchParams]);
+  const marcarView = useCallback((id: string | null) => setSearchParams((prev) => {
+    const n = new URLSearchParams(prev);
+    if (id) n.set('view', id); else n.delete('view');
+    return n;
+  }, { replace: true }), [setSearchParams]);
   const abrirView = useCallback((id: string | null) => {
     const cfg = id ? views.find((v) => v.id === id)?.config : CONFIG_PADRAO;
-    if (!cfg) return;
-    const e = paramsParaEstado(new URLSearchParams(cfg.q));
-    setSearchParams(estadoParaParams({ ...e, pagina: 1, ...(id ? { view: id } : {}) }), { replace: true });
-    setExibicao(cfg.exibicao);
-  }, [views, setSearchParams]);
-  // View apagada (ou de outra org) na URL: volta para a Padrão sem mexer no resto.
+    if (cfg) aplicarConfig(cfg, id);
+  }, [views, aplicarConfig]);
+  // View apagada (ou de outra org) na URL: tira só o `view`, o resto da tela fica.
   useEffect(() => {
-    if (viewsCarregadas && viewId && !viewAtiva) aplicar(() => ({ view: undefined }));
-  }, [viewsCarregadas, viewId, viewAtiva, aplicar]);
-  // Favorita abre uma vez, na montagem, e só se a tela foi aberta sem nenhum parâmetro (Limpar não reabre).
-  const urlInicialVazia = useRef(searchParams.toString() === '');
-  const favoritaDecidida = useRef(false);
+    if (viewsCarregadas && viewId && !viewAtiva) marcarView(null);
+  }, [viewsCarregadas, viewId, viewAtiva, marcarView]);
+  // Na montagem, uma vez: link `view=<id>` sem outro estado aplica a view inteira (com estado na URL, a URL
+  // vence e só as colunas vêm da view, se a sessão não tem as suas); sem nenhum estado, abre a favorita.
+  const urlInicial = useRef(searchParams);
+  const montagemDecidida = useRef(false);
   useEffect(() => {
-    if (favoritaDecidida.current || !viewsCarregadas) return;
-    favoritaDecidida.current = true;
+    if (montagemDecidida.current || !viewsCarregadas) return;
+    montagemDecidida.current = true;
+    const sp = urlInicial.current;
+    const idUrl = sp.get('view');
+    if (idUrl) {
+      const v = views.find((x) => x.id === idUrl);
+      if (!v) return;
+      const resto = new URLSearchParams(sp);
+      resto.delete('view');
+      if (semEstadoDeView(resto)) abrirView(v.id);
+      else if (!exibicaoNaSessao.current) setExibicao(v.config.exibicao);
+      return;
+    }
     const fav = views.find((v) => v.favorita);
-    if (fav && urlInicialVazia.current && searchParams.toString() === '') abrirView(fav.id);
+    if (fav && semEstadoDeView(sp) && semEstadoDeView(searchParams)) abrirView(fav.id);
   }, [viewsCarregadas, views, abrirView, searchParams]);
   const avisarErro = (e: unknown) => toast.error((e as Error).message);
   const salvarView = () => {
@@ -1752,14 +1775,14 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
   };
   const salvarViewComo = async (nome: string) => {
     const id = await mutViews.criar.mutateAsync({ nome, config: configAtual });
-    aplicar(() => ({ view: id }));
+    marcarView(id);
     toast.success(`View “${nome}” criada.`);
   };
   const duplicarView = (id: string) => {
     const v = views.find((x) => x.id === id);
     if (!v) return;
     mutViews.criar.mutate({ nome: nomeDeCopia(v.nome, views.map((x) => x.nome)), config: v.config }, {
-      onSuccess: (novo) => { aplicar(() => ({ view: novo })); setExibicao(v.config.exibicao); }, onError: avisarErro,
+      onSuccess: (novo) => aplicarConfig(v.config, novo), onError: avisarErro,
     });
   };
   const apagarView = (id: string) =>

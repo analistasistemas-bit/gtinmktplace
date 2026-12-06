@@ -6362,6 +6362,10 @@ export type Database = {
         Returns: Json
       }
       kit_ativacao_liberar: { Args: { p_apagar: boolean; p_dono: string; p_geracao: string; p_org: string }; Returns: boolean }
+      publicados_view_favoritar: {
+        Args: { p_id: string | null; p_org: string }
+        Returns: undefined
+      }
       registrar_pendencia_kit: { Args: { p_erro: string; p_order: string; p_org: string }; Returns: undefined }
       kit_capa_virtual_reservar: {
         Args: {

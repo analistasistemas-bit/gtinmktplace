@@ -22,6 +22,12 @@ const COLUNAS: ColunaOrdenavel[] = [
   'unidadesVendidas', 'valorVendido', 'status', 'publicadoEm',
 ];
 
+/** Parâmetros que o estado da tela (e uma view salva) controla. `q` (busca), `aba` e `kit` (deep link) ficam de fora. */
+export const PARAMS_DE_ESTADO = [
+  'fornecedor', 'status', 'tipo', 'comkit', 'atacado', 'nao', 'encalhados', 'incompletos', 'semcatalogo',
+  'ord', 'dir', 'pg', 'ts', 'view',
+] as const;
+
 /** Serializa o estado da Publicados em query params (omite os defaults). */
 export function estadoParaParams(e: EstadoPublicados): URLSearchParams {
   const p = new URLSearchParams();
