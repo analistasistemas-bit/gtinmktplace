@@ -26,7 +26,9 @@ Plano: `docs/superpowers/plans/2026-12-06-telas-views.md` (revisão Fable 5.2 + 
 - [x] F0 passo 2: migration-portão que apaga `publicados_views` (após validação em produção, 06/12).
 - [x] F1 Vendas SKU (06/12): Família/Fornecedor/Origem facetados com contagem por SKU, atalhos, ABC e ordenação na URL; Exibição (9 colunas, todas visíveis por padrão); views `vendas-sku`; escritor único no Faturamento; favorita não reabre ao voltar à aba nem do dossiê. Plano `docs/superpowers/plans/2026-12-06-telas-views-f1-vendas-sku.md`.
 - [x] F2 Estoque (06/12): Situação (sem estoque, não publicado, fiscal pendente) e Fornecedor facetados com contagem por produto, ordenação e busca na URL; valor indisponível (canais/regime carregando, sem módulo fiscal) fica na URL e sai do filtro; Exibição (SKUs, Saldo, Disponibilidade, Canais) com grid do card na ordem do operador; views `estoque`. Plano `docs/superpowers/plans/2026-12-06-telas-views-f2-estoque.md`.
-- [ ] F3 Financeiro Detalhe · F4 Promoção Detalhe · F5 Faturamento Vendas · F6 Reposição · F7 Pulse Radar · F8 Ads · F9 Revisão (só facetado).
+- [x] F4 Promoção Detalhe (06/12): visão, Semáforo (multi, é/não é; chips viram atalho) e Produto PAI facetados com contagem por anúncio; busca na URL; Exibição (5 colunas da tabela); views `promocao-detalhe` sem o PAI (`naopai` fora da view). Seleção sobrevive aos filtros: barra avisa por ação quantos estão fora do filtro e eles abrem desmarcados no preview; confirmação amarrada a snapshot (URL, seleção, digital do sync, preço simulado congelado) recusa o envio se algo mudou. Plano `docs/superpowers/plans/2026-12-06-telas-views-f4-promocao-detalhe.md`.
+- [ ] F5 Faturamento Vendas · F6 Reposição · F7 Pulse Radar · F8 Ads · F9 Revisão (só facetado) · F3 Financeiro Detalhe (adiada para o fim, pedido do Diego 06/12).
+- [ ] Pendência pré-existente achada na revisão da F4 (backend): adesão SMART envia `preco: null` e o executor usa a oferta atual do ML — o preço mostrado no preview não é conferido no envio.
 
 ## Publicados: filtros facetados, colunas e views salvas (ADR-0218) — 2026-12-05
 

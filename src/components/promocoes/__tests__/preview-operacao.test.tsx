@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { toast } from 'sonner';
 import { PreviewOperacao } from '../preview-operacao';
-import { useCriarOperacao, usePodeExecutarOperacao, useUnitarioKit } from '@/hooks/useOperacoes';
+import { ErroOperacao, useCriarOperacao, usePodeExecutarOperacao, useUnitarioKit } from '@/hooks/useOperacoes';
 import type { CorProjetada, ItemPromocao } from '@/lib/promocoes';
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
@@ -631,5 +631,43 @@ describe('PreviewOperacao', () => {
     renderPreview({ tipo: 'SMART', itens: [item()] });
     await user.click(screen.getByRole('button', { name: 'Executar' }));
     expect(mutateAsync.mock.calls.at(-1)![0]).not.toHaveProperty('sugestao');
+  });
+
+  // ADR-0219 F4 (revisão Codex rodada 3): fechando, as props já podem ser de outro preview — nada é enviado.
+  it('painel fechando: Executar desabilitado e nada enviado', async () => {
+    const verde = item({ ml_item_id: 'V', preco_sugerido: 85, preco_min: 70, preco_max: 90, projecao: [cor({ custo: 5, piso: 10 })] });
+    const props = { acao: 'aderir' as const, tipo: 'DEAL' as const, promocaoId: 'P1', promocaoNome: 'X', itens: [verde], onClose: () => {} };
+    const { rerender } = render(<MemoryRouter><PreviewOperacao {...props} aberto /></MemoryRouter>);
+    const botao = screen.getByRole('button', { name: 'Executar' });
+    rerender(<MemoryRouter><PreviewOperacao {...props} aberto={false} /></MemoryRouter>);
+    if (botao.isConnected) { expect(botao).toBeDisabled(); fireEvent.click(botao); }
+    expect(mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it('ADR-0219 F4: validar recusa → toast, fecha e nada enviado', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    renderPreview({ tipo: 'SMART', itens: [item()], onClose, validar: () => 'A seleção mudou.' });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Executar' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: 'Executar' }));
+    expect(mutateAsync).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith('A seleção mudou.');
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('ADR-0219 F4: recusa por item também avisa por toast (o painel pode ter fechado)', async () => {
+    const user = userEvent.setup();
+    mutateAsync.mockRejectedValue(new ErroOperacao('recusado', [{ ml_item_id: 'V', motivo: 'Preço fora da faixa' }] as never));
+    renderPreview({ tipo: 'SMART', itens: [item({ ml_item_id: 'V' })] });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Executar' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: 'Executar' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('recusado(s): Preço fora da faixa')));
+  });
+
+  it('ADR-0219 F4: fora do filtro abre desmarcado e com o selo', () => {
+    const verde = item({ ml_item_id: 'V', preco_sugerido: 85, preco_min: 70, preco_max: 90, projecao: [cor({ custo: 5, piso: 10 })] });
+    renderPreview({ itens: [verde], foraDoFiltro: new Set(['V']) });
+    expect(screen.getByLabelText('Selecionar V')).not.toBeChecked();
+    expect(screen.getByText(/Fora do filtro da tela/)).toBeInTheDocument();
   });
 });

@@ -57,3 +57,13 @@ lê `publicados_views` e a RPC de favorita é `publicados_view_favoritar`.
 
 - Uma revisão crítica (F0) cobre o banco de todas as telas; as fatias seguintes são só frontend.
 - `config` continua JSON versionado e lido de forma tolerante por cada tela.
+
+## Emenda 2026-12-06 — F4 (Promoção Detalhe)
+
+- Seleção sobrevive aos filtros (busca, semáforo, PAI, aba, view, histórico) e a ação gravada no clique não muda.
+  Trocar o PAI **deixa de limpar a seleção** (revertendo a revisão Grok): a segurança passa a ser o aviso por ação
+  ("N fora do filtro") e a inclusão explícita no preview, onde o oculto abre desmarcado. "Fora do filtro" ignora a aba.
+- A confirmação fica amarrada a um snapshot (URL do render, seleção, digital do sync, preço simulado congelado):
+  qualquer mudança fecha o preview e o Executar recusa antes do envio.
+- Faceta que fica fora da view usa um parâmetro próprio para o "não é" (`paramNao`; PAI usa `naopai`), porque abrir
+  uma view troca o `nao` inteiro.

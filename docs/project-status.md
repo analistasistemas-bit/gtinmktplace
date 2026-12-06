@@ -10,12 +10,13 @@
 - **Meias:** 3 grades de lista fechada (adulto 34-38…44-46; infantil por idade 2 a 4…10 a 12 anos; infantil por numeração 16-19…32-35), publicadas em `SOCKS` sem guia de tamanhos.
 - **Só cadastros novos:** família já publicada não é convertida.
 
-## Filtros, colunas e views em todas as telas (ADR-0219): F0, F1 e F2 no ar (2026-12-06)
+## Filtros, colunas e views em todas as telas (ADR-0219): F0, F1, F2 e F4 no ar (2026-12-06)
 
 - **F0 (generalização, sem mudança visível):** tabela `telas_views` (coluna `tela`) no lugar de `publicados_views`; componentes e hooks genéricos (`useViewsDaTela`, `useExibicao`, `useUrlViva`, `faceta.ts`, `colunas.ts`, `views.ts`). No ar em 06/12; `publicados_views` apagada pela migration-portão.
 - **F1 (Vendas SKU):** filtros facetados (Família, Fornecedor, Origem), atalhos, curva ABC, ordenação e busca na URL (voltam no reload e do dossiê); Exibição de colunas e views salvas (`tela = vendas-sku`). O Faturamento passou a ter um escritor único de URL (aba, sub-aba, canal e a aba SKU); escrita atrasada não muda de rota.
 - **F2 (Estoque):** Situação e Fornecedor facetados, ordenação e busca na URL; Exibição das colunas da lista (a antiga coluna "Situação" virou "Disponibilidade"); views salvas (`tela = estoque`). "Não publicado" e "Fiscal pendente" ficam suspensos (na URL, fora do filtro) enquanto canais ou regime não carregam.
-- **Próximas fatias:** Financeiro Detalhe → Promoção Detalhe → Faturamento Vendas → Reposição → Pulse Radar → Ads → Revisão (só facetado). Fora: Admin e Pulse Sonar.
+- **F4 (Promoção Detalhe):** aba (Todos/Convidados/Participando), Semáforo e Produto PAI facetados, busca na URL; Exibição das colunas da tabela; views salvas (`tela = promocao-detalhe`, sem o PAI). Anúncio marcado que o filtro esconde continua selecionado, com aviso por ação na barra, e abre desmarcado na confirmação (incluir é explícito). A confirmação recusa o envio se a URL, a seleção ou os dados do sync mudaram desde a abertura. Trocar o PAI não limpa mais a seleção. Trocar de campanha remonta a tela.
+- **Próximas fatias:** Faturamento Vendas → Reposição → Pulse Radar → Ads → Revisão (só facetado) → Financeiro Detalhe (adiada para o fim). Fora: Admin e Pulse Sonar.
 
 ## Publicados: filtros facetados, colunas e views salvas (ADR-0218): no ar desde 2026-12-05
 

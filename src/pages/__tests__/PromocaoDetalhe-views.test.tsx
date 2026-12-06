@@ -219,6 +219,24 @@ describe('confirmação: IDs enviados (crítico)', () => {
     expect(criacoes()).toHaveLength(0);
   });
 
+  it('mesma URL, mas o alvo sai do filtro com o preview aberto (título no refetch): fecha sem enviar', async () => {
+    const user = userEvent.setup();
+    const { rerender } = montar(['/promocoes/P1?q=bermuda']);
+    await user.click(tabela().getByLabelText('Selecionar MLB1'));
+    await user.click(screen.getByRole('button', { name: 'Aderir 1' }));
+    await screen.findByRole('dialog');
+    vi.mocked(useItensPromocao).mockReturnValue({ data: ITENS.map((i) => (i.ml_item_id === 'MLB1' ? { ...i, titulo: 'Calça' } : i)), isLoading: false } as never);
+    rerender(
+      <MemoryRouter initialEntries={['/promocoes/P1?q=bermuda']}>
+        <QueryClientProvider client={new QueryClient()}>
+          <Routes><Route path="/promocoes/:promocaoId" element={<><PromocaoDetalhe /><Sonda /></>} /></Routes>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(criacoes()).toHaveLength(0);
+  });
+
   it('refetch que esconde uma linha marcada (mesma URL): no preview ela abre desmarcada', async () => {
     const user = userEvent.setup();
     const { rerender } = montar(['/promocoes/P1?semaforo=verde']);
