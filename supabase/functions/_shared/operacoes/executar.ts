@@ -4,7 +4,7 @@ import { ehParticipando } from '../promocoes/projecao.ts';
 import type { Semaforo } from '../promocoes/tipos.ts';
 import { decidir, piorou } from './decidir.ts';
 import { agendarOuConcluir, FalhaPosEscrita, gravarPos, laco, mensagemDe, type DepsLaco } from './laco.ts';
-import { type ClienteML, RecusaML, SemEscritaPromocoes } from './ml.ts';
+import { brutoML, type ClienteML, SemEscritaPromocoes, statusML } from './ml.ts';
 import { type Acao, type CamposItem, type ItemNaCampanha, type ItemRow, ofertaFixaNova, type TipoPromocao } from './tipos.ts';
 
 export type { CamposItem, ItemRow } from './tipos.ts';
@@ -92,7 +92,7 @@ const espelharPrecoSeguro = (deps: DepsExecutar, op: OperacaoRow, id: string, pr
 
 /** Recusa definitiva do ML (4xx que não é 429): nada foi escrito. */
 const recusaDefinitiva = (e: unknown) => {
-  const status = e instanceof RecusaML ? e.status : Number(/^ML (\d{3})/.exec(e instanceof Error ? e.message : '')?.[1]);
+  const status = statusML(e);
   return status >= 400 && status < 500 && status !== 429;
 };
 /** Escrita de oferta fixa com etapa gravada: recusa clara vira erro. O resto é incerto: sem lançar, o item fica `enviando`,
@@ -278,11 +278,18 @@ async function processarItem(op: OperacaoRow, it: ItemRow, deps: DepsExecutar, p
   try {
     resposta = await ml.post(id, d.body);
   } catch (e) {
-    if (mensagemDe(e).includes('OFFER_SIBLING_CREATION_IN_PROCESS')) return inscritoPeloPrincipal(op, id, deps);
+    // SIBLING só em recusa clara: 429/5xx com o código no corpo segue incerto (revisão Codex 05/12).
+    if (recusaDefinitiva(e) && brutoML(e).includes('OFFER_SIBLING_CREATION_IN_PROCESS')) return inscritoPeloPrincipal(op, id, deps);
     if (fixa) {
       if (escritaIncerta(id, e)) return;
       // Recusa clara: nada foi escrito; sem isto adesaoRecente seguraria a nova tentativa como se a adesão propagasse.
       await deps.gravarItem(op.id, id, { etapa: null }).catch(() => {});
+    }
+    // 429/5xx/rede: o POST pode ter sido aceito. Sem retomada automática (revisão Codex 05/12: POST duplicado e outro
+    // horário); o operador confere e usa Tentar novamente, que relê a campanha antes de postar.
+    if (!(e instanceof SemEscritaPromocoes) && !recusaDefinitiva(e)) {
+      console.warn('[operacoes] adesão incerta', { ml_item_id: id, erro: brutoML(e) });
+      throw new Error(ADESAO_INCERTA);
     }
     throw e;
   }
@@ -304,6 +311,9 @@ async function processarItem(op: OperacaoRow, it: ItemRow, deps: DepsExecutar, p
   // espelha preço de propósito: a leitura do ML não traz o preço da oferta, e o item pode já participar com outro.
   if (it.preco != null && op.promocao_tipo !== 'SMART') await deps.espelharPreco(op.promocao_id, id, it.preco).catch(() => {});
 }
+
+const ADESAO_INCERTA = 'O Mercado Livre ficou instável e não confirmou a adesão; ela pode ter entrado mesmo assim. '
+  + 'Confira na Central em alguns minutos e, se o anúncio continuar como Convidado, faça a adesão de novo.';
 
 /** 400 OFFER_SIBLING_CREATION_IN_PROCESS (AVIL 09/11): o ML já cria esta oferta propagando a de um anúncio irmão
  *  (pai legado → cópias de catálogo). Não é erro: relê uma vez; ainda convidado → `bloqueado`, fora do "Tentar novamente". */

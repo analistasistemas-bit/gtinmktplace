@@ -35,6 +35,7 @@ import {
 } from '../_shared/operacoes/falhas.ts';
 import type { Acao, AcaoStatus } from '../_shared/operacoes/tipos.ts';
 import { SemAcessoStatusML } from '../_shared/operacoes/ml-status.ts';
+import { statusML } from '../_shared/operacoes/ml.ts';
 import { EMBED_MODULOS, kitLigado } from '../_shared/kit-variacao/politica.ts';
 import { SemAcessoPromocoes } from '../_shared/promocoes/ml.ts';
 import { executarReajuste, type OperacaoReajusteRow } from '../_shared/operacoes/reajuste/executar.ts';
@@ -725,7 +726,7 @@ async function pedidoDeAgente(admin: Admin, req: Request, bruto: Record<string, 
     if (e instanceof SemConexaoPedido) return json({ erro: MSG_SEM_CONEXAO }, 400);
     if (semAcesso(e)) return json({ erro: MSG_RECONECTAR }, 403);
     // Limite do ML na abertura é transitório: o pedido segue pendente (nada foi fechado nem gravado).
-    if (bruto.etapa === 'preview_pedido' && e instanceof Error && /^ML 429\b/.test(e.message)) return json({ erro: MSG_ML_OCUPADO }, 503);
+    if (bruto.etapa === 'preview_pedido' && statusML(e) === 429) return json({ erro: MSG_ML_OCUPADO }, 503);
     throw e;
   }
 }

@@ -6,8 +6,18 @@ import { caminhoMultiget, comoEnvelopeAntigo } from '../ml/multiget.ts';
 
 type Obj = Record<string, unknown>;
 export class SemEscritaPromocoes extends Error {}
-/** 4xx do ML já traduzido para pt-BR: a mensagem perde o prefixo `ML 4xx`, o status fica aqui. */
-export class RecusaML extends Error { constructor(public status: number, msg: string) { super(msg); } }
+/** Erro HTTP do ML já em pt-BR (Diego 15/11: cliente só vê pt-BR). `status` e o texto cru (`bruto`) ficam para a
+ *  lógica e o log; nada mais lê o status pela mensagem — use `statusML`. */
+export class RecusaML extends Error {
+  constructor(public status: number, msg: string, public bruto: string = msg) { super(msg); }
+}
+/** Status HTTP do erro do ML: o da RecusaML ou o prefixo `ML 4xx` de erros antigos/mocks; NaN se não houver. */
+export const statusML = (e: unknown): number =>
+  e instanceof RecusaML ? e.status : Number(/^ML (\d{3})/.exec(e instanceof Error ? e.message : '')?.[1]);
+/** Texto cru do ML (códigos como OFFER_SIBLING_CREATION_IN_PROCESS); a mensagem em pt-BR para os demais erros. */
+export const brutoML = (e: unknown): string => (e instanceof RecusaML ? e.bruto : e instanceof Error ? e.message : String(e));
+export const MSG_ML_INSTAVEL = 'O Mercado Livre está instável ou com muitas chamadas agora e não respondeu. '
+  + 'Tente de novo em alguns minutos.';
 export interface ClienteML {
   lerNaCampanha(promocaoId: string, tipo: TipoPromocao, itemId: string): Promise<ItemNaCampanha | null>;
   /** `offerId`: depois do POST, a oferta criada (a janela é a dela, não a de outro horário). */
@@ -57,11 +67,14 @@ export function criarClienteML(token: string, f: typeof fetch = fetch, esperar: 
     const corpo = (await r.json().catch(() => null)) as Obj | null;
     const msg = str(corpo?.message) ?? r.statusText ?? '';
     const credibilidade = r.status === 400 ? Object.entries(CREDIBILIDADE).find(([codigo]) => msg.includes(codigo)) : undefined;
-    if (credibilidade) {
-      console.warn(`ML ${r.status}: ${msg.slice(0, 200)}`); // texto cru só no log (cliente vê pt-BR)
-      return new RecusaML(r.status, credibilidade[1]);
-    }
-    return new Error(`ML ${r.status}: ${msg.slice(0, 200)}`);
+    const bruto = `ML ${r.status}: ${msg}`; // inteiro: códigos do ML (ex.: SIBLING) não podem ser cortados
+    console.warn(bruto.slice(0, 500)); // texto cru só no log e em `bruto` (cliente vê pt-BR)
+    if (credibilidade) return new RecusaML(r.status, credibilidade[1], bruto);
+    if (r.status === 429 || r.status >= 500) return new RecusaML(r.status, MSG_ML_INSTAVEL, bruto);
+    // Código do ML (ex.: OFFER_SIBLING_CREATION_IN_PROCESS) ajuda o suporte; a frase em inglês não entra.
+    const codigo = /\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/.exec(msg)?.[0];
+    return new RecusaML(r.status, `O Mercado Livre recusou a operação neste anúncio${codigo ? ` (código ${codigo})` : ''}. `
+      + 'Confira o anúncio no Mercado Livre e tente de novo; se repetir, fale com o suporte.', bruto);
   };
   const multiget = async (xs: string[], atributos: string): Promise<Map<string, Obj>> => {
     // ponytail: um bloco só (limite de 20 ids do ML); relações de um item são 1–2 na prática.
@@ -81,7 +94,7 @@ export function criarClienteML(token: string, f: typeof fetch = fetch, esperar: 
       const r = await chamar('GET', path);
       if (r.ok) return extrair(await r.json());
       if (![500, 502, 503].includes(r.status)) throw await falha(r);
-      if (i === TENTATIVAS) throw new Error(`ML ${r.status} em ${rota}`);
+      if (i === TENTATIVAS) throw new RecusaML(r.status, MSG_ML_INSTAVEL, `ML ${r.status} em ${rota}`);
       await esperar(1000);
     }
   };
