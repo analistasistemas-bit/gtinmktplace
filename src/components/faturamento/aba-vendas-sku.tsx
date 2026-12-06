@@ -1,4 +1,4 @@
-import { useMemo, type MutableRefObject, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle, Boxes, CloudOff, ChevronRight, DollarSign, Lightbulb, Package, Percent, PieChart, ReceiptText, Scale, TrendingUp, X,
@@ -12,7 +12,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { SeletorPeriodo } from '@/components/ui/seletor-periodo';
 import { fmtBRL, fmtBRLSinal, fmtInt, fmtMarkup } from '@/lib/formato';
 import { MES_ATUAL, comPeriodo, periodoDaQuery, rotuloAnterior, type Periodo } from '@/lib/metricas';
-import { formatarNomeProduto } from '@/lib/texto';
+import { formatarNomeProduto, normalizarParaBusca } from '@/lib/texto';
 import { useVendasSku } from '@/hooks/useVendasSku';
 import { LinkDossie, RankingSku, type ChaveOrdem } from '@/components/faturamento/ranking-sku';
 import { SEM_CODIGO, agruparPorFamilia, unidadesPorTamanho, curvaAbc, deltaPp, deltaValor, type Delta, type LinhaSku, type MetricasSku } from '@/lib/vendas-sku';
@@ -99,12 +99,31 @@ export function AbaVendasSku({ url: urlPagina, montagemDecidida, bloqueiaFavorit
   const [spProprio, setSpProprio] = useSearchParams();
   const urlPropria = useUrlViva(spProprio, setSpProprio);
   const { searchParams: search, urlViva, navegar, atualizarUrl } = urlPagina ?? { searchParams: spProprio, ...urlPropria };
-  const periodo = useMemo(() => periodoDaQuery(search, MES_ATUAL), [search]);
+  // Só os parâmetros de período mudam o período: com o filtro na URL, recalcular a cada filtro gerava janela
+  // relativa nova (agora) e recarregava os dados a cada clique.
+  const chavePeriodo = ['periodo', 'dias', 'de', 'ate'].map((k) => search.get(k)).join('|');
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- chavePeriodo resume os parâmetros lidos
+  const periodo = useMemo(() => periodoDaQuery(search, MES_ATUAL), [chavePeriodo]);
   const setPeriodo = (p: Periodo) => atualizarUrl((sp) => comPeriodo(sp, p));
   const estado = useMemo(() => lerEstadoSku(search), [search]);
   const busca = search.get('q') ?? '';
   const mudar = (m: (e: EstadoSku) => EstadoSku) => atualizarUrl((sp) => escreverEstadoSku(sp, m(lerEstadoSku(sp))));
-  const setBusca = (q: string) => atualizarUrl((sp) => { if (q) sp.set('q', q); else sp.delete('q'); return sp; });
+  // Campo com texto local: o router atualiza a URL numa transição e um input controlado por ela perde letra.
+  // Só ressincroniza quando a URL muda por fora (Limpar, view, voltar), não com os valores que a digitação gravou.
+  const [textoBusca, setTextoBusca] = useState(busca);
+  const buscaVista = useRef(busca);
+  const buscasGravadas = useRef<string[]>([]);
+  if (busca !== buscaVista.current) {
+    buscaVista.current = busca;
+    const i = buscasGravadas.current.indexOf(busca);
+    if (i >= 0) buscasGravadas.current = buscasGravadas.current.slice(i + 1);
+    else { buscasGravadas.current = []; setTextoBusca(busca); }
+  }
+  const setBusca = (q: string) => {
+    setTextoBusca(q);
+    buscasGravadas.current.push(q);
+    atualizarUrl((sp) => { if (q) sp.set('q', q); else sp.delete('q'); return sp; });
+  };
   const setFaceta = (f: FacetaSku, v: EstadoSku['filtros'][FacetaSku]) => mudar((e) => ({ ...e, filtros: { ...e.filtros, [f]: v } }));
   const alternarSemCusto = () => mudar((e) => ({ ...e, semCusto: !e.semCusto }));
   const { semCusto: soSemCusto, agrupar: porFamilia, abc: baseAbc, ord: ordem } = estado;
@@ -114,7 +133,7 @@ export function AbaVendasSku({ url: urlPagina, montagemDecidida, bloqueiaFavorit
     tela: TELA_VENDAS_SKU, normalizar: normalizarConfigSku, configPadrao: CONFIG_PADRAO_SKU,
     configAtual: configDoEstadoSku(estado, exibicao), chave: chaveConfigSku, paramsDeEstado: PARAMS_DE_ESTADO_SKU,
     searchParams: search, urlViva, navegar, setExibicao, exibicaoNaSessao,
-    bloqueiaFavorita: bloqueiaFavorita && (() => bloqueiaFavorita()),
+    bloqueiaFavorita,
     // Com a página, conclusão de mutação só escreve se a aba SKU ainda é a ativa (URL viva compartilhada).
     podeEscrever: urlPagina && (() => urlViva.current.get('aba') === 'sku'),
     montagemDecidida,
@@ -132,12 +151,13 @@ export function AbaVendasSku({ url: urlPagina, montagemDecidida, bloqueiaFavorit
       fornecedores: com('fornecedor', ls.map((l) => l.fornecedor)).map((v) => ({ valor: v, rotulo: v })),
     };
   }, [dados, estado.filtros]);
+  const q = normalizarParaBusca(busca);
   const contagens = useMemo(() => contagensSku(dados?.linhas ?? [], estado, busca), [dados, estado, busca]);
   const filtradas = useMemo(() => (dados?.linhas ?? [])
-    .filter((l) => casaLinhaSku(l, estado, busca))
+    .filter((l) => casaLinhaSku(l, estado, q))
     .map((l) => (aliquotasErro ? { ...l, m: semLucroDeImposto(l.m) } : l))
     .sort((a, b) => valorOrdem(b, ordem) - valorOrdem(a, ordem) || a.codigo.localeCompare(b.codigo)),
-  [dados, estado, busca, ordem, aliquotasErro]);
+  [dados, estado, q, ordem, aliquotasErro]);
   const familias = useMemo(() => (porFamilia
     ? agruparPorFamilia(filtradas)
       .map((f) => (aliquotasErro ? { ...f, m: semLucroDeImposto(f.m) } : f))
@@ -163,7 +183,7 @@ export function AbaVendasSku({ url: urlPagina, montagemDecidida, bloqueiaFavorit
       <AbasViews {...viewsTela.props} />
       <div className="flex flex-wrap items-center gap-2">
         <Input className="h-8 w-full text-xs sm:w-56" placeholder="Buscar SKU ou produto…" aria-label="Buscar SKU"
-          value={busca} onChange={(e) => setBusca(e.target.value)} />
+          value={textoBusca} onChange={(e) => setBusca(e.target.value)} />
         <FiltroFacetado titulo="Família" opcoes={opcoes.familias} filtro={estado.filtros.familia} contagens={contagens.familia}
           onChange={(v) => setFaceta('familia', v)} />
         <FiltroFacetado titulo="Fornecedor" opcoes={opcoes.fornecedores} filtro={estado.filtros.fornecedor} contagens={contagens.fornecedor}

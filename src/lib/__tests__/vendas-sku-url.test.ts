@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { metricas, somarAcumuladores, type LinhaSku } from '@/lib/vendas-sku';
+import { normalizarParaBusca } from '@/lib/texto';
 import {
   CONFIG_PADRAO_SKU, casaLinhaSku, chaveConfigSku, contagensSku, escreverEstadoSku, lerEstadoSku, normalizarConfigSku,
   type EstadoSku,
@@ -21,7 +22,7 @@ const LINHAS = [
   linha('B2', { familia: 'Saia', fornecedor: 'F1', origem: 'nacional' }),
 ];
 const vazio: EstadoSku = lerEstadoSku(new URLSearchParams());
-const codigos = (e: EstadoSku, q = '') => LINHAS.filter((l) => casaLinhaSku(l, e, q)).map((l) => l.codigo);
+const codigos = (e: EstadoSku, q = '') => LINHAS.filter((l) => casaLinhaSku(l, e, normalizarParaBusca(q))).map((l) => l.codigo);
 
 describe('vendas-sku-url', () => {
   it('escreve só o que difere do padrão e preserva view, período e aba', () => {

@@ -56,9 +56,9 @@ export function escreverEstadoSku(atual: URLSearchParams, e: EstadoSku): URLSear
 const valorDaFaceta = (l: LinhaSku, f: FacetaSku): string | null =>
   f === 'familia' ? l.nomeFamilia : f === 'fornecedor' ? l.fornecedor : l.origem;
 
-/** Predicado único da tabela e das contagens. `exceto` = faceta ignorada (contagem dela mesma). */
-export function casaLinhaSku(l: LinhaSku, e: EstadoSku, busca: string, exceto?: FacetaSku): boolean {
-  const q = normalizarParaBusca(busca);
+/** Predicado único da tabela e das contagens. `exceto` = faceta ignorada (contagem dela mesma).
+ *  `q` já normalizado (`normalizarParaBusca`), uma vez por render, não por linha. */
+export function casaLinhaSku(l: LinhaSku, e: EstadoSku, q: string, exceto?: FacetaSku): boolean {
   if (q && !normalizarParaBusca(`${l.codigo} ${l.titulo ?? ''} ${l.nomeFamilia ?? ''}`).includes(q)) return false;
   if (e.semCusto && l.m.fonteCusto !== 'sem_custo' && l.m.fonteCusto !== 'parcial') return false;
   return FACETAS_SKU.every(({ faceta }) => faceta === exceto
@@ -67,11 +67,12 @@ export function casaLinhaSku(l: LinhaSku, e: EstadoSku, busca: string, exceto?: 
 
 /** Por faceta: valor → SKUs (linhas) que passam por todos os outros filtros. */
 export function contagensSku(linhas: LinhaSku[], e: EstadoSku, busca: string): Record<FacetaSku, Map<string, number>> {
+  const q = normalizarParaBusca(busca);
   const out = { familia: new Map(), fornecedor: new Map(), origem: new Map() } as Record<FacetaSku, Map<string, number>>;
   for (const { faceta } of FACETAS_SKU) {
     for (const l of linhas) {
       const v = valorDaFaceta(l, faceta);
-      if (v && casaLinhaSku(l, e, busca, faceta)) out[faceta].set(v, (out[faceta].get(v) ?? 0) + 1);
+      if (v && casaLinhaSku(l, e, q, faceta)) out[faceta].set(v, (out[faceta].get(v) ?? 0) + 1);
     }
   }
   return out;

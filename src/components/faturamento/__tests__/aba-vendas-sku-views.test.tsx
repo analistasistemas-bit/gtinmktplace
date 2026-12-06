@@ -24,15 +24,17 @@ const base: VendasSku = {
 const estado = vi.hoisted(() => ({
   dados: null as unknown as VendasSku,
   views: [] as ViewSalva[],
+  carregadas: true,
   criar: null as null | ((v: string) => void),
 }));
+const periodosVistos = vi.hoisted(() => new Set<unknown>());
 vi.mock('@/hooks/useVendasSku', () => ({
-  useVendasSku: () => ({ dados: estado.dados, baseFiscal: null, isLoading: false, isFetching: false, refetch: vi.fn() }),
+  useVendasSku: (p: unknown) => (periodosVistos.add(p), { dados: estado.dados, baseFiscal: null, isLoading: false, isFetching: false, refetch: vi.fn() }),
 }));
 const mut = () => ({ mutate: vi.fn(), isPending: false, mutateAsync: vi.fn() });
 const mutacoes = vi.hoisted(() => ({ atual: null as unknown }));
 vi.mock('@/hooks/useViews', () => ({
-  useViews: () => ({ data: estado.views, isSuccess: true }),
+  useViews: () => ({ data: estado.views, isSuccess: estado.carregadas }),
   useMutacoesViews: () => mutacoes.atual,
   erroView: (e: unknown) => e,
 }));
@@ -44,13 +46,19 @@ vi.mock('@/components/faturamento/aba-vendas', () => ({ AbaVendas: () => <div>ab
 vi.mock('@/components/faturamento/aba-perguntas', () => ({ AbaPerguntas: () => null }));
 vi.mock('@/components/faturamento/aba-geografia', () => ({ AbaGeografia: () => null }));
 vi.mock('@/components/faturamento/envios/aba-envios', () => ({ AbaEnvios: () => null }));
-vi.mock('@/components/faturamento/posvenda/aba-posvenda', () => ({ AbaPosvenda: () => null, SUB_ABAS: ['reclamacoes'] }));
+vi.mock('@/components/faturamento/posvenda/aba-posvenda', () => ({
+  AbaPosvenda: ({ onSub }: { onSub: (s: string) => void }) => <button type="button" onClick={() => onSub('devolucoes')}>sub devoluções</button>,
+  SUB_ABAS: ['reclamacoes', 'devolucoes'],
+}));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 let nav: ReturnType<typeof useNavigate>;
+// Toda URL que a tela chegou a renderizar (prova que uma escrita indevida não passou nem por um instante).
+let historico: string[] = [];
 function Url() {
   const l = useLocation();
   nav = useNavigate();
+  if (historico.at(-1) !== l.search) historico.push(l.search);
   return <output data-testid="url">{l.pathname}{l.search}</output>;
 }
 const url = () => new URLSearchParams(screen.getByTestId('url').textContent!.split('?')[1] ?? '');
@@ -73,6 +81,8 @@ const abrirFaceta = (rotulo: RegExp) => fireEvent.click(screen.getByRole('button
 beforeEach(() => {
   estado.dados = base;
   estado.views = [];
+  estado.carregadas = true;
+  historico = [];
   mutacoes.atual = { criar: mut(), atualizar: mut(), apagar: mut(), favoritar: mut() };
   sessionStorage.clear();
 });
@@ -113,6 +123,15 @@ describe('Vendas SKU (ADR-0219 F1)', () => {
     expect(url().getAll('fornecedor')).toEqual(['F1']);
   });
 
+  it('mudar filtro não troca o período (janela relativa não recarrega os dados)', () => {
+    montar('/faturamento?aba=sku&dias=90');
+    periodosVistos.clear();
+    abrirFaceta(/Filtrar por fornecedor/);
+    fireEvent.click(screen.getByRole('option', { name: /F1/ }));
+    fireEvent.change(screen.getByLabelText('Buscar SKU'), { target: { value: 'produto' } });
+    expect(periodosVistos.size).toBe(1);
+  });
+
   it('abrir view troca só o estado: q, período e aba ficam', () => {
     estado.views = [view('v1', 'origem=importado&ord=unidades')];
     montar('/faturamento?aba=sku&dias=30&q=x&fornecedor=F1');
@@ -142,7 +161,6 @@ describe('Vendas SKU (ADR-0219 F1)', () => {
     estado.views = [view('fav', 'origem=nacional', true)];
     montar('/faturamento?aba=sku');
     expect(url().get('view')).toBe('fav');
-    fireEvent.mouseDown(screen.getByRole('tab', { name: /Vendas por SKU|Vendas SKU/ }));
     act(() => nav('/faturamento?aba=sku', { replace: true })); // Padrão
     fireEvent.mouseDown(screen.getByRole('tab', { name: /^Vendas$/ }));
     expect(screen.getByText('aba vendas')).toBeInTheDocument();
@@ -159,15 +177,38 @@ describe('Vendas SKU (ADR-0219 F1)', () => {
     expect(url().getAll('origem')).toEqual(['nacional']);
   });
 
-  it('volta do dossiê na Padrão não abre a favorita, nem depois de trocar o período', () => {
+  it('volta do dossiê na Padrão: trocar o período antes das views carregarem não abre a favorita', () => {
     estado.views = [view('fav', 'origem=nacional', true)];
+    estado.carregadas = false;
     montar({ pathname: '/faturamento', search: '?aba=sku&dias=30', state: { voltou: true } });
-    fireEvent.click(screen.getByRole('button', { name: '7 dias' }));
+    fireEvent.click(screen.getByRole('button', { name: '7 dias' })); // escrita da URL perde o state
+    estado.carregadas = true;
+    fireEvent.click(screen.getByRole('button', { name: '30 dias' })); // re-render com as views carregadas
     expect(url().get('view')).toBeNull();
-    expect(url().get('dias')).toBe('7');
+    expect(url().get('dias')).toBe('30');
+  });
+
+  it('sem a marca da volta, a mesma entrada abre a favorita (controle do teste acima)', () => {
+    estado.views = [view('fav', 'origem=nacional', true)];
+    estado.carregadas = false;
+    montar('/faturamento?aba=sku&dias=30');
+    fireEvent.click(screen.getByRole('button', { name: '7 dias' }));
+    estado.carregadas = true;
+    fireEvent.click(screen.getByRole('button', { name: '30 dias' }));
+    expect(url().get('view')).toBe('fav');
+  });
+
+  it('setSub preserva os parâmetros que a aba SKU escreveu', () => {
+    montar('/faturamento?aba=sku&fornecedor=F1');
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /Pós-venda/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'sub devoluções' }));
+    expect(url().get('aba')).toBe('posvenda');
+    expect(url().get('sub')).toBe('devolucoes');
+    expect(url().getAll('fornecedor')).toEqual(['F1']);
   });
 
   it('link do dossiê leva filtros, busca, view e aba em state.de', () => {
+    estado.views = [view('x', 'fornecedor=F1')];
     let estadoDe: unknown;
     function Dossie() { estadoDe = (useLocation().state as { de?: unknown } | null)?.de; return null; }
     render(
@@ -181,7 +222,7 @@ describe('Vendas SKU (ADR-0219 F1)', () => {
       </QueryClientProvider>,
     );
     fireEvent.click(screen.getAllByTestId('sku-titulo')[0].closest('a')!);
-    expect(estadoDe).toBe('/faturamento?aba=sku&fornecedor=F1&q=produto');
+    expect(estadoDe).toBe('/faturamento?aba=sku&fornecedor=F1&q=produto&view=x');
   });
 
   it('salvar como pendente e trocar para Vendas antes da conclusão: fica em Vendas, sem view', async () => {
@@ -191,9 +232,16 @@ describe('Vendas SKU (ADR-0219 F1)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Nova view com o estado atual' }));
     fireEvent.change(screen.getByLabelText('Nome da view'), { target: { value: 'Minha' } });
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Salvar' }));
-    fireEvent.mouseDown(screen.getByRole('tab', { name: /^Vendas$/, hidden: true }));
-    await act(async () => { concluir('nova'); });
+    // Troca de aba e conclusão no mesmo ciclo, antes do próximo render (a aba SKU ainda está montada):
+    // quem barra é o podeEscrever lendo a URL viva compartilhada, não o desmonte.
+    await act(async () => {
+      fireEvent.mouseDown(screen.getByRole('tab', { name: /^Vendas$/, hidden: true }));
+      concluir('nova');
+      await Promise.resolve();
+    });
     expect(url().has('view')).toBe(false);
+    expect(historico.some((s) => s.includes('view=') || s.includes('aba=sku&fornecedor=F1&view'))).toBe(false);
+    expect(historico.at(-1)).toBe('?fornecedor=F1');
     expect(url().has('aba')).toBe(false);
     expect(screen.getByText('aba vendas')).toBeInTheDocument();
   });

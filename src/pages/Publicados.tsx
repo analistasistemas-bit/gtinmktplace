@@ -1434,9 +1434,6 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
 
   const [periodo, setPeriodo] = useState<Periodo>(MES_ATUAL);
   const janela = useMemo(() => resolverJanela(periodo), [periodo]);
-  // Fonte única dos KPIs: tabela ml_vendas (ADR-0038) — mesmo número que Faturamento e Financeiro.
-  // Via useResumoVendas (não calcularResumo direto): é ele que passa o mapa canônico, sem o qual as
-  // vendas do anúncio de catálogo somem da linha do anúncio dono (ver anuncio-canonico.ts).
 
   // Estado da tela (filtro/ordenação/página/tamanho) vive na URL: ao abrir um
   // detalhe e voltar (back), o navegador restaura tudo. Setters usam replace para
@@ -1446,10 +1443,16 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
   // Escritor único da URL (ADR-0219): toda escrita parte da URL mais recente, nunca do `prev` velho.
   const { urlViva, navegar, atualizarUrl } = useUrlViva(searchParams, setSearchParams);
   const { canal: canalAtivo, setCanal, habilitados } = useCanalAtivo(atualizarUrl);
+  // Fonte única dos KPIs: tabela ml_vendas (ADR-0038) — mesmo número que Faturamento e Financeiro.
+  // Via useResumoVendas (não calcularResumo direto): é ele que passa o mapa canônico, sem o qual as
+  // vendas do anúncio de catálogo somem da linha do anúncio dono (ver anuncio-canonico.ts).
   const { resumo, isFetching: fetchingMetricas, erroMensagem, refetch: refetchMetricas, canonicoPronto } = useResumoVendas(janela, canalAtivo);
   const markupPct = resumo.markup;
   // Preserva filtros/ordem/página na URL: voltar para Anúncios só apaga `aba` (revisão Grok).
-  const irParaOperacoes = () => atualizarUrl((p) => { p.set('aba', 'operacoes'); return p; });
+  // Clique no toast depois de sair da tela: a guarda de rota barra a escrita; aí navega explicitamente.
+  const irParaOperacoes = () => {
+    if (!atualizarUrl((p) => { p.set('aba', 'operacoes'); return p; })) navigate('/publicados?aba=operacoes');
+  };
   const [removendoId, setRemovendoId] = useState<string | null>(null);
   const [republicandoId, setRepublicandoId] = useState<string | null>(null);
   const [pausandoId, setPausandoId] = useState<string | null>(null);
