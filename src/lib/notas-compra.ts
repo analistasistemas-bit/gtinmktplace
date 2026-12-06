@@ -129,6 +129,20 @@ export async function produtosCadastradosDaNota(chave: string):
   return [...porItem].map(([nItem, x]) => ({ nItem, codigosPai: [...x.codigos], sugestao: x.sugestao }));
 }
 
+/** Lotes dos produtos que ESTA nota cadastrou (entre `codigosPai`) e que ainda não foram publicados:
+ *  ao fim da importação o operador pode seguir para a Revisão e publicá-los. Erro LANÇA. */
+export async function lotesParaPublicarDaNota(chave: string, codigosPai: string[]): Promise<string[]> {
+  if (codigosPai.length === 0) return [];
+  const { data, error } = await supabase.from('familias')
+    .select('lote_id')
+    .eq('origem_cadastro', 'nota')
+    .like('mudanca_estrutural->>refNota', `nfe:${chave}:%`)
+    .in('codigo_pai', codigosPai)
+    .not('status', 'in', '(publicando,publicado)');
+  if (error) throw error;
+  return [...new Set((data ?? []).map((r) => r.lote_id as string))];
+}
+
 /**
  * ADR-0181 D-9 (emenda 2026-10-17): prova POSITIVA de 1ª entrada do produto — só `true` se a versão
  * mais antiga do `codigo_pai` nasceu pela nota (D-4: nunca teve estoque inicial nem planilha), se
