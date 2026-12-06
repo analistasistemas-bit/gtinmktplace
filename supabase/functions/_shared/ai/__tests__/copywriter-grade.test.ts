@@ -92,6 +92,9 @@ describe('linhaTamanhos', () => {
   it('letras sem sufixo; tamanho único sem "e"', () => {
     expect(linhaTamanhos(['P', 'M', 'G', 'GG'])).toBe('Tamanhos disponíveis: P, M, G e GG.');
     expect(linhaTamanhos(['M'])).toBe('Tamanhos disponíveis: M.');
+    // ADR-0220
+    expect(linhaTamanhos(['Único'])).toBe('Tamanho único: equivale a P, M e G.');
+    expect(linhaTamanhos(['2 a 4 anos', '4 a 6 anos'])).toBe('Tamanhos disponíveis: 2 a 4 anos e 4 a 6 anos.');
   });
 });
 
@@ -334,6 +337,11 @@ describe('montarUserPrompt em grade', () => {
 });
 
 describe('atualizarSecaoTamanhos (UPDATE)', () => {
+  it('ADR-0220: a linha do Tamanho único também é reescrita no UPDATE', () => {
+    const base = 'x\nTamanho único: equivale a P, M e G.\ny';
+    expect(atualizarSecaoTamanhos(base, ['Único'])).toBe(base);
+    expect(atualizarSecaoTamanhos('x\nTamanho único: equivale a P, M e G.', ['P', 'M'])).toBe('x\nTamanhos disponíveis: P e M.');
+  });
   const base = '📏 GUIA DE TAMANHOS\n\nTamanhos disponíveis: 2, 4 e 6 anos.\n\nConfira nas fotos.';
   it('reescreve só a linha de tamanhos e é idempotente', () => {
     const r = atualizarSecaoTamanhos(base, ['2', '4', '6', '10']);

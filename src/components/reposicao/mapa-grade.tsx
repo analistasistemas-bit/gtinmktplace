@@ -5,7 +5,10 @@ import { Asterisk } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { fmtInt } from '@/lib/formato';
 import { chaveGrade, ordenarEixos } from '@/lib/cadastro-grade';
-import { NUMERACOES_CALCADO, TAMANHOS_CALCA, TAMANHOS_INFANTIL, TAMANHOS_ROUPA } from '@/lib/tamanhos';
+import {
+  NUMERACOES_CALCADO, TAMANHOS_CALCA, TAMANHOS_INFANTIL, TAMANHOS_ROUPA,
+  TAMANHO_UNICO, TAMANHOS_MEIA_ADULTO, TAMANHOS_MEIA_IDADE, TAMANHOS_MEIA_NUMERACAO,
+} from '@/lib/tamanhos';
 import type { FamiliaVisao, SkuVisao } from '@/hooks/useReposicao';
 import { StatusPill } from '@/components/ui/status-pill';
 import { BotaoCor } from './botao-cor';
@@ -13,7 +16,10 @@ import { PopoverCelula, type CtxCalculo } from './popover-celula';
 import { ROTULO_URGENCIA } from './por-que';
 
 // ponytail: uma lista só com todas as grades; numa família os tamanhos são de uma grade, então a ordem sai certa.
-export const TAMANHOS_CANONICOS = [...new Set<string>([...TAMANHOS_ROUPA, ...TAMANHOS_INFANTIL, ...TAMANHOS_CALCA, ...NUMERACOES_CALCADO])];
+export const TAMANHOS_CANONICOS = [...new Set<string>([
+  ...TAMANHOS_ROUPA, ...TAMANHOS_INFANTIL, ...TAMANHOS_CALCA, ...NUMERACOES_CALCADO,
+  ...TAMANHO_UNICO, ...TAMANHOS_MEIA_ADULTO, ...TAMANHOS_MEIA_IDADE, ...TAMANHOS_MEIA_NUMERACAO,
+])];
 
 const rotuloCor = (c: string) => c || 'Sem cor';
 const rotuloTam = (t: string) => t || 'Único';
