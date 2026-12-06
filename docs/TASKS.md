@@ -35,6 +35,7 @@ Plano: `docs/superpowers/plans/2026-12-06-telas-views.md` (revisão Fable 5.2 + 
 - [ ] Alvo de toque 44 px de `FiltroFacetado`/`ExibicaoColunas`/`AbasViews` (compartilhados, `h-8`) em telas de toque (F8).
 - [ ] Pendências compartilhadas das views (revisão da F7): favorita sobrescreve edição de Exibição feita enquanto as views carregam (`useViewsDaTela`); `FiltroFacetado` perde a 1ª seleção com 2 cliques antes do re-render; diálogo de nova view promete "ordenação" em telas que não a salvam; `negarPendente` fica velho quando a faceta é zerada por fora.
 - [x] F9 Revisão (06/12): Tipo e Situação facetados + "Só com cores novas" na URL; publicar envia só as marcadas visíveis e as de fora incluídas uma a uma no diálogo, com snapshot que recusa envio se a URL, o render ou o cache mudarem; seleção podada e por lote. Plano `docs/superpowers/plans/2026-12-06-telas-views-f9-revisao.md`.
+- [ ] Pré-existente (revisão Fable da F9): na Revisão, enquanto `useModulosHabilitados` carrega, a conferência de promoção fica desligada e o Confirmar liberado (`usePromocoes.ts`); a edge recusa de qualquer forma.
 - [ ] F3 Financeiro Detalhe (adiada para o fim, pedido do Diego 06/12).
 - [ ] Pendência pré-existente achada na revisão da F4 (backend): adesão SMART envia `preco: null` e o executor usa a oferta atual do ML — o preço mostrado no preview não é conferido no envio.
 

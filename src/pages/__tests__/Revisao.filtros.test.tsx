@@ -224,6 +224,25 @@ describe('Revisão — publicar só o alvo (F9, crítico)', () => {
     expect(publicar.mock.calls[0][0]).toEqual(['b']);
   });
 
+  it('Selecionar todos não renova a versão de uma família já marcada que mudou', async () => {
+    const v = montar();
+    await screen.findByText('Toalha Azul');
+    marcar('Toalha Azul');
+    dados.familias = [{ ...criar, precoMax: 999 }, atualizar];
+    v.rerender(
+      <ThemeProvider><QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={['/revisao/lote-1']}>
+          <Routes><Route path="/revisao/:loteId" element={<Revisao />} /></Routes><Espia />
+        </MemoryRouter>
+      </QueryClientProvider></ThemeProvider>,
+    );
+    await screen.findByText('Toalha Azul');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar todas as famílias publicáveis' }));
+    abrirPublicar();
+    expect(dialogo()).toHaveTextContent('1 selecionada(s) ficam de fora deste envio');
+    expect(within(dialogo()).getByRole('checkbox', { name: 'Incluir PAI-a Toalha Azul' })).not.toBeChecked();
+  });
+
   it('diálogo lista todas as famílias do envio com o código PAI (inclusive de outras páginas)', async () => {
     dados.familias = Array.from({ length: 12 }, (_, i) => fam(`f${i}`, `Produto ${String(i).padStart(2, '0')}`));
     montar();

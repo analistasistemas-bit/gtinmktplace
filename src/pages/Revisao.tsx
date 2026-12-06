@@ -784,7 +784,7 @@ export default function Revisao() {
             )}
           </p>
           {familiasAlvo.length > 0 && (
-            <details className="rounded border px-3 py-2 text-xs">
+            <details className="rounded border px-3 py-2 text-xs" open={familiasAlvo.length <= 10}>
               <summary className="cursor-pointer font-semibold text-muted-foreground">
                 Ver as {familiasAlvo.length} família(s) do envio
               </summary>
@@ -798,6 +798,11 @@ export default function Revisao() {
                 ))}
               </ul>
             </details>
+          )}
+          {snap && snap.fora.length > 0 && (
+            <p className="text-xs font-semibold text-warning">
+              {snap.fora.length - snap.fora.filter((x) => snap.incluidas.has(x.id)).length} selecionada(s) ficam de fora deste envio (veja abaixo).
+            </p>
           )}
           {snap && snap.fora.length > 0 && (
             <div className="rounded border border-warning/40 bg-warning/10 px-3 py-2 text-xs">

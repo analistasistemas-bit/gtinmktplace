@@ -131,3 +131,12 @@ limpeza.
 - **Altura** (Codex P2): diálogo limitado à viewport, com rolagem; rodapé alcançável.
 - **Testes** (Fable): payload completo com global "Somente estoque" + exceção da incluída; promoção pendente trava;
   barra sem "0 família(s)" quando todas estão fora do filtro. Provas de vermelho: 10 mutações, todas vermelhas.
+
+## Validação visual (vite preview, 1440/1024/390, SW e caches limpos, só leitura)
+- Org de validação: lote real com 1 família já publicada → 6 famílias simuladas **só no navegador** a partir dela
+  (CREATE, UPDATE com preço alterado, aviso de preço, incompleta, cor nova). Escrita bloqueada no navegador; publicar
+  nunca confirmado. Nada gravado em produção.
+- Tipo = CREATE grava `?tipo=CREATE`; barra "1 família(s) · 1 variação(ões) incluída(s) · 1 fora do filtro"; diálogo
+  envia 1 e lista a UPDATE oculta como pendente (código PAI, "fora do filtro"); incluída → "publicar/atualizar 2".
+- Situação "Preço >20% abaixo" mostra o aviso com a redação nova; "Só com cores novas" grava `cores=novas` e sobrevive
+  ao reload; Cancelar mantém a seleção ("2 fora do filtro"). 1024 e 390: barra de filtros quebra sem cortar.
