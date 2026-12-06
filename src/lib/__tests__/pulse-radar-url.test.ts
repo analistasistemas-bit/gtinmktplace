@@ -60,6 +60,8 @@ describe('pulse-radar-url: views', () => {
     const b = { v: 1 as const, q: 'foco=sem_vinculo&foco=mais_caro', exibicao: exib };
     expect(chaveConfigRadar(a)).toBe(chaveConfigRadar(b));
     expect(chaveConfigRadar(a)).not.toBe(chaveConfigRadar({ ...a, exibicao: { ...exib, ocultas: ['ofertas'] } }));
+    expect(chaveConfigRadar({ ...a, exibicao: { ...exib, ocultas: ['ofertas', 'meu'] } }))
+      .toBe(chaveConfigRadar({ ...a, exibicao: { ...exib, ocultas: ['meu', 'ofertas'] } }));
   });
 
   it('registro: 7 colunas configuráveis na ordem de hoje, todas visíveis', () => {

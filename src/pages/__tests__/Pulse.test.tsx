@@ -138,7 +138,7 @@ describe('Pulse › Radar: filtros e views (ADR-0219 F7)', () => {
   const view = (id: string, q: string, extra: Partial<ViewSalva> = {}): ViewSalva => ({
     id, nome: id, favorita: false, config: { v: 1, q, exibicao: REGISTRO_RADAR.padrao }, ...extra,
   });
-  beforeEach(() => { views.lista = []; });
+  beforeEach(() => { views.lista = []; sessionStorage.clear(); });
 
   it('filtros e busca vêm da URL (recarregar mantém o recorte)', async () => {
     await renderPulse(lista, mapa, '/pulse?situacao=pausado&nao=situacao&q=gel');
@@ -166,12 +166,15 @@ describe('Pulse › Radar: filtros e views (ADR-0219 F7)', () => {
   });
 
   it('trocar para Sonar e voltar mantém filtros, busca e view; controles só no Radar', async () => {
-    await renderPulse(lista, mapa, '/pulse?situacao=pausado&q=solar');
+    views.lista = [view('v1', '')];
+    await renderPulse(lista, mapa, '/pulse?situacao=ativo&nao=situacao&q=solar&view=v1');
     await userEvent.click(screen.getByRole('tab', { name: 'Sonar' }));
-    expect([url().get('tab'), url().get('situacao'), url().get('q')]).toEqual(['sonar', 'pausado', 'solar']);
+    expect([url().get('tab'), url().get('situacao'), url().get('nao'), url().get('q'), url().get('view')])
+      .toEqual(['sonar', 'ativo', 'situacao', 'solar', 'v1']);
     expect(screen.queryByRole('button', { name: /Situação/ })).toBeNull();
     await userEvent.click(screen.getByRole('tab', { name: 'Radar' }));
-    expect([url().has('tab'), url().get('situacao'), url().get('q')]).toEqual([false, 'pausado', 'solar']);
+    expect([url().has('tab'), url().get('situacao'), url().get('nao'), url().get('q'), url().get('view')])
+      .toEqual([false, 'ativo', 'situacao', 'solar', 'v1']);
     await waitFor(() => expect(visiveis()).toEqual(['Solar Pausado']));
   });
 
@@ -190,6 +193,23 @@ describe('Pulse › Radar: filtros e views (ADR-0219 F7)', () => {
     expect(url().has('view')).toBe(false);
     await userEvent.click(screen.getByRole('tab', { name: 'Radar' }));
     await waitFor(() => expect([url().get('view'), url().get('situacao')]).toEqual(['v1', 'pausado']));
+  });
+
+  it('abrir view aplica o filtro; Padrão limpa; busca fica', async () => {
+    views.lista = [view('v1', 'foco=sem_vinculo')];
+    await renderPulse(lista, mapa, '/pulse?q=e');
+    await userEvent.click(screen.getByRole('tab', { name: 'v1' }));
+    expect([url().get('view'), url().getAll('foco'), url().get('q')]).toEqual(['v1', ['sem_vinculo'], 'e']);
+    await waitFor(() => expect(visiveis()).toEqual(['Creme Divergente']));
+    await userEvent.click(screen.getByRole('tab', { name: /^Padrão/ }));
+    expect([url().has('view'), url().has('foco'), url().get('q')]).toEqual([false, false, 'e']);
+  });
+
+  it('view apagada na URL: fora do Radar fica; ao voltar ao Radar só o id sai', async () => {
+    await renderPulse(lista, mapa, '/pulse?tab=alertas&view=apagada&situacao=ativo');
+    expect(url().get('view')).toBe('apagada');
+    await userEvent.click(screen.getByRole('tab', { name: 'Radar' }));
+    await waitFor(() => expect([url().has('view'), url().get('situacao')]).toEqual([false, 'ativo']));
   });
 
   it('"Ver no Radar" partindo de Foco negado: Foco = só Mais caro (positivo), situação e busca ficam', async () => {

@@ -64,5 +64,7 @@ export function chaveConfigRadar(c: ConfigView<ColunaRadar>): string {
   const ord = <T extends { valores: string[] } | null>(f: T): T => (f ? { ...f, valores: [...f.valores].sort() } : f);
   const params = [...escreverEstadoRadar(new URLSearchParams(), { situacao: ord(e.situacao), foco: ord(e.foco) }).entries()]
     .sort(([a, x], [b, y]) => a.localeCompare(b) || x.localeCompare(y));
-  return JSON.stringify([params, REGISTRO_RADAR.normalizar(c.exibicao)]);
+  // Ocultas são conjunto: ocultar A e B em outra ordem é a mesma tela.
+  const exib = REGISTRO_RADAR.normalizar(c.exibicao);
+  return JSON.stringify([params, { ...exib, ocultas: [...exib.ocultas].sort() }]);
 }

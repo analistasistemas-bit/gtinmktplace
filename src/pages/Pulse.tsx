@@ -115,9 +115,11 @@ function AbaRadar({
     atualizarUrl((sp) => escreverEstadoRadar(sp, m(lerEstadoRadar(sp))));
   const setFaceta = (f: keyof EstadoRadar, v: FiltroValores | null) => mudar((e) => ({ ...e, [f]: v }));
   // Card aceso = Foco é exatamente aquele valor ("é"). Clicar no aceso desliga; nos outros vira só aquele.
-  const focoDoCard = estado.foco && !estado.foco.negar && estado.foco.valores.length === 1 ? estado.foco.valores[0] : null;
+  // Decide pela URL viva: dois cliques antes do re-render ligam e desligam.
+  const focoDoCardDe = (e: EstadoRadar) => (e.foco && !e.foco.negar && e.foco.valores.length === 1 ? e.foco.valores[0] : null);
+  const focoDoCard = focoDoCardDe(estado);
   const alternarFoco = (foco: FocoPulse) =>
-    mudar((e) => ({ ...e, foco: focoDoCard === foco ? null : { valores: [foco] } }));
+    mudar((e) => ({ ...e, foco: focoDoCardDe(e) === foco ? null : { valores: [foco] } }));
   // "No radar" e Limpar: facetas e busca saem; `view` e `tab` ficam (padrão F2).
   const limparFiltros = () => atualizarUrl((sp) => {
     const n = escreverEstadoRadar(sp, { situacao: null, foco: null });
@@ -214,15 +216,16 @@ function AbaRadar({
                 onChange={(e) => setBusca(e.target.value)}
                 placeholder="Buscar por nome ou EAN"
                 aria-label="Buscar produto no radar"
-                className="h-9 pl-8"
+                className="h-8 pl-8"
               />
             </div>
             <FiltroFacetado titulo="Situação" opcoes={OPCOES_SITUACAO} filtro={estado.situacao}
-              contagens={recorte.contagens.situacao} onChange={(v) => setFaceta('situacao', v)} />
+              contagens={aguardandoOfertas ? undefined : recorte.contagens.situacao} onChange={(v) => setFaceta('situacao', v)} />
             <FiltroFacetado titulo="Foco" opcoes={OPCOES_FOCO} filtro={estado.foco}
-              contagens={recorte.contagens.foco} onChange={(v) => setFaceta('foco', v)} />
+              // Sem ofertas ainda, a posição não tem número: a contagem some em vez de mostrar 0.
+              contagens={resumoCarregando ? undefined : recorte.contagens.foco} onChange={(v) => setFaceta('foco', v)} />
             {filtrando && (
-              <Button variant="ghost" size="sm" className="h-9" onClick={limparFiltros}>
+              <Button variant="ghost" size="sm" className="h-8" onClick={limparFiltros}>
                 <X className="mr-1.5 h-3.5 w-3.5" />
                 Limpar filtros
               </Button>
