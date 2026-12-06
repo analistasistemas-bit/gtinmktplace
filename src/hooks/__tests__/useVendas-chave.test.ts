@@ -11,6 +11,37 @@ afterEach(() => {
 // cheio na chave, isso virava outra queryKey e refazia o fetch completo da janela inteira,
 // além de descartar o cache de que o delta (ADR-0082) depende.
 describe('chaveJanela', () => {
+  // Revisão Codex (plano do delta): a chave de "hoje" carrega o limite da busca em ISO. Com só a data, trocar o fuso
+  // com o cache vivo mudaria o fim do dia — e o filtro da query — sem mudar a chave; a marca d'água pularia vendas.
+  it('termina hoje: a chave carrega o fim do dia LOCAL em ISO, e muda junto com o fuso', () => {
+    const tzOriginal = process.env.TZ;
+    try {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-12-06T15:00:00.000Z'));
+      const j = { desde: '2026-12-01T03:00:00.000Z', ate: '2026-12-06T14:00:00.000Z' };
+      expect(chaveJanela(j)).toEqual([j.desde, '2026-12-07T02:59:59.999Z']); // 06/12 23:59:59.999 BRT
+      process.env.TZ = 'America/New_York';
+      expect(chaveJanela(j)[1]).toBe('2026-12-07T04:59:59.999Z');
+    } finally {
+      process.env.TZ = tzOriginal;
+    }
+  });
+
+  // Codex r2: na volta do horário de verão o 23:59:59.999 local acontece duas vezes; montar a hora local pegaria a
+  // PRIMEIRA, e o limite da busca ficaria antes do corte de uma tela aberta na hora repetida. Próxima meia-noite − 1 ms.
+  it('termina hoje num dia com hora repetida (fim do horário de verão): limite cobre a última ocorrência', () => {
+    const tzOriginal = process.env.TZ;
+    try {
+      process.env.TZ = 'America/Santiago'; // 04/04/2026 24:00 (-03) volta para 23:00 (-04)
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-04-05T03:30:00.000Z')); // 23:30 da hora repetida
+      const j = { desde: '2026-04-04T03:00:00.000Z', ate: '2026-04-05T03:30:00.000Z' };
+      expect(chaveJanela(j)[1]).toBe('2026-04-05T03:59:59.999Z');
+    } finally {
+      process.env.TZ = tzOriginal;
+    }
+  });
+
   it('mesmo período que termina HOJE, resolvido em instantes diferentes → mesma chave', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-07-20T12:00:00.000Z')); // "hoje" = 2026-07-20, bate com o `ate` abaixo

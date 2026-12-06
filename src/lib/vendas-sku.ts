@@ -78,8 +78,13 @@ export function somarAcumuladores(accs: AcumuladorSku[]): AcumuladorSku {
 export function dentroDaJanela(data: string | null, j: Janela): boolean {
   if (!data) return false;
   const t = Date.parse(data);
-  return t >= Date.parse(j.desde) && t <= Date.parse(j.ate);
+  const ate = Date.parse(j.ate);
+  // O Postgres guarda µs e `Date.parse` corta em ms: no mesmo ms do `ate`, fração além do ms é DEPOIS do corte
+  // (o `lte` do SQL a barrava; o recorte do cache do useVendas tem que barrar igual).
+  return t >= Date.parse(j.desde) && (t < ate || (t === ate && !FRACAO_ALEM_DO_MS.test(data)));
 }
+
+const FRACAO_ALEM_DO_MS = /\.\d{3}\d*[1-9]/;
 
 export function metricas(a: AcumuladorSku): MetricasSku {
   const lucro = a.itensComCusto > 0 ? round2(a.liquidoComCusto - a.custo) : null;

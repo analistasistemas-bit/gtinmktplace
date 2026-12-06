@@ -1,4 +1,6 @@
+import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { dentroDaJanela } from '@/lib/vendas-sku';
 import { buscarVendas, marcaDagua, mesclarVendas, type Venda, type OrigemVenda } from '@/lib/faturamento';
 import { diaLocal, type Janela } from '@/lib/metricas';
 import type { CanalAtivo } from '@/lib/canal-ativo';
@@ -14,9 +16,16 @@ import { useOrgEfetivaId } from '@/hooks/useOrgEfetivaId';
  *  "agora". Com o ISO cheio na chave, duas montagens do mesmo período viravam caches distintos —
  *  e como as abas do Faturamento desmontam ao trocar (Radix `TabsContent`), cada ida e volta
  *  refazia o fetch completo da janela e descartava o cache de que o delta do ADR-0082 depende.
- *  Truncar o `ate` na data resolve isso e é seguro PRA JANELA QUE TERMINA HOJE: não existe venda
- *  com `date_closed` no futuro, então duas janelas que terminam hoje cobrem o mesmo conjunto pelo
- *  lado de cima — toda venda nova nesse intervalo tem `atualizado_em` necessariamente recente.
+ *  Trocar o `ate` pelo FIM DO DIA LOCAL de hoje (em ISO) resolve isso e é seguro PRA JANELA QUE
+ *  TERMINA HOJE: não existe venda com `date_closed` no futuro, então duas janelas que terminam hoje
+ *  cobrem o mesmo conjunto pelo lado de cima.
+ *
+ *  O segundo elemento da chave É o limite da busca (o `queryFn` lê do `queryKey`, nunca da janela da
+ *  tela). O delta (ADR-0082) só é correto se o filtro de linhas for o MESMO em todo fetch da chave:
+ *  com o `ate` congelado da tela (T0, memoizado) no filtro e a chave só com a data, venda fechada
+ *  depois de T0 ficava fora do delta e, quando outra venda avançava a marca, sumia até a próxima carga
+ *  completa. Em ISO (não 'AAAA-MM-DD') para trocar de fuso com o cache vivo virar chave nova.
+ *  O cache da chave guarda então até o fim do dia; cada tela vê só a própria janela pelo `select`.
  *
  *  Fora disso — a janela "anterior" de 'hoje' (termina ONTEM na mesma hora do relógio de agora,
  *  comparativo "vs. anterior") e qualquer range/'Personalizado' com data passada — o `ate` fica
@@ -36,19 +45,28 @@ import { useOrgEfetivaId } from '@/hooks/useOrgEfetivaId';
  *  refazendo o fetch completo a cada remontagem; 'hoje', 'mes_atual' e 'range' têm `desde` fixo
  *  e passam a reaproveitar o cache (quando `ate` também cai no dia de hoje). */
 export function chaveJanela(janela: Janela): [string, string] {
-  const hoje = diaLocal(new Date());
-  const ateEhHoje = diaLocal(janela.ate) === hoje;
-  return [janela.desde, ateEhHoje ? hoje : janela.ate];
+  const agora = new Date();
+  if (diaLocal(janela.ate) !== diaLocal(agora)) return [janela.desde, janela.ate];
+  // Próxima meia-noite local − 1 ms, não `23:59:59.999` local: na volta do horário de verão essa hora acontece duas
+  // vezes e o `Date` pega a primeira — o limite ficaria antes do corte de uma tela aberta na hora repetida.
+  const proximaMeiaNoite = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() + 1);
+  return [janela.desde, new Date(proximaMeiaNoite.getTime() - 1).toISOString()];
 }
 
 export function useVendas(janela: Janela, origem: OrigemVenda, canal: CanalAtivo = 'todos', enabled = true) {
   const qc = useQueryClient();
   const orgId = useOrgEfetivaId();
-  const [desdeDia, ateDia] = chaveJanela(janela);
+  const [desdeChave, ateChave] = chaveJanela(janela);
   // Org no fim: invalidateQueries(['vendas']) casa pelo prefixo, e o delta (ADR-0082) lê a marca d'água só
   // do cache da própria org — resposta tardia de outra org cai na chave dela.
-  const queryKey = ['vendas', desdeDia, ateDia, origem, canal, orgId] as const;
-  return useQuery<Venda[]>({
+  const queryKey = ['vendas', desdeChave, ateChave, origem, canal, orgId] as const;
+  // O cache da chave pode ir além do `ate` desta tela (vai até o fim do dia): o recorte é o que impede KPI,
+  // tabela e comparativo de cortes diferentes — e contagem em dobro no anterior de "range só hoje", que
+  // termina hoje 00:00 e cai numa chave com o dia inteiro. Estável por limites: delta só com venda fora do
+  // corte devolve a MESMA referência (structural sharing), sem recalcular KPIs nem o selo "Novo".
+  const { desde, ate } = janela;
+  const recortar = useCallback((vs: Venda[]) => vs.filter((v) => dentroDaJanela(v.date_closed, { desde, ate })), [desde, ate]);
+  return useQuery<Venda[], Error, Venda[], typeof queryKey>({
     queryKey,
     // Tempo real "leve": re-busca enquanto a aba está aberta e ao voltar o foco, para a venda
     // incorporada pelo webhook (ADR-0037) aparecer sozinha, sem clicar Sincronizar.
@@ -63,13 +81,20 @@ export function useVendas(janela: Janela, origem: OrigemVenda, canal: CanalAtivo
     // perderia updates em silêncio). Um tick sem mudança responde `[]` (~2 bytes) em vez de
     // ~120 KB. `prev.length > 0` garante que cache vazio (janela sem vendas) sempre faz fetch
     // completo, nunca fica preso em delta permanente.
-    queryFn: async () => {
-      const prev = qc.getQueryData<Venda[]>(queryKey);
+    //
+    // Filtro e cache SÓ do `queryKey` do contexto: nada da janela da tela (closure) nem do relógio aqui.
+    // Carga completa passa por `mesclarVendas([])`: a paginação por offset repete a linha da fronteira se uma
+    // venda entra durante a carga, e o agrupamento a somaria duas vezes.
+    queryFn: async ({ queryKey: chave }) => {
+      const [, desdeQ, ateQ, origemQ, canalQ] = chave;
+      const filtro = { desde: desdeQ, ate: ateQ };
+      const prev = qc.getQueryData<Venda[]>(chave);
       const marca = prev && prev.length > 0 ? marcaDagua(prev) : null;
-      if (!marca) return buscarVendas(janela, origem, canal);
-      const delta = await buscarVendas(janela, origem, canal, marca);
+      if (!marca) return mesclarVendas([], await buscarVendas(filtro, origemQ, canalQ));
+      const delta = await buscarVendas(filtro, origemQ, canalQ, marca);
       return mesclarVendas(prev!, delta);
     },
+    select: recortar,
     enabled: enabled && orgId != null,
     staleTime: 5 * 60_000,
     refetchInterval: 180_000,
