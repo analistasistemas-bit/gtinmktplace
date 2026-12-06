@@ -1,6 +1,8 @@
 # ADR-0218 — Publicados: filtros facetados, exibição de colunas e views salvas
 
-**Status:** Proposto (2026-12-05). Design decidido pelo Diego em sessão de grilling (8 decisões abaixo); implementação pendente.
+**Status:** Aceito (2026-12-05). No ar em 3 fatias no mesmo dia: F1 filtros facetados, F2 exibição de colunas, F3 views salvas (tabela `publicados_views` + RPC `publicados_view_favoritar`). Revisão independente do Codex em cada fatia.
+
+**Emenda da implementação (F3):** a URL é a fonte da verdade dos filtros. Um link `view=<id>` marca a aba e traz só as colunas da view (se a sessão ainda não tem as suas); se os filtros da URL diferem da view, a aba mostra "modificada". Abrir uma view troca só os parâmetros de estado: busca, `aba` e deep link `kit=` ficam. A favorita abre só na montagem, com a tela sem estado e sem deep link `kit=`.
 **Decisores:** Diego
 **Relacionadas:** [ADR-0027](0027-multi-tenancy-organizations.md) (escopo por org), [ADR-0043](0043-fluxo-canonico-de-migrations.md) (migrations só via CLI), [ADR-0077](0077-registry-hibrido-menus-multicanal.md) (UI multicanal).
 **Classificação:** F1 e F2 MODERADAS (só frontend); F3 CRÍTICA (migration + RLS) — revisão independente antes do merge.

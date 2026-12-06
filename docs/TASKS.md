@@ -1,5 +1,12 @@
 # PubliAI — Tasks
 
+## Publicados: filtros facetados, colunas e views salvas (ADR-0218) — 2026-12-05
+
+- [x] F1: filtros facetados multi-valor com "é / não é" e contagem (cmdk); links antigos continuam valendo.
+- [x] F2: Exibição de colunas (ocultar, arrastar com @dnd-kit, 5 opcionais, restaurar padrão).
+- [x] F3: migration `publicados_views` (RLS usuário + org ativa, grants por coluna, RPC `publicados_view_favoritar`) aplicada em 05/12; abas de views na tela.
+- [ ] Uso real: criar as primeiras views na operação e ver se falta algo (ex.: compartilhar com a org fica fora do escopo).
+
 ## Envios: prazo de despacho, punição e reputação (ADR-0217) — 2026-12-05
 
 - [x] Migration `envios_despacho` (tabelas `envios_despacho`, `envios_conta`, `envios_visto`; RPCs `envios_listar`, `envios_badge`, `envios_marcar_visto`, `envios_candidatos`; categoria `envios` assinada por todo profile ativo).

@@ -2113,6 +2113,11 @@ Auditoria: uma linha por chamada de ferramenta.
 
 Ambas têm RLS ligada, **nenhuma policy**, e `revoke all` de `anon` e `authenticated` (o default do Supabase concede ALL, inclusive `TRUNCATE`, que a RLS não cobre). Resultado: nenhum acesso pelo PostgREST com JWT de usuário. Só as edges `agentes` e `agente-conexoes` (service role) leem e gravam, e toda consulta delas leva o `org_id`. A tela do administrador lê pela edge, não pelo cliente Supabase.
 
+## Publicados: views salvas (ADR-0218)
+
+### `publicados_views`
+Views pessoais da tela Publicados, por usuário dentro da org. `user_id` (default `auth.uid()`), `org_id` (enviado pelo cliente e conferido pela RLS contra `current_org_id()`), `nome` (1–60, sem espaço nas bordas; único por usuário+org sem diferenciar caixa), `config` jsonb ≤ 16 KiB (`{ v, q: estado no formato da URL, exibicao }`, lida de forma tolerante), `favorita` (no máximo 1 por usuário+org, índice parcial). RLS: só o próprio usuário na org ativa; escrita exige `can_write_current_org()` (suporte somente leitura não grava). Grants por coluna: insert `org_id, nome, config`; update `nome, config, favorita`. Troca de favorita pela RPC `publicados_view_favoritar(p_org, p_id)` (transação única, advisory lock por usuário+org, trava a linha alvo).
+
 ## Envios: prazo de despacho e reputação (ADR-0217)
 
 Escrita só pela edge `envios-despacho` (service role); leitura por membro da org (RLS `org_id = current_org_id()`).

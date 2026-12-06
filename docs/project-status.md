@@ -4,6 +4,12 @@
 
 **Ultima atualizacao:** 2026-12-05
 
+## Publicados: filtros facetados, colunas e views salvas (ADR-0218): no ar desde 2026-12-05
+
+- **Filtros:** os 5 filtros aceitam vários valores (OU dentro, E entre filtros), com "é / não é" e contagem por opção.
+- **Exibição:** ocultar e arrastar colunas; 5 colunas opcionais (Código, Fornecedor, Tipo, Tipo de anúncio, Variações).
+- **Views salvas:** pessoais por usuário e org; abas Padrão + views, "modificada", Salvar / Salvar como nova / Descartar, favorita que abre ao entrar.
+
 ## Envios: prazo de despacho e reputação (ADR-0217): no ar desde 2026-12-05
 
 - **Aba Envios em Faturamento:**
