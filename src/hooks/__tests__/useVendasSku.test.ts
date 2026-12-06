@@ -1,7 +1,7 @@
 // Sem custos carregados toda linha sairia "sem custo" (faixa vermelha) por um instante: o hook
 // segura `dados` até a query de custos assentar.
 import { describe, it, expect, vi } from 'vitest';
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { montarMapasCusto } from '@/lib/custos';
 import { resolverJanela, janelaAnterior } from '@/lib/metricas';
 import { janelaEstendida } from '@/lib/vendas-sku';
@@ -90,6 +90,20 @@ describe('useVendasSku — janelaFixa', () => {
     useVendas.mockClear();
     renderHook(() => useVendasSku(range, fixa));
     expect(useVendas).toHaveBeenLastCalledWith(janelaEstendida(fixa, janelaAnterior(fixa, range)), 'todos', 'todos', true);
+  });
+
+  it('janelaFixa com período móvel: o relógio de 60 s não mexe na janela do Ads', () => {
+    vi.useFakeTimers();
+    try {
+      const fixa = { desde: '2026-09-04T07:00:00.000Z', ate: '2026-10-04T06:59:59.999Z' };
+      useVendas.mockClear();
+      renderHook(() => useVendasSku({ tipo: 'hoje' }, fixa));
+      act(() => { vi.advanceTimersByTime(120_000); });
+      const esperada = janelaEstendida(fixa, janelaAnterior(fixa, { tipo: 'hoje' }));
+      for (const c of useVendas.mock.calls) expect(c[0]).toEqual(esperada);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('sem janelaFixa, o comportamento atual não muda (resolverJanela do período)', () => {

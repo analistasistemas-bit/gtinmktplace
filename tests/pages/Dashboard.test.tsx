@@ -55,9 +55,14 @@ function venda(over: Partial<Venda> = {}): Venda {
   };
 }
 
-const estado = vi.hoisted(() => ({ carregado: true }));
+const estado = vi.hoisted(() => ({ pendente: null as null | 'atual' | 'anterior' }));
 vi.mock('@/hooks/useResumoVendas', () => ({
-  useResumoVendas: () => ({ resumo, isFetching: false, error: null, carregado: estado.carregado }),
+  // Mês atual por padrão: a janela atual começa no dia 1º deste mês, a anterior no do mês passado.
+  useResumoVendas: (j: { desde: string }) => {
+    const ehAtual = Date.parse(j.desde) >= new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
+    const pendente = estado.pendente === (ehAtual ? 'atual' : 'anterior');
+    return { resumo, isFetching: false, error: null, carregado: !pendente };
+  },
 }));
 vi.mock('@/hooks/useVendas', () => ({
   useVendas: () => ({
@@ -99,11 +104,14 @@ vi.mock('@/hooks/useCanaisHabilitados', () => ({
 describe('Dashboard', () => {
   it('comparativo só com os dois períodos carregados (virada do dia troca a chave): sem "+0%" contra zero', () => {
     useMostrarLucroDashboardMock.mockReturnValue({ data: false });
-    estado.carregado = false;
-    const { unmount } = render(<MemoryRouter><Dashboard /></MemoryRouter>);
-    expect(screen.queryAllByText(/\+0%/)).toHaveLength(0);
-    unmount();
-    estado.carregado = true;
+    for (const lado of ['atual', 'anterior'] as const) {
+      estado.pendente = lado;
+      const { unmount } = render(<MemoryRouter><Dashboard /></MemoryRouter>);
+      expect(screen.queryAllByText(/\+0%/)).toHaveLength(0);
+      expect(screen.getAllByText('—').length).toBeGreaterThan(0);
+      unmount();
+    }
+    estado.pendente = null;
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
     expect(screen.queryAllByText(/\+0%/).length).toBeGreaterThan(0);
   });

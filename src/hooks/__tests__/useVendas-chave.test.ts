@@ -136,6 +136,19 @@ describe('chaveJanela', () => {
     }
   });
 
+  it('dia pulado no calendário (Apia, 30/12/2011): a chave ainda contém a janela', () => {
+    const tzOriginal = process.env.TZ;
+    try {
+      process.env.TZ = 'Pacific/Apia';
+      const j = { desde: '2011-12-30T10:00:00.000Z', ate: '2011-12-30T20:00:00.000Z' }; // manhã de 31/12 local
+      const [desde, ate] = chaveJanela(j);
+      expect(Date.parse(desde)).toBeLessThanOrEqual(Date.parse(j.desde));
+      expect(Date.parse(ate)).toBeGreaterThanOrEqual(Date.parse(j.ate));
+    } finally {
+      if (tzOriginal === undefined) delete process.env.TZ; else process.env.TZ = tzOriginal;
+    }
+  });
+
   it('"anterior" de Hoje é ontem no calendário (mesma hora do relógio), não − 24 h', () => {
     const tzOriginal = process.env.TZ;
     try {

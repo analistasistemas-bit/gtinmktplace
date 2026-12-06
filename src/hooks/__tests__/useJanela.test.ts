@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
+import { queryClient as qc } from '@/lib/query-client';
 import { useJanela } from '../useJanela';
 import type { Periodo } from '@/lib/metricas';
 
 const oculta = (v: boolean) => Object.defineProperty(document, 'hidden', { configurable: true, get: () => v });
 
 beforeEach(() => {
+  qc.clear();
   vi.useFakeTimers();
   vi.setSystemTime(new Date('2026-12-06T10:00:00-03:00'));
   oculta(false);
@@ -35,12 +37,16 @@ describe('useJanela — corte que anda com a tela aberta', () => {
     expect(Date.parse(result.current.janela.ate)).toBe(Date.parse(t0) + 180_000);
   });
 
-  it('avancar() acerta sem esperar o tick', () => {
+  it('avancar() acerta sem esperar o tick e marca as vendas como velhas (a chave nova do dia busca de novo)', () => {
+    qc.setQueryData(['vendas', 'chave-do-dia-novo'], []);
+    qc.setQueryData(['outra'], []);
     const { result } = renderHook(() => useJanela(hoje));
     const t0 = result.current.janela.ate;
     vi.setSystemTime(new Date('2026-12-06T10:00:30-03:00'));
     act(() => { result.current.avancar(); });
     expect(Date.parse(result.current.janela.ate)).toBe(Date.parse(t0) + 30_000);
+    expect(qc.getQueryState(['vendas', 'chave-do-dia-novo'])!.isInvalidated).toBe(true);
+    expect(qc.getQueryState(['outra'])!.isInvalidated).toBe(false);
   });
 
   it('range não depende do relógio: mesma referência entre ticks; `agora` continua andando', () => {

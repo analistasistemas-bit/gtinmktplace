@@ -359,6 +359,7 @@ export function AbaVendas({ url: urlPagina, montagemDecidida, podeEscrever }: Ab
       // operador não estranhar uma data vazia na tabela.
       else if (r.semDadosMP > 0) toast.info(`${msg} Mercado Pago não respondeu: datas de liberação ficam pendentes até a próxima reconciliação.`, { id });
       else toast.success(msg, { id });
+      avancar(); // o sync pode levar minutos: o corte vai até o fim dele
       await refetch();
     } catch (e) {
       toast.error(`Falha ao sincronizar: ${(e as Error).message}`, { id });

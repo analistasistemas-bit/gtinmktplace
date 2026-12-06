@@ -54,6 +54,8 @@ chave usa `desde` inteiro (preset tem `desde` móvel) e, fora de "termina hoje",
   03:00 e não meia-noite: na volta do horário de verão a meia-noite pode se repetir (Codex reproduziu em
   `America/Goose_Bay`) e a 1ª ocorrência deixaria a hora repetida fora da busca. A sobra (≤ 3 h do dia seguinte)
   é cortada no `select`. Janela congelada mantém a chave depois da meia-noite (telas não migradas seguem certas).
+- Codex r2: começo da chave às 21:00 da véspera, não 00:00 (dia que não começa à meia-noite, ex. Toronto 1919);
+  conferência da chave no Confirmar; delta só com os dois períodos carregados; `useJanela` sempre chamado.
 - `resolverJanela(p, agoraMs?)`; `useJanela(periodo)` → `{ janela, agora, avancar }`: tick 60 s que não avança com
   `document.hidden` e re-resolve no `visibilitychange`; range não depende do relógio. `avancar()` antes do
   `refetch` de Atualizar/Sincronizar (aba Vendas, Detalhe de vendas, Financeiro).
@@ -66,3 +68,10 @@ chave usa `desde` inteiro (preset tem `desde` móvel) e, fora de "termina hoje",
 - Aceitos/fora: dado chega a cada 3 min e o corte a cada 1 min (o atual de Hoje pode ficar alguns minutos atrás
   do anterior; registrado na emenda); delta do comparativo durante carga pendente (pré-existente, igual à troca
   de período); custo do `montarVendasSku` por minuto em preset (memos em memória, sem fetch).
+- Fable r2 (diff): APROVADO COM AJUSTES — `avancar()` na recusa da virada, Sincronizar avança de novo antes do
+  refetch, Atualizar do Publicados, docs e testes reforçados. Aceitos.
+- Codex r3 (diff, última rodada dele): REVISE — `avancar()` também invalida `['vendas']` (refetch na virada ia na chave
+  velha), piso/teto na chave (dia pulado, Apia 2011), comparativo testado lado a lado. Aceitos. Registrados no ADR
+  como risco aceito: relatório zerado durante a carga da virada, detalhe com relógio próprio perto da meia-noite,
+  anterior de Hoje no horário de verão de outros fusos.
+- Provas de vermelho: 17/17 mutações derrubam testes.

@@ -23,7 +23,11 @@ export function chaveJanela(janela: Janela): [string, string] {
   if (Number.isNaN(d.getTime()) || Number.isNaN(a.getTime())) return [janela.desde, janela.ate];
   const inicio = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1, 21);
   const fim = new Date(a.getFullYear(), a.getMonth(), a.getDate() + 1, 3).getTime() - 1;
-  return [inicio.toISOString(), new Date(fim).toISOString()];
+  // Piso e teto: calendário com dia pulado (ex.: Apia, 30/12/2011) faria a folga cair dentro da janela.
+  return [
+    new Date(Math.min(inicio.getTime(), d.getTime())).toISOString(),
+    new Date(Math.max(fim, a.getTime())).toISOString(),
+  ];
 }
 
 /** Mesmo recorte do SQL (`gte desde` e `lte ate`), inclusive no empate do ms: o Postgres guarda µs e `Date.parse`
@@ -54,7 +58,7 @@ export function useVendas(janela: Janela, origem: OrigemVenda, canal: CanalAtivo
   const qc = useQueryClient();
   const orgId = useOrgEfetivaId();
   const queryKey = chaveVendas(janela, origem, canal, orgId);
-  // O cache da chave pode ir além do `ate` desta tela (vai até o fim do dia): o recorte é o que impede KPI,
+  // O cache da chave sobra nas duas pontas (21:00 da véspera .. 03:00 do dia seguinte): o recorte é o que impede KPI,
   // tabela e comparativo de cortes diferentes — e contagem em dobro no anterior de "range só hoje", que
   // termina hoje 00:00 e cai numa chave com o dia inteiro. Estável por limites: delta só com venda fora do
   // corte devolve a MESMA referência (structural sharing), sem recalcular KPIs nem o selo "Novo".

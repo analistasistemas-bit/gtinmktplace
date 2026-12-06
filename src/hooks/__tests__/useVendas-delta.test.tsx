@@ -53,7 +53,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('useVendas — delta com a chave truncada em hoje', () => {
+describe('useVendas — delta com a chave por dias inteiros', () => {
   it('venda fechada depois do corte da tela não some quando a marca d\'água passa dela (bug real)', async () => {
     agora('2026-12-06T10:00:00');
     banco.vendas = [venda('A', '2026-12-06T09:00:00')];

@@ -1435,7 +1435,7 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
   const [refazerDeKit, setRefazerDeKit] = useState<KitVirtualParaRefazer | null>(null);
 
   const [periodo, setPeriodo] = useState<Periodo>(MES_ATUAL);
-  const { janela } = useJanela(periodo);
+  const { janela, avancar: avancarJanela } = useJanela(periodo);
 
   // Estado da tela (filtro/ordenação/página/tamanho) vive na URL: ao abrir um
   // detalhe e voltar (back), o navegador restaura tudo. Setters usam replace para
@@ -2059,7 +2059,7 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => { refetchStatus(); refetchMetricas(); }}
+              onClick={() => { avancarJanela(); refetchStatus(); refetchMetricas(); }}
               disabled={fetchingStatus || fetchingMetricas}
             >
               <RefreshCw className={cn('mr-1.5 h-4 w-4', (fetchingStatus || fetchingMetricas) && 'animate-spin')} />

@@ -61,7 +61,8 @@ vi.mock('@/hooks/useViews', () => {
   };
 });
 vi.mock('@/hooks/useOrgEfetivaId', () => ({ useOrgEfetivaId: () => 'org-teste' }));
-vi.mock('@/hooks/useVendas', () => ({
+vi.mock('@/hooks/useVendas', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/useVendas')>()),
   useVendas: () => ({ data: mockVendas, isFetching: false, refetch: vi.fn() }),
 }));
 vi.mock('@/hooks/useCustos', () => ({

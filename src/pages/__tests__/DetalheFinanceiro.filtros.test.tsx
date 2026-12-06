@@ -310,6 +310,10 @@ describe('Detalhe do líquido — saque só do alvo (F3, crítico)', () => {
     await confirmar();
     expect(registrarSaque).not.toHaveBeenCalled();
     expect(marcado('1')).toBe(true);
+    // A recusa acerta o corte da tela na hora: reabrir já usa a chave do dia novo, sem recusar em loop.
+    abrirRegistrar();
+    await confirmar();
+    expect(registrarSaque).toHaveBeenCalledWith(['vA']);
   });
 
   it('preset: pedido que sai do começo do período antes do clique não vai (mesma chave)', async () => {

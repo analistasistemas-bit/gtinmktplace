@@ -13,7 +13,7 @@
 ## Vendas: venda recente não some mais do poll (emenda do ADR-0082, 2026-12-06)
 
 - Corrigido bug antigo em todas as telas de vendas (Faturamento, Dashboard, Financeiro, Vendas SKU): uma venda fechada depois do horário em que a tela abriu podia sumir até a próxima carga completa. Agora entra no cache no tick seguinte e aparece ao reabrir a tela ou trocar de período.
-- Com a tela aberta o corte agora anda sozinho (a cada minuto; parado com a aba escondida) e o dia vira junto: a venda nova aparece em até ~3 min sem reabrir a tela, e Atualizar ou Sincronizar mostram na hora. O comparativo só aparece com os dois períodos carregados, e o "vs. ontem" de Hoje usa o dia de ontem no calendário. O cache das vendas passou a ser por dia inteiro, então o Publicados deixa de baixar as vendas de 30 dias inteiras a cada abertura.
+- Com a tela aberta o corte agora anda sozinho (a cada minuto; parado com a aba escondida) e o dia vira junto: a venda nova aparece em até ~4 min sem reabrir a tela (poll de 3 min + relógio de 1 min), e Atualizar ou Sincronizar mostram na hora. O comparativo só aparece com os dois períodos carregados, e o "vs. ontem" de Hoje usa o dia de ontem no calendário. O cache das vendas passou a ser por dia inteiro, então o Publicados deixa de baixar as vendas de 30 dias inteiras a cada abertura.
 
 ## Filtros, colunas e views em todas as telas (ADR-0219): F0 a F9 no ar (2026-12-06)
 

@@ -639,7 +639,8 @@ export default function DetalheFinanceiro() {
     const agoraClique = Date.now();
     const janelaClique = resolverJanela(periodo, agoraClique);
     const chaveClique = chaveVendas(janelaClique, 'todos', 'todos', orgId);
-    if (JSON.stringify(chaveClique) !== snap.chaveCache) return recusar();
+    // Dia virou: recusa e acerta o corte da tela na hora (senão reabrir grava a chave velha e recusa de novo).
+    if (JSON.stringify(chaveClique) !== snap.chaveCache) { avancar(); return recusar(); }
     const bruto = queryClient.getQueryData<Venda[]>(chaveClique);
     if (!bruto) return recusar();
     const vendasCache = recortarVendas(bruto, janelaClique);
