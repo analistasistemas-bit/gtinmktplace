@@ -1378,7 +1378,10 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
   const [exibicao, setExibicao] = useState<Exibicao>(() => {
     try { return normalizarExibicao(JSON.parse(sessionStorage.getItem(CHAVE_EXIBICAO) ?? 'null')); } catch { return normalizarExibicao(null); }
   });
-  useEffect(() => { sessionStorage.setItem(CHAVE_EXIBICAO, JSON.stringify(exibicao)); }, [exibicao]);
+  useEffect(() => {
+    // Sessão cheia/bloqueada não derruba a tela: a exibição segue valendo em memória.
+    try { sessionStorage.setItem(CHAVE_EXIBICAO, JSON.stringify(exibicao)); } catch { /* sem persistência */ }
+  }, [exibicao]);
   const colunaDisponivel = useCallback((id: ColunaId) => id !== 'fiscal' || temFiscal, [temFiscal]);
   const colunas = useMemo(() => colunasVisiveis(exibicao, colunaDisponivel), [exibicao, colunaDisponivel]);
   const temModuloEstoque = !!modulos?.includes('estoque');

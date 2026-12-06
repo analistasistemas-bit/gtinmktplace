@@ -6,6 +6,7 @@ import {
 } from '@dnd-kit/sortable';
 import { restrictToVerticalAxis } from '@dnd-kit/modifiers';
 import { CSS } from '@dnd-kit/utilities';
+import { useState } from 'react';
 import { Columns3, GripVertical, Lock, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -30,8 +31,11 @@ export function ExibicaoColunas({ exibicao, disponivel, onChange }: Props) {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   const ocultas = exibicao.ocultas.filter(disponivel).length;
+  // Esc durante arrasto por teclado cancela o arrasto (dnd-kit), não fecha o popover.
+  const [arrastando, setArrastando] = useState(false);
 
   const aoSoltar = ({ active, over }: DragEndEvent) => {
+    setArrastando(false);
     if (!over || active.id === over.id) return;
     // Move na ordem completa (inclui colunas indisponíveis, que ficam onde estavam).
     const de = exibicao.ordem.indexOf(active.id as ColunaId);
@@ -54,7 +58,8 @@ export function ExibicaoColunas({ exibicao, disponivel, onChange }: Props) {
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-[min(17rem,calc(100vw-2rem))] p-0">
+      <PopoverContent align="end" className="w-[min(17rem,calc(100vw-2rem))] p-0"
+        onEscapeKeyDown={(e) => { if (arrastando) e.preventDefault(); }}>
         <div className="flex items-center justify-between border-b px-3 py-2">
           <span className="text-xs font-medium text-muted-foreground">Colunas</span>
           <Button
@@ -67,7 +72,8 @@ export function ExibicaoColunas({ exibicao, disponivel, onChange }: Props) {
         </div>
         <ul className="max-h-[min(24rem,60vh)] overflow-y-auto p-1" aria-label="Colunas da tabela">
           <Fixa rotulo="Título" />
-          <DndContext sensors={sensors} collisionDetection={closestCenter} modifiers={[restrictToVerticalAxis]} onDragEnd={aoSoltar}>
+          <DndContext sensors={sensors} collisionDetection={closestCenter} modifiers={[restrictToVerticalAxis]}
+            onDragStart={() => setArrastando(true)} onDragCancel={() => setArrastando(false)} onDragEnd={aoSoltar}>
             <SortableContext items={ids} strategy={verticalListSortingStrategy}>
               {ids.map((id) => (
                 <ItemColuna key={id} id={id} visivel={!exibicao.ocultas.includes(id)} onVisivel={(v) => alternar(id, v)} />
