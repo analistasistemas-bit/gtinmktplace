@@ -153,3 +153,10 @@ Ordenação na URL/view; Sonar; `SerieDiaria`, `ResumoConta`, `FaixaKpis` e deta
   localStorage, Padrão do ranking não toca campanhas (provas de vermelho no "Salvar como" e na Exibição).
 - Aceito (ADR): `cnao`/`fnao` órfãos de link adulterado, favorita escrevendo com o Desempenho bloqueado, re-render
   da página por tecla na busca.
+
+## Validação visual (2026-12-06)
+
+vite preview 1440/1024/390, SW e caches limpos, org de validação. Sem Ads nessa org: painel simulado só no navegador
+(RPC `ads_painel` + códigos com famílias reais do catálogo; nada escrito). Conferido: faceta Faixa, Exibição sem
+ACOS (tabela com larguras redistribuídas e cartões), view salva, período 30→7 mantendo filtro e view, Campanhas com
+Status/Visão/views e `cvisao` sem tocar no ranking, volta ao Desempenho intacta. Views de teste apagadas (0 restantes).
