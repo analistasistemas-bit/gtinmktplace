@@ -4809,6 +4809,47 @@ export type Database = {
         }
         Relationships: []
       }
+      publicados_views: {
+        Row: {
+          atualizado_em: string
+          config: Json
+          criado_em: string
+          favorita: boolean
+          id: string
+          nome: string
+          org_id: string
+          user_id: string
+        }
+        Insert: {
+          atualizado_em?: string
+          config: Json
+          criado_em?: string
+          favorita?: boolean
+          id?: string
+          nome: string
+          org_id?: string
+          user_id?: string
+        }
+        Update: {
+          atualizado_em?: string
+          config?: Json
+          criado_em?: string
+          favorita?: boolean
+          id?: string
+          nome?: string
+          org_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "publicados_views_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       reposicao_config: {
         Row: {
           atualizado_em: string

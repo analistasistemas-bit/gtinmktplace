@@ -100,6 +100,9 @@ import { paginar } from '@/lib/paginacao';
 import { paramsParaEstado, estadoParaParams, type EstadoPublicados } from '@/lib/publicados-url';
 import { FiltroFacetado } from '@/components/filtro-facetado';
 import { ExibicaoColunas } from '@/components/exibicao-colunas';
+import { AbasViews } from '@/components/abas-views';
+import { useMutacoesViews, usePublicadosViews } from '@/hooks/usePublicadosViews';
+import { chaveConfig, CONFIG_PADRAO, configDoEstado, nomeDeCopia } from '@/lib/publicados-views';
 import { colunasVisiveis, defColuna, normalizarExibicao, type ColunaId, type Exibicao } from '@/lib/publicados-colunas';
 import { Pagination } from '@/components/ui/pagination';
 import { motivoNaoSelecionavel, separarSelecao, type AcaoStatus } from '@/lib/operacoes';
@@ -1439,7 +1442,7 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
   // detalhe e voltar (back), o navegador restaura tudo. Setters usam replace para
   // não empilhar histórico a cada tecla. Mudar filtro/ordenação volta à página 1.
   const [searchParams, setSearchParams] = useSearchParams();
-  const { filtro, ord, pagina, tamanho } = useMemo(() => paramsParaEstado(searchParams), [searchParams]);
+  const { filtro, ord, pagina, tamanho, view: viewId } = useMemo(() => paramsParaEstado(searchParams), [searchParams]);
   // Preserva filtros/ordem/página na URL: voltar para Anúncios só apaga `aba` (revisão Grok).
   const irParaOperacoes = () => setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('aba', 'operacoes'); return p; }, { replace: true });
   const [removendoId, setRemovendoId] = useState<string | null>(null);
@@ -1712,6 +1715,55 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
   const filtroKit = useMemo(() => filtroKitEfetivo(filtro.kit, kitEfetivoChave), [chaveFiltroTela, kitEfetivoChave]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const filtroDaTela = useMemo(() => ({ ...filtro, kit: filtroKit }), [chaveFiltroTela, filtroKit]);
+  // Views salvas (ADR-0218 F3): aba ativa vem de `view=<id>`; "modificada" compara a chave canônica.
+  const { data: views = [], isSuccess: viewsCarregadas } = usePublicadosViews();
+  const mutViews = useMutacoesViews();
+  const somenteLeituraSuporte = useSupportStore((s) => s.context?.scope === 'read');
+  const viewAtiva = views.find((v) => v.id === viewId) ?? null;
+  const configAtual = configDoEstado({ filtro, ord, pagina, tamanho }, exibicao);
+  const viewModificada = chaveConfig(configAtual, kitEfetivoChave)
+    !== chaveConfig(viewAtiva?.config ?? CONFIG_PADRAO, kitEfetivoChave);
+  const abrirView = useCallback((id: string | null) => {
+    const cfg = id ? views.find((v) => v.id === id)?.config : CONFIG_PADRAO;
+    if (!cfg) return;
+    const e = paramsParaEstado(new URLSearchParams(cfg.q));
+    setSearchParams(estadoParaParams({ ...e, pagina: 1, ...(id ? { view: id } : {}) }), { replace: true });
+    setExibicao(cfg.exibicao);
+  }, [views, setSearchParams]);
+  // View apagada (ou de outra org) na URL: volta para a Padrão sem mexer no resto.
+  useEffect(() => {
+    if (viewsCarregadas && viewId && !viewAtiva) aplicar(() => ({ view: undefined }));
+  }, [viewsCarregadas, viewId, viewAtiva, aplicar]);
+  // Favorita abre uma vez, na montagem, e só se a tela foi aberta sem nenhum parâmetro (Limpar não reabre).
+  const urlInicialVazia = useRef(searchParams.toString() === '');
+  const favoritaDecidida = useRef(false);
+  useEffect(() => {
+    if (favoritaDecidida.current || !viewsCarregadas) return;
+    favoritaDecidida.current = true;
+    const fav = views.find((v) => v.favorita);
+    if (fav && urlInicialVazia.current && searchParams.toString() === '') abrirView(fav.id);
+  }, [viewsCarregadas, views, abrirView, searchParams]);
+  const avisarErro = (e: unknown) => toast.error((e as Error).message);
+  const salvarView = () => {
+    if (!viewAtiva) return;
+    mutViews.atualizar.mutate({ id: viewAtiva.id, config: configAtual }, {
+      onSuccess: () => toast.success(`View “${viewAtiva.nome}” salva.`), onError: avisarErro,
+    });
+  };
+  const salvarViewComo = async (nome: string) => {
+    const id = await mutViews.criar.mutateAsync({ nome, config: configAtual });
+    aplicar(() => ({ view: id }));
+    toast.success(`View “${nome}” criada.`);
+  };
+  const duplicarView = (id: string) => {
+    const v = views.find((x) => x.id === id);
+    if (!v) return;
+    mutViews.criar.mutate({ nome: nomeDeCopia(v.nome, views.map((x) => x.nome)), config: v.config }, {
+      onSuccess: (novo) => { aplicar(() => ({ view: novo })); setExibicao(v.config.exibicao); }, onError: avisarErro,
+    });
+  };
+  const apagarView = (id: string) =>
+    mutViews.apagar.mutate(id, { onSuccess: () => { if (id === viewId) abrirView(null); }, onError: avisarErro });
   const soModerado = filtro.status?.valores.length === 1 && filtro.status.valores[0] === 'moderado' && !filtro.status.negar;
   // Módulos em erro também deixa o índice sem fechar ("não sei", ADR-0153 D5): avisa em vez de mostrar tudo calado.
   const kitsFalhou = !indiceDeKits && (kitsVinculadosErro || (temKitVariacao && kitsVariacaoErro) || (modulos === undefined && modulosErro));
@@ -2197,6 +2249,22 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
             lucro={resumo.lucro}
             somenteEncalhados={filtro.somenteEncalhados}
             onToggleEncalhados={() => setFiltro((f) => ({ ...f, somenteEncalhados: !f.somenteEncalhados }))}
+          />
+
+          <AbasViews
+            views={views}
+            ativaId={viewAtiva?.id ?? null}
+            modificada={viewModificada}
+            somenteLeitura={somenteLeituraSuporte}
+            salvando={mutViews.criar.isPending || mutViews.atualizar.isPending}
+            onAbrir={abrirView}
+            onSalvar={salvarView}
+            onDescartar={() => abrirView(viewAtiva?.id ?? null)}
+            onSalvarComo={salvarViewComo}
+            onRenomear={async (id, nome) => { await mutViews.atualizar.mutateAsync({ id, nome }); }}
+            onDuplicar={duplicarView}
+            onApagar={apagarView}
+            onFavoritar={(id) => mutViews.favoritar.mutate(id, { onError: avisarErro })}
           />
 
           {/* Filtros */}

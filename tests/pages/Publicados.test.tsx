@@ -36,6 +36,15 @@ const useKitsDoProdutoMock = vi.fn();
 const useEncerrarKitVirtualMock = vi.fn();
 
 // Seleção em massa (ADR-0174): a página acompanha a operação via react-query; sem QueryClient no harness, mock.
+// ADR-0218 F3: views salvas fora do escopo destes testes (sem QueryClient).
+vi.mock('@/hooks/usePublicadosViews', () => ({
+  usePublicadosViews: () => ({ data: [], isSuccess: true }),
+  useMutacoesViews: () => {
+    const m = { mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false };
+    return { criar: m, atualizar: m, apagar: m, favoritar: m };
+  },
+}));
+
 vi.mock('@/hooks/useOperacoes', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/hooks/useOperacoes')>();
   return { ...actual, useAcompanharOperacao: () => undefined };

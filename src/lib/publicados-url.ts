@@ -8,6 +8,8 @@ export interface EstadoPublicados {
   ord: OrdenacaoPublicados | null;
   pagina: number;
   tamanho: number;
+  /** View salva aberta (ADR-0218 F3); ausente = View padrão. */
+  view?: string;
 }
 
 const STATUSES: StatusPublicado[] = ['ativo', 'pausado', 'encerrado', 'moderado', 'inativo', 'indisponivel'];
@@ -40,6 +42,7 @@ export function estadoParaParams(e: EstadoPublicados): URLSearchParams {
   }
   if (e.pagina > 1) p.set('pg', String(e.pagina));
   if (e.tamanho !== TAMANHO_PADRAO) p.set('ts', String(e.tamanho));
+  if (e.view) p.set('view', e.view);
   return p;
 }
 
@@ -87,5 +90,6 @@ export function paramsParaEstado(p: URLSearchParams): EstadoPublicados {
   const tsRaw = parseInt(p.get('ts') ?? '', 10);
   const tamanho = TAMANHOS_VALIDOS.includes(tsRaw) ? tsRaw : TAMANHO_PADRAO;
 
-  return { filtro, ord, pagina, tamanho };
+  const view = p.get('view');
+  return view ? { filtro, ord, pagina, tamanho, view } : { filtro, ord, pagina, tamanho };
 }
