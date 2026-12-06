@@ -1,24 +1,7 @@
-// Busca, filtro e ordenação da tela Estoque. Função pura de propósito: é a única parte da tela
-// que decide o que o operador vê, e precisa ser testável sem render.
+// Predicados de produto do Estoque (publicado, fiscal pendente, canais). Filtro, busca e ordenação da tela:
+// `estoque-url.ts` (ADR-0219 F2).
 import type { ProdutoEstoqueResumo } from '@/lib/produtos-saldo';
 import { fiscalIncompleto } from '@/lib/fiscal';
-import { normalizarParaBusca } from './texto';
-
-export type FiltroEstoque = 'todos' | 'sem-estoque' | 'nao-publicado' | 'fiscal-pendente';
-export type OrdemEstoque = 'nome' | 'saldo-asc' | 'recente';
-
-export interface OpcoesFiltro {
-  termo: string;
-  filtro: FiltroEstoque;
-  ordem: OrdemEstoque;
-  /** `undefined` = query de canais não carregou/falhou. NUNCA tratar como "sem canal": isso
-   *  classificaria o catálogo inteiro como não publicado. */
-  canaisPorProduto: Map<string, string[]> | undefined;
-  /** Regime tributário da org (`useEmpresaFiscal`), só usado pelo filtro `fiscal-pendente`.
-   *  `undefined` = ainda não carregou — mesmo princípio de `canaisPorProduto`: não marca pendente
-   *  à toa por falta de dado. */
-  regimeOrg?: 'simples' | 'normal';
-}
 
 /**
  * Publicado = tem `ml_item_id` (fonte canônica, a mesma de `fetchPublicados`) OU aparece no
@@ -63,28 +46,4 @@ export function canaisEfetivos(p: ProdutoEstoqueResumo, canais: Map<string, stri
   const lista = canais?.get(p.codigoPai) ?? [];
   if (publicadoNoMlPorIdCanonico(p) && !lista.includes('mercado_livre')) return [...lista, 'mercado_livre'];
   return lista;
-}
-
-function casaTermo(p: ProdutoEstoqueResumo, termo: string): boolean {
-  const alvos = [p.nomePai, p.codigoPai, p.fornecedor ?? '', ...p.gtins, ...p.codigos, ...p.cores, ...p.nomes];
-  return alvos.some((a) => normalizarParaBusca(a).includes(termo));
-}
-
-export function filtrarProdutos(produtos: ProdutoEstoqueResumo[], opts: OpcoesFiltro): ProdutoEstoqueResumo[] {
-  const termo = normalizarParaBusca(opts.termo);
-
-  const lista = produtos.filter((p) => {
-    if (termo && !casaTermo(p, termo)) return false;
-    // <= 0, não === 0: saldo negativo é sintoma de bug de ledger e precisa ser ENCONTRÁVEL.
-    if (opts.filtro === 'sem-estoque') return p.saldoTotal <= 0;
-    if (opts.filtro === 'nao-publicado') return !produtoPublicado(p, opts.canaisPorProduto);
-    if (opts.filtro === 'fiscal-pendente') return produtoFiscalPendente(p, opts.regimeOrg);
-    return true;
-  });
-
-  const ordenada = [...lista];
-  if (opts.ordem === 'saldo-asc') ordenada.sort((a, b) => a.saldoTotal - b.saldoTotal);
-  else if (opts.ordem === 'recente') ordenada.sort((a, b) => b.criadoEm.localeCompare(a.criadoEm));
-  else ordenada.sort((a, b) => a.nomePai.localeCompare(b.nomePai, 'pt-BR'));
-  return ordenada;
 }

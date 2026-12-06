@@ -1,4 +1,4 @@
-import { useMemo, useState, type MutableRefObject, type ReactNode } from 'react';
+import { useMemo, type MutableRefObject, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle, Boxes, CloudOff, ChevronRight, DollarSign, Lightbulb, Package, Percent, PieChart, ReceiptText, Scale, TrendingUp, X,
@@ -20,6 +20,7 @@ import { FiltroFacetado, type OpcaoFaceta } from '@/components/filtro-facetado';
 import { ExibicaoColunas } from '@/components/exibicao-colunas';
 import { AbasViews } from '@/components/abas-views';
 import { useExibicao } from '@/hooks/useExibicao';
+import { useTextoBusca } from '@/hooks/useTextoBusca';
 import { useUrlViva, type UrlViva } from '@/hooks/useUrlViva';
 import { useViewsDaTela } from '@/hooks/useViewsDaTela';
 import { CHAVE_EXIBICAO_SKU, REGISTRO_SKU, type ColunaSku } from '@/lib/vendas-sku-colunas';
@@ -108,15 +109,7 @@ export function AbaVendasSku({ url: urlPagina, montagemDecidida, bloqueiaFavorit
   const estado = useMemo(() => lerEstadoSku(search), [search]);
   const busca = search.get('q') ?? '';
   const mudar = (m: (e: EstadoSku) => EstadoSku) => atualizarUrl((sp) => escreverEstadoSku(sp, m(lerEstadoSku(sp))));
-  // Campo com texto local: o router atualiza a URL numa transição e um input controlado por ela perde letra.
-  // Ressincroniza só quando a URL renderizada alcançou a URL viva (última escrita, de quem for: Limpar, voltar):
-  // no meio da digitação o render mostra um q velho, que não pode apagar o que já foi digitado.
-  const [textoBusca, setTextoBusca] = useState(busca);
-  if (busca === (urlViva.current.get('q') ?? '') && textoBusca !== busca) setTextoBusca(busca);
-  const setBusca = (q: string) => {
-    setTextoBusca(q);
-    atualizarUrl((sp) => { if (q) sp.set('q', q); else sp.delete('q'); return sp; });
-  };
+  const [textoBusca, setBusca] = useTextoBusca({ urlViva, atualizarUrl }, search);
   const setFaceta = (f: FacetaSku, v: EstadoSku['filtros'][FacetaSku]) => mudar((e) => ({ ...e, filtros: { ...e.filtros, [f]: v } }));
   const alternarSemCusto = () => mudar((e) => ({ ...e, semCusto: !e.semCusto }));
   const { semCusto: soSemCusto, agrupar: porFamilia, abc: baseAbc, ord: ordem } = estado;

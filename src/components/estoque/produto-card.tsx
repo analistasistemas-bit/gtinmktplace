@@ -2,7 +2,7 @@
 // o painel expandido é filho da linha e o min-content de tabela aninhada estourava a largura da
 // página. O alinhamento de colunas vem de CSS Grid com tracks FIXOS — grid não dimensiona track
 // por conteúdo do jeito que a tabela dimensiona, então GTIN/nome longo não empurra nada.
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Ban, ChevronRight, ClipboardCheck, ExternalLink, MoreVertical, PackageMinus, PackagePlus, Plus, Receipt, Tag, Trash2 } from 'lucide-react';
@@ -35,6 +35,7 @@ import type { foraDeLinhaDoProduto } from '@/hooks/useReposicao';
 import { atualizarMarcaFamilia, fetchMarcaProduto } from '@/lib/marca-produto';
 import { urlAnuncioML } from '@/lib/ml-status';
 import { cn } from '@/lib/utils';
+import { REGISTRO_ESTOQUE, type ColunaEstoque } from '@/lib/estoque-colunas';
 import { QK } from '@/lib/queries';
 import {
   fetchVariacoesProduto, itemParaVerAnuncio, mergeProdutoComVariacoes,
@@ -122,24 +123,40 @@ export interface AlvoEntrada {
 // menu "⋮" deixava só ~230px pros 3 botões com texto (Entrada/Ajustar/Fiscal) — truncavam pra
 // "Entr…"/"Ajus…" mesmo com espaço de sobra na tela (medido via playwright-cli, harness real).
 export const GRID_LINHA_PRODUTO =
-  'grid items-center gap-x-2 grid-cols-[minmax(0,1fr)_3.25rem_5.5rem] md:gap-x-3 md:grid-cols-[minmax(0,1fr)_3.5rem_5.5rem_8rem_8rem_21rem]';
+  'grid items-center gap-x-2 grid-cols-[var(--grid-sm)] md:gap-x-3 md:grid-cols-[var(--grid-md)]';
+
+/** ADR-0219 F2: tracks do grid a partir das colunas visíveis, na ordem do operador (cabeçalho e card usam a mesma).
+ *  Abaixo de `md` só Saldo é coluna (o resto é `hidden`). */
+export function estiloGridProduto(colunas: readonly ColunaEstoque[]): CSSProperties {
+  const md = colunas.map((c) => REGISTRO_ESTOQUE.def(c).largura);
+  const sm = colunas.includes('saldo') ? ['3.25rem'] : [];
+  return {
+    '--grid-sm': ['minmax(0,1fr)', ...sm, '5.5rem'].join(' '),
+    '--grid-md': ['minmax(0,1fr)', ...md, '21rem'].join(' '),
+  } as CSSProperties;
+}
+const PADRAO = REGISTRO_ESTOQUE.padrao.ordem;
 
 const CELULA_MD = 'hidden md:block';
 
 /** Cabeçalho de colunas da lista — é o que faz a lista ler como planilha de conferência. */
-export function CabecalhoProdutos() {
+const DIREITA: Partial<Record<ColunaEstoque, boolean>> = { skus: true, saldo: true };
+
+export function CabecalhoProdutos({ colunas = PADRAO }: { colunas?: readonly ColunaEstoque[] }) {
   return (
     <div
       className={cn(
         GRID_LINHA_PRODUTO,
         'px-3 pb-1.5 text-[0.6875rem] font-medium uppercase tracking-wider text-muted-foreground',
       )}
+      style={estiloGridProduto(colunas)}
     >
       <span className="pl-7">Produto</span>
-      <span className={cn(CELULA_MD, 'text-right')}>SKUs</span>
-      <span className="text-right">Saldo</span>
-      <span className={cn(CELULA_MD)}>Situação</span>
-      <span className={cn(CELULA_MD)}>Canais</span>
+      {colunas.map((c) => (
+        <span key={c} className={cn(REGISTRO_ESTOQUE.def(c).soMd && CELULA_MD, DIREITA[c] && 'text-right')}>
+          {REGISTRO_ESTOQUE.def(c).rotulo}
+        </span>
+      ))}
       <span aria-hidden />
     </div>
   );
@@ -158,8 +175,10 @@ function CelulaSaldo({ saldo }: { saldo: number }) {
 
 export function ProdutoCard({
   produto, canais, onDarEntrada, onAjustar, onExcluir, onAdicionarVariacao, statusUpdate,
-  loteRevisaoId, coresSemVinculo, onPreencherFiscal, fiscalPendente, urgencia, foraDeLinha,
+  loteRevisaoId, coresSemVinculo, onPreencherFiscal, fiscalPendente, urgencia, foraDeLinha, colunas = PADRAO,
 }: {
+  /** ADR-0219 F2: colunas visíveis na ordem da Exibição (mesma lista do cabeçalho). */
+  colunas?: readonly ColunaEstoque[];
   produto: ProdutoEstoqueResumo;
   canais: string[];
   onDarEntrada: (alvo: AlvoEntrada) => void;
@@ -354,7 +373,7 @@ export function ProdutoCard({
       'rounded-lg border bg-card transition-colors hover:bg-muted/40',
       aberto && 'bg-muted/40 ring-1 ring-primary/25',
     )}>
-      <div className={cn(GRID_LINHA_PRODUTO, 'px-3 py-2')}>
+      <div className={cn(GRID_LINHA_PRODUTO, 'px-3 py-2')} style={estiloGridProduto(colunas)}>
         <div className="min-w-0">
           <div className="flex min-w-0 items-center gap-2">
           {/* Fora do botão do card: o gatilho de ampliar também é <button>, e botão dentro de botão é HTML inválido. */}
@@ -428,26 +447,31 @@ export function ProdutoCard({
           {seloUrgencia('ml-[4.75rem] flex w-fit sm:hidden')}
         </div>
 
-        <div className={cn(CELULA_MD, 'text-right text-sm tabular-nums text-muted-foreground')}>
-          {produto.qtdSkus}
-        </div>
-
-        <CelulaSaldo saldo={produto.saldoTotal} />
-
-        <div className={CELULA_MD}>
-          <PillSaldo saldo={produto.saldoTotal} />
-        </div>
-
-        <div className={cn(CELULA_MD, 'min-w-0')}>
-          {canais.length > 0 && (
-            <div className="flex min-w-0 items-center gap-1">
-              <CanalBadge canal={canais[0]} className="min-w-0 max-w-full overflow-hidden" />
-              {canais.length > 1 && (
-                <span className="shrink-0 text-xs text-muted-foreground">+{canais.length - 1}</span>
+        {colunas.map((c) => <Fragment key={c}>{{
+          skus: (
+            <div className={cn(CELULA_MD, 'text-right text-sm tabular-nums text-muted-foreground')}>
+              {produto.qtdSkus}
+            </div>
+          ),
+          saldo: <CelulaSaldo saldo={produto.saldoTotal} />,
+          disponibilidade: (
+            <div className={CELULA_MD}>
+              <PillSaldo saldo={produto.saldoTotal} />
+            </div>
+          ),
+          canais: (
+            <div className={cn(CELULA_MD, 'min-w-0')}>
+              {canais.length > 0 && (
+                <div className="flex min-w-0 items-center gap-1">
+                  <CanalBadge canal={canais[0]} className="min-w-0 max-w-full overflow-hidden" />
+                  {canais.length > 1 && (
+                    <span className="shrink-0 text-xs text-muted-foreground">+{canais.length - 1}</span>
+                  )}
+                </div>
               )}
             </div>
-          )}
-        </div>
+          ),
+        }[c]}</Fragment>)}
 
         <div className="flex min-w-0 gap-1.5">
           <Button

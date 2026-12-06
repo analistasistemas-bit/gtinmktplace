@@ -1,7 +1,7 @@
 // E6b (ADR-0094): tela do módulo Estoque — saldo por produto, entrada de mercadoria e
 // trilha de auditoria dos movimentos.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Boxes, Plus, PackagePlus, Grid3x3, FileUp, ShoppingCart } from 'lucide-react';
@@ -27,9 +27,20 @@ import { foraDeLinhaDoProduto, QK_REPOSICAO, urgenciaDoProduto, useReposicao } f
 import { useTiposProdutoHabilitados } from '@/hooks/useTiposProdutoHabilitados';
 import { useEmpresaFiscal } from '@/hooks/useConfiguracoes';
 import { useTipoPessoaOrg } from '@/hooks/useTipoPessoaOrg';
+import { canaisEfetivos, produtoFiscalPendente } from '@/lib/produtos-saldo-filtro';
 import {
-  filtrarProdutos, canaisEfetivos, produtoFiscalPendente, type FiltroEstoque, type OrdemEstoque,
-} from '@/lib/produtos-saldo-filtro';
+  CONFIG_PADRAO_ESTOQUE, PARAMS_DE_ESTADO_ESTOQUE, ROTULO_SITUACAO, SITUACOES, TELA_ESTOQUE, casaBuscaEstoque,
+  casaProdutoEstoque, chaveConfigEstoque, configDoEstadoEstoque, contagensEstoque, escreverEstadoEstoque,
+  lerEstadoEstoque, normalizarConfigEstoque, ordenarProdutos, situacaoDisponivel, type CtxEstoque, type EstadoEstoque,
+  type FacetaEstoque,
+} from '@/lib/estoque-url';
+import { CHAVE_EXIBICAO_ESTOQUE, REGISTRO_ESTOQUE, type ColunaEstoque } from '@/lib/estoque-colunas';
+import type { FiltroValores } from '@/lib/faceta';
+import { normalizarParaBusca } from '@/lib/texto';
+import { useUrlViva } from '@/hooks/useUrlViva';
+import { useTextoBusca } from '@/hooks/useTextoBusca';
+import { useExibicao } from '@/hooks/useExibicao';
+import { useViewsDaTela } from '@/hooks/useViewsDaTela';
 import { QK } from '@/lib/queries';
 import {
   fetchProdutosEstoqueResumo, fetchCanaisPorProduto,
@@ -64,9 +75,21 @@ export default function Estoque() {
   const regimeOrg = empresaFiscal === undefined
     ? undefined
     : ((empresaFiscal?.regime_tributario ?? 'simples') as 'simples' | 'normal');
-  const [busca, setBusca] = useState('');
-  const [filtro, setFiltro] = useState<FiltroEstoque>('todos');
-  const [ordem, setOrdem] = useState<OrdemEstoque>('nome');
+  // ADR-0219 F2: busca, Situação, Fornecedor e ordenação na URL; views salvas e Exibição das colunas.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const url = useUrlViva(searchParams, setSearchParams);
+  const estado = useMemo(() => lerEstadoEstoque(searchParams), [searchParams]);
+  const busca = searchParams.get('q') ?? '';
+  const [textoBusca, setBusca] = useTextoBusca(url, searchParams);
+  const mudar = (m: (e: EstadoEstoque) => EstadoEstoque) => url.atualizarUrl((sp) => escreverEstadoEstoque(sp, m(lerEstadoEstoque(sp))));
+  const setFaceta = (f: FacetaEstoque, v: FiltroValores | null) => mudar((e) => ({ ...e, filtros: { ...e.filtros, [f]: v } }));
+  const { exibicao, setExibicao, editarPeloOperador, exibicaoNaSessao } = useExibicao<ColunaEstoque>(CHAVE_EXIBICAO_ESTOQUE, REGISTRO_ESTOQUE.normalizar);
+  const colunas = REGISTRO_ESTOQUE.visiveis(exibicao, () => true);
+  const viewsTela = useViewsDaTela<ColunaEstoque>({
+    tela: TELA_ESTOQUE, normalizar: normalizarConfigEstoque, configPadrao: CONFIG_PADRAO_ESTOQUE,
+    configAtual: configDoEstadoEstoque(estado, exibicao), chave: chaveConfigEstoque, paramsDeEstado: PARAMS_DE_ESTADO_ESTOQUE,
+    searchParams, urlViva: url.urlViva, navegar: url.navegar, setExibicao, exibicaoNaSessao,
+  });
   const [entradaAberta, setEntradaAberta] = useState(false);
   const [notaAberta, setNotaAberta] = useState(false);
   const [chaveDestacada, setChaveDestacada] = useState<string | null>(null);
@@ -147,30 +170,45 @@ export default function Estoque() {
     staleTime: 120_000,
   });
   const canaisIndisponivel = canaisLoading || canaisErro;
+  const mostrarFiscal = !!modulos?.includes('fiscal');
 
-  useEffect(() => {
-    if (canaisIndisponivel && filtro === 'nao-publicado') {
-      setFiltro('todos');
-      if (canaisErro) {
-        toast.error('Filtro "Não publicado" desativado: falha ao carregar os canais.');
-      }
-    }
-  }, [canaisIndisponivel, canaisErro, filtro]);
+  // Situação indisponível (canais/regime carregando ou em erro) fica na URL e sai do filtro (estoque-url.ts).
+  const ctx = useMemo<CtxEstoque>(() => ({
+    canais: canaisIndisponivel ? undefined : canaisPorProduto, regimeOrg, fiscal: mostrarFiscal,
+  }), [canaisIndisponivel, canaisPorProduto, regimeOrg, mostrarFiscal]);
+  // Busca uma vez por produto (normalizar GTINs/cores é o caro); facetas e contagens em cima disso.
+  const porBusca = useMemo(() => {
+    const q = normalizarParaBusca(busca);
+    return produtos.filter((p) => casaBuscaEstoque(p, q));
+  }, [produtos, busca]);
+  const lista = useMemo(
+    () => ordenarProdutos(porBusca.filter((p) => casaProdutoEstoque(p, estado, ctx)), estado.ord),
+    [porBusca, estado, ctx],
+  );
+  const contagens = useMemo(() => contagensEstoque(porBusca, estado, ctx), [porBusca, estado, ctx]);
+  // Fiscal pendente sem o módulo: opção oculta. Valor oculto na URL é preservado ao mexer nas outras opções.
+  const opcoesSituacao = SITUACOES
+    .filter((v) => v !== 'fiscal-pendente' || mostrarFiscal)
+    .map((v) => ({ valor: v, rotulo: ROTULO_SITUACAO[v], semContagem: !situacaoDisponivel(v, ctx), bloqueada: !situacaoDisponivel(v, ctx) }));
+  const situacaoUrl = estado.filtros.situacao;
+  const ocultosSituacao = (situacaoUrl?.valores ?? []).filter((v) => !opcoesSituacao.some((o) => o.valor === v));
+  const situacaoNaBarra = situacaoUrl && situacaoUrl.valores.length > ocultosSituacao.length
+    ? { ...situacaoUrl, valores: situacaoUrl.valores.filter((v) => !ocultosSituacao.includes(v)) } : null;
+  const fornecedores = [...new Set([
+    ...produtos.map((p) => p.fornecedor), ...(estado.filtros.fornecedor?.valores ?? []),
+  ].filter((f): f is string => !!f))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const filtrosAtivos = !!busca || !!situacaoNaBarra || !!estado.filtros.fornecedor?.valores.length;
+  // Limpa busca e facetas; ordenação, view e Exibição ficam (padrão F1).
+  const limparFiltros = () => url.atualizarUrl((sp) => {
+    const n = escreverEstadoEstoque(sp, { ...lerEstadoEstoque(sp), filtros: { situacao: null, fornecedor: null } });
+    n.delete('q');
+    return n;
+  });
 
   if (modulosLoading) {
     return <div className="flex h-full items-center justify-center text-sm text-muted-foreground">Carregando…</div>;
   }
   if (!modulos?.includes('estoque')) return <Navigate to="/" replace />;
-
-  const filtroEfetivo = canaisIndisponivel && filtro === 'nao-publicado' ? 'todos' : filtro;
-
-  const mostrarFiscal = !!modulos?.includes('fiscal');
-
-  const lista = filtrarProdutos(produtos, {
-    termo: busca, filtro: filtroEfetivo, ordem,
-    canaisPorProduto: canaisIndisponivel ? undefined : canaisPorProduto,
-    regimeOrg: mostrarFiscal ? regimeOrg : undefined,
-  });
 
   // ADR-0135 D-9: fila do dialog de edição fiscal — ids dos pendentes NA ORDEM da lista atual
   // (filtro/busca/ordenação já aplicados). `familiaId` é opcional no tipo (fixtures antigos de
@@ -250,9 +288,18 @@ export default function Estoque() {
         <>
           <ResumoEstoqueKpis resumo={resumo} />
           <BarraFiltrosEstoque
-            termo={busca} filtro={filtro} ordem={ordem}
-            canaisCarregando={canaisLoading} canaisErro={canaisErro} mostrarFiscal={mostrarFiscal}
-            onTermo={setBusca} onFiltro={setFiltro} onOrdem={setOrdem}
+            views={viewsTela.props} termo={textoBusca} onTermo={setBusca}
+            situacao={{
+              opcoes: opcoesSituacao, filtro: situacaoNaBarra, contagens: contagens.situacao,
+              onChange: (f) => setFaceta('situacao', f ? { ...f, valores: [...f.valores, ...ocultosSituacao] } : null),
+            }}
+            fornecedor={{
+              opcoes: fornecedores.map((f) => ({ valor: f, rotulo: f })), filtro: estado.filtros.fornecedor,
+              contagens: contagens.fornecedor, onChange: (f) => setFaceta('fornecedor', f),
+            }}
+            ordem={estado.ord} onOrdem={(o) => mudar((e) => ({ ...e, ord: o }))}
+            filtrosAtivos={filtrosAtivos} onLimpar={limparFiltros}
+            exibicao={exibicao} onExibicao={editarPeloOperador} canaisErro={canaisErro}
           />
           {lista.length > 0 && (
             <>
@@ -261,13 +308,14 @@ export default function Estoque() {
                   ? `${lista.length} ${lista.length === 1 ? 'produto' : 'produtos'}`
                   : `${lista.length} de ${produtos.length} produtos`}
               </p>
-              <CabecalhoProdutos />
+              <CabecalhoProdutos colunas={colunas} />
             </>
           )}
           <div className="flex flex-col gap-1.5">
             {lista.map((p) => (
               <ProdutoCard
                 key={p.codigoPai}
+                colunas={colunas}
                 produto={p}
                 canais={canaisEfetivos(p, canaisPorProduto)}
                 onDarEntrada={(alvo) => { setAlvoEntrada(alvo); setEntradaAberta(true); }}
@@ -289,6 +337,9 @@ export default function Estoque() {
                 {busca.trim() !== ''
                   ? `Nenhum produto bate com “${busca}”.`
                   : 'Nenhum produto encontrado com o filtro selecionado.'}
+                {filtrosAtivos && (
+                  <Button variant="link" size="sm" className="ml-1 h-auto p-0 text-sm" onClick={limparFiltros}>Limpar filtros</Button>
+                )}
               </p>
             )}
           </div>

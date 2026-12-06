@@ -3,7 +3,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import { ProdutoCard, CabecalhoProdutos, GRID_LINHA_PRODUTO, VARIACOES_VIRTUAL_THRESHOLD, VARIACAO_ROW_ESTIMATE_PX } from '../produto-card';
+import { ProdutoCard, CabecalhoProdutos, GRID_LINHA_PRODUTO, estiloGridProduto, VARIACOES_VIRTUAL_THRESHOLD, VARIACAO_ROW_ESTIMATE_PX } from '../produto-card';
 import { QK } from '@/lib/queries';
 import type { ProdutoEstoqueResumo, VariacaoComSaldo } from '@/lib/produtos-saldo';
 import * as produtosSaldo from '@/lib/produtos-saldo';
@@ -175,6 +175,19 @@ describe('ProdutoCard', () => {
   it('cabeçalho de colunas usa o mesmo template de grid da linha', () => {
     const { container } = render(<CabecalhoProdutos />);
     expect(container.firstElementChild!.className).toContain(GRID_LINHA_PRODUTO);
+    expect((container.firstElementChild as HTMLElement).style.getPropertyValue('--grid-md'))
+      .toBe('minmax(0,1fr) 3.5rem 5.5rem 8rem 8rem 21rem');
+  });
+
+  // ADR-0219 F2: Exibição — cabeçalho e card desenham as mesmas colunas, na ordem do operador.
+  it('colunas reordenadas/ocultas: cabeçalho, card e tracks na mesma ordem; Saldo oculto some do celular', () => {
+    const cols = ['canais', 'skus'] as const;
+    const { container } = render(<CabecalhoProdutos colunas={cols} />);
+    const cab = container.firstElementChild as HTMLElement;
+    expect([...cab.children].map((c) => c.textContent)).toEqual(['Produto', 'Canais', 'SKUs', '']);
+    expect(cab.style.getPropertyValue('--grid-md')).toBe('minmax(0,1fr) 8rem 3.5rem 21rem');
+    expect(cab.style.getPropertyValue('--grid-sm')).toBe('minmax(0,1fr) 5.5rem');
+    expect(estiloGridProduto(['saldo'])).toMatchObject({ '--grid-sm': 'minmax(0,1fr) 3.25rem 5.5rem' });
   });
 
   // `sr-only` é `position:absolute`: um item assim não ocupa track e desliza todos os rótulos
@@ -245,7 +258,7 @@ describe('ProdutoCard', () => {
     const classes = screen.getByLabelText(/Mais ações/).className.split(/\s+/);
     expect(classes).toContain('hidden');
     expect(classes).toContain('md:flex');
-    expect(GRID_LINHA_PRODUTO).toContain('grid-cols-[minmax(0,1fr)_3.25rem_5.5rem]');
+    expect(estiloGridProduto(['skus', 'saldo', 'disponibilidade', 'canais'])).toMatchObject({ '--grid-sm': 'minmax(0,1fr) 3.25rem 5.5rem' });
   });
 
   // Atalho pedido pelo Diego — leva direto ao anúncio no Mercado Livre a partir do card, sem
