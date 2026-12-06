@@ -150,4 +150,6 @@ ADR-0219, `TASKS.md`, `project-status.md`) → push → CI → ff na main → Ve
   custos à frente, só pendentes, Voltar isolado), diálogo vazio na animação de saída (último snapshot), botões por
   `data` e não `isSuccess`, toast separando pedidos e vendas, `aria-label` completo. Aceitos. Não aplicado: `agora`
   do clique na abertura (erro para o lado seguro; reabriria a corrida com o render).
-- Provas de vermelho: 14/14 mutações derrubam testes.
+- Fable r4 (delta): APROVADO COM AJUSTES — testes reforçados (limpeza só das enviadas, alíquotas à frente, `agora`
+  no adapter, vendas exatas do pack). Risco aceito: `pathname` na identidade sem teste (a tela tem uma rota só).
+- Provas de vermelho: 17/17 mutações derrubam testes (inclui sem limpeza no fim, chave de alíquotas errada e adapter sem o `agora`).

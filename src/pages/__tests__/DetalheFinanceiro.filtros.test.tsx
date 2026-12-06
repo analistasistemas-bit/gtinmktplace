@@ -221,8 +221,8 @@ describe('Detalhe do líquido — saque só do alvo (F3, crítico)', () => {
     abrirRegistrar();
     expect(within(dialogo()).getByText(/1 pack\(s\) parcial/)).toBeInTheDocument();
     // Quais vendas vão: o número de cada uma aparece no item do pack.
-    expect(within(dialogo()).getByText(/#70/).closest('li')!.textContent).toContain('vendas 8');
-    expect(within(dialogo()).getByText(/#50/).closest('li')!.textContent).toContain('vendas 5');
+    expect(within(dialogo()).getByText(/#70/).closest('li')!.textContent).toMatch(/vendas 8(?![,\d])/);
+    expect(within(dialogo()).getByText(/#50/).closest('li')!.textContent).toMatch(/vendas 5(?![,\d])/);
     await confirmar();
     expect(registrarSaque).toHaveBeenCalledWith(['p1', 'q2']);
   });
@@ -260,6 +260,19 @@ describe('Detalhe do líquido — saque só do alvo (F3, crítico)', () => {
     expect(itens.some((t) => t?.includes('#12'))).toBe(true);
     await confirmar();
     expect(registrarSaque).toHaveBeenCalledWith(['x1', 'x2']);
+  });
+
+  it('fim do envio tira só as marcas enviadas; a pendente não incluída continua marcada', async () => {
+    montar();
+    marcar('1');
+    marcar('2');
+    buscar('ana');
+    abrirRegistrar();
+    await confirmar();
+    expect(registrarSaque).toHaveBeenCalledWith(['vA']);
+    buscar('');
+    expect(marcado('1')).toBe(false);
+    expect(marcado('2')).toBe(true);
   });
 
   it('resposta tardia do envio não apaga marcas feitas depois, em outro período', async () => {
@@ -368,6 +381,15 @@ describe('Detalhe do líquido — confirmação recusa quando a lista mudou (F3)
     marcar('1');
     abrirRegistrar();
     semear(qc, [B, C, D]);
+    await confirmar();
+    expect(registrarSaque).not.toHaveBeenCalled();
+  });
+
+  it('alíquotas atualizadas no cache à frente do render: recusa', async () => {
+    const { qc } = montar();
+    marcar('1');
+    abrirRegistrar();
+    qc.setQueryData(['configuracoes', 'aliquotas', null], {});
     await confirmar();
     expect(registrarSaque).not.toHaveBeenCalled();
   });

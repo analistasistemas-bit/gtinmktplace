@@ -172,6 +172,15 @@ describe('buildFinanceiroDetalheReport', () => {
     expect(String(r.linhas[0].celulas.liberacao)).toContain('a liberar');
   });
 
+  it('Liberação usa o instante recebido da tela (bate com o filtro impresso)', () => {
+    const p = pedido('1', { money_release_date: '2026-12-06T12:00:00Z' });
+    const em = (agora: string) => String(buildFinanceiroDetalheReport({
+      pedidos: [p], totais, filtros: [], periodo: { tipo: 'preset', dias: 30 }, config: cfg(), agora: Date.parse(agora),
+    }).linhas[0].celulas.liberacao);
+    expect(em('2026-12-06T11:59:00Z')).toContain('a liberar');
+    expect(em('2026-12-06T12:01:00Z')).toContain('liberado');
+  });
+
   it('expandido: inclui sublinhas com os itens do pedido', () => {
     const p = pedido('1');
     const r = buildFinanceiroDetalheReport({ pedidos: [p], totais, filtros: [], periodo: { tipo: 'preset', dias: 30 }, config: cfg({ expandido: true }) });
