@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactElement, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactElement, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { RefreshCw, ExternalLink, Trash2, Pause, Play, PackageOpen, PackagePlus, ArrowUp, ArrowDown, ChevronsUpDown, Wallet, ChevronRight, AlertTriangle, RotateCcw, XCircle, Boxes, Package, Split, Loader2, Layers, Settings2, MoreHorizontal, X } from 'lucide-react';
@@ -99,6 +99,8 @@ import { AnunciosOrfaos } from '@/components/anuncios-orfaos';
 import { paginar } from '@/lib/paginacao';
 import { paramsParaEstado, estadoParaParams, type EstadoPublicados } from '@/lib/publicados-url';
 import { FiltroFacetado } from '@/components/filtro-facetado';
+import { ExibicaoColunas } from '@/components/exibicao-colunas';
+import { colunasVisiveis, defColuna, normalizarExibicao, type ColunaId, type Exibicao } from '@/lib/publicados-colunas';
 import { Pagination } from '@/components/ui/pagination';
 import { motivoNaoSelecionavel, separarSelecao, type AcaoStatus } from '@/lib/operacoes';
 import { useAcompanharOperacao, usePodeExecutarOperacao } from '@/hooks/useOperacoes';
@@ -406,7 +408,8 @@ interface LinhaProps {
   onRetentarCatalogo: (familiaId: string) => void;
   retentandoCatalogo: boolean;
   isAdmin: boolean;
-  temFiscal: boolean;
+  /** Colunas configuráveis visíveis, na ordem do usuário (ADR-0218 F2). */
+  colunas: ColunaId[];
   onPreencherFiscal: (familiaId: string) => void;
   temModuloEstoque: boolean;
   onCriarKit: (item: PublicadoItem) => void;
@@ -479,7 +482,7 @@ function SeloModo({ listingType }: { listingType?: 'classico' | 'premium' | null
 
 function LinhaTabela({
   item, onRemover, removendo, onRepublicar, republicando, onPausarReativar, pausando,
-  onRetentarCatalogo, retentandoCatalogo, isAdmin, temFiscal, onPreencherFiscal,
+  onRetentarCatalogo, retentandoCatalogo, isAdmin, colunas, onPreencherFiscal,
   temModuloEstoque, onCriarKit, onMigrarPrecoPorVariacao, migrando,
   temKitVariacao, kitVariacao, kitsVariacaoDaBase, marcasKit, onCriarKitVariacao, onGerenciarKit, focoKit,
   temImagemIA,
@@ -585,64 +588,58 @@ function LinhaTabela({
           </div>
         </div>
       </TableCell>
-      {/* ADR-0160: com preço por variação a família tem uma FAIXA, não um número. Mostrar só o
-          menor anunciava "R$ 19,90" para um produto cuja cor mais cara sai por R$ 34,50. */}
-      <TableCell className="text-sm tabular-nums">
-        {item.precoPublicacao > 0
-          ? (item.precoPublicacaoMax > item.precoPublicacao
-            ? `${fmtBRL(item.precoPublicacao)} – ${fmtBRL(item.precoPublicacaoMax)}`
-            : fmtBRL(item.precoPublicacao))
-          : '—'}
-      </TableCell>
-      <TableCell className="text-sm tabular-nums">
-        {item.estoque != null ? item.estoque : '—'}
-      </TableCell>
-      {/* `precoAtual` vem do ML por `ml_item_id`, que numa família User Products aponta para UM
-          filho (ADR-0088 §5) — é o preço daquela cor, não da família. Enquanto a leitura ao vivo
-          não cobrir todos os filhos, o rótulo diz de quem é o número em vez de fingir que é o
-          preço do produto inteiro. */}
-      <TableCell className="text-sm tabular-nums">
-        {item.precoAtual != null
-          ? (
-            <span title={item.precoPublicacaoMax > item.precoPublicacao ? 'Preço ao vivo da cor principal do anúncio' : undefined}>
-              {fmtBRL(item.precoAtual)}
-              {item.precoPublicacaoMax > item.precoPublicacao && <span className="ml-1 text-xs text-muted-foreground">(1ª cor)</span>}
-              {(item.precoOriginal != null || item.variacoesEmPromocao) && (
-                <span className="mt-1 flex flex-col items-start gap-1">
-                  {item.precoOriginal != null && <span className="text-xs text-muted-foreground line-through">{fmtBRL(item.precoOriginal)}</span>}
-                  {/* Detalhe longo ("17 de 20 variações · 3 sem estoque") quebra linha em vez de alargar a coluna. */}
-                  <StatusPill tone="success" className="block max-w-44 whitespace-normal">
-                    Em&nbsp;promoção
-                    {item.variacoesEmPromocao && item.variacoesEmPromocao.em < item.variacoesEmPromocao.total
-                      && ` · ${item.variacoesEmPromocao.em} de ${item.variacoesEmPromocao.total} variações`
-                        + (item.variacoesEmPromocao.semEstoque > 0 ? ` · ${item.variacoesEmPromocao.semEstoque} sem estoque` : '')}
-                  </StatusPill>
-                </span>
-              )}
-            </span>
-          )
-          : '—'}
-      </TableCell>
-      <TableCell className="text-sm tabular-nums">
-        {item.unidadesVendidas != null ? item.unidadesVendidas : '—'}
-      </TableCell>
-      <TableCell className="text-sm tabular-nums">
-        {item.valorVendido != null && item.valorVendido > 0 ? fmtBRL(item.valorVendido) : '—'}
-      </TableCell>
-      <TableCell>
-        <BadgeStatus status={item.status ?? 'indisponivel'} motivo={item.motivo} />
-      </TableCell>
-      {temFiscal && (
-        <TableCell>
-          <BadgeFiscal
-            familiaId={item.familiaId}
-            canInvoice={item.canInvoice}
-            causa={item.canInvoiceCausa}
-            onPreencher={() => onPreencherFiscal(item.familiaId)}
-          />
-        </TableCell>
-      )}
-      <TableCell className="text-sm">{fmtData(item.publicadoEm)}</TableCell>
+      <CelulasColunas colunas={colunas} celulas={{
+        ...celulasComuns(item),
+        // ADR-0160: com preço por variação a família tem uma FAIXA, não um número. Mostrar só o
+        // menor anunciava "R$ 19,90" para um produto cuja cor mais cara sai por R$ 34,50.
+        precoPublicacao: (
+            <TableCell className="text-sm tabular-nums">
+              {item.precoPublicacao > 0
+                ? (item.precoPublicacaoMax > item.precoPublicacao
+                  ? `${fmtBRL(item.precoPublicacao)} – ${fmtBRL(item.precoPublicacaoMax)}`
+                  : fmtBRL(item.precoPublicacao))
+                : '—'}
+            </TableCell>
+        ),
+        // `precoAtual` vem do ML por `ml_item_id`, que numa família User Products aponta para UM
+        // filho (ADR-0088 §5) — é o preço daquela cor, não da família. Enquanto a leitura ao vivo
+        // não cobrir todos os filhos, o rótulo diz de quem é o número em vez de fingir que é o
+        // preço do produto inteiro.
+        precoAtual: (
+            <TableCell className="text-sm tabular-nums">
+              {item.precoAtual != null
+                ? (
+                  <span title={item.precoPublicacaoMax > item.precoPublicacao ? 'Preço ao vivo da cor principal do anúncio' : undefined}>
+                    {fmtBRL(item.precoAtual)}
+                    {item.precoPublicacaoMax > item.precoPublicacao && <span className="ml-1 text-xs text-muted-foreground">(1ª cor)</span>}
+                    {(item.precoOriginal != null || item.variacoesEmPromocao) && (
+                      <span className="mt-1 flex flex-col items-start gap-1">
+                        {item.precoOriginal != null && <span className="text-xs text-muted-foreground line-through">{fmtBRL(item.precoOriginal)}</span>}
+                        {/* Detalhe longo ("17 de 20 variações · 3 sem estoque") quebra linha em vez de alargar a coluna. */}
+                        <StatusPill tone="success" className="block max-w-44 whitespace-normal">
+                          Em&nbsp;promoção
+                          {item.variacoesEmPromocao && item.variacoesEmPromocao.em < item.variacoesEmPromocao.total
+                            && ` · ${item.variacoesEmPromocao.em} de ${item.variacoesEmPromocao.total} variações`
+                              + (item.variacoesEmPromocao.semEstoque > 0 ? ` · ${item.variacoesEmPromocao.semEstoque} sem estoque` : '')}
+                        </StatusPill>
+                      </span>
+                    )}
+                  </span>
+                )
+                : '—'}
+            </TableCell>
+        ),
+        fiscal: (
+              <TableCell>
+                <BadgeFiscal
+                  familiaId={item.familiaId}
+                  canInvoice={item.canInvoice}
+                  causa={item.canInvoiceCausa}
+                  onPreencher={() => onPreencherFiscal(item.familiaId)}
+                />
+              </TableCell>
+        ),
+      }} />
       <TableCell className="relative">
         <div className="absolute right-2 top-0">
           <SeloModo listingType={item.listingType} />
@@ -912,7 +909,7 @@ function LinhaTabela({
     </TableRow>
     {aberto && (
       <TableRow className="hover:bg-transparent">
-        <TableCell colSpan={temFiscal ? 11 : 10} className="whitespace-normal bg-muted/30 p-3">
+        <TableCell colSpan={colunas.length + 3} className="whitespace-normal bg-muted/30 p-3">
           {/* Fora da análise: o andamento do kit não espera (nem depende de) carregar a família da linha. */}
           <div className={cn(kitsVariacaoDaBase.length > 0 && 'mb-3')}>
             <KitsComVariacao kits={kitsVariacaoDaBase} onGerenciar={onGerenciarKit} foco={focoKit} />
@@ -960,7 +957,8 @@ function LinhaTabela({
 // remover/republicar, que são inteiramente `familias`-shaped.
 interface LinhaIncompletaProps {
   item: PublicadoItem;
-  temFiscal: boolean;
+  /** Colunas configuráveis visíveis, na ordem do usuário (ADR-0218 F2). */
+  colunas: ColunaId[];
   onRemover: (familiaId: string) => Promise<void>;
   removendo: boolean;
 }
@@ -972,7 +970,7 @@ interface LinhaIncompletaProps {
  * anúncio DUPLICADO, já que a adoção do item existente pela saga UP só vale por ~1h, e as demais ações
  * (pausar, migrar preço por variação, catálogo, fiscal) pressupõem publicação concluída.
  */
-function LinhaIncompleta({ item, temFiscal, onRemover, removendo }: LinhaIncompletaProps) {
+function LinhaIncompleta({ item, colunas, onRemover, removendo }: LinhaIncompletaProps) {
   // Confirmação controlada: segura aberta mostrando o sinal até a resposta do ML chegar.
   const [removerAberto, setRemoverAberto] = useState(false);
   // Suporte só-leitura: a edge recusa (403) qualquer escrita.
@@ -996,22 +994,7 @@ function LinhaIncompleta({ item, temFiscal, onRemover, removendo }: LinhaIncompl
           </div>
         </div>
       </TableCell>
-      <TableCell className="text-sm tabular-nums">{fmtBRL(item.precoPublicacao)}</TableCell>
-      <TableCell className="text-sm tabular-nums">{item.estoque != null ? item.estoque : '—'}</TableCell>
-      <TableCell className="text-sm tabular-nums">
-        {item.precoAtual != null ? fmtBRL(item.precoAtual) : '—'}
-      </TableCell>
-      <TableCell className="text-sm tabular-nums">
-        {item.unidadesVendidas != null ? item.unidadesVendidas : '—'}
-      </TableCell>
-      <TableCell className="text-sm tabular-nums">
-        {item.valorVendido != null && item.valorVendido > 0 ? fmtBRL(item.valorVendido) : '—'}
-      </TableCell>
-      <TableCell>
-        <BadgeStatus status={item.status ?? 'indisponivel'} motivo={item.motivo} />
-      </TableCell>
-      {temFiscal && <TableCell><span className="text-xs text-muted-foreground">—</span></TableCell>}
-      <TableCell className="text-sm">{fmtData(item.publicadoEm)}</TableCell>
+      <CelulasColunas colunas={colunas} celulas={celulasComuns(item)} />
       <TableCell>
         <div className="flex items-center gap-1">
           <Button asChild variant="ghost" size="sm" disabled={!item.mlPermalink} className="h-7 px-2 text-xs">
@@ -1074,7 +1057,8 @@ function LinhaIncompleta({ item, temFiscal, onRemover, removendo }: LinhaIncompl
 interface LinhaKitVirtualProps {
   item: PublicadoItem;
   isAdmin: boolean;
-  temFiscal: boolean;
+  /** Colunas configuráveis visíveis, na ordem do usuário (ADR-0218 F2). */
+  colunas: ColunaId[];
   onRefazer: (kitId: string) => Promise<void>;
   onEncerrar: (kitId: string) => Promise<void>;
   refazendo: boolean;
@@ -1083,7 +1067,7 @@ interface LinhaKitVirtualProps {
   destacada?: boolean;
 }
 
-function LinhaKitVirtual({ item, isAdmin, temFiscal, onRefazer, onEncerrar, refazendo, popoverComponentes, destacada }: LinhaKitVirtualProps) {
+function LinhaKitVirtual({ item, isAdmin, colunas, onRefazer, onEncerrar, refazendo, popoverComponentes, destacada }: LinhaKitVirtualProps) {
   // Confirmação controlada: segura aberta mostrando o sinal até a resposta do ML chegar.
   const [refazerAberto, setRefazerAberto] = useState(false);
   const [encerrarAberto, setEncerrarAberto] = useState(false);
@@ -1108,27 +1092,17 @@ function LinhaKitVirtual({ item, isAdmin, temFiscal, onRefazer, onEncerrar, refa
           </div>
         </div>
       </TableCell>
-      <TableCell className="text-sm tabular-nums">—</TableCell>
-      <TableCell className="text-sm tabular-nums">{item.estoque != null ? item.estoque : '—'}</TableCell>
-      <TableCell className="text-sm tabular-nums">
-        {item.precoAtual != null ? fmtBRL(item.precoAtual) : '—'}
-      </TableCell>
-      <TableCell className="text-sm tabular-nums">
-        {item.unidadesVendidas != null ? item.unidadesVendidas : '—'}
-      </TableCell>
-      <TableCell className="text-sm tabular-nums">
-        {item.valorVendido != null && item.valorVendido > 0 ? fmtBRL(item.valorVendido) : '—'}
-      </TableCell>
-      <TableCell>
-        <BadgeStatus status={item.status ?? 'indisponivel'} motivo={item.motivo} />
-      </TableCell>
-      {temFiscal && (
-        <TableCell>
-          {/* A8: sem cadastro próprio — o semáforo é o pior caso dos componentes (cada um fatura o seu). */}
-          <PillFiscal canInvoice={item.canInvoice} causa={item.canInvoiceCausa} />
-        </TableCell>
-      )}
-      <TableCell className="text-sm">{fmtData(item.publicadoEm)}</TableCell>
+      <CelulasColunas colunas={colunas} celulas={{
+        ...celulasComuns(item),
+        precoPublicacao: <TableCell className="text-sm tabular-nums">—</TableCell>,
+        codigo: <TableCell className="text-sm">—</TableCell>,
+        fiscal: (
+              <TableCell>
+                {/* A8: sem cadastro próprio — o semáforo é o pior caso dos componentes (cada um fatura o seu). */}
+                <PillFiscal canInvoice={item.canInvoice} causa={item.canInvoiceCausa} />
+              </TableCell>
+        ),
+      }} />
       <TableCell>
         <div className="flex items-center gap-1">
           <Button
@@ -1245,6 +1219,38 @@ interface ThOrdenavelProps {
   onOrdenar: (coluna: ColunaOrdenavel) => void;
   className?: string;
 }
+
+/** Células comuns às 3 variantes de linha (ADR-0218 F2); cada variante sobrescreve as que diferem. */
+function celulasComuns(item: PublicadoItem): Record<ColunaId, ReactNode> {
+  const num = 'text-sm tabular-nums';
+  return {
+    precoPublicacao: <TableCell className={num}>{fmtBRL(item.precoPublicacao)}</TableCell>,
+    estoque: <TableCell className={num}>{item.estoque != null ? item.estoque : '—'}</TableCell>,
+    precoAtual: <TableCell className={num}>{item.precoAtual != null ? fmtBRL(item.precoAtual) : '—'}</TableCell>,
+    unidadesVendidas: <TableCell className={num}>{item.unidadesVendidas != null ? item.unidadesVendidas : '—'}</TableCell>,
+    valorVendido: (
+      <TableCell className={num}>{item.valorVendido != null && item.valorVendido > 0 ? fmtBRL(item.valorVendido) : '—'}</TableCell>
+    ),
+    status: <TableCell><BadgeStatus status={item.status ?? 'indisponivel'} motivo={item.motivo} /></TableCell>,
+    fiscal: <TableCell><span className="text-xs text-muted-foreground">—</span></TableCell>,
+    publicadoEm: <TableCell className="text-sm">{fmtData(item.publicadoEm)}</TableCell>,
+    codigo: <TableCell className={num}>{item.codigoPai}</TableCell>,
+    fornecedor: <TableCell className="text-sm">{item.fornecedor ?? '—'}</TableCell>,
+    tipo: <TableCell className="whitespace-normal text-sm">{rotuloTipo(item)}</TableCell>,
+    tipoAnuncio: (
+      <TableCell className="text-sm">
+        {item.listingType === 'premium' ? 'Premium' : item.listingType === 'classico' ? 'Clássico' : '—'}
+      </TableCell>
+    ),
+    variacoes: <TableCell className={num}>{item.qtdVariacoes ?? '—'}</TableCell>,
+  };
+}
+
+function CelulasColunas({ colunas, celulas }: { colunas: ColunaId[]; celulas: Record<ColunaId, ReactNode> }) {
+  return <>{colunas.map((id) => <Fragment key={id}>{celulas[id]}</Fragment>)}</>;
+}
+
+const CHAVE_EXIBICAO = 'publicados.exibicao';
 
 const OPCOES_STATUS: { valor: StatusPublicado; rotulo: string }[] = [
   { valor: 'ativo', rotulo: 'Ativo' }, { valor: 'pausado', rotulo: 'Pausado' }, { valor: 'encerrado', rotulo: 'Encerrado' },
@@ -1368,6 +1374,13 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
   const { canal: canalAtivo, setCanal, habilitados } = useCanalAtivo();
   const { data: modulos, isError: modulosErro } = useModulosHabilitados();
   const temFiscal = !!modulos?.includes('fiscal');
+  // Exibição de colunas (ADR-0218 F2): vale na sessão do navegador; a F3 a guarda nas views salvas.
+  const [exibicao, setExibicao] = useState<Exibicao>(() => {
+    try { return normalizarExibicao(JSON.parse(sessionStorage.getItem(CHAVE_EXIBICAO) ?? 'null')); } catch { return normalizarExibicao(null); }
+  });
+  useEffect(() => { sessionStorage.setItem(CHAVE_EXIBICAO, JSON.stringify(exibicao)); }, [exibicao]);
+  const colunaDisponivel = useCallback((id: ColunaId) => id !== 'fiscal' || temFiscal, [temFiscal]);
+  const colunas = useMemo(() => colunasVisiveis(exibicao, colunaDisponivel), [exibicao, colunaDisponivel]);
   const temModuloEstoque = !!modulos?.includes('estoque');
   // ADR-0200: kit com variação. Sem o módulo as tabelas nem são lidas.
   const temKitVariacao = !!modulos?.includes('kit_variacao');
@@ -2209,6 +2222,9 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
                 Limpar <X className="size-3.5" />
               </Button>
             )}
+            <div className="ml-auto">
+              <ExibicaoColunas exibicao={exibicao} disponivel={colunaDisponivel} onChange={setExibicao} />
+            </div>
           </div>
 
           {filtroKit && kitsFalhou && (
@@ -2230,21 +2246,19 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
                     />
                   </TableHead>
                   <ThOrdenavel coluna="titulo" label="Título" ord={ord} onOrdenar={ordenarPor} className="sticky left-0 z-10 bg-muted/50 sm:static sm:z-auto sm:bg-transparent" />
-                  <ThOrdenavel coluna="precoPublicacao" label="Preço publicado" ord={ord} onOrdenar={ordenarPor} />
-                  <ThOrdenavel coluna="estoque" label="Estoque atual" ord={ord} onOrdenar={ordenarPor} />
-                  <ThOrdenavel coluna="precoAtual" label="Preço atual" ord={ord} onOrdenar={ordenarPor} />
-                  <ThOrdenavel coluna="unidadesVendidas" label="Unid. vendidas" ord={ord} onOrdenar={ordenarPor} />
-                  <ThOrdenavel coluna="valorVendido" label="Valor vendido" ord={ord} onOrdenar={ordenarPor} />
-                  <ThOrdenavel coluna="status" label="Status" ord={ord} onOrdenar={ordenarPor} />
-                  {temFiscal && <TableHead>Fiscal</TableHead>}
-                  <ThOrdenavel coluna="publicadoEm" label="Publicado em" ord={ord} onOrdenar={ordenarPor} />
+                  {colunas.map((id) => {
+                    const def = defColuna(id);
+                    return def.ordenavel
+                      ? <ThOrdenavel key={id} coluna={def.ordenavel} label={def.rotulo} ord={ord} onOrdenar={ordenarPor} />
+                      : <TableHead key={id}>{def.rotulo}</TableHead>;
+                  })}
                   <TableHead>Ações</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {itensExibidos.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={temFiscal ? 11 : 10} className="py-6 text-center text-sm text-muted-foreground">
+                    <TableCell colSpan={colunas.length + 3} className="py-6 text-center text-sm text-muted-foreground">
                       Nenhum resultado para os filtros aplicados.
                     </TableCell>
                   </TableRow>
@@ -2254,7 +2268,7 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
                       <LinhaIncompleta
                         key={item.mlItemId}
                         item={item}
-                        temFiscal={temFiscal}
+                        colunas={colunas}
                         onRemover={handleRemover}
                         removendo={removendo && removendoId === item.familiaId}
                       />
@@ -2263,7 +2277,7 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
                         key={item.mlItemId}
                         item={item}
                         isAdmin={isAdmin}
-                        temFiscal={temFiscal}
+                        colunas={colunas}
                         onRefazer={handleRefazerKit}
                         onEncerrar={handleEncerrarKit}
                         refazendo={refazendoKit && refazendoKitId === item.kitVirtualId}
@@ -2285,7 +2299,7 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
                         onRetentarCatalogo={handleRetentarCatalogo}
                         retentandoCatalogo={retentandoCatalogo && retentandoCatalogoId === item.familiaId}
                         isAdmin={isAdmin}
-                        temFiscal={temFiscal}
+                        colunas={colunas}
                         onPreencherFiscal={setFiscalAberto}
                         temModuloEstoque={temModuloEstoque}
                         onCriarKit={handleCriarKit}
