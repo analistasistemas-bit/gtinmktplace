@@ -102,3 +102,4 @@ partindo de Foco negado; `Pulse.test.tsx` ganha mock de `useViews` e `initialEnt
   favorita abrindo por cima de uma edição de Exibição feita enquanto as views carregam (`useViewsDaTela`); dois
   cliques no mesmo `FiltroFacetado` antes do re-render (o componente calcula a partir do conjunto renderizado); o
   texto do diálogo de nova view cita "ordenação" (`abas-views.tsx`).
+- Codex r2: APROVADO COM AJUSTES (1 baixo: teste do caso offline, onde `isPending` e `isLoading` divergem — adicionado, com red check).

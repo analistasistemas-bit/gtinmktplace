@@ -1,4 +1,5 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QK } from '@/lib/queries';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -64,10 +65,12 @@ function Url() {
 }
 const url = () => new URLSearchParams(screen.getByTestId('url').textContent!.replace(/^\?/, ''));
 
-export async function renderPulse(lista: PulseProduto[], mapa: Map<string, PulseResumoOfertas>, rota = '/pulse') {
+export async function renderPulse(
+  lista: PulseProduto[], mapa: Map<string, PulseResumoOfertas>, rota = '/pulse',
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   produtos.lista = lista;
   resumos.mapa = mapa;
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const r = render(
     <MemoryRouter initialEntries={[rota]}>
       <Url />
@@ -233,6 +236,25 @@ describe('Pulse › Radar: filtros e views (ADR-0219 F7)', () => {
       await userEvent.keyboard('{Escape}');
       r.unmount();
     }
+  });
+
+  it('offline com produtos em cache (ofertas pausadas, não "carregando"): segue esperando; erro terminal libera', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(QK.pulseProdutos, lista);
+    onlineManager.setOnline(false);
+    try {
+      const r = await renderPulse(lista, mapa, '/pulse?foco=mais_caro&nao=foco', client);
+      await waitFor(() => expect(screen.getByText('Comparando com o mercado…')).toBeInTheDocument());
+      expect(visiveis()).toEqual([]);
+      r.unmount();
+    } finally {
+      onlineManager.setOnline(true);
+    }
+    vi.mocked(fetchPulseResumoOfertas).mockRejectedValueOnce(new Error('falhou'));
+    await renderPulse(lista, mapa, '/pulse?foco=mais_caro&nao=foco');
+    // Erro terminal: regra de hoje (sem comparação não casa posição) — "não é Mais caro" mostra todos.
+    await waitFor(() => expect(visiveis()).toEqual(nomes));
+    expect(screen.queryByText('Comparando com o mercado…')).toBeNull();
   });
 
   it('Exibição: ocultar Sobra hoje tira o Reprecificar; ocultar Sua posição mantém a fila (mais caro primeiro)', async () => {
