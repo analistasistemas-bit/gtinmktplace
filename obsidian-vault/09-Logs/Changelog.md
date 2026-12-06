@@ -9,6 +9,12 @@ Linha do tempo real, não redigida. Fonte: `docs/project-history.md` (curado at�
 `docs/project-status.md` (snapshot mais recente) + histórico de commits na `main`. Ver
 [[Sprint Atual]], [[Problemas Resolvidos]].
 
+## 2026-12-06
+
+- **Aceite da correção do operador na galeria da cor** (ADR-0215, fatia 2; só docs). "Gerar outra" com correção na
+  capa de um produto real: a cor da tampa mudou como pedido, `correcao_operador` gravada e uma cobrança de R$ 0,50.
+  Falta o aceite real nos 3 fluxos de kit.
+
 ## 2026-12-05
 
 - **Galeria da cor: pedido incerto e cobrança pendente** (bugs antigos da ADR-0201/0203; `main` `6af0ec85`,
