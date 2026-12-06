@@ -347,28 +347,29 @@ describe('Estoque — filtros na URL, Exibição e views (ADR-0219 F2)', () => {
   });
 });
 
-describe('Estoque — botão "Cadastrar com grade" (spec 2026-09-19 §1)', () => {
+describe('Estoque — "Cadastrar com grade" no menu do Cadastrar produto (spec 2026-09-19 §1)', () => {
   afterEach(() => tiposProdutoMock.mockReturnValue({ data: [] }));
 
-  it('org SEM tipo de produto habilitado não vê o botão', () => {
+  it('org SEM tipo de produto habilitado não vê o menu de grade', () => {
     tiposProdutoMock.mockReturnValue({ data: [] });
     renderEstoque();
     expect(screen.getByRole('button', { name: /Cadastrar produto/ })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Cadastrar com grade/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Mais formas de cadastrar/ })).not.toBeInTheDocument();
   });
 
-  it('org COM roupa habilitado vê os dois botões, lado a lado', () => {
+  it('org COM roupa habilitado vê o Cadastrar produto e a seta do menu', () => {
     tiposProdutoMock.mockReturnValue({ data: ['roupa'] });
     renderEstoque();
-    expect(screen.getByRole('button', { name: /Cadastrar produto/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Cadastrar com grade/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Cadastrar produto$/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Mais formas de cadastrar/ })).toBeInTheDocument();
   });
 
-  it('clicar abre o dialog de grade, não o de cadastro normal', async () => {
+  it('escolher "Cadastrar com grade" no menu abre o dialog de grade', async () => {
     tiposProdutoMock.mockReturnValue({ data: ['roupa'] });
     const user = userEvent.setup();
     renderEstoque();
-    await user.click(screen.getByRole('button', { name: /Cadastrar com grade/ }));
+    await user.click(screen.getByRole('button', { name: /Mais formas de cadastrar/ }));
+    await user.click(await screen.findByRole('menuitem', { name: /Cadastrar com grade/ }));
     expect(screen.getByRole('dialog')).toHaveTextContent(/grade/i);
   });
 });

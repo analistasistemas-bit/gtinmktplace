@@ -4,9 +4,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Boxes, Plus, PackagePlus, Grid3x3, FileUp, ShoppingCart } from 'lucide-react';
+import { Boxes, Plus, PackagePlus, Grid3x3, FileUp, ShoppingCart, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { EmptyState } from '@/components/ui/empty-state';
 import { DialogEntrada } from '@/components/estoque/dialog-entrada';
 import { DialogImportarNota } from '@/components/estoque/importar-nota/dialog-importar-nota';
@@ -265,16 +266,28 @@ export default function Estoque() {
                 <Link to="/reposicao"><ShoppingCart className="mr-2 h-4 w-4" />Reposição</Link>
               </Button>
             )}
-            {temTipoProduto && (
-              <Button variant="outline" onClick={() => setGradeAberta(true)}>
-                <Grid3x3 className="mr-2 h-4 w-4" />
-                Cadastrar com grade
+            {/* Split button: grade é variação do cadastro, não ação de 1º nível (evita quebrar a linha). */}
+            <div className="flex">
+              <Button onClick={() => setCadastroAberto(true)} className={temTipoProduto ? 'rounded-r-none' : undefined}>
+                <Plus className="mr-2 h-4 w-4" />
+                Cadastrar produto
               </Button>
-            )}
-            <Button onClick={() => setCadastroAberto(true)}>
-              <Plus className="mr-2 h-4 w-4" />
-              Cadastrar produto
-            </Button>
+              {temTipoProduto && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button size="icon" aria-label="Mais formas de cadastrar" className="rounded-l-none border-l-primary-foreground/25">
+                      <ChevronDown className="h-4 w-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onSelect={() => setGradeAberta(true)}>
+                      <Grid3x3 className="mr-2 h-4 w-4" />
+                      Cadastrar com grade
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+            </div>
           </>
         }
       />
