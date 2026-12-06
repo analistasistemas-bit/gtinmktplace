@@ -1,4 +1,4 @@
-import { useCallback, useContext, useRef } from 'react';
+import { useCallback, useContext, useEffect, useRef } from 'react';
 import { UNSAFE_NavigationContext, useLocation, type SetURLSearchParams } from 'react-router-dom';
 
 /** ADR-0218/0219: escritor único da URL de uma tela. O `prev` do setSearchParams é o da renderização em que o
@@ -18,9 +18,14 @@ export function useUrlViva(searchParams: URLSearchParams, setSearchParams: SetUR
   const { pathname } = useLocation();
   const rotaDaTela = useRef(pathname);
   rotaDaTela.current = pathname;
-  // ponytail: compara só o pathname (mesma rota com outra query não é detectada); data router sem location libera.
+  // Callback guardado de uma instância já desmontada (toast, mutação) não escreve: a tela pode ter sido
+  // reaberta na mesma rota com outra query, que a comparação de pathname abaixo não distingue.
+  const montado = useRef(true);
+  useEffect(() => { montado.current = true; return () => { montado.current = false; }; }, []);
+  // Data router sem location libera a comparação de rota.
   const { navigator } = useContext(UNSAFE_NavigationContext);
   const navegar = useCallback((next: URLSearchParams): boolean => {
+    if (!montado.current) return false;
     const efetiva = (navigator as { location?: { pathname: string } }).location?.pathname;
     if (efetiva != null && efetiva !== rotaDaTela.current) return false;
     urlViva.current = next;

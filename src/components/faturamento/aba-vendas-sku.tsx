@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { useMemo, useState, type MutableRefObject, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle, Boxes, CloudOff, ChevronRight, DollarSign, Lightbulb, Package, Percent, PieChart, ReceiptText, Scale, TrendingUp, X,
@@ -101,7 +101,7 @@ export function AbaVendasSku({ url: urlPagina, montagemDecidida, bloqueiaFavorit
   const { searchParams: search, urlViva, navegar, atualizarUrl } = urlPagina ?? { searchParams: spProprio, ...urlPropria };
   // Só os parâmetros de período mudam o período: com o filtro na URL, recalcular a cada filtro gerava janela
   // relativa nova (agora) e recarregava os dados a cada clique.
-  const chavePeriodo = ['periodo', 'dias', 'de', 'ate'].map((k) => search.get(k)).join('|');
+  const chavePeriodo = JSON.stringify(['periodo', 'dias', 'de', 'ate'].map((k) => search.get(k)));
   // eslint-disable-next-line react-hooks/exhaustive-deps -- chavePeriodo resume os parâmetros lidos
   const periodo = useMemo(() => periodoDaQuery(search, MES_ATUAL), [chavePeriodo]);
   const setPeriodo = (p: Periodo) => atualizarUrl((sp) => comPeriodo(sp, p));
@@ -109,19 +109,12 @@ export function AbaVendasSku({ url: urlPagina, montagemDecidida, bloqueiaFavorit
   const busca = search.get('q') ?? '';
   const mudar = (m: (e: EstadoSku) => EstadoSku) => atualizarUrl((sp) => escreverEstadoSku(sp, m(lerEstadoSku(sp))));
   // Campo com texto local: o router atualiza a URL numa transição e um input controlado por ela perde letra.
-  // Só ressincroniza quando a URL muda por fora (Limpar, view, voltar), não com os valores que a digitação gravou.
+  // Ressincroniza só quando a URL renderizada alcançou a URL viva (última escrita, de quem for: Limpar, voltar):
+  // no meio da digitação o render mostra um q velho, que não pode apagar o que já foi digitado.
   const [textoBusca, setTextoBusca] = useState(busca);
-  const buscaVista = useRef(busca);
-  const buscasGravadas = useRef<string[]>([]);
-  if (busca !== buscaVista.current) {
-    buscaVista.current = busca;
-    const i = buscasGravadas.current.indexOf(busca);
-    if (i >= 0) buscasGravadas.current = buscasGravadas.current.slice(i + 1);
-    else { buscasGravadas.current = []; setTextoBusca(busca); }
-  }
+  if (busca === (urlViva.current.get('q') ?? '') && textoBusca !== busca) setTextoBusca(busca);
   const setBusca = (q: string) => {
     setTextoBusca(q);
-    buscasGravadas.current.push(q);
     atualizarUrl((sp) => { if (q) sp.set('q', q); else sp.delete('q'); return sp; });
   };
   const setFaceta = (f: FacetaSku, v: EstadoSku['filtros'][FacetaSku]) => mudar((e) => ({ ...e, filtros: { ...e.filtros, [f]: v } }));

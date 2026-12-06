@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-rou
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import Faturamento from '@/pages/Faturamento';
+import SkuDossie from '@/pages/SkuDossie';
 import { metricas, somarAcumuladores, type LinhaSku, type VendasSku } from '@/lib/vendas-sku';
 import { REGISTRO_SKU } from '@/lib/vendas-sku-colunas';
 import type { ViewSalva } from '@/lib/views';
@@ -50,6 +51,9 @@ vi.mock('@/components/faturamento/posvenda/aba-posvenda', () => ({
   AbaPosvenda: ({ onSub }: { onSub: (s: string) => void }) => <button type="button" onClick={() => onSub('devolucoes')}>sub devoluções</button>,
   SUB_ABAS: ['reclamacoes', 'devolucoes'],
 }));
+vi.mock('@/hooks/useSkuDossie', () => ({
+  useSkuDossie: () => ({ estado: 'nao_encontrado', dados: null, ads: null, refetch: vi.fn(), refetchTrafego: vi.fn(), refetchAds: vi.fn() }),
+}));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 let nav: ReturnType<typeof useNavigate>;
@@ -68,7 +72,7 @@ const montar = (entrada: string | { pathname: string; search: string; state: unk
       <Url />
       <Routes>
         <Route path="/faturamento" element={<Faturamento />} />
-        <Route path="/faturamento/sku/:codigo" element={<div>dossiê</div>} />
+        <Route path="/faturamento/sku/:codigo" element={<SkuDossie />} />
       </Routes>
     </MemoryRouter>
   </QueryClientProvider>,
@@ -196,6 +200,41 @@ describe('Vendas SKU (ADR-0219 F1)', () => {
     estado.carregadas = true;
     fireEvent.click(screen.getByRole('button', { name: '30 dias' }));
     expect(url().get('view')).toBe('fav');
+  });
+
+  it('ida e volta real pelo dossiê: a favorita não reabre por cima da Padrão', () => {
+    estado.views = [view('fav', 'origem=nacional', true)];
+    montar('/faturamento?aba=sku');
+    expect(url().get('view')).toBe('fav');
+    act(() => nav('/faturamento?aba=sku&dias=90', { replace: true })); // Padrão
+    fireEvent.click(screen.getAllByTestId('sku-titulo')[0].closest('a')!);
+    expect(screen.getByTestId('url').textContent).toMatch(/^\/faturamento\/sku\//);
+    fireEvent.click(screen.getAllByRole('link', { name: 'Voltar para Vendas por SKU' })[0]);
+    expect(url().get('aba')).toBe('sku');
+    expect(url().get('dias')).toBe('90');
+    expect(url().get('view')).toBeNull();
+  });
+
+  it('busca: apagar e redigitar antes do render e clicar Limpar esvazia o campo', () => {
+    montar('/faturamento?aba=sku&q=produto');
+    const campo = screen.getByLabelText('Buscar SKU') as HTMLInputElement;
+    act(() => {
+      fireEvent.change(campo, { target: { value: '' } });
+      fireEvent.change(campo, { target: { value: 'produto' } });
+      fireEvent.click(screen.getByRole('button', { name: /^Limpar$/ }));
+    });
+    expect(url().has('q')).toBe(false);
+    expect(campo.value).toBe('');
+  });
+
+  it('setSub logo depois de trocar o canal: as duas escritas ficam', () => {
+    montar('/faturamento?aba=posvenda');
+    act(() => {
+      fireEvent.mouseDown(screen.getByRole('tab', { name: /Mercado Livre/ }));
+      fireEvent.click(screen.getByRole('button', { name: 'sub devoluções' }));
+    });
+    expect(url().get('canal')).toBe('mercado_livre');
+    expect(url().get('sub')).toBe('devolucoes');
   });
 
   it('setSub preserva os parâmetros que a aba SKU escreveu', () => {

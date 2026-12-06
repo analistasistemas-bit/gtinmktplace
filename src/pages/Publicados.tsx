@@ -1449,7 +1449,7 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
   const { resumo, isFetching: fetchingMetricas, erroMensagem, refetch: refetchMetricas, canonicoPronto } = useResumoVendas(janela, canalAtivo);
   const markupPct = resumo.markup;
   // Preserva filtros/ordem/página na URL: voltar para Anúncios só apaga `aba` (revisão Grok).
-  // Clique no toast depois de sair da tela: a guarda de rota barra a escrita; aí navega explicitamente.
+  // Clique no toast depois de sair da tela (ou de reabri-la): a guarda barra a escrita; aí navega explicitamente.
   const irParaOperacoes = () => {
     if (!atualizarUrl((p) => { p.set('aba', 'operacoes'); return p; })) navigate('/publicados?aba=operacoes');
   };
