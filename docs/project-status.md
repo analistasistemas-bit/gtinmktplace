@@ -38,8 +38,8 @@
 
 No "Gerar outra" de uma imagem da galeria (inclusive a aprovada), o operador escreve o que corrigir (até 300
 caracteres), com a confirmação de preço de sempre. O texto fica preso ao pedido, vai ao gerador como sugestão dentro
-das regras fixas e aparece no cartão ("Gerada com a correção: …"). Tetos e cobrança sem mudança. Falta o aceite numa
-imagem real.
+das regras fixas e aparece no cartão ("Gerada com a correção: …"). Tetos e cobrança sem mudança. Aceite em
+2026-12-06 numa imagem real (capa, pedido de mudar a cor da tampa: atendido; correção gravada; 1 cobrança de R$ 0,50).
 
 Correção de 2 falhas antigas da galeria (2026-12-05, branch `worktree-galeria-pedido-incerto-cobranca`): envio sem
 resposta sobrevive à recarga (reabrir repete o mesmo pedido, com confirmação do operador) e imagem exibida cuja
