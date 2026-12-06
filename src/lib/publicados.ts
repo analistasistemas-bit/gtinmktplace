@@ -3,6 +3,10 @@ import type { TipoAviamento } from './tipos-dominio';
 import { normalizarParaBusca } from './texto';
 import type { KitVinculado } from './queries';
 import type { KitVariacaoResumo } from './kit-variacao-edge';
+import { casaFaceta, filtroAtivo, type FiltroValores } from './faceta';
+
+// Genéricos do filtro facetado (ADR-0219): reexportados para os imports existentes.
+export { filtroAtivo, textoFaceta, type FiltroValores } from './faceta';
 
 export type StatusPublicado =
   | 'ativo'
@@ -289,12 +293,6 @@ export const STATUS_PROBLEMA: ReadonlySet<StatusPublicado> = new Set<StatusPubli
   'inativo',
 ]);
 
-/** Filtro facetado (ADR-0218): OU entre os valores; `negar` = "não é" (nenhum dos valores). Lista vazia = inativo. */
-export interface FiltroValores<T extends string = string> {
-  valores: T[];
-  negar?: boolean;
-}
-
 export type FacetaPublicados = 'fornecedor' | 'status' | 'tipo' | 'kit' | 'atacado';
 
 export interface FiltroPublicados {
@@ -317,15 +315,6 @@ export interface FiltroPublicados {
   /** 'com' = qualquer selo de atacado (faixas, por cor ou entre lotes). */
   atacado?: FiltroValores<FiltroAtacado> | null;
 }
-
-/** "A, B" ou "≠ A, B" — rótulo de uma faceta para relatório/botão. */
-export function textoFaceta(f: FiltroValores, rotulo: (v: string) => string = (v) => v): string {
-  const lista = f.valores.map(rotulo).join(', ');
-  return f.negar ? `≠ ${lista}` : lista;
-}
-
-/** Filtro com pelo menos um valor marcado. */
-export const filtroAtivo = (f: FiltroValores | null | undefined): f is FiltroValores => !!f && f.valores.length > 0;
 
 export type FiltroAtacado = 'com' | 'sem';
 
@@ -504,12 +493,6 @@ export function indiceKitsDaTela(
   if (!vinculados || temKitVariacao === undefined) return undefined;
   if (temKitVariacao && !variacao) return undefined;
   return indiceKits(itens, vinculados, temKitVariacao ? variacao ?? [] : []);
-}
-
-/** Faceta inativa → passa; "é" → algum valor casa; "não é" → nenhum casa. */
-function casaFaceta<T extends string>(f: FiltroValores<T> | null | undefined, casa: (v: T) => boolean): boolean {
-  if (!filtroAtivo(f)) return true;
-  return f.valores.some(casa) !== !!f.negar;
 }
 
 function casaKit(marcas: MarcaKit[], v: FiltroKit): boolean {

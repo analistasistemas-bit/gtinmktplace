@@ -23,8 +23,8 @@ const useKitsDoProdutoMock = vi.fn();
 const useEncerrarKitVirtualMock = vi.fn();
 
 // ADR-0218 F3: views salvas fora do escopo destes testes (sem QueryClient).
-vi.mock('@/hooks/usePublicadosViews', () => ({
-  usePublicadosViews: () => ({ data: [], isSuccess: true }),
+vi.mock('@/hooks/useViews', () => ({
+  useViews: () => ({ data: [], isSuccess: true }),
   useMutacoesViews: () => {
     const m = { mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false };
     return { criar: m, atualizar: m, apagar: m, favoritar: m };

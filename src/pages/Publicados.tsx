@@ -97,15 +97,19 @@ import { useKitsVariacao } from '@/hooks/useKitsVariacao';
 import { fetchBaseCanonicaId, type KitVariacaoResumo, type LinkCombinacaoKit } from '@/lib/kit-variacao-edge';
 import { AnunciosOrfaos } from '@/components/anuncios-orfaos';
 import { paginar } from '@/lib/paginacao';
-import { paramsParaEstado, estadoParaParams, type EstadoPublicados } from '@/lib/publicados-url';
+import { paramsParaEstado, estadoParaParams, PARAMS_DE_ESTADO, type EstadoPublicados } from '@/lib/publicados-url';
 import { FiltroFacetado } from '@/components/filtro-facetado';
 import { ExibicaoColunas } from '@/components/exibicao-colunas';
 import { AbasViews } from '@/components/abas-views';
-import { useMutacoesViews, usePublicadosViews } from '@/hooks/usePublicadosViews';
+import { useExibicao } from '@/hooks/useExibicao';
+import { useUrlViva } from '@/hooks/useUrlViva';
+import { useViewsDaTela } from '@/hooks/useViewsDaTela';
 import {
-  chaveConfig, CONFIG_PADRAO, configDoEstado, nomeDeCopia, paramsComView, semEstadoDeView, type ConfigView,
+  chaveConfig, CONFIG_PADRAO, configDoEstado, normalizarConfig, TELA_PUBLICADOS, type ConfigView,
 } from '@/lib/publicados-views';
-import { colunasVisiveis, defColuna, normalizarExibicao, type ColunaId, type Exibicao } from '@/lib/publicados-colunas';
+import {
+  colunasVisiveis, defColuna, normalizarExibicao, REGISTRO_PUBLICADOS, type ColunaId,
+} from '@/lib/publicados-colunas';
 import { Pagination } from '@/components/ui/pagination';
 import { motivoNaoSelecionavel, separarSelecao, type AcaoStatus } from '@/lib/operacoes';
 import { useAcompanharOperacao, usePodeExecutarOperacao } from '@/hooks/useOperacoes';
@@ -1256,6 +1260,8 @@ function CelulasColunas({ colunas, celulas }: { colunas: ColunaId[]; celulas: Re
 }
 
 const CHAVE_EXIBICAO = 'publicados.exibicao';
+// Fora do componente: referência estável para o efeito de montagem das views.
+const temDeepLinkKit = (sp: URLSearchParams) => sp.has('kit');
 
 const OPCOES_STATUS: { valor: StatusPublicado; rotulo: string }[] = [
   { valor: 'ativo', rotulo: 'Ativo' }, { valor: 'pausado', rotulo: 'Pausado' }, { valor: 'encerrado', rotulo: 'Encerrado' },
@@ -1381,14 +1387,7 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
   const temFiscal = !!modulos?.includes('fiscal');
   // Exibição de colunas (ADR-0218 F2): vale na sessão do navegador; a F3 a guarda nas views salvas.
   // Lido antes do efeito que grava: a sessão já tinha colunas próprias? (link de view não as sobrescreve)
-  const exibicaoNaSessao = useRef(((): boolean => { try { return sessionStorage.getItem(CHAVE_EXIBICAO) !== null; } catch { return false; } })());
-  const [exibicao, setExibicao] = useState<Exibicao>(() => {
-    try { return normalizarExibicao(JSON.parse(sessionStorage.getItem(CHAVE_EXIBICAO) ?? 'null')); } catch { return normalizarExibicao(null); }
-  });
-  useEffect(() => {
-    // Sessão cheia/bloqueada não derruba a tela: a exibição segue valendo em memória.
-    try { sessionStorage.setItem(CHAVE_EXIBICAO, JSON.stringify(exibicao)); } catch { /* sem persistência */ }
-  }, [exibicao]);
+  const { exibicao, setExibicao, editarPeloOperador, exibicaoNaSessao } = useExibicao(CHAVE_EXIBICAO, normalizarExibicao);
   const colunaDisponivel = useCallback((id: ColunaId) => id !== 'fiscal' || temFiscal, [temFiscal]);
   const colunas = useMemo(() => colunasVisiveis(exibicao, colunaDisponivel), [exibicao, colunaDisponivel]);
   const temModuloEstoque = !!modulos?.includes('estoque');
@@ -1446,9 +1445,11 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
   // detalhe e voltar (back), o navegador restaura tudo. Setters usam replace para
   // não empilhar histórico a cada tecla. Mudar filtro/ordenação volta à página 1.
   const [searchParams, setSearchParams] = useSearchParams();
-  const { filtro, ord, pagina, tamanho, view: viewId } = useMemo(() => paramsParaEstado(searchParams), [searchParams]);
+  const { filtro, ord, pagina, tamanho } = useMemo(() => paramsParaEstado(searchParams), [searchParams]);
+  // Escritor único da URL (ADR-0219): toda escrita parte da URL mais recente, nunca do `prev` velho.
+  const { urlViva, navegar, atualizarUrl } = useUrlViva(searchParams, setSearchParams);
   // Preserva filtros/ordem/página na URL: voltar para Anúncios só apaga `aba` (revisão Grok).
-  const irParaOperacoes = () => setSearchParams((prev) => { const p = new URLSearchParams(prev); p.set('aba', 'operacoes'); return p; }, { replace: true });
+  const irParaOperacoes = () => atualizarUrl((p) => { p.set('aba', 'operacoes'); return p; });
   const [removendoId, setRemovendoId] = useState<string | null>(null);
   const [republicandoId, setRepublicandoId] = useState<string | null>(null);
   const [pausandoId, setPausandoId] = useState<string | null>(null);
@@ -1457,15 +1458,12 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
 
   const aplicar = useCallback(
     (mudanca: (atual: EstadoPublicados) => Partial<EstadoPublicados>) => {
-      setSearchParams(
-        (prev) => {
-          const atual = paramsParaEstado(prev);
-          return estadoParaParams({ ...atual, ...mudanca(atual) });
-        },
-        { replace: true },
-      );
+      atualizarUrl((prev) => {
+        const atual = paramsParaEstado(prev);
+        return estadoParaParams({ ...atual, ...mudanca(atual) });
+      });
     },
-    [setSearchParams],
+    [atualizarUrl],
   );
 
   const setFiltro = useCallback(
@@ -1719,90 +1717,19 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
   const filtroKit = useMemo(() => filtroKitEfetivo(filtro.kit, kitEfetivoChave), [chaveFiltroTela, kitEfetivoChave]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const filtroDaTela = useMemo(() => ({ ...filtro, kit: filtroKit }), [chaveFiltroTela, filtroKit]);
-  // Views salvas (ADR-0218 F3): aba ativa vem de `view=<id>`; "modificada" compara a chave canônica.
-  const { data: views = [], isSuccess: viewsCarregadas } = usePublicadosViews();
-  const mutViews = useMutacoesViews();
-  const somenteLeituraSuporte = useSupportStore((s) => s.context?.scope === 'read');
-  const viewAtiva = views.find((v) => v.id === viewId) ?? null;
+  // Views salvas (ADR-0218 F3, genérico no ADR-0219): aba ativa vem de `view=<id>`; "modificada" compara a
+  // chave canônica (kit efetivo e só as colunas que a org mostra). Deep link `kit=` não deixa abrir a favorita.
   const configAtual = configDoEstado({ filtro, ord, pagina, tamanho }, exibicao);
-  const viewModificada = chaveConfig(configAtual, kitEfetivoChave, colunaDisponivel)
-    !== chaveConfig(viewAtiva?.config ?? CONFIG_PADRAO, kitEfetivoChave, colunaDisponivel);
-  // URL viva para callbacks assíncronos (duplicar/criar/apagar): o `prev` do setSearchParams é o da
-  // renderização em que o callback nasceu e restauraria uma busca digitada durante a gravação.
-  const urlViva = useRef(searchParams);
-  useEffect(() => { urlViva.current = searchParams; }, [searchParams]);
-  // Troca só os parâmetros de estado: busca, aba e deep links (kit=) ficam.
-  // Atualiza urlViva já na escrita: dois escritores no mesmo ciclo (limpeza + volta ao Padrão) não se desfazem.
-  const navegar = useCallback((next: URLSearchParams) => {
-    urlViva.current = next;
-    setSearchParams(next, { replace: true });
-  }, [setSearchParams]);
-  const aplicarConfig = useCallback((cfg: ConfigView, id: string | null) => {
-    navegar(paramsComView(urlViva.current, cfg, id));
-    setExibicao(cfg.exibicao);
-  }, [navegar]);
-  const marcarView = useCallback((id: string | null) => {
-    const n = new URLSearchParams(urlViva.current);
-    if (id) n.set('view', id); else n.delete('view');
-    navegar(n);
-  }, [navegar]);
-  const abrirView = useCallback((id: string | null) => {
-    const cfg = id ? views.find((v) => v.id === id)?.config : CONFIG_PADRAO;
-    if (cfg) aplicarConfig(cfg, id);
-  }, [views, aplicarConfig]);
-  // View apagada (ou de outra org) na URL: tira só o `view`, o resto da tela fica.
-  useEffect(() => {
-    if (viewsCarregadas && viewId && !viewAtiva) marcarView(null);
-  }, [viewsCarregadas, viewId, viewAtiva, marcarView]);
-  // Na montagem, uma vez. A URL é a verdade dos filtros (view limpa até o padrão fica só `view=<id>` e
-  // não pode voltar a filtrar no reload): link de view só traz as colunas, se a sessão não tem as suas.
-  // Sem nenhum estado, abre a favorita — exceto com deep link `kit=`, cujo efeito também mexe na URL.
-  const urlInicial = useRef(searchParams);
-  const montagemDecidida = useRef(false);
-  useEffect(() => {
-    if (montagemDecidida.current || !viewsCarregadas) return;
-    montagemDecidida.current = true;
-    const sp = urlInicial.current;
-    const idUrl = sp.get('view');
-    if (idUrl) {
-      const v = views.find((x) => x.id === idUrl);
-      if (v && !exibicaoNaSessao.current) setExibicao(v.config.exibicao);
-      return;
-    }
-    const fav = views.find((v) => v.favorita);
-    if (fav && !sp.has('kit') && semEstadoDeView(sp) && semEstadoDeView(searchParams)) abrirView(fav.id);
-  }, [viewsCarregadas, views, abrirView, searchParams]);
-  const avisarErro = (e: unknown) => toast.error((e as Error).message);
-  const salvarView = () => {
-    if (!viewAtiva) return;
-    mutViews.atualizar.mutate({ id: viewAtiva.id, config: configAtual }, {
-      onSuccess: () => toast.success(`View “${viewAtiva.nome}” salva.`), onError: avisarErro,
-    });
-  };
-  const salvarViewComo = async (nome: string) => {
-    const id = await mutViews.criar.mutateAsync({ nome, config: configAtual });
-    marcarView(id);
-    toast.success(`View “${nome}” criada.`);
-  };
-  const duplicarView = (id: string) => {
-    const v = views.find((x) => x.id === id);
-    if (!v) return;
-    mutViews.criar.mutate({ nome: nomeDeCopia(v.nome, views.map((x) => x.nome)), config: v.config }, {
-      onSuccess: (novo) => aplicarConfig(v.config, novo), onError: avisarErro,
-    });
-  };
-  const apagarView = (id: string) => {
-    const eraAtiva = id === viewId;
-    // Decide na conclusão: se o operador já abriu outra view, ela fica. Sem `view` na URL = o refetch já
-    // tirou o id apagado (efeito de limpeza), e a tela ainda tem os filtros dele: volta para a Padrão.
-    mutViews.apagar.mutate(id, {
-      onSuccess: () => {
-        const naUrl = urlViva.current.get('view');
-        if (naUrl === id || (eraAtiva && naUrl === null)) abrirView(null);
-      },
-      onError: avisarErro,
-    });
-  };
+  const viewsTela = useViewsDaTela<ColunaId>({
+    tela: TELA_PUBLICADOS,
+    normalizar: normalizarConfig,
+    configPadrao: CONFIG_PADRAO,
+    configAtual,
+    chave: (c: ConfigView) => chaveConfig(c, kitEfetivoChave, colunaDisponivel),
+    paramsDeEstado: PARAMS_DE_ESTADO,
+    searchParams, urlViva, navegar, setExibicao, exibicaoNaSessao,
+    bloqueiaFavorita: temDeepLinkKit,
+  });
   const soModerado = filtro.status?.valores.length === 1 && filtro.status.valores[0] === 'moderado' && !filtro.status.negar;
   // Módulos em erro também deixa o índice sem fechar ("não sei", ADR-0153 D5): avisa em vez de mostrar tudo calado.
   const kitsFalhou = !indiceDeKits && (kitsVinculadosErro || (temKitVariacao && kitsVariacaoErro) || (modulos === undefined && modulosErro));
@@ -1980,8 +1907,8 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
     if (!kitDoLink || !kitsVariacao) return;
     const kit = kitsVariacao.find((k) => k.id === kitDoLink);
     if (kit) setKitGerenciado(kit);
-    setSearchParams((prev) => { const p = new URLSearchParams(prev); p.delete('kit'); return p; }, { replace: true });
-  }, [kitDoLink, kitsVariacao, setSearchParams]);
+    atualizarUrl((p) => { p.delete('kit'); return p; });
+  }, [kitDoLink, kitsVariacao, atualizarUrl]);
 
   // ADR-0174 emenda: seleção em massa (pausar/reativar). Sobrevive a paginar/ordenar; zera só quando o
   // FILTRO muda. `filtro` é recriado a cada mudança de searchParams (inclusive página/ordem), então a
@@ -2290,21 +2217,7 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
             onToggleEncalhados={() => setFiltro((f) => ({ ...f, somenteEncalhados: !f.somenteEncalhados }))}
           />
 
-          <AbasViews
-            views={views}
-            ativaId={viewAtiva?.id ?? null}
-            modificada={viewModificada}
-            somenteLeitura={somenteLeituraSuporte}
-            salvando={mutViews.criar.isPending || mutViews.atualizar.isPending}
-            onAbrir={abrirView}
-            onSalvar={salvarView}
-            onDescartar={() => abrirView(viewAtiva?.id ?? null)}
-            onSalvarComo={salvarViewComo}
-            onRenomear={async (id, nome) => { await mutViews.atualizar.mutateAsync({ id, nome }); }}
-            onDuplicar={duplicarView}
-            onApagar={apagarView}
-            onFavoritar={(id) => mutViews.favoritar.mutate(id, { onError: avisarErro })}
-          />
+          <AbasViews {...viewsTela.props} />
 
           {/* Filtros */}
           <div className="mb-3 flex flex-wrap gap-2">
@@ -2334,10 +2247,13 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
             )}
             <div className="ml-auto">
               <ExibicaoColunas
+                registro={REGISTRO_PUBLICADOS}
+                fixasInicio={['Título']}
+                fixasFim={['Ações']}
                 exibicao={exibicao}
                 disponivel={colunaDisponivel}
                 // Edição do operador vence as colunas de um link de view que ainda está carregando.
-                onChange={(e) => { exibicaoNaSessao.current = true; setExibicao(e); }}
+                onChange={editarPeloOperador}
               />
             </div>
           </div>

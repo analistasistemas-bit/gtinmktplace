@@ -13,7 +13,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
-import type { ViewSalva } from '@/lib/publicados-views';
+import type { ViewSalva } from '@/lib/views';
 
 interface Props {
   views: ViewSalva[];

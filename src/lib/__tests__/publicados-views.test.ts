@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   chaveConfig, CONFIG_PADRAO, configDoEstado, nomeDeCopia, normalizarConfig, paramsComView, semEstadoDeView,
 } from '../publicados-views';
-import { erroView } from '@/hooks/usePublicadosViews';
+import { erroView } from '@/hooks/useViews';
 import { estadoParaParams, paramsParaEstado } from '../publicados-url';
 import { EXIBICAO_PADRAO } from '../publicados-colunas';
 
@@ -90,9 +90,9 @@ describe('views salvas (ADR-0218 F3)', () => {
   });
 
   it('erros do banco viram pt-BR pelo índice que gerou o conflito', () => {
-    expect(erroView({ code: '23505', message: 'duplicate key value violates unique constraint "publicados_views_nome_uidx"' }).message)
+    expect(erroView({ code: '23505', message: 'duplicate key value violates unique constraint "telas_views_nome_uidx"' }).message)
       .toBe('Já existe uma view com esse nome.');
-    expect(erroView({ code: '23505', message: 'publicados_views_favorita_uidx' }).message).toMatch(/favorita/);
+    expect(erroView({ code: '23505', message: 'telas_views_favorita_uidx' }).message).toMatch(/favorita/);
     expect(erroView({ code: 'XX000', message: 'boom' }).message).not.toMatch(/boom/);
   });
 

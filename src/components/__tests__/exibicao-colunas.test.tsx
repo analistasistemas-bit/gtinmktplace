@@ -1,10 +1,11 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ExibicaoColunas } from '../exibicao-colunas';
-import { EXIBICAO_PADRAO, type ColunaId, type Exibicao } from '@/lib/publicados-colunas';
+import { EXIBICAO_PADRAO, REGISTRO_PUBLICADOS, type ColunaId, type Exibicao } from '@/lib/publicados-colunas';
 
 const abrir = (onChange = vi.fn(), disponivel: (id: ColunaId) => boolean = () => true, exibicao: Exibicao = EXIBICAO_PADRAO) => {
-  render(<ExibicaoColunas exibicao={exibicao} disponivel={disponivel} onChange={onChange} />);
+  render(<ExibicaoColunas registro={REGISTRO_PUBLICADOS} fixasInicio={['Título']} fixasFim={['Ações']}
+    exibicao={exibicao} disponivel={disponivel} onChange={onChange} />);
   fireEvent.click(screen.getByRole('button', { name: /Exibição/ }));
   return onChange;
 };

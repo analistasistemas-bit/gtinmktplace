@@ -2,7 +2,12 @@
 
 > Documento vivo. Este e o retrato curto do estado atual do projeto. Historico detalhado fica em `project-history.md`.
 
-**Ultima atualizacao:** 2026-12-05
+**Ultima atualizacao:** 2026-12-06
+
+## Filtros, colunas e views em todas as telas (ADR-0219): F0 em andamento (2026-12-06)
+
+- **F0 (generalização, sem mudança visível):** tabela `telas_views` (coluna `tela`) no lugar de `publicados_views`; componentes e hooks genéricos (`useViewsDaTela`, `useExibicao`, `useUrlViva`, `faceta.ts`, `colunas.ts`, `views.ts`). A tabela antiga sai depois da validação em produção.
+- **Próximas fatias:** Vendas SKU → Estoque → Financeiro Detalhe → Promoção Detalhe → Faturamento Vendas → Reposição → Pulse Radar → Ads → Revisão (só facetado). Fora: Admin e Pulse Sonar.
 
 ## Publicados: filtros facetados, colunas e views salvas (ADR-0218): no ar desde 2026-12-05
 

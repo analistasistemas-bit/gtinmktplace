@@ -4,20 +4,13 @@
 import { filtroKitEfetivo } from '@/lib/publicados';
 import { estadoParaParams, paramsParaEstado, PARAMS_DE_ESTADO, TAMANHO_PADRAO, type EstadoPublicados } from '@/lib/publicados-url';
 import { EXIBICAO_PADRAO, normalizarExibicao, type ColunaId, type Exibicao } from '@/lib/publicados-colunas';
+import * as V from '@/lib/views';
 
-export interface ConfigView {
-  v: 1;
-  /** Estado da tela como query string, sem busca, página nem view. */
-  q: string;
-  exibicao: Exibicao;
-}
-
-export interface ViewSalva {
-  id: string;
-  nome: string;
-  config: ConfigView;
-  favorita: boolean;
-}
+/** Identificador da tela em telas_views (ADR-0219). */
+export const TELA_PUBLICADOS = 'publicados';
+export type ConfigView = V.ConfigView<ColunaId>;
+export type ViewSalva = V.ViewSalva<ColunaId>;
+export { LIMITE_NOME, nomeDeCopia } from '@/lib/views';
 
 /** Estado da tela que a view guarda: tudo menos busca, página e a própria view. */
 function semEfemero(e: EstadoPublicados): EstadoPublicados {
@@ -53,31 +46,12 @@ export function chaveConfig(c: ConfigView, temKitVariacao: boolean, disponivel: 
   return JSON.stringify([ordenados, ex.ordem.filter(disponivel), ex.ocultas.filter(disponivel).sort()]);
 }
 
-/** "Nome (cópia)", "Nome (cópia 2)"… sem colidir com os nomes existentes (comparação sem caixa). */
-export function nomeDeCopia(nome: string, existentes: string[]): string {
-  const usados = new Set(existentes.map((n) => n.trim().toLowerCase()));
-  for (let i = 1; ; i++) {
-    // Corta o nome, não o sufixo: com o nome no limite (60), cortar o fim repetia o mesmo candidato para sempre.
-    const sufixo = ` (cópia${i > 1 ? ` ${i}` : ''})`;
-    // Por ponto de código (como char_length no banco): slice por unidade UTF-16 partiria um emoji.
-    const candidato = `${Array.from(nome).slice(0, LIMITE_NOME - Array.from(sufixo).length).join('').trimEnd()}${sufixo}`;
-    if (!usados.has(candidato.toLowerCase())) return candidato;
-  }
-}
-
-/** Mesmo limite do CHECK da tabela (publicados_views.nome). */
-export const LIMITE_NOME = 60;
-
 /** Tela sem nenhum estado de view (filtro, atalho, ordenação, tamanho)? Busca, aba e deep links não contam. */
 export function semEstadoDeView(sp: URLSearchParams): boolean {
-  return PARAMS_DE_ESTADO.every((k) => !sp.has(k));
+  return V.semEstadoDeView(sp, PARAMS_DE_ESTADO);
 }
 
 /** Aplica a view na URL trocando só os parâmetros de estado: busca (`q`), `aba` e deep links ficam. */
 export function paramsComView(atual: URLSearchParams, cfg: ConfigView, id: string | null): URLSearchParams {
-  const out = new URLSearchParams(atual);
-  PARAMS_DE_ESTADO.forEach((k) => out.delete(k));
-  new URLSearchParams(cfg.q).forEach((v, k) => { if (k !== 'q') out.append(k, v); });
-  if (id) out.set('view', id);
-  return out;
+  return V.paramsComView(atual, cfg, id, PARAMS_DE_ESTADO);
 }

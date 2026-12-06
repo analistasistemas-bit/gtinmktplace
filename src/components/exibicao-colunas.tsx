@@ -12,19 +12,22 @@ import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
-import {
-  defColuna, ehExibicaoPadrao, EXIBICAO_PADRAO, type ColunaId, type Exibicao,
-} from '@/lib/publicados-colunas';
+import type { Exibicao, RegistroColunas } from '@/lib/colunas';
 
-interface Props {
-  exibicao: Exibicao;
+interface Props<Id extends string> {
+  /** Colunas configuráveis da tela (ADR-0219). */
+  registro: RegistroColunas<Id>;
+  /** Rótulos das colunas estruturais, sempre visíveis, antes e depois das configuráveis. */
+  fixasInicio: readonly string[];
+  fixasFim: readonly string[];
+  exibicao: Exibicao<Id>;
   /** Coluna indisponível nesta org (ex.: Fiscal sem o módulo) não aparece na lista. */
-  disponivel: (id: ColunaId) => boolean;
-  onChange: (e: Exibicao) => void;
+  disponivel: (id: Id) => boolean;
+  onChange: (e: Exibicao<Id>) => void;
 }
 
-/** Botão "Exibição" (ADR-0218 F2): mostrar/ocultar e arrastar colunas. Título e Ações são fixas. */
-export function ExibicaoColunas({ exibicao, disponivel, onChange }: Props) {
+/** Botão "Exibição" (ADR-0218 F2): mostrar/ocultar e arrastar colunas; as estruturais ficam fixas. */
+export function ExibicaoColunas<Id extends string>({ registro, fixasInicio, fixasFim, exibicao, disponivel, onChange }: Props<Id>) {
   const ids = exibicao.ordem.filter(disponivel);
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -38,11 +41,11 @@ export function ExibicaoColunas({ exibicao, disponivel, onChange }: Props) {
     setArrastando(false);
     if (!over || active.id === over.id) return;
     // Move na ordem completa (inclui colunas indisponíveis, que ficam onde estavam).
-    const de = exibicao.ordem.indexOf(active.id as ColunaId);
-    const para = exibicao.ordem.indexOf(over.id as ColunaId);
+    const de = exibicao.ordem.indexOf(active.id as Id);
+    const para = exibicao.ordem.indexOf(over.id as Id);
     onChange({ ...exibicao, ordem: arrayMove(exibicao.ordem, de, para) });
   };
-  const alternar = (id: ColunaId, visivel: boolean) =>
+  const alternar = (id: Id, visivel: boolean) =>
     onChange({ ...exibicao, ocultas: visivel ? exibicao.ocultas.filter((c) => c !== id) : [...exibicao.ocultas, id] });
 
   return (
@@ -64,23 +67,24 @@ export function ExibicaoColunas({ exibicao, disponivel, onChange }: Props) {
           <span className="text-xs font-medium text-muted-foreground">Colunas</span>
           <Button
             variant="ghost" size="xs" className="text-xs text-muted-foreground"
-            disabled={ehExibicaoPadrao(exibicao)}
-            onClick={() => onChange({ ordem: [...EXIBICAO_PADRAO.ordem], ocultas: [...EXIBICAO_PADRAO.ocultas] })}
+            disabled={registro.ehPadrao(exibicao)}
+            onClick={() => onChange({ ordem: [...registro.padrao.ordem], ocultas: [...registro.padrao.ocultas] })}
           >
             <RotateCcw className="size-3" /> Restaurar padrão
           </Button>
         </div>
         <ul className="max-h-[min(24rem,60vh)] overflow-y-auto p-1" aria-label="Colunas da tabela">
-          <Fixa rotulo="Título" />
+          {fixasInicio.map((r) => <Fixa key={r} rotulo={r} />)}
           <DndContext sensors={sensors} collisionDetection={closestCenter} modifiers={[restrictToVerticalAxis]}
             onDragStart={() => setArrastando(true)} onDragCancel={() => setArrastando(false)} onDragEnd={aoSoltar}>
             <SortableContext items={ids} strategy={verticalListSortingStrategy}>
               {ids.map((id) => (
-                <ItemColuna key={id} id={id} visivel={!exibicao.ocultas.includes(id)} onVisivel={(v) => alternar(id, v)} />
+                <ItemColuna key={id} id={id} rotulo={registro.def(id).rotulo} visivel={!exibicao.ocultas.includes(id)}
+                  onVisivel={(v) => alternar(id, v)} />
               ))}
             </SortableContext>
           </DndContext>
-          <Fixa rotulo="Ações" />
+          {fixasFim.map((r) => <Fixa key={r} rotulo={r} />)}
         </ul>
       </PopoverContent>
     </Popover>
@@ -97,9 +101,8 @@ function Fixa({ rotulo }: { rotulo: string }) {
   );
 }
 
-function ItemColuna({ id, visivel, onVisivel }: { id: ColunaId; visivel: boolean; onVisivel: (v: boolean) => void }) {
+function ItemColuna({ id, rotulo, visivel, onVisivel }: { id: string; rotulo: string; visivel: boolean; onVisivel: (v: boolean) => void }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id });
-  const rotulo = defColuna(id).rotulo;
   return (
     <li
       ref={setNodeRef}
