@@ -1727,13 +1727,17 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
   const configAtual = configDoEstado({ filtro, ord, pagina, tamanho }, exibicao);
   const viewModificada = chaveConfig(configAtual, kitEfetivoChave, colunaDisponivel)
     !== chaveConfig(viewAtiva?.config ?? CONFIG_PADRAO, kitEfetivoChave, colunaDisponivel);
+  // URL viva para callbacks assíncronos (duplicar/criar/apagar): o `prev` do setSearchParams é o da
+  // renderização em que o callback nasceu e restauraria uma busca digitada durante a gravação.
+  const urlViva = useRef(searchParams);
+  useEffect(() => { urlViva.current = searchParams; }, [searchParams]);
   // Troca só os parâmetros de estado: busca, aba e deep links (kit=) ficam.
   const aplicarConfig = useCallback((cfg: ConfigView, id: string | null) => {
-    setSearchParams((prev) => paramsComView(prev, cfg, id), { replace: true });
+    setSearchParams(() => paramsComView(urlViva.current, cfg, id), { replace: true });
     setExibicao(cfg.exibicao);
   }, [setSearchParams]);
-  const marcarView = useCallback((id: string | null) => setSearchParams((prev) => {
-    const n = new URLSearchParams(prev);
+  const marcarView = useCallback((id: string | null) => setSearchParams(() => {
+    const n = new URLSearchParams(urlViva.current);
     if (id) n.set('view', id); else n.delete('view');
     return n;
   }, { replace: true }), [setSearchParams]);
@@ -1745,8 +1749,9 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
   useEffect(() => {
     if (viewsCarregadas && viewId && !viewAtiva) marcarView(null);
   }, [viewsCarregadas, viewId, viewAtiva, marcarView]);
-  // Na montagem, uma vez: link `view=<id>` sem outro estado aplica a view inteira (com estado na URL, a URL
-  // vence e só as colunas vêm da view, se a sessão não tem as suas); sem nenhum estado, abre a favorita.
+  // Na montagem, uma vez. A URL é a verdade dos filtros (view limpa até o padrão fica só `view=<id>` e
+  // não pode voltar a filtrar no reload): link de view só traz as colunas, se a sessão não tem as suas.
+  // Sem nenhum estado, abre a favorita — exceto com deep link `kit=`, cujo efeito também mexe na URL.
   const urlInicial = useRef(searchParams);
   const montagemDecidida = useRef(false);
   useEffect(() => {
@@ -1756,15 +1761,11 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
     const idUrl = sp.get('view');
     if (idUrl) {
       const v = views.find((x) => x.id === idUrl);
-      if (!v) return;
-      const resto = new URLSearchParams(sp);
-      resto.delete('view');
-      if (semEstadoDeView(resto)) abrirView(v.id);
-      else if (!exibicaoNaSessao.current) setExibicao(v.config.exibicao);
+      if (v && !exibicaoNaSessao.current) setExibicao(v.config.exibicao);
       return;
     }
     const fav = views.find((v) => v.favorita);
-    if (fav && semEstadoDeView(sp) && semEstadoDeView(searchParams)) abrirView(fav.id);
+    if (fav && !sp.has('kit') && semEstadoDeView(sp) && semEstadoDeView(searchParams)) abrirView(fav.id);
   }, [viewsCarregadas, views, abrirView, searchParams]);
   const avisarErro = (e: unknown) => toast.error((e as Error).message);
   const salvarView = () => {

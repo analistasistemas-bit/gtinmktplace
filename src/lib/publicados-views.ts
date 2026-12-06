@@ -3,7 +3,7 @@
 // valor desconhecido some sozinho, sem migração de JSON.
 import { filtroKitEfetivo } from '@/lib/publicados';
 import { estadoParaParams, paramsParaEstado, PARAMS_DE_ESTADO, TAMANHO_PADRAO, type EstadoPublicados } from '@/lib/publicados-url';
-import { colunasVisiveis, EXIBICAO_PADRAO, normalizarExibicao, type ColunaId, type Exibicao } from '@/lib/publicados-colunas';
+import { EXIBICAO_PADRAO, normalizarExibicao, type ColunaId, type Exibicao } from '@/lib/publicados-colunas';
 
 export interface ConfigView {
   v: 1;
@@ -48,7 +48,9 @@ export function chaveConfig(c: ConfigView, temKitVariacao: boolean, disponivel: 
   }
   const params = estadoParaParams({ ...e, filtro, tamanho: e.tamanho || TAMANHO_PADRAO });
   const ordenados = [...params.entries()].sort(([a, x], [b, y]) => a.localeCompare(b) || x.localeCompare(y));
-  return JSON.stringify([ordenados, colunasVisiveis(normalizarExibicao(c.exibicao), disponivel)]);
+  // Ordem e visibilidade de todas as colunas que a org tem (mover uma oculta também é mudança).
+  const ex = normalizarExibicao(c.exibicao);
+  return JSON.stringify([ordenados, ex.ordem.filter(disponivel), ex.ocultas.filter(disponivel).sort()]);
 }
 
 /** "Nome (cópia)", "Nome (cópia 2)"… sem colidir com os nomes existentes (comparação sem caixa). */
@@ -57,7 +59,8 @@ export function nomeDeCopia(nome: string, existentes: string[]): string {
   for (let i = 1; ; i++) {
     // Corta o nome, não o sufixo: com o nome no limite (60), cortar o fim repetia o mesmo candidato para sempre.
     const sufixo = ` (cópia${i > 1 ? ` ${i}` : ''})`;
-    const candidato = `${nome.slice(0, LIMITE_NOME - sufixo.length).trimEnd()}${sufixo}`;
+    // Por ponto de código (como char_length no banco): slice por unidade UTF-16 partiria um emoji.
+    const candidato = `${Array.from(nome).slice(0, LIMITE_NOME - Array.from(sufixo).length).join('').trimEnd()}${sufixo}`;
     if (!usados.has(candidato.toLowerCase())) return candidato;
   }
 }

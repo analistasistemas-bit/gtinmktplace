@@ -95,4 +95,19 @@ describe('views salvas (ADR-0218 F3)', () => {
     expect(erroView({ code: '23505', message: 'publicados_views_favorita_uidx' }).message).toMatch(/favorita/);
     expect(erroView({ code: 'XX000', message: 'boom' }).message).not.toMatch(/boom/);
   });
+
+  it('mover coluna oculta deixa a view "modificada"', () => {
+    const ordem = [...EXIBICAO_PADRAO.ordem];
+    const i = ordem.indexOf(EXIBICAO_PADRAO.ocultas[0]);
+    [ordem[i], ordem[i - 1]] = [ordem[i - 1], ordem[i]];
+    expect(chaveConfig(configDoEstado(estado(''), { ...EXIBICAO_PADRAO, ordem }), true, tudo))
+      .not.toBe(chaveConfig(CONFIG_PADRAO, true, tudo));
+  });
+
+  it('cópia corta por ponto de código (emoji inteiro, até 60)', () => {
+    const nome = 'a'.repeat(51) + '😀'.repeat(9);
+    const c = nomeDeCopia(nome, [nome]);
+    expect(Array.from(c).length).toBeLessThanOrEqual(60);
+    expect(c).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+  });
 });

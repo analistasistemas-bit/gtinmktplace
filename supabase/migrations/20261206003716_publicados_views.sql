@@ -8,7 +8,8 @@ create table public.publicados_views (
   id            uuid primary key default gen_random_uuid(),
   user_id       uuid not null default auth.uid() references auth.users(id) on delete cascade,
   org_id        uuid not null default public.current_org_id() references public.organizations(id) on delete cascade,
-  nome          text not null check (char_length(nome) between 1 and 60 and nome = btrim(nome)),
+  -- Sem espaço (inclusive tab/quebra) nas bordas: o cliente manda trim() e corta por ponto de código.
+  nome          text not null check (char_length(nome) between 1 and 60 and nome !~ '^[[:space:]]|[[:space:]]$'),
   -- { v, q (estado no formato da URL), exibicao } — leitura tolerante no app (ADR-0218).
   config        jsonb not null check (jsonb_typeof(config) = 'object' and pg_column_size(config) <= 16384),
   favorita      boolean not null default false,
@@ -64,10 +65,13 @@ begin
     raise exception 'sem permissão para alterar views desta org' using errcode = '42501';
   end if;
   perform pg_advisory_xact_lock(hashtextextended('publicados_views:' || v_user::text || ':' || v_org::text, 0));
-  if p_id is not null and not exists (
-    select 1 from public.publicados_views where id = p_id and user_id = v_user and org_id = v_org
-  ) then
-    raise exception 'view não encontrada' using errcode = 'P0002';
+  -- Trava a linha alvo antes de desmarcar a favorita atual: um DELETE concorrente espera ou já a levou.
+  if p_id is not null then
+    perform 1 from public.publicados_views
+     where id = p_id and user_id = v_user and org_id = v_org for update;
+    if not found then
+      raise exception 'view não encontrada' using errcode = 'P0002';
+    end if;
   end if;
   update public.publicados_views set favorita = false
    where user_id = v_user and org_id = v_org and favorita and id is distinct from p_id;
