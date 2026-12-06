@@ -417,6 +417,8 @@ variação.
 5. Sem guia: o macacão (`MLB27250`, `JUMPSUITS_AND_OVERALLS`) com `SIZE` "Único" (id 6367305) validou.
 6. `SOCKS` (`MLB108791`) não aparece em `/catalog/charts/MLB/configurations/active_domains`. A meia
    validou sem guia com `SIZE` em texto: "39-43", "Único", "24-27" e "2 a 4 Anos".
+7. Payload exato do código (revisão Codex do plano): o macacão com `SIZE` só `value_name` "Único", sem
+   value_id, validou. A meia com "2 a 4 anos" em minúsculo e `GENDER` Sem gênero (110461) também validou.
 
 O concorrente MLB2828046360 (via `/items/{id}/variations`, que aceita item de terceiro) usa `SIZE`
 "Tamanho Único" com value_id 63330233, que é o rótulo do guia dele. Decisão: [ADR-0220](../decisions/0220-tamanho-unico-e-grades-de-meia.md).

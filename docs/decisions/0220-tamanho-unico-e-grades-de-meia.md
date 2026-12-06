@@ -31,8 +31,9 @@ testou a linha do guia **sem** `FILTRABLE_SIZE`. Um concorrente (MLB2828046360, 
 
 1. **Grade Tamanho único**: um valor só, "Único", e só para adulto (gênero infantil fica fora). Ela
    **sempre** equivale a P, M e G no filtro do ML, e a medida é a do M da tabela da família do domínio:
-   peito 96 cm; quadril 102 cm (feminino) ou 100 cm (masculino/unissex); sem guia, só o `SIZE`
-   "Único". Não existe faixa escolhida pelo operador.
+   peito 96 cm; quadril 102 cm (feminino) ou 100 cm (masculino/unissex); sem guia, o "Único" vai no
+   atributo de tamanho do domínio (`SIZE`, ou `CLOTHING_LOT_SIZE` no kit de roupa). Não existe faixa
+   escolhida pelo operador.
 2. **Três grades de meia, todas de lista fechada** (texto livre recusado: grafias diferentes virariam
    tamanhos diferentes na Reposição):
    - Meia adulto: `34-38`, `35-39`, `39-43`, `39-44`, `40-46`, `44-46`
