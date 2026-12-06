@@ -253,6 +253,24 @@ Decisão do operador de que uma imagem gerada serve. Só guarda a imagem na gale
 Comando explícito de um administrador da organização que envia as imagens aprovadas de uma galeria da cor ao anúncio publicado, guardando as fotos anteriores para reverter. Tem dois modos: substituir (padrão; a capa gerada vira a primeira foto) ou adicionar depois das fotos atuais, recusado antes do envio quando passa do limite de fotos da categoria.
 _Evitar_: publicar galeria (publicar é criar o anúncio).
 
+## Tamanhos do produto
+
+**Grade**:
+Lista fechada de tamanhos que uma família pode usar (Letras, Infantil, Calça, Numeração, Tamanho único, Meia adulto, Meia infantil por idade, Meia infantil por numeração). Uma família usa uma grade só e nunca mistura tamanhos de duas.
+_Evitar_: grade como sinônimo de curva de vendas por tamanho.
+
+**Faixa de meia**:
+Tamanho de meia expresso como intervalo que ela veste: numeração de pé (39-43) ou idade (2 a 4 anos). Meia de uma faixa só é família de um tamanho, nunca Tamanho único.
+_Evitar_: tamanho único para meia que tem faixa impressa.
+
+**Meia infantil por idade** / **Meia infantil por numeração**:
+Dois rótulos para as mesmas crianças: por idade (2 a 4 … 10 a 12 anos) ou por numeração de pé (16-19 … 32-35). O nome diz como a embalagem rotula, não a idade do público.
+_Evitar_: juvenil (16-19 veste criança de 1 a 2 anos).
+
+**Tamanho único**:
+Grade de um tamanho só ("Único") para peça que veste vários corpos. Para o comprador que filtra por tamanho, ela equivale sempre a P, M e G, e a medida informada é a do M. Uma família em tamanho único não tem outros tamanhos.
+_Evitar_: "sem tamanho" (produto simples, que não tem tamanho nenhum), "UN".
+
 ## Reposição de estoque
 
 **Reposição**:
