@@ -4809,47 +4809,6 @@ export type Database = {
         }
         Relationships: []
       }
-      publicados_views: {
-        Row: {
-          atualizado_em: string
-          config: Json
-          criado_em: string
-          favorita: boolean
-          id: string
-          nome: string
-          org_id: string
-          user_id: string
-        }
-        Insert: {
-          atualizado_em?: string
-          config: Json
-          criado_em?: string
-          favorita?: boolean
-          id?: string
-          nome: string
-          org_id?: string
-          user_id?: string
-        }
-        Update: {
-          atualizado_em?: string
-          config?: Json
-          criado_em?: string
-          favorita?: boolean
-          id?: string
-          nome?: string
-          org_id?: string
-          user_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "publicados_views_org_id_fkey"
-            columns: ["org_id"]
-            isOneToOne: false
-            referencedRelation: "organizations"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       telas_views: {
         Row: {
           atualizado_em: string
@@ -6406,10 +6365,6 @@ export type Database = {
         Returns: Json
       }
       kit_ativacao_liberar: { Args: { p_apagar: boolean; p_dono: string; p_geracao: string; p_org: string }; Returns: boolean }
-      publicados_view_favoritar: {
-        Args: { p_id: string | null; p_org: string }
-        Returns: undefined
-      }
       telas_view_favoritar: {
         Args: { p_id: string | null; p_org: string; p_tela: string }
         Returns: undefined

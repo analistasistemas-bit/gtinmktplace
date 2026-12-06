@@ -1,5 +1,5 @@
 -- ADR-0219 F0: telas_views (views salvas de qualquer tela). RLS por usuário + org ativa, grants por coluna,
--- favorita por tela, cópia de publicados_views.
+-- favorita por tela. (A cópia de publicados_views foi provada antes do drop: ver supabase/tests/drop_publicados_views.sql.)
 -- Rodar: python3 scripts/teste-sql-desfeito.py supabase/tests/telas_views.sql supabase/migrations/20261206082936_telas_views.sql
 -- Prova de vermelho: o mesmo comando sem a migration tem de falhar.
 \set ON_ERROR_STOP on
@@ -18,27 +18,10 @@ insert into public.profiles (id, org_id, is_active) values
   ('97300000-0000-0000-0000-000000000103', '97300000-0000-0000-0000-000000000002', true)
 on conflict (id) do update set org_id = excluded.org_id, is_active = true;
 
--- Cópia preserva id, dono, org, nome, config e favorita (semeia uma linha antiga e repete o insert da migration).
-insert into public.publicados_views (id, user_id, org_id, nome, config, favorita, criado_em, atualizado_em) values
+-- View de A com id conhecido (alvo dos testes de B contra o id de outro usuário).
+insert into public.telas_views (id, user_id, org_id, tela, nome, config) values
   ('97300000-0000-0000-0000-000000000301', '97300000-0000-0000-0000-000000000101',
-   '97300000-0000-0000-0000-000000000001', 'Antiga', '{"v":1,"q":"status=ativo","exibicao":{}}', true,
-   '2026-01-01 10:00:00+00', '2026-02-02 11:00:00+00');
-insert into public.telas_views (id, user_id, org_id, tela, nome, config, favorita, criado_em, atualizado_em)
-select id, user_id, org_id, 'publicados', nome, config, favorita, criado_em, atualizado_em
-  from public.publicados_views where id = '97300000-0000-0000-0000-000000000301';
-do $$ begin
-  if not exists (select 1 from public.telas_views t join public.publicados_views p using (id)
-                  where t.id = '97300000-0000-0000-0000-000000000301' and t.tela = 'publicados'
-                    and t.user_id = p.user_id and t.org_id = p.org_id and t.nome = p.nome
-                    and t.config = p.config and t.favorita = p.favorita
-                    and t.criado_em = '2026-01-01 10:00:00+00' and t.atualizado_em = '2026-02-02 11:00:00+00')
-     then raise exception 'cópia não preservou a linha'; end if;
-  -- A cópia da migration (linhas reais) bate com a origem.
-  if exists (select id, user_id, org_id, nome, config, favorita, criado_em, atualizado_em from public.publicados_views
-             except select id, user_id, org_id, nome, config, favorita, criado_em, atualizado_em
-               from public.telas_views where tela = 'publicados')
-     then raise exception 'cópia incompleta de publicados_views'; end if;
-end $$;
+   '97300000-0000-0000-0000-000000000001', 'publicados', 'Antiga', '{"v":1,"q":"","exibicao":{}}');
 
 -- Privilégios efetivos.
 do $$

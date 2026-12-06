@@ -5,8 +5,8 @@
 Plano: `docs/superpowers/plans/2026-12-06-telas-views.md` (revisão Fable 5.2 + Codex em plano e em cada fatia).
 
 - [x] Plano e ADR-0219 revisados (Fable + Codex, 2 rodadas).
-- [ ] F0: migration `telas_views` (cópia de `publicados_views`) + teste SQL; componentes e hooks genéricos; Publicados sem mudança visível.
-- [ ] F0 passo 2: migration-portão que apaga `publicados_views` (só após validação em produção).
+- [x] F0: migration `telas_views` (cópia de `publicados_views`) + teste SQL; componentes e hooks genéricos; Publicados sem mudança visível.
+- [x] F0 passo 2: migration-portão que apaga `publicados_views` (após validação em produção, 06/12).
 - [ ] F1 Vendas SKU · F2 Estoque · F3 Financeiro Detalhe · F4 Promoção Detalhe · F5 Faturamento Vendas · F6 Reposição · F7 Pulse Radar · F8 Ads · F9 Revisão (só facetado).
 
 ## Publicados: filtros facetados, colunas e views salvas (ADR-0218) — 2026-12-05

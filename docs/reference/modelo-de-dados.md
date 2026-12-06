@@ -2116,12 +2116,7 @@ Ambas têm RLS ligada, **nenhuma policy**, e `revoke all` de `anon` e `authentic
 ## Views salvas de qualquer tela (ADR-0219)
 
 ### `telas_views`
-Generaliza `publicados_views` (abaixo) para todas as telas com lista filtrável: mesmas colunas, regras, RLS e grants, mais `tela` (texto `^[a-z0-9-]{1,40}$`, sem lista fechada; ex.: `publicados`). Nome único e favorita única por **usuário + org + tela**. Grants por coluna: insert `org_id, tela, nome, config`; update `nome, config, favorita` (`tela` não muda). RPC `telas_view_favoritar(p_org, p_tela, p_id)`: valida o formato de `p_tela`, advisory lock por usuário+org+tela, trava a linha alvo da mesma tela. Criada em 06/12 copiando `publicados_views` com `tela = 'publicados'` (mesmos ids); `publicados_views` sai por uma migration-portão depois da validação em produção (aborta se as tabelas divergirem). Teste: `supabase/tests/telas_views.sql`.
-
-## Publicados: views salvas (ADR-0218) — substituída por `telas_views` (ADR-0219)
-
-### `publicados_views`
-Views pessoais da tela Publicados, por usuário dentro da org. `user_id` (default `auth.uid()`), `org_id` (enviado pelo cliente e conferido pela RLS contra `current_org_id()`), `nome` (1–60, sem espaço nas bordas; único por usuário+org sem diferenciar caixa), `config` jsonb ≤ 16 KiB (`{ v, q: estado no formato da URL, exibicao }`, lida de forma tolerante), `favorita` (no máximo 1 por usuário+org, índice parcial). RLS: só o próprio usuário na org ativa; escrita exige `can_write_current_org()` (suporte somente leitura não grava). Grants por coluna: insert `org_id, nome, config`; update `nome, config, favorita`. Troca de favorita pela RPC `publicados_view_favoritar(p_org, p_id)` (transação única, advisory lock por usuário+org, trava a linha alvo).
+Generaliza `publicados_views` (ADR-0218, apagada em 06/12) para todas as telas com lista filtrável: mesmas colunas, regras, RLS e grants, mais `tela` (texto `^[a-z0-9-]{1,40}$`, sem lista fechada; ex.: `publicados`). Nome único e favorita única por **usuário + org + tela**. Grants por coluna: insert `org_id, tela, nome, config`; update `nome, config, favorita` (`tela` não muda). RPC `telas_view_favoritar(p_org, p_tela, p_id)`: valida o formato de `p_tela`, advisory lock por usuário+org+tela, trava a linha alvo da mesma tela. Criada em 06/12 copiando `publicados_views` com `tela = 'publicados'` (mesmos ids); `publicados_views` e a RPC `publicados_view_favoritar` saíram na migration-portão `20261206093251` (trava as tabelas e aborta se divergirem; teste `supabase/tests/drop_publicados_views.sql`). Teste: `supabase/tests/telas_views.sql`.
 
 ## Envios: prazo de despacho e reputação (ADR-0217)
 
