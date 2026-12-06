@@ -190,8 +190,11 @@ export function ListaFamilias({ familias, colunas = REGISTRO_REPOSICAO.padrao.or
                 <span className="flex min-w-0 items-center gap-1.5">
                   <Seta className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
                   <span className="truncate font-medium">{f.nome}</span>
-                  {/* Urgência oculta: só o selo "Fora de linha" fica, junto do nome. */}
+                  {/* Urgência oculta: o selo "Fora de linha" e a previsão de chegada da ruptura ficam junto do nome. */}
                   {!vis('urgencia') && fora && <span className="shrink-0">{seloFora}</span>}
+                  {!vis('urgencia') && !fora && f.urgencia === 'ruptura' && f.chegaEm && (
+                    <span className="shrink-0 text-caption">chega {fmtDia(f.chegaEm)}</span>
+                  )}
                 </span>
                 {vis('urgencia') && (
                   <span className={cn('col-start-3 row-start-1 md:col-auto md:row-auto', CEL)} style={ordem(pos('urgencia'))}>

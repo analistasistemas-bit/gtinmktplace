@@ -69,7 +69,11 @@ export default function Reposicao() {
   const [searchParams, setSearchParams] = useSearchParams();
   const urlBruta = useUrlViva(searchParams, setSearchParams);
   // Toda escrita (filtros e busca) sai no formato canônico: link antigo não sobrevive à 1ª edição.
-  const url = { ...urlBruta, atualizarUrl: (f: (sp: URLSearchParams) => URLSearchParams) => urlBruta.atualizarUrl((sp) => normalizarUrlReposicao(f(sp))) };
+  const url = {
+    ...urlBruta,
+    atualizarUrl: (f: (sp: URLSearchParams) => URLSearchParams) => urlBruta.atualizarUrl((sp) => normalizarUrlReposicao(f(sp))),
+    navegar: (next: URLSearchParams) => urlBruta.navegar(normalizarUrlReposicao(next)),
+  };
   const produto = searchParams.get('produto');
   const estado = useMemo(() => lerEstadoReposicao(searchParams), [searchParams]);
   const busca = searchParams.get('q') ?? '';

@@ -677,6 +677,23 @@ describe('Reposição: filtros e views (ADR-0219 F6)', () => {
     expect(screen.getByRole('button', { name: /^Sugerido para comprar/ })).toHaveAttribute('aria-pressed', 'false');
   });
 
+  it('link antigo + view apagada: a limpeza automática da view também grava o formato novo; q e produto ficam', () => {
+    renderTela('/reposicao?urgencia=comprar&view=apagada&q=calca&produto=CALCA');
+    expect([url().has('view'), url().has('urgencia'), url().get('comprar'), url().get('q'), url().get('produto')])
+      .toEqual([false, false, '1', 'calca', 'CALCA']);
+  });
+
+  it('Urgência oculta: a previsão de chegada da ruptura vai para junto do nome', async () => {
+    const d = estado.data!;
+    d.resultado!.skus = d.resultado!.skus.map((x) => (x.codigo === 'C1' ? { ...x, aCaminho: 12, chegaEm: '2026-12-18' } : x));
+    renderTela();
+    await userEvent.click(screen.getByRole('button', { name: /Exibição/ }));
+    await userEvent.click(screen.getByRole('switch', { name: 'Mostrar coluna Urgência' }));
+    const linha = screen.getByRole('button', { name: /Calça Sarja Masculina/ });
+    expect(within(linha).queryByText('Ruptura')).toBeNull();
+    expect(within(linha).getByText('chega 18/12')).toBeInTheDocument();
+  });
+
   it('link antigo ?urgencia=comprar: a 1ª busca já grava o formato novo', async () => {
     renderTela('/reposicao?urgencia=comprar');
     await userEvent.type(screen.getByRole('searchbox', { name: 'Buscar produto' }), 'c');
