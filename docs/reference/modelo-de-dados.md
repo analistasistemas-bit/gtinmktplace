@@ -318,6 +318,8 @@ Grupos de colunas:
   **ADR-0182:** `grade_tamanho` (eixo de tamanho da família: Letras P–GG, Infantil 2–16 ou Calça 34–48,
   migration `20261016234319_adr182_grade_tamanho_genero_infantil.sql`) e o check de `genero` passa a
   aceitar `meninos`, `meninas` e `sem_genero_infantil` (6 gêneros).
+  **ADR-0220:** `grade_tamanho` aceita também `unico`, `meia_adulto`, `meia_idade` e `meia_numeracao`
+  (8 valores; mesmo check em `ml_size_charts`), migration `20261206130734_adr220_grades_unico_e_meias.sql`.
 - **Sugestão de categoria pela ficha de catálogo (ADR-0131):** `catalogo_categoria_sugerida_id`,
   `catalogo_categoria_sugerida_nome`, `catalogo_categoria_sugerida_vendedores` (nullable, mesmo
   padrão de `concorrencia_categoria_id`/ADR-0057). Escritas por `process-familia` só no fluxo CREATE
