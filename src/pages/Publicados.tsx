@@ -226,6 +226,7 @@ function baseParaKit(f: Familia, precoAtual: number): BaseParaKit {
     // `v.preco` é o mínimo LÍQUIDO (linha-variacao-form.tsx:55) — o preço de venda real é o
     // publicado no anúncio (o mesmo número da coluna "Preço atual"/"Preço publicado" na tela).
     preco: precoAtual > 0 ? precoAtual : (v?.precoPublicacao ?? v?.preco ?? 0),
+    precoMinimo: v?.preco ?? null,
     custo: v?.custo ?? null,
     pesoGramas: v?.pesoGramas ?? null,
     alturaCm: v?.alturaCm ?? null,
