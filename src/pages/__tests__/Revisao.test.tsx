@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filtrarFamilias, avisosParticipacaoPromocao } from '../Revisao';
+import { avisosParticipacaoPromocao } from '../Revisao';
 import type { Familia, Variacao } from '@/lib/tipos-dominio';
 
 function criarVariacao(overrides: Partial<Variacao> = {}): Variacao {
@@ -80,34 +80,6 @@ function criarFamilia(overrides: Partial<Familia> = {}): Familia {
     ...overrides,
   } as Familia;
 }
-
-describe('filtrarFamilias - preco_alterado', () => {
-  it('mantém só famílias UPDATE com preço divergindo do publicado no ML', () => {
-    const updateComAlteracao = criarFamilia({
-      id: 'update-alterada',
-      operacao: 'UPDATE',
-      variacoes: [criarVariacao({ precoPublicacao: 150, precoPublicadoMl: 100 })],
-    });
-    const updateSemAlteracao = criarFamilia({
-      id: 'update-igual',
-      operacao: 'UPDATE',
-      variacoes: [criarVariacao({ precoPublicacao: 100, precoPublicadoMl: 100 })],
-    });
-    const createComPrecoDiferente = criarFamilia({
-      id: 'create-1',
-      operacao: 'CREATE',
-      variacoes: [criarVariacao({ precoPublicacao: 150, precoPublicadoMl: 100 })],
-    });
-
-    const resultado = filtrarFamilias(
-      [updateComAlteracao, updateSemAlteracao, createComPrecoDiferente],
-      'preco_alterado',
-      '',
-    );
-
-    expect(resultado.map((f) => f.id)).toEqual(['update-alterada']);
-  });
-});
 
 describe('avisosParticipacaoPromocao (Task 9, ADR-0174 decisão 9)', () => {
   const semSomenteEstoque = { global: false, overrides: new Set<string>() };

@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useParams, useNavigate, useSearchParams, useLocation, UNSAFE_NavigationContext } from 'react-router-dom';
 import { Collapsible } from 'radix-ui';
 import { FileText, RotateCw } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -7,10 +7,8 @@ import { toast } from 'sonner';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { PageHeader } from '@/components/ui/page-header';
 import { Pagination } from '@/components/ui/pagination';
 import { usePaginacao } from '@/hooks/usePaginacao';
@@ -27,11 +25,16 @@ import { useAuth } from '@/hooks/useAuth';
 import { useLoteRealtime } from '@/hooks/useLoteRealtime';
 import { uploadImagensLote } from '@/lib/upload-imagens';
 import { QK, fetchConexoes, fetchKitsDosProdutos } from '@/lib/queries';
-import { familiaPublicavel, familiaIncompleta, idsPublicaveis, loteTemPublicacao, familiaPrecosDivergentes } from '@/lib/publicavel';
+import { familiaPublicavel, idsPublicaveis, loteTemPublicacao, familiaPrecosDivergentes } from '@/lib/publicavel';
 import { titulosRepetidos } from '@/lib/conferencia-titulo';
 import { ordenarPorExcecao } from '@/lib/revisao-ordem';
 import { coresNovasSemFoto } from '@/lib/cores-novas';
-import { coresNovasComEstoque } from '@/lib/revisao-variacoes';
+import { FiltroFacetado } from '@/components/filtro-facetado';
+import { useUrlViva } from '@/hooks/useUrlViva';
+import { useTextoBusca } from '@/hooks/useTextoBusca';
+import {
+  chaveFiltroRevisao, escreverEstadoRevisao, lerEstadoRevisao, recorteRevisao, type EstadoRevisao,
+} from '@/lib/revisao-url';
 import { publicarFamilias, familiasEnviadas, type ListingType } from '@/lib/publicar';
 import { contarKitsAguardandoPorPai } from '@/lib/kit';
 import { canaisOperaveis, canaisEmBreve } from '@/lib/canais';
@@ -46,38 +49,7 @@ import { cn } from '@/lib/utils';
 import { temAlteracaoPreco } from '@/lib/preco-alterado';
 import { exigeDivisaoUpdate } from '@/lib/grupos-preco';
 import type { Familia } from '@/lib/tipos-dominio';
-import { normalizarParaBusca } from '@/lib/texto';
 import { CarregandoMarca } from '@/components/ui/carregando-marca';
-
-type FiltroOp = 'todos' | 'CREATE' | 'UPDATE' | 'avisos' | 'incompletas' | 'preco_alterado';
-
-export function filtrarFamilias(
-  familias: Familia[],
-  filtro: FiltroOp,
-  busca: string,
-  soComCoresNovas = false,
-): Familia[] {
-  const buscaNorm = normalizarParaBusca(busca);
-  return familias.filter((f) => {
-    if (filtro === 'CREATE' && f.operacao !== 'CREATE') return false;
-    if (filtro === 'UPDATE' && f.operacao !== 'UPDATE') return false;
-    if (filtro === 'avisos' && !f.precoAbaixo20pc) return false;
-    if (filtro === 'incompletas' && !familiaIncompleta(f)) return false;
-    if (filtro === 'preco_alterado' && !(f.operacao === 'UPDATE' && temAlteracaoPreco(f))) return false;
-    if (soComCoresNovas && coresNovasComEstoque(f).length === 0) return false;
-    if (!buscaNorm) return true;
-    return (
-      normalizarParaBusca(f.titulo).includes(buscaNorm) ||
-      normalizarParaBusca(f.codigoPai).includes(buscaNorm) ||
-      f.variacoes.some(
-        (v) =>
-          normalizarParaBusca(v.codigo).includes(buscaNorm) ||
-          normalizarParaBusca(v.cor).includes(buscaNorm) ||
-          normalizarParaBusca(v.gtin).includes(buscaNorm),
-      )
-    );
-  });
-}
 
 /** Task 9 (ADR-0174 decisão 9): aviso na Revisão (quem recusa é o `publicar-familias`) quando uma família UPDATE com
  *  preço alterado tem algum anúncio participando (`started`/`pending`) de campanha do ML. Um
@@ -143,21 +115,44 @@ export default function Revisao() {
     refetchInterval: (q) =>
       q.state.data?.status === 'processando' || q.state.data?.status === 'importando' ? 4000 : false,
   });
-  const [filtro, setFiltro] = useState<FiltroOp>('todos');
-  const [busca, setBusca] = useState('');
+  // ADR-0219 F9: filtro na URL (Tipo, Situação, cores novas, busca `q`); sem views (a tela é por lote).
+  const [searchParams, setSearchParams] = useSearchParams();
+  const url = useUrlViva(searchParams, setSearchParams);
+  const [textoBusca, setBusca] = useTextoBusca(url, searchParams);
+  const estado = useMemo(() => lerEstadoRevisao(searchParams), [searchParams]);
+  const busca = searchParams.get('q') ?? '';
+  const { pathname } = useLocation();
+  // Chave do filtro DESTE render (o mesmo que fez `visiveis`): a confirmação de publicar é amarrada a ela.
+  const chaveRender = `${pathname}|${chaveFiltroRevisao(searchParams)}`;
+  // Localização efetiva do router (à frente do render ao voltar no histórico) e a última escrita (busca em transição).
+  const { navigator } = useContext(UNSAFE_NavigationContext);
+  const chavesAtuais = () => {
+    const l = (navigator as { location?: { pathname: string; search: string } }).location;
+    return [
+      `${l?.pathname ?? pathname}|${chaveFiltroRevisao(new URLSearchParams(l?.search ?? url.urlViva.current.toString()))}`,
+      `${pathname}|${chaveFiltroRevisao(url.urlViva.current)}`,
+    ];
+  };
+  const mudarEstado = (e: Partial<EstadoRevisao>) =>
+    url.atualizarUrl((p) => escreverEstadoRevisao(p, { ...lerEstadoRevisao(p), ...e }));
+  const filtrando = !!(estado.tipo || estado.situacao || estado.coresNovas || busca);
+  const limparFiltros = () =>
+    url.atualizarUrl((p) => { escreverEstadoRevisao(p, { tipo: null, situacao: null, coresNovas: false }); p.delete('q'); return p; });
   // Ligado por padrão: o operador foca nas cores com estoque; as zeradas (catálogo
   // que dorme até reposição) ficam escondidas até ele clicar para mostrá-las.
   const [ocultarSemEstoque, setOcultarSemEstoque] = useState(true);
-  // Filtra a lista para só famílias com ≥1 cor nova (UPDATE: cor sem ml_variation_id
-  // e com estoque — a que precisa de foto). Desligado por padrão.
-  const [soComCoresNovas, setSoComCoresNovas] = useState(false);
   const [selecionadas, setSelecionadas] = useState<Set<string>>(new Set());
   // Expansão persistida por lista (sobrevive a sair/voltar da tela e ao refetch das famílias),
   // como o sort. Array em vez de Set porque sessionStorage é JSON (Set não serializa).
   const [expandidas, setExpandidas] = useSessionState<string[]>('expand:revisao', []);
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [progresso, setProgresso] = useState<{ feito: number; total: number } | null>(null);
-  const [confirmando, setConfirmando] = useState(false);
+  // Confirmação de publicar (F9): snapshot do que o operador viu ao abrir. Envio só se a URL e as famílias seguem
+  // iguais; as marcadas fora do filtro só vão se incluídas uma a uma no diálogo.
+  const [snap, setSnap] = useState<{
+    chave: string; noFiltro: string[]; fora: string[]; digital: Map<string, string>; incluidas: Set<string>;
+  } | null>(null);
+  const confirmando = snap !== null;
   const [publicando, setPublicando] = useState(false);
   const [listingType, setListingType] = useState<ListingType>('gold_special');
   // Escolha global "Atualizar tudo × Somente estoque" para UPDATEs (ADR-0078 F1). Default
@@ -200,10 +195,25 @@ export default function Revisao() {
   // Este atalho reabre o relatório do lote enquanto houver ≥1 família já publicada.
   const temPublicacao = useMemo(() => loteTemPublicacao(familias), [familias]);
 
-  const visiveis = useMemo(
-    () => ordenarPorExcecao(filtrarFamilias(familias, filtro, busca, soComCoresNovas)),
-    [familias, filtro, busca, soComCoresNovas],
-  );
+  const recorte = useMemo(() => recorteRevisao(familias, estado, busca), [familias, estado, busca]);
+  const visiveis = useMemo(() => ordenarPorExcecao(recorte.visiveis), [recorte]);
+  const idsVisiveis = useMemo(() => new Set(visiveis.map((f) => f.id)), [visiveis]);
+  const porId = useMemo(() => new Map(familias.map((f) => [f.id, f])), [familias]);
+  // Seleção válida: existe no lote e segue publicável. Barra, diálogo e envio partem dela.
+  const invalida = (id: string) => { const f = porId.get(id); return !f || !familiaPublicavel(f).ok; };
+  const marcadas = useMemo(() => [...selecionadas].filter((id) => !invalida(id)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [selecionadas, porId]);
+  const marcadasNoFiltro = marcadas.filter((id) => idsVisiveis.has(id));
+  const marcadasFora = marcadas.filter((id) => !idsVisiveis.has(id));
+  // Poda: o checkbox de família não publicável fica desabilitado, o operador não conseguiria desmarcá-la.
+  useEffect(() => {
+    if (isLoading) return;
+    const podar = (s: Set<string>) => ([...s].some(invalida) ? new Set([...s].filter((id) => !invalida(id))) : s);
+    setSelecionadas(podar);
+    setSomenteEstoqueOverrides(podar);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [porId, isLoading]);
   const pag = usePaginacao(visiveis);
   const listaRef = useRef<HTMLDivElement>(null);
 
@@ -226,22 +236,19 @@ export default function Revisao() {
     listaRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Mudar filtro/busca volta para a página 1. (idsSelecionaveis e counts
-  // continuam derivando de `visiveis`/`familias`, a lista filtrada inteira.)
+  // Mudar filtro/busca volta para a página 1. (idsSelecionaveis continua derivando de `visiveis`, a lista
+  // filtrada inteira.)
+  const chaveFiltro = chaveFiltroRevisao(searchParams);
   useEffect(() => {
     pag.reset();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filtro, busca, soComCoresNovas]);
+  }, [chaveFiltro]);
   // "Selecionar todos" age só sobre as famílias publicáveis visíveis (respeita
   // filtro/busca) — espelha a regra do toggleSelecao, que ignora as incompletas.
   const idsSelecionaveis = useMemo(() => idsPublicaveis(visiveis), [visiveis]);
   const todasSelecionadas =
     idsSelecionaveis.length > 0 && idsSelecionaveis.every((id) => selecionadas.has(id));
   const algumaSelecionada = idsSelecionaveis.some((id) => selecionadas.has(id));
-  const familiasComCoresNovas = useMemo(
-    () => familias.filter((f) => coresNovasComEstoque(f).length > 0).length,
-    [familias],
-  );
   const coresNovas = useMemo(() => coresNovasSemFoto(familias), [familias]);
   const totalCoresNovas = useMemo(
     () => coresNovas.reduce((acc, f) => acc + f.codigos.length, 0),
@@ -355,31 +362,49 @@ export default function Revisao() {
     setFocoCritica({ familiaId, codigo });
   }
 
-  const counts = {
-    todos: familias.length,
-    CREATE: familias.filter((f) => f.operacao === 'CREATE').length,
-    UPDATE: familias.filter((f) => f.operacao === 'UPDATE').length,
-    avisos: familias.filter((f) => f.precoAbaixo20pc).length,
-    incompletas: familias.filter((f) => familiaIncompleta(f)).length,
-    preco_alterado: familias.filter((f) => f.operacao === 'UPDATE' && temAlteracaoPreco(f)).length,
-  };
+  const variacoesDe = (ids: string[]) =>
+    ids.reduce((acc, id) => acc + (porId.get(id)?.variacoes.filter((v) => !v.excluidaDaPublicacao).length ?? 0), 0);
 
-  const coresSelecionadas = familias
-    .filter((f) => selecionadas.has(f.id))
-    .reduce((acc, f) => acc + f.variacoes.filter((v) => !v.excluidaDaPublicacao).length, 0);
+  function abrirConfirmacao() {
+    if (chavesAtuais().some((c) => c !== chaveRender)) {
+      toast.error('A lista ainda está atualizando: tente de novo.');
+      return;
+    }
+    setSnap({
+      chave: chaveRender, noFiltro: marcadasNoFiltro, fora: marcadasFora, incluidas: new Set(),
+      digital: new Map(marcadas.map((id) => [id, JSON.stringify(porId.get(id))])),
+    });
+  }
+  // A confirmação vale para a URL e as famílias que o operador viu ao abrir.
+  const snapQuebrado = (sn: NonNullable<typeof snap>) =>
+    chaveRender !== sn.chave || chavesAtuais().some((c) => c !== sn.chave) ||
+    [...sn.digital].some(([id, d]) => invalida(id) || JSON.stringify(porId.get(id)) !== d);
+  useEffect(() => {
+    if (snap && !publicando && snapQuebrado(snap)) {
+      setSnap(null);
+      toast.error('A lista mudou: confira de novo antes de publicar.');
+    }
+  });
 
-  const selecaoTemCreate = familias.some(
-    (f) => selecionadas.has(f.id) && f.operacao === 'CREATE',
-  );
-
-  const selecaoTemUpdate = familias.some(
-    (f) => selecionadas.has(f.id) && f.operacao === 'UPDATE',
-  );
-
+  // Alvo = marcadas no filtro ao abrir + as de fora incluídas uma a uma. Tudo no diálogo e no envio sai dele.
+  const alvo = snap ? [...snap.noFiltro, ...snap.fora.filter((id) => snap.incluidas.has(id))] : [];
+  const familiasAlvo = alvo.map((id) => porId.get(id)).filter((f): f is Familia => !!f);
+  const coresSelecionadas = variacoesDe(alvo);
+  const selecaoTemCreate = familiasAlvo.some((f) => f.operacao === 'CREATE');
+  const selecaoTemUpdate = familiasAlvo.some((f) => f.operacao === 'UPDATE');
   // Selecionadas com badge "preço alterado" (D4/ADR-0078): candidatas ao override por produto.
-  const familiasComPrecoAlterado = familias.filter(
-    (f) => selecionadas.has(f.id) && f.operacao === 'UPDATE' && temAlteracaoPreco(f),
-  );
+  const familiasComPrecoAlterado = familiasAlvo.filter((f) => f.operacao === 'UPDATE' && temAlteracaoPreco(f));
+  // Só vai a exceção que o operador vê na lista acima (a edge inverte o global para qualquer id recebido).
+  const overridesEfetivos = new Set(familiasComPrecoAlterado.filter((f) => somenteEstoqueOverrides.has(f.id)).map((f) => f.id));
+  const alvoAbaixo20 = familiasAlvo.filter((f) => f.precoAbaixo20pc).length;
+  function alternarInclusao(id: string, incluir: boolean) {
+    setSnap((sn) => {
+      if (!sn) return sn;
+      const n = new Set(sn.incluidas);
+      if (incluir) n.add(id); else n.delete(id);
+      return { ...sn, incluidas: n };
+    });
+  }
 
   // Task 9 (ADR-0174 decisão 9): só busca com o diálogo aberto — clicar em produtos na lista não
   // deve disparar refetch a cada seleção.
@@ -402,17 +427,29 @@ export default function Revisao() {
   const promocaoFalhou = itensUpFalhou || participacoesFalhou;
   const avisosPromocao = avisosParticipacaoPromocao(
     familiasComPrecoAlterado, itensUp ?? new Map(), participacoesPromocao ?? new Map(),
-    { global: somenteEstoqueGlobal, overrides: somenteEstoqueOverrides },
+    { global: somenteEstoqueGlobal, overrides: overridesEfetivos },
   );
 
   async function confirmarPublicacao() {
-    if (!loteId) return;
+    if (!loteId || !snap) return;
+    // O cache pode já ter dado novo que este render ainda não mostrou (refetch concluído).
+    const cache = new Map((qc.getQueryData<Familia[]>(QK.familias(loteId)) ?? familias).map((f) => [f.id, f]));
+    const cacheMudou = [...snap.digital].some(([id, d]) => {
+      const f = cache.get(id);
+      return !f || !familiaPublicavel(f).ok || JSON.stringify(f) !== d;
+    });
+    if (snapQuebrado(snap) || cacheMudou) {
+      setSnap(null);
+      toast.error('A lista mudou: confira de novo antes de publicar.');
+      return;
+    }
+    if (alvo.length === 0) return;
     setPublicando(true);
-    const total = selecionadas.size;
+    const total = alvo.length;
     try {
-      const resultado = await publicarFamilias([...selecionadas], listingType, canaisEfetivos, {
+      const resultado = await publicarFamilias(alvo, listingType, canaisEfetivos, {
         somenteEstoqueGlobal,
-        somenteEstoqueOverrides: [...somenteEstoqueOverrides],
+        somenteEstoqueOverrides: [...overridesEfetivos],
       });
       // A edge `publicar-familias` já fez o claim síncrono (status→'publicando') antes de
       // enfileirar. Invalidar aqui força o Relatório a buscar esse status real já no mount —
@@ -422,7 +459,7 @@ export default function Revisao() {
       qc.invalidateQueries({ queryKey: QK.lote(loteId) });
       setSelecionadas(new Set());
       setSomenteEstoqueOverrides(new Set());
-      setConfirmando(false);
+      setSnap(null);
       toast.success(`${familiasEnviadas(total, resultado)} família(s) enfileirada(s) para publicação`, {
         description: 'Acompanhe o andamento no relatório.',
       });
@@ -514,30 +551,32 @@ export default function Revisao() {
           </div>
         )}
         <div className="flex flex-col sm:flex-row sm:items-center gap-3 pb-3">
-          <Tabs value={filtro} onValueChange={(v) => setFiltro(v as FiltroOp)} className="w-full sm:w-auto">
-            <TabsList className="h-auto min-h-8 w-full flex-wrap justify-start overflow-x-visible overflow-y-visible group-data-horizontal/tabs:h-auto [&_[data-slot=tabs-trigger]]:h-7">
-              <TabsTrigger value="todos">
-                Todos <Badge variant="secondary" className="ml-1.5">{counts.todos}</Badge>
-              </TabsTrigger>
-              <TabsTrigger value="CREATE">
-                CREATE <Badge variant="secondary" className="ml-1.5">{counts.CREATE}</Badge>
-              </TabsTrigger>
-              <TabsTrigger value="UPDATE">
-                UPDATE <Badge variant="secondary" className="ml-1.5">{counts.UPDATE}</Badge>
-              </TabsTrigger>
-              <TabsTrigger value="avisos">
-                Avisos <Badge variant="secondary" className="ml-1.5">{counts.avisos}</Badge>
-              </TabsTrigger>
-              <TabsTrigger value="incompletas">
-                Incompletas <Badge variant="secondary" className="ml-1.5">{counts.incompletas}</Badge>
-              </TabsTrigger>
-              {counts.UPDATE > 0 && (
-                <TabsTrigger value="preco_alterado">
-                  Preço alterado <Badge variant="secondary" className="ml-1.5">{counts.preco_alterado}</Badge>
-                </TabsTrigger>
-              )}
-            </TabsList>
-          </Tabs>
+          <div className="flex flex-wrap items-center gap-2">
+            <FiltroFacetado
+              titulo="Tipo"
+              opcoes={[{ valor: 'CREATE', rotulo: 'CREATE (novo)' }, { valor: 'UPDATE', rotulo: 'UPDATE (já publicado)' }]}
+              filtro={estado.tipo}
+              contagens={recorte.contagens.tipo}
+              onChange={(f) => mudarEstado({ tipo: f as EstadoRevisao['tipo'] })}
+            />
+            <FiltroFacetado
+              titulo="Situação"
+              opcoes={[
+              { valor: 'avisos', rotulo: 'Preço >20% abaixo' },
+              { valor: 'incompletas', rotulo: 'Incompletas' },
+              ...(familias.some((f) => f.operacao === 'UPDATE') || estado.situacao?.valores.includes('preco_alterado')
+                ? [{ valor: 'preco_alterado', rotulo: 'Preço alterado' }] : []),
+            ]}
+              filtro={estado.situacao}
+              contagens={recorte.contagens.situacao}
+              onChange={(f) => mudarEstado({ situacao: f as EstadoRevisao['situacao'] })}
+            />
+            {filtrando && (
+              <Button variant="ghost" size="sm" className="h-8" onClick={limparFiltros}>
+                Limpar filtros
+              </Button>
+            )}
+          </div>
           <Button
             variant={ocultarSemEstoque ? 'default' : 'outline'}
             size="sm"
@@ -549,15 +588,16 @@ export default function Revisao() {
           </Button>
           <Input
             placeholder="Buscar por código ou nome..."
-            value={busca}
+            aria-label="Buscar por código ou nome"
+            value={textoBusca}
             onChange={(e) => setBusca(e.target.value)}
             className="max-w-xs"
           />
         </div>
       </div>
-      {filtro === 'avisos' && (
+      {estado.situacao && !estado.situacao.negar && estado.situacao.valores.length === 1 && estado.situacao.valores[0] === 'avisos' && (
         <div className="border-b border-destructive/30 bg-destructive/5 px-4 py-2 text-xs text-destructive">
-          Famílias com preço sugerido <strong>abaixo de 20%</strong> do preço da sua planilha.
+          Famílias com preço sugerido <strong>mais de 20% abaixo</strong> do preço da sua planilha.
           Reveja antes de aprovar para não vender no prejuízo.
         </div>
       )}
@@ -591,7 +631,7 @@ export default function Revisao() {
           /* Entrada única no mount real dos resultados (contrato §8.1): o wrapper só é
              montado na transição loading→dados; filtro/paginação/refetch não re-animam. */
           <div className="motion-safe:animate-in fade-in-0 slide-in-from-bottom-2 duration-(--motion-duration-enter) ease-enter">
-            {(visiveis.length > 0 || soComCoresNovas) && (
+            {(visiveis.length > 0 || estado.coresNovas) && (
               <div className="flex items-center gap-3 border-b bg-muted/30 px-4 py-2">
                 <Checkbox
                   id="sel-todos"
@@ -605,16 +645,16 @@ export default function Revisao() {
                   {idsSelecionaveis.length > 0 && ` (${idsSelecionaveis.length})`}
                 </label>
                 <Button
-                  variant={soComCoresNovas ? 'default' : 'outline'}
+                  variant={estado.coresNovas ? 'default' : 'outline'}
                   size="sm"
                   className="ml-2"
-                  aria-pressed={soComCoresNovas}
-                  disabled={!soComCoresNovas && familiasComCoresNovas === 0}
-                  onClick={() => setSoComCoresNovas((s) => !s)}
+                  aria-pressed={estado.coresNovas}
+                  disabled={!estado.coresNovas && recorte.contagens.coresNovas === 0}
+                  onClick={() => mudarEstado({ coresNovas: !estado.coresNovas })}
                   title="Mostra só as famílias que têm cores novas (precisam de foto)"
                 >
                   Só com cores novas
-                  {familiasComCoresNovas > 0 && ` (${familiasComCoresNovas})`}
+                  {recorte.contagens.coresNovas > 0 && ` (${recorte.contagens.coresNovas})`}
                 </Button>
               </div>
             )}
@@ -673,15 +713,18 @@ export default function Revisao() {
           </div>
         )}
       </div>
-      {selecionadas.size > 0 && (
+      {marcadas.length > 0 && (
         /* Entrada da barra de ação (feedback de seleção); sem exit — sumir na hora ao
            desmarcar não pode atrasar a próxima ação (contrato §8.2 e regra 5). */
         <div className="sticky bottom-0 flex items-center justify-between border-t bg-background/95 px-4 py-3 shadow-md backdrop-blur motion-safe:animate-in fade-in-0 slide-in-from-bottom-2 duration-(--motion-duration-state) ease-enter">
           <div role="status" className="text-sm text-muted-foreground">
-            {selecionadas.size} família(s) · {coresSelecionadas} cor(es) selecionada(s)
+            {marcadasNoFiltro.length} família(s) · {variacoesDe(marcadasNoFiltro)} variação(ões) incluída(s)
+            {marcadasFora.length > 0 && (
+              <strong className="text-warning"> · {marcadasFora.length} fora do filtro</strong>
+            )}
           </div>
-          <Button onClick={() => setConfirmando(true)}>
-            Publicar selecionada{selecionadas.size > 1 ? 's' : ''} →
+          <Button onClick={abrirConfirmacao}>
+            Publicar selecionada{marcadas.length > 1 ? 's' : ''} →
           </Button>
         </div>
       )}
@@ -711,20 +754,51 @@ export default function Revisao() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <Dialog open={confirmando} onOpenChange={setConfirmando}>
+      <Dialog open={confirmando} onOpenChange={(o) => { if (!o) setSnap(null); }}>
         <DialogContent className="sm:max-w-xl" processando={publicando} rotuloProcessando="Enfileirando publicação">
           <DialogHeader>
             <DialogTitle>Publicar no Mercado Livre</DialogTitle>
           </DialogHeader>
           <p className="text-sm">
-            {selecaoTemCreate && selecaoTemUpdate ? (
-              <>Vou publicar/atualizar <strong>{selecionadas.size}</strong> família(s) no Mercado Livre, com <strong>{coresSelecionadas}</strong> cor(es) no total.</>
+            {alvo.length === 0 ? (
+              <>Nenhuma família no envio: inclua abaixo as que quer publicar.</>
+            ) : selecaoTemCreate && selecaoTemUpdate ? (
+              <>Vou publicar/atualizar <strong>{alvo.length}</strong> família(s) no Mercado Livre, com <strong>{coresSelecionadas}</strong> variação(ões) incluída(s).</>
             ) : !selecaoTemCreate && selecaoTemUpdate ? (
-              <>Vou atualizar o estoque de <strong>{selecionadas.size}</strong> família(s) já publicada(s), com <strong>{coresSelecionadas}</strong> cor(es) no total.</>
+              <>Vou atualizar <strong>{alvo.length}</strong> família(s) já publicada(s), com <strong>{coresSelecionadas}</strong> variação(ões) incluída(s).</>
             ) : (
-              <>Vou publicar <strong>{selecionadas.size}</strong> família(s) como anúncios novos no Mercado Livre, com <strong>{coresSelecionadas}</strong> cor(es) no total.</>
+              <>Vou publicar <strong>{alvo.length}</strong> família(s) como anúncios novos no Mercado Livre, com <strong>{coresSelecionadas}</strong> variação(ões) incluída(s).</>
             )}
           </p>
+          {snap && snap.fora.length > 0 && (
+            <div className="rounded border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
+              <p className="font-semibold text-warning">
+                {snap.fora.length} selecionada(s) fora do filtro atual: só vão se você marcar aqui
+              </p>
+              <div className="mt-1 max-h-40 space-y-1 overflow-y-auto">
+                {snap.fora.map((id) => {
+                  const f = porId.get(id);
+                  if (!f) return null;
+                  return (
+                    <label key={id} className="flex min-w-0 cursor-pointer items-center gap-1.5">
+                      <Checkbox
+                        checked={snap.incluidas.has(id)}
+                        onCheckedChange={(v) => alternarInclusao(id, v === true)}
+                        aria-label={`Incluir ${f.titulo}`}
+                      />
+                      <span className="min-w-0 truncate" title={f.titulo}>{f.titulo}</span>
+                      <span className="shrink-0 text-muted-foreground">({f.operacao})</span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+          {alvoAbaixo20 > 0 && (
+            <p className="text-xs text-destructive">
+              {alvoAbaixo20} família(s) com preço sugerido mais de 20% abaixo do preço da sua planilha.
+            </p>
+          )}
           {selecaoTemCreate && (
             <div className="mt-1">
               <span className="block text-xs font-semibold text-muted-foreground">Tipo de anúncio</span>
@@ -781,13 +855,13 @@ export default function Revisao() {
                   {familiasComPrecoAlterado.map((f) => (
                     <label key={f.id} className="flex min-w-0 items-center gap-1.5 text-xs cursor-pointer">
                       <Checkbox
-                        checked={somenteEstoqueOverrides.has(f.id)}
+                        checked={overridesEfetivos.has(f.id)}
                         onCheckedChange={(v) => toggleSomenteEstoqueOverride(f.id, v === true)}
                         aria-label={`Exceção para ${f.titulo}`}
                       />
                       <span className="min-w-0 truncate" title={f.titulo}>{f.titulo}</span>
                       <span className="shrink-0 whitespace-nowrap text-muted-foreground">
-                        ({somenteEstoqueOverrides.has(f.id)
+                        ({overridesEfetivos.has(f.id)
                           ? (somenteEstoqueGlobal ? 'atualizar tudo' : 'somente estoque')
                           : (somenteEstoqueGlobal ? 'somente estoque' : 'atualizar tudo')})
                       </span>
@@ -813,10 +887,9 @@ export default function Revisao() {
           {(() => {
             // "Somente estoque" nunca empurra preço (invariante #3) — família nessa condição
             // efetiva nunca exige divisão de fato. Mesma fórmula do backend (resolverSomenteEstoque).
-            const exigemDivisao = familias.filter(
+            const exigemDivisao = familiasAlvo.filter(
               (f) =>
-                selecionadas.has(f.id) &&
-                !(somenteEstoqueOverrides.has(f.id) ? !somenteEstoqueGlobal : somenteEstoqueGlobal) &&
+                !(overridesEfetivos.has(f.id) ? !somenteEstoqueGlobal : somenteEstoqueGlobal) &&
                 exigeDivisaoUpdate(f),
             );
             if (exigemDivisao.length === 0) return null;
@@ -869,7 +942,7 @@ export default function Revisao() {
             </div>
           </div>
           {(() => {
-            const titulos = familias.filter((f) => selecionadas.has(f.id)).map((f) => f.titulo);
+            const titulos = familiasAlvo.map((f) => f.titulo);
             const avisos = avisosCapabilities(titulos, canaisEfetivos);
             return avisos.length > 0 ? (
               <div className="mt-1 rounded border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
@@ -888,8 +961,8 @@ export default function Revisao() {
             <p className="mt-1 text-xs text-warning">Marque ao menos um canal para publicar.</p>
           )}
           <DialogFooter>
-            <Button variant="outline" disabled={publicando} onClick={() => setConfirmando(false)}>Cancelar</Button>
-            <Button disabled={publicando || semCanalMarcado} onClick={confirmarPublicacao}>
+            <Button variant="outline" disabled={publicando} onClick={() => setSnap(null)}>Cancelar</Button>
+            <Button disabled={publicando || semCanalMarcado || alvo.length === 0 || conferindoPromocao} onClick={confirmarPublicacao}>
               {publicando ? 'Enfileirando…' : 'Confirmar publicação'}
             </Button>
           </DialogFooter>

@@ -32,6 +32,11 @@ function PromocaoDetalheRota() {
   const { promocaoId = '' } = useParams();
   return <PromocaoDetalhe key={promocaoId} />;
 }
+// ADR-0219 F9: outro lote = outra montagem (seleção e confirmação de publicar nunca atravessam lotes).
+export function RevisaoRota() {
+  const { loteId = '' } = useParams();
+  return <Revisao key={loteId} />;
+}
 const SkuDossie = lazy(() => import('@/pages/SkuDossie'));
 const Estoque = lazy(() => import('@/pages/Estoque'));
 const Reposicao = lazy(() => import('@/pages/Reposicao'));
@@ -69,7 +74,7 @@ export function AppRoutes() {
             <Route path="/novo-lote" element={<Lotes />} />
             <Route path="/progresso/:loteId" element={<Progresso />} />
             <Route path="/revisao" element={<RevisaoIndex />} />
-            <Route path="/revisao/:loteId" element={<Revisao />} />
+            <Route path="/revisao/:loteId" element={<RevisaoRota />} />
             <Route path="/relatorio/:loteId" element={<Relatorio />} />
             <Route path="/configuracoes/*" element={<Configuracoes />} />
             <Route path="/canais" element={<Navigate to="/configuracoes/canais" replace />} />

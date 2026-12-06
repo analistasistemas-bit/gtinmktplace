@@ -1,7 +1,17 @@
 import { describe, it, expect } from 'vitest';
-import { filtrarFamilias } from '@/pages/Revisao';
+import { recorteRevisao, type EstadoRevisao } from '@/lib/revisao-url';
 import { familiaPublicavel } from '@/lib/publicavel';
 import type { Familia } from '@/lib/tipos-dominio';
+
+// ADR-0219 F9: as abas viraram facetas; adaptador da assinatura antiga (aba única + busca + cores novas).
+function filtrarFamilias(familias: Familia[], aba: string, busca: string, coresNovas = false): Familia[] {
+  const e: EstadoRevisao = {
+    tipo: aba === 'CREATE' || aba === 'UPDATE' ? { valores: [aba] } : null,
+    situacao: aba === 'avisos' || aba === 'incompletas' || aba === 'preco_alterado' ? { valores: [aba] } : null,
+    coresNovas,
+  };
+  return recorteRevisao(familias, e, busca).visiveis;
+}
 
 const FAMILIAS: Familia[] = [
   {

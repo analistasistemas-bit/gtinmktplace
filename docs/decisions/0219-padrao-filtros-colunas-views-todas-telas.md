@@ -138,6 +138,22 @@ lê `publicados_views` e a RPC de favorita é `publicados_view_favoritar`.
   aceito na URL.
 - Risco aceito: marcas de custo e "Composição da conta divergente" moram no Resultado após Ads; ocultar a coluna
   oculta as marcas daquele número.
+
+## Emenda 2026-12-06 — F9 (Revisão)
+
+- Só filtro facetado (sem views nem Exibição: a tela é por lote). URL: `tipo` (CREATE/UPDATE) e `situacao`
+  (`avisos` = preço mais de 20% abaixo da planilha, `incompletas`, `preco_alterado`) com `nao`, `cores=novas` (botão
+  "Só com cores novas", em E) e `q`. As abas de escolha única saem; "Avisos E cores novas" continua possível.
+  Contagens passam a respeitar a busca e as outras facetas (antes eram do lote inteiro).
+- **Publicar envia só o alvo:** marcadas visíveis ao abrir o diálogo + marcadas fora do filtro incluídas uma a uma no
+  diálogo (abrem desmarcadas). Textos, contas, exceções de "somente estoque" (só as da lista visível; a edge inverte o
+  global para qualquer id recebido), divisão, promoções e avisos de canal saem do alvo. Confirmar fica travado com
+  alvo vazio ou promoção em conferência.
+- A confirmação é amarrada a um snapshot (chave do filtro do render, localização efetiva do router, digital de cada
+  família marcada): mudança na URL, no render ou no cache do React Query fecha o diálogo e recusa o envio. O servidor
+  não confere versão por família (fora do escopo).
+- Marcada que some do lote ou deixa de ser publicável é podada da seleção (o checkbox dela fica desabilitado).
+- Outro lote = outra montagem (`RevisaoRota` com `key`): a seleção nunca atravessa lotes.
 - Riscos aceitos: `cnao`/`fnao` sozinhos (link montado à mão) impedem a favorita; a favorita pode escrever na URL
   com o Desempenho bloqueado (sem acesso, período inválido), sem efeito visível; a busca do ranking agora re-renderiza
   a página por tecla (mesmo padrão das outras telas).

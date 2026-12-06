@@ -34,7 +34,8 @@ Plano: `docs/superpowers/plans/2026-12-06-telas-views.md` (revisão Fable 5.2 + 
 - [x] F8 Ads (06/12): ranking (Faixa facetada, cards como atalho, Exibição das 4 métricas com selo na Família) e campanhas (Status facetado multi, Visão salva na view) com views próprias (`ads-familias`, `ads-campanhas`, prefixos `f`/`c`); período mantém os filtros; atalhos "acima" e "Ver desempenho" numa escrita só. Plano `docs/superpowers/plans/2026-12-06-telas-views-f8-ads.md`.
 - [ ] Alvo de toque 44 px de `FiltroFacetado`/`ExibicaoColunas`/`AbasViews` (compartilhados, `h-8`) em telas de toque (F8).
 - [ ] Pendências compartilhadas das views (revisão da F7): favorita sobrescreve edição de Exibição feita enquanto as views carregam (`useViewsDaTela`); `FiltroFacetado` perde a 1ª seleção com 2 cliques antes do re-render; diálogo de nova view promete "ordenação" em telas que não a salvam; `negarPendente` fica velho quando a faceta é zerada por fora.
-- [ ] F8 Ads · F9 Revisão (só facetado) · F3 Financeiro Detalhe (adiada para o fim, pedido do Diego 06/12).
+- [x] F9 Revisão (06/12): Tipo e Situação facetados + "Só com cores novas" na URL; publicar envia só as marcadas visíveis e as de fora incluídas uma a uma no diálogo, com snapshot que recusa envio se a URL, o render ou o cache mudarem; seleção podada e por lote. Plano `docs/superpowers/plans/2026-12-06-telas-views-f9-revisao.md`.
+- [ ] F3 Financeiro Detalhe (adiada para o fim, pedido do Diego 06/12).
 - [ ] Pendência pré-existente achada na revisão da F4 (backend): adesão SMART envia `preco: null` e o executor usa a oferta atual do ML — o preço mostrado no preview não é conferido no envio.
 
 ## Publicados: filtros facetados, colunas e views salvas (ADR-0218) — 2026-12-05
