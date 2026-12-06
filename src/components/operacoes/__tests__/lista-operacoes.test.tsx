@@ -276,7 +276,7 @@ describe('ListaOperacoes', () => {
     expect(input).toHaveValue('85,00');
     await user.clear(input);
     await user.type(input, '18,99');
-    expect(screen.getByText('Mínimo R$ 19,00 (frete grátis)')).toBeInTheDocument();
+    expect(screen.getByText(/^Abaixo de R\$ 19,00/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Executar' })).toBeDisabled();
 
     await user.clear(input);

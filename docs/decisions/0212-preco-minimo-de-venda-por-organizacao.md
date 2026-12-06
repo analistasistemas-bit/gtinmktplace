@@ -150,6 +150,10 @@ E14. **Kit no resumo gerencial (substitui E7).** A venda não traz quantas unida
   no `liquido`, o líquido mínimo do kit também era o preço de venda. Ponto único: `montarCadastro`
   (`_shared/promocoes/cadastro.ts`), usado por promoções, operações em massa, Ads e margens do MCP.
 
+- **Item 6 (emenda 2026-12-06, telas).** O editor de "Criar kit" (kit vinculado) mostra, no modo `preco_venda`,
+  o mínimo N × `PRECO` da base (`variacoes.preco` da família aberta) e avisa abaixo dele, sem bloquear. O
+  preview do Aderir mostra o piso gravado na projeção (maior entre as cores), como o "Ver cores".
+
 ## Fora do escopo (fica no líquido mesmo com o parâmetro ligado)
 
 - Tela de revisão, preço sugerido na publicação (`process-familia`, gross-up) e semáforo da publicação.

@@ -47,6 +47,20 @@ beforeEach(() => {
   vi.mocked(toast.error).mockClear();
 });
 
+describe('piso do item na linha do Aderir (ADR-0212)', () => {
+  const deal = (o: Partial<ItemPromocao> = {}) => item({ ml_item_id: 'D', preco_sugerido: 30, preco_avaliado: 30, preco_min: 10, preco_max: 50, ...o });
+
+  it('modo preco_venda: mostra o maior preço mínimo de venda entre as cores', () => {
+    renderPreview({ tipo: 'DEAL', itens: [deal({ projecao: [cor({ piso: 39.97, modo_piso: 'preco_venda' }), cor({ variation_id: 2, piso: 20, modo_piso: 'preco_venda' })] })] });
+    expect(screen.getByText('Preço mín. venda').parentElement).toHaveTextContent(/R\$\s*39,97/);
+  });
+
+  it('modo liquido: rótulo de mínimo líquido', () => {
+    renderPreview({ tipo: 'DEAL', itens: [deal()] });
+    expect(screen.getByText('Mín. líquido').parentElement).toHaveTextContent(/R\$\s*10,00/);
+  });
+});
+
 describe('piso de R$ 19 fora da Relâmpago', () => {
   const enviar = () => screen.getByRole('button', { name: /Enviar para o ML|Confirmar|Executar/ });
   const deal = (o: Partial<ItemPromocao> = {}) => item({ ml_item_id: 'D', preco_sugerido: 30, preco_avaliado: 30, preco_min: 10, preco_max: 50, ...o });
@@ -57,7 +71,7 @@ describe('piso de R$ 19 fora da Relâmpago', () => {
     const input = screen.getByLabelText('Preço de D');
     await user.clear(input);
     await user.type(input, '18,99');
-    expect(screen.getByText('Mínimo R$ 19,00 (frete grátis)')).toHaveClass('text-danger');
+    expect(screen.getByText(/^Abaixo de R\$ 19,00/)).toHaveClass('text-danger');
     expect(enviar()).toBeDisabled();
   });
 
@@ -301,10 +315,11 @@ describe('PreviewOperacao', () => {
       expect(screen.getByLabelText('Preço de L')).toHaveValue('30,00');
     });
 
-    it("18,99 bloqueia envio e mostra 'Mínimo R$ 19,00 (frete grátis)'", async () => {
+    it('18,99 bloqueia envio; o R$ 19 fica como observação no rodapé', async () => {
       const user = userEvent.setup();
       renderPreview({ tipo: 'LIGHTNING', itens: [rel()] });
-      expect(screen.getByText('Mínimo R$ 19,00 (frete grátis)')).toBeInTheDocument();
+      expect(screen.getByText(/^Obs\.: a partir de R\$ 19,00/)).toBeInTheDocument();
+      expect(screen.queryByText(/^Abaixo de R\$ 19,00/)).not.toBeInTheDocument();
       const input = screen.getByLabelText('Preço de L');
       await user.clear(input);
       await user.type(input, '18,99');
@@ -396,7 +411,7 @@ describe('PreviewOperacao', () => {
 
     it('18,99 bloqueia aderir com a mensagem do piso', () => {
       renderPreview({ tipo, itens: [fixo({ preco_promo: 18.99 })] });
-      expect(screen.getByText('Mínimo R$ 19,00 (frete grátis)')).toBeInTheDocument();
+      expect(screen.getByText(/^Abaixo de R\$ 19,00/)).toHaveClass('text-danger');
       expect(screen.getByRole('button', { name: 'Executar' })).toBeDisabled();
     });
 
@@ -407,7 +422,7 @@ describe('PreviewOperacao', () => {
 
     it('sair com preço < 19 continua livre', () => {
       renderPreview({ tipo, acao: 'sair', itens: [fixo({ status: 'started', preco_promo: 18.99 })] });
-      expect(screen.queryByText('Mínimo R$ 19,00 (frete grátis)')).not.toBeInTheDocument();
+      expect(screen.queryByText(/R\$ 19,00/)).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Executar' })).not.toBeDisabled();
     });
 

@@ -11,6 +11,10 @@ Linha do tempo real, não redigida. Fonte: `docs/project-history.md` (curado at�
 
 ## 2026-12-06
 
+- **Preço mínimo de venda à vista no kit e no Aderir** (ADR-0212, só frontend; `main` `e685a52b`). Criar kit mostra
+  N × `PRECO` da base no modo `preco_venda`; o Aderir mostra o piso de cada anúncio, e o "Mínimo R$ 19,00 (frete
+  grátis)" virou observação no rodapé.
+
 - **Aceite da correção do operador na galeria da cor** (ADR-0215, fatia 2; só docs). "Gerar outra" com correção na
   capa de um produto real: a cor da tampa mudou como pedido, `correcao_operador` gravada e uma cobrança de R$ 0,50.
   Falta o aceite real nos 3 fluxos de kit.

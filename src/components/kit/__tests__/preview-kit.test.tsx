@@ -19,7 +19,9 @@ vi.mock('@/lib/tarifa', async () => {
 vi.mock('@/hooks/useImageUrl', () => ({
   useImageUrl: (path: string | null) => ({ data: path ? `https://img.test/${path}` : undefined }),
 }));
+const piso = vi.hoisted(() => ({ modo: 'liquido' as 'liquido' | 'preco_venda' }));
 vi.mock('@/hooks/useConfiguracoes', () => ({
+  usePisoPlanilha: () => ({ data: piso.modo }),
   useAliquotas: () => ({ data: { nacional: 8, importado: 16, confirmada: true }, isLoading: false, isError: false, isFetched: true }),
 }));
 
@@ -28,6 +30,7 @@ const BASE: BaseParaKit = {
   titulo: 'Fita Adesiva Transparente 45mm',
   descricao: 'Fita de boa qualidade.',
   preco: 19.9,
+  precoMinimo: 18,
   custo: 5.5,
   pesoGramas: 120,
   alturaCm: 10,
@@ -65,6 +68,31 @@ function renderPreview(n: number, inicial: Partial<KitPreviewValue> = {}) {
     </QueryClientProvider>,
   );
 }
+
+describe('preço mínimo de venda do kit (ADR-0212 item 6)', () => {
+  const bloco = () => screen.queryByRole('group', { name: 'Preço mínimo de venda do kit de 2 unidades' });
+
+  it('modo preco_venda: mostra N × PRECO e avisa quando o kit fica abaixo', () => {
+    piso.modo = 'preco_venda';
+    renderPreview(2, { preco: 35 });
+    expect(bloco()).toHaveTextContent(/R\$\s*36,00/);
+    expect(bloco()).toHaveTextContent(/faltam\s*R\$\s*1,00/);
+    piso.modo = 'liquido';
+  });
+
+  it('modo preco_venda: no mínimo não avisa', () => {
+    piso.modo = 'preco_venda';
+    renderPreview(2, { preco: 36 });
+    expect(bloco()).toHaveTextContent(/R\$\s*36,00/);
+    expect(bloco()).not.toHaveTextContent('faltam');
+    piso.modo = 'liquido';
+  });
+
+  it('modo liquido (padrão): não mostra o bloco', () => {
+    renderPreview(2, { preco: 35 });
+    expect(bloco()).toBeNull();
+  });
+});
 
 describe('vantagem para o comprador (15/11)', () => {
   it('compara com N× o anúncio unitário e mostra a economia em R$ e %', () => {

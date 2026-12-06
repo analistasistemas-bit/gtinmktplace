@@ -42,11 +42,18 @@ async function chamar<T>(body: Record<string, unknown>, fallback: string): Promi
 
 /** Pendentes e decididos dos últimos 7 dias; `habilitado` falso (não administrador) nem chama a edge. */
 export function usePedidosAgente(habilitado: boolean) {
+  const qc = useQueryClient();
   return useQuery({
     queryKey: QK_PEDIDOS_AGENTE,
     enabled: habilitado,
     staleTime: 30_000,
-    queryFn: async () => (await chamar<{ pedidos: PedidoAgenteLinha[] }>({ etapa: 'listar_pedidos' }, 'Não foi possível ler os pedidos de agentes.')).pedidos,
+    queryFn: async () => {
+      const { pedidos } = await chamar<{ pedidos: PedidoAgenteLinha[] }>({ etapa: 'listar_pedidos' }, 'Não foi possível ler os pedidos de agentes.');
+      // A lista já fechou vencidos e de chave revogada: o badge do menu passa a valer ela, sem esperar o próprio refetch.
+      const agora = Date.now();
+      qc.setQueryData([...QK_PEDIDOS_AGENTE, 'pendentes'], pedidos.filter((p) => p.estado === 'pendente' && Date.parse(p.expira_em) > agora).length);
+      return pedidos;
+    },
   });
 }
 

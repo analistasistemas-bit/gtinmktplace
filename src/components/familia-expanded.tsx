@@ -63,6 +63,7 @@ function baseParaKit(f: Familia): BaseParaKit {
     titulo: f.titulo,
     descricao: f.descricao,
     preco: v?.precoPublicacao ?? v?.preco ?? 0,
+    precoMinimo: v?.preco ?? null,
     custo: v?.custo ?? null,
     pesoGramas: v?.pesoGramas ?? null,
     alturaCm: v?.alturaCm ?? null,

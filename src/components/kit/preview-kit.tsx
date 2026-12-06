@@ -15,6 +15,7 @@ import type { FaixaAtacado } from '@/lib/atacado';
 import { precoSugeridoDoKit, TITULO_MAX_KIT, vantagemDoKit, type BaseParaKit } from '@/lib/kit';
 import { PISO_MEDIDA_CM } from '@/lib/publicavel';
 import { RecebeKit } from '@/components/kit/recebe-kit';
+import { usePisoPlanilha } from '@/hooks/useConfiguracoes';
 
 /** ui-ux-pro-max: form-labels + content-jumping — reserva 2 linhas p/ rótulos de grid. */
 const LABEL_CAMPO_GRID = 'min-h-10 text-xs leading-snug text-muted-foreground';
@@ -290,6 +291,7 @@ export function PreviewKit({ n, indice, total, base, precoUnitarioVigente, value
             </div>
           </div>
           <RecebeKit n={n} base={base} value={value} categoriaMlId={categoriaMlId} onPodeSeguir={onPodeSeguir} />
+          <PrecoMinimoKit n={n} precoMinimo={base.precoMinimo} precoKit={value.preco} />
           <VantagemKit n={n} precoUnitario={precoUnitarioVigente ?? base.preco} precoKit={value.preco} />
         </div>
       </div>
@@ -310,6 +312,28 @@ export function PreviewKit({ n, indice, total, base, precoUnitarioVigente, value
         <AtacadoEditor faixas={value.atacado} precoBase={value.preco} onChange={(faixas) => onChange({ atacado: faixas })} />
       </div>
     </section>
+  );
+}
+
+/** ADR-0212 item 6: na org com PRECO = preço mínimo de venda, o kit de N não pode ficar abaixo de N × PRECO da base. */
+function PrecoMinimoKit({ n, precoMinimo, precoKit }: { n: number; precoMinimo?: number | null; precoKit: number }) {
+  const precoVenda = usePisoPlanilha().data === 'preco_venda';
+  if (!precoVenda || !(precoMinimo != null && precoMinimo > 0)) return null;
+  const minimo = Number((precoMinimo * n).toFixed(2));
+  const abaixo = precoKit < minimo;
+  return (
+    <div role="group" aria-label={`Preço mínimo de venda do kit de ${n} unidades`} className="rounded-md border p-2 text-xs shadow-sm tabular-nums">
+      <div className="text-muted-foreground">Preço mínimo de venda</div>
+      <div className="text-sm font-semibold">
+        {fmtBRL(minimo)} <span className="text-xs font-normal text-muted-foreground">({n} × {fmtBRL(precoMinimo)})</span>
+      </div>
+      {abaixo && (
+        <p aria-live="polite" className="mt-1.5 flex items-start gap-1 text-warning">
+          <AlertTriangle className="mt-px size-3.5 shrink-0" aria-hidden />
+          <span>Preço do kit abaixo do mínimo de venda: faltam {fmtBRL(minimo - precoKit)}.</span>
+        </p>
+      )}
+    </div>
   );
 }
 
