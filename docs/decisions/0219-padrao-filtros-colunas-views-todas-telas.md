@@ -1,0 +1,59 @@
+# ADR-0219 — Filtros facetados, Exibição de colunas e views salvas em todas as telas
+
+**Status:** Aceito (2026-12-06). F0 (generalização) em implementação.
+**Decisores:** Diego
+**Relacionadas:** [ADR-0218](0218-views-salvas-e-filtros-facetados-publicados.md) (o padrão, nascido no Publicados), [ADR-0027](0027-multi-tenancy-organizations.md) (escopo por org), [ADR-0043](0043-fluxo-canonico-de-migrations.md) (migrations só via CLI).
+**Classificação:** F0 CRÍTICA (migration + RLS). Fatias de tela: MODERADAS, exceto F3 (saque), F4 (aderir/sair de promoção) e F9 (publicar), CRÍTICAS por ação em massa. Plano e cada fatia: revisão Fable 5.2 + Codex Sol (pedido do Diego).
+
+## Contexto
+
+O ADR-0218 criou no Publicados o padrão de filtros facetados (é / não é, contagem, vários valores),
+Exibição de colunas (ocultar, arrastar, restaurar) e views salvas (pessoais, por usuário + org, com favorita).
+Diego quer o mesmo padrão em todas as telas com lista filtrável. O mapeamento de 06/12 achou 9 telas
+candidatas, todas filtrando no cliente sobre o conjunto já carregado (contagem por opção é barata), com
+filtros de escolha única em `useState` que somem ao recarregar.
+
+A implementação do Publicados é presa à tela: `ExibicaoColunas` importa as colunas do Publicados, o hook
+lê `publicados_views` e a RPC de favorita é `publicados_view_favoritar`.
+
+## Decisão
+
+1. **Uma tabela de views para todas as telas: `telas_views`**, com coluna `tela` (texto, formato
+   `^[a-z0-9-]{1,40}$`, sem lista fechada: tela nova não exige migration). Mesmo modelo do ADR-0218: RLS por
+   `user_id` + org ativa, escrita exige `can_write_current_org()`, grants por coluna (cliente manda só
+   `org_id`, `tela`, `nome`, `config`; `tela` não muda no UPDATE). Nome único e favorita única passam a ser
+   por **usuário + org + tela**. RPC `telas_view_favoritar(p_org, p_tela, p_id)` com a mesma trava.
+2. **Migração do Publicados em dois passos**, para não haver janela com a tela quebrada:
+   (a) cria `telas_views` e copia `publicados_views` com `tela = 'publicados'` (mesmos ids);
+   (b) depois do deploy e da validação em produção, um **portão**: com as duas tabelas travadas (`access exclusive`),
+   compara por id, user_id, org_id, nome, config e favorita; qualquer diferença aborta o push (resolve-se à mão); igual → apaga `publicados_views` e
+   `publicados_view_favoritar`. Nada é sincronizado nem perdido em silêncio.
+3. **Componentes genéricos:** `FiltroFacetado` (já era), `ExibicaoColunas` recebe a definição de colunas da
+   tela e os rótulos das colunas fixas por props, `AbasViews` só troca o tipo importado. Hooks
+   `useViews(tela, normalizar)` e `useViewsDaTela` (o bloco de views do Publicados, com as armadilhas já pagas).
+   Cada tela mantém o próprio formato de URL e a própria chave canônica de "modificada".
+4. **A URL é a verdade dos filtros** (emenda do ADR-0218) em todas as telas: valores repetidos +
+   `nao=<faceta>`; links antigos de cada tela continuam valendo.
+5. **Ordem:** F0 generalização (sem mudança visível) → Vendas SKU → Estoque → Financeiro Detalhe →
+   Promoção Detalhe → Faturamento Vendas → Reposição → Pulse Radar → Ads → Revisão (só filtro facetado,
+   sem views: a tela é por lote). Uma tela por fatia, merge a cada fatia.
+6. **Fora do padrão:** Admin (Organizações e Auditoria: filtro no servidor, uso só da plataforma) e
+   Pulse Sonar (filtros numéricos). Também as telas sem lista filtrável (Lotes, Vitrine, Dashboard,
+   Financeiro, Dossiê do SKU, Configurações, Suporte, Galeria IA, Viabilidade).
+
+## Alternativas descartadas
+
+- **Uma tabela por tela:** cada tela nova repetiria migration, RLS, grants e RPC — e a revisão crítica.
+- **Apagar `publicados_views` na mesma migration:** quebra as views no intervalo entre o `db push` e o
+  deploy da Vercel.
+- **Upsert de ressincronização no passo (b):** ressuscitaria view apagada e poderia violar os índices únicos.
+- **View de compatibilidade atualizável com o nome antigo:** mais SQL crítico (grants por coluna, default de
+  `tela`, RPC delegando) para proteger 1 view de 1 usuário; o portão com trava já impede perda (bundle antigo em aba ou PWA só
+  perde as abas de view depois do drop, com erro visível).
+- **Lista fechada de telas no CHECK:** obrigaria migration a cada fatia sem ganho de segurança (a RLS já
+  isola por usuário + org; o pior caso é o próprio usuário gravar lixo numa tela que não existe).
+
+## Consequências
+
+- Uma revisão crítica (F0) cobre o banco de todas as telas; as fatias seguintes são só frontend.
+- `config` continua JSON versionado e lido de forma tolerante por cada tela.
