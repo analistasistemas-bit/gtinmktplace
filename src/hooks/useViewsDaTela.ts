@@ -22,12 +22,17 @@ interface Opcoes<Id extends string> {
   searchParams: URLSearchParams;
   /** Do useUrlViva: todo escritor de URL da tela passa por ele. */
   urlViva: MutableRefObject<URLSearchParams>;
-  navegar: (next: URLSearchParams) => void;
+  navegar: (next: URLSearchParams) => boolean;
   setExibicao: (e: Exibicao<Id>) => void;
   /** Do useExibicao: a sessão já tinha colunas próprias (ou o operador já as editou)? */
   exibicaoNaSessao: MutableRefObject<boolean>;
   /** Deep link que também mexe na URL na montagem (ex.: `kit=` no Publicados): a favorita não abre. */
   bloqueiaFavorita?: (sp: URLSearchParams) => boolean;
+  /** Escrita pós-mutação só se a tela ainda é a ativa (ex.: aba de uma página com várias). Lê a URL viva. */
+  podeEscrever?: () => boolean;
+  /** Ref da página: a decisão de montagem (favorita/colunas do link) vale uma vez por montagem da página,
+   *  não a cada remontagem de uma aba. Sem ele, uma vez por montagem do hook. */
+  montagemDecidida?: MutableRefObject<boolean>;
 }
 
 /** URL sem o `view`, para comparar "o operador mexeu na tela?". */
@@ -45,9 +50,9 @@ export function useViewsDaTela<Id extends string>(o: Opcoes<Id>) {
   const modificada = chave(configAtual) !== chave(viewAtiva?.config ?? configPadrao);
 
   // Troca só os parâmetros de estado: busca, aba e deep links ficam.
+  // Escrita barrada (operador saiu da rota) não aplica colunas sem `view` na URL.
   const aplicarConfig = useCallback((cfg: ConfigView<Id>, id: string | null) => {
-    navegar(paramsComView(urlViva.current, cfg, id, paramsDeEstado));
-    setExibicao(cfg.exibicao);
+    if (navegar(paramsComView(urlViva.current, cfg, id, paramsDeEstado))) setExibicao(cfg.exibicao);
   }, [navegar, urlViva, paramsDeEstado, setExibicao]);
   const marcarView = useCallback((id: string | null) => {
     const n = new URLSearchParams(urlViva.current);
@@ -68,7 +73,8 @@ export function useViewsDaTela<Id extends string>(o: Opcoes<Id>) {
   // voltar a filtrar no reload): link de view só traz as colunas, se a sessão não tem as suas. Sem nenhum
   // estado, abre a favorita — exceto com deep link que também mexe na URL.
   const urlInicial = useRef(searchParams);
-  const montagemDecidida = useRef(false);
+  const montagemPropria = useRef(false);
+  const montagemDecidida = o.montagemDecidida ?? montagemPropria;
   const bloqueiaFavorita = o.bloqueiaFavorita;
   useEffect(() => {
     if (montagemDecidida.current || !viewsCarregadas) return;
@@ -87,7 +93,13 @@ export function useViewsDaTela<Id extends string>(o: Opcoes<Id>) {
         && semEstadoDeView(sp, paramsDeEstado) && semEstadoDeView(agora, paramsDeEstado)) {
       abrirView(fav.id);
     }
-  }, [viewsCarregadas, views, abrirView, urlViva, paramsDeEstado, bloqueiaFavorita, exibicaoNaSessao, setExibicao]);
+  }, [viewsCarregadas, views, abrirView, urlViva, paramsDeEstado, bloqueiaFavorita, exibicaoNaSessao, setExibicao, montagemDecidida]);
+
+  // Conclusão de mutação chega depois: só escreve na URL com a tela montada e ainda ativa.
+  const montado = useRef(true);
+  useEffect(() => { montado.current = true; return () => { montado.current = false; }; }, []);
+  const podeEscreverFn = o.podeEscrever;
+  const podeEscrever = () => montado.current && (podeEscreverFn?.() ?? true);
 
   const avisarErro = (e: unknown) => toast.error((e as Error).message);
   const props: ComponentProps<typeof AbasViews> = {
@@ -106,7 +118,7 @@ export function useViewsDaTela<Id extends string>(o: Opcoes<Id>) {
     onDescartar: () => abrirView(viewAtiva?.id ?? null),
     onSalvarComo: async (nome) => {
       const id = await mut.criar.mutateAsync({ nome, config: configAtual });
-      marcarView(id);
+      if (podeEscrever()) marcarView(id);
       toast.success(`View “${nome}” criada.`);
     },
     onRenomear: async (id, nome) => { await mut.atualizar.mutateAsync({ id, nome }); },
@@ -114,7 +126,7 @@ export function useViewsDaTela<Id extends string>(o: Opcoes<Id>) {
       const v = views.find((x) => x.id === id);
       if (!v) return;
       mut.criar.mutate({ nome: nomeDeCopia(v.nome, views.map((x) => x.nome)), config: v.config }, {
-        onSuccess: (novo) => aplicarConfig(v.config, novo), onError: avisarErro,
+        onSuccess: (novo) => { if (podeEscrever()) aplicarConfig(v.config, novo); }, onError: avisarErro,
       });
     },
     onApagar: (id) => {
@@ -125,6 +137,7 @@ export function useViewsDaTela<Id extends string>(o: Opcoes<Id>) {
       // se o operador já mexeu (abriu a Padrão, filtrou), o que ele escolheu fica e só o id apagado sai.
       mut.apagar.mutate(id, {
         onSuccess: () => {
+          if (!podeEscrever()) return;
           const naUrl = urlViva.current.get('view');
           if (naUrl !== id && !(eraAtiva && naUrl === null)) return;
           if (semView(urlViva.current) === antes) abrirView(null);

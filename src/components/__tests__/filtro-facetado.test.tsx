@@ -15,6 +15,22 @@ describe('FiltroFacetado', () => {
     expect(onChange).toHaveBeenLastCalledWith({ valores: ['A', 'B'] });
   });
 
+  it('opção bloqueada sem contagem: não marca de novo, desmarca sim, e não mostra número', () => {
+    const onChange = vi.fn();
+    const ops = [{ valor: 'A', rotulo: 'Alfa', semContagem: true, bloqueada: true }, { valor: 'B', rotulo: 'Beta', bloqueada: true }];
+    const { rerender } = render(<FiltroFacetado titulo="Situação" opcoes={ops} filtro={{ valores: ['A'] }}
+      contagens={new Map([['A', 7], ['B', 2]])} onChange={onChange} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Situação: Alfa' }));
+    expect(screen.queryByText('7')).toBeNull();
+    expect(screen.getByText('2')).toBeTruthy();
+    fireEvent.click(screen.getByText('Beta'));
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getAllByText('Alfa').at(-1)!);
+    expect(onChange).toHaveBeenLastCalledWith(null);
+    rerender(<FiltroFacetado titulo="Situação" opcoes={ops} filtro={null} onChange={onChange} />);
+    expect(screen.getByRole('option', { name: /Beta/ })).toHaveAttribute('aria-disabled', 'true');
+  });
+
   it('alterna para "não é" mantendo os valores', () => {
     const onChange = vi.fn();
     render(<FiltroFacetado titulo="Fornecedor" opcoes={opcoes} filtro={{ valores: ['A'] }} onChange={onChange} />);

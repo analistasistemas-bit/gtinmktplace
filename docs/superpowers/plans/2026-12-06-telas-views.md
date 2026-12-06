@@ -113,7 +113,10 @@ e publicação): o plano da fatia define se trocar filtro/view cancela confirma�
 mantém ocultos com aviso explícito, e há teste dos IDs enviados após aplicar view, mudar faceta e voltar no
 histórico. **Cada subplano fixa os resultados esperados** (IDs enviados, destino da seleção e da confirmação
 pendente; F1 unidade da contagem e volta do dossiê; F2/F6 destino dos links legados; F5 escopo de lista, KPIs e
-export; F7/F8 aba preservada e independência das duas tabelas). Hooks de views montam no nível da página (aba que remonta não reabre a favorita).
+export; F7/F8 aba preservada e independência das duas tabelas). Hooks de views montam no nível da página (aba que remonta não reabre a favorita). **Depois da F1:** tela que é aba
+de uma página usa o escritor único da página (`useUrlViva` no pai, `useCanalAtivo(atualizarUrl)`), `montagemDecidida`
+e `podeEscrever` do `useViewsDaTela` (padrão da F1, `src/pages/Faturamento.tsx`); a F5 (mesma rota do Vendas SKU)
+prefixa os parâmetros dela.
 Para cada tela: (1) facetas na URL com `lerFacetas/escreverFacetas` + links antigos da tela; (2) contagem
 por opção com `casaFaceta` aplicando todos os filtros menos a própria faceta; (3) registro de colunas da tela +
 `ExibicaoColunas` + `useExibicao`; (4) `useViewsDaTela('<tela>')` + `AbasViews` com `chave` canônica da tela;

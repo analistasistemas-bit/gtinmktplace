@@ -68,6 +68,9 @@ function Carregando() {
   );
 }
 
+/** Volta à lista: a favorita das views não abre por cima do que o operador tinha (ADR-0219 F1). */
+const VOLTOU = { voltou: true };
+
 export default function SkuDossie() {
   const { codigo, codigoPai } = useParams();
   const location = useLocation();
@@ -89,7 +92,7 @@ export default function SkuDossie() {
   const cat = dados?.catalogo[0];
   const trilha: BreadcrumbItem[] = [
     { label: 'Faturamento', to: '/faturamento' },
-    { label: 'Vendas SKU', to: voltar },
+    { label: 'Vendas SKU', to: voltar, state: VOLTOU },
     ...(!familia && cat?.codigoPai
       ? [{ label: formatarNomeProduto(cat.nomeFamilia) || `Família ${cat.codigoPai}`, to: `/faturamento/sku/familia/${encodeURIComponent(cat.codigoPai)}?${comPeriodo('', periodo)}`, state: { de: voltar } }]
       : []),
@@ -126,7 +129,7 @@ export default function SkuDossie() {
           description={familia
             ? `A família ${codigoPai} não tem variações no catálogo atual.`
             : `O código ${codigo} não está no catálogo nem nas vendas registradas no PubliAI.`}
-          action={<Button asChild variant="outline" size="sm"><Link to={voltar}>Voltar para Vendas por SKU</Link></Button>} />
+          action={<Button asChild variant="outline" size="sm"><Link to={voltar} state={VOLTOU}>Voltar para Vendas por SKU</Link></Button>} />
       </div>
     );
   }

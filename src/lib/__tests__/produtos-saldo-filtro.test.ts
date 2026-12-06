@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { filtrarProdutos, canaisEfetivos, type FiltroEstoque } from '../produtos-saldo-filtro';
+import { canaisEfetivos, produtoFiscalPendente, produtoPublicado } from '../produtos-saldo-filtro';
+import { casaBuscaEstoque, casaProdutoEstoque, ordenarProdutos, type OrdemEstoque, type SituacaoEstoque } from '../estoque-url';
+import { normalizarParaBusca } from '../texto';
 import type { ProdutoEstoqueResumo } from '../produtos-saldo';
 
 function produto(over: Partial<ProdutoEstoqueResumo> = {}): ProdutoEstoqueResumo {
@@ -13,7 +15,17 @@ function produto(over: Partial<ProdutoEstoqueResumo> = {}): ProdutoEstoqueResumo
   };
 }
 
-const base = { filtro: 'todos' as FiltroEstoque, ordem: 'nome' as const, canaisPorProduto: new Map() };
+type FiltroEstoque = 'todos' | SituacaoEstoque;
+// Ponte da API antiga (filtro excludente) para a da F2: busca + Situação de um valor + ordenação.
+function filtrarProdutos(lista: ProdutoEstoqueResumo[], o: {
+  termo: string; filtro: FiltroEstoque; ordem: OrdemEstoque; canaisPorProduto: Map<string, string[]> | undefined; regimeOrg?: 'simples' | 'normal';
+}) {
+  const ctx = { canais: o.canaisPorProduto, regimeOrg: o.regimeOrg, fiscal: true };
+  const e = { filtros: { situacao: o.filtro === 'todos' ? null : { valores: [o.filtro] } }, ord: o.ordem };
+  const q = normalizarParaBusca(o.termo);
+  return ordenarProdutos(lista.filter((p) => casaBuscaEstoque(p, q) && casaProdutoEstoque(p, e, ctx)), o.ordem);
+}
+const base = { filtro: 'todos' as FiltroEstoque, ordem: 'nome' as OrdemEstoque, canaisPorProduto: new Map() as Map<string, string[]> | undefined };
 
 describe('filtrarProdutos — busca', () => {
   it('acha pelo GTIN da variação', () => {
@@ -72,9 +84,11 @@ describe('filtrarProdutos — nao-publicado', () => {
     expect(r).toHaveLength(0);
   });
 
-  it('com canaisPorProduto undefined não devolve tudo como não publicado', () => {
+  // F2 (ADR-0219): sem canais o filtro fica suspenso (lista inteira) — nunca classifica o catálogo como não publicado.
+  it('com canaisPorProduto undefined o filtro fica suspenso e ninguém é marcado não publicado', () => {
     const r = filtrarProdutos([semCanal], { ...base, termo: '', filtro: 'nao-publicado', canaisPorProduto: undefined });
-    expect(r).toHaveLength(0);
+    expect(r).toHaveLength(1);
+    expect(produtoPublicado(semCanal, undefined)).toBe(true);
   });
 });
 
@@ -136,11 +150,13 @@ describe('filtrarProdutos — fiscal-pendente (ADR-0135 D-9)', () => {
     })).toHaveLength(0);
   });
 
-  it('sem regimeOrg (ainda não carregou) não marca ninguém como pendente', () => {
+  // F2 (ADR-0219): regime carregando suspende o filtro (lista inteira) e não marca ninguém pendente.
+  it('sem regimeOrg (ainda não carregou) suspende o filtro e não marca ninguém como pendente', () => {
     const semNcm = produto({ ...FISCAL_OK, ncm: null });
     expect(filtrarProdutos([semNcm], {
       ...base, termo: '', filtro: 'fiscal-pendente', regimeOrg: undefined,
-    })).toHaveLength(0);
+    })).toHaveLength(1);
+    expect(produtoFiscalPendente(semNcm, undefined)).toBe(false);
   });
 
   it('can_invoice === false marca pendente mesmo com o cadastro fiscal completo', () => {

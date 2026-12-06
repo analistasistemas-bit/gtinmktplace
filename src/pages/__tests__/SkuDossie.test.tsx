@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { useLocation, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import SkuDossie from '../SkuDossie';
 import { idadeComercial } from '@/components/sku-dossie/formato-dossie';
@@ -103,6 +103,32 @@ describe('SkuDossie', () => {
     renderPagina('ok', dossie({ titulo: 'Camiseta Dry', codigos: ['00123', '00124'] }), '/faturamento/sku/familia/P1');
     expect(vi.mocked(useSkuDossie).mock.calls.at(-1)?.[0]).toEqual({ tipo: 'familia', codigoPai: 'P1' });
     expect(screen.getByRole('heading', { level: 1, name: 'Camiseta Dry' })).toBeInTheDocument();
+  });
+
+  it('voltar pela trilha e pelo botão marca state.voltou (a favorita das views não abre por cima)', () => {
+    let volta: unknown;
+    function Destino() { volta = useLocation().state; return null; }
+    const montarCom = (estado: EstadoDossie, dados: DossieSku | null) => {
+      vi.mocked(useSkuDossie).mockReturnValue({ estado, dados, ads: null, refetch: vi.fn(), refetchTrafego: vi.fn(), refetchAds: vi.fn() } as never);
+      return render(
+        <MemoryRouter initialEntries={[{ pathname: '/faturamento/sku/00123', state: { de: '/faturamento?aba=sku&fornecedor=F1' } }]}>
+          <QueryClientProvider client={new QueryClient()}>
+            <Routes>
+              <Route path="/faturamento/sku/:codigo" element={<SkuDossie />} />
+              <Route path="/faturamento" element={<Destino />} />
+            </Routes>
+          </QueryClientProvider>
+        </MemoryRouter>,
+      );
+    };
+    const a = montarCom('ok', dossie());
+    fireEvent.click(screen.getByRole('link', { name: 'Vendas SKU' }));
+    expect(volta).toEqual({ voltou: true });
+    a.unmount();
+    volta = undefined;
+    montarCom('nao_encontrado', null);
+    fireEvent.click(screen.getAllByRole('link', { name: 'Voltar para Vendas por SKU' })[0]);
+    expect(volta).toEqual({ voltou: true });
   });
 
   it('não encontrado: aviso e caminho de volta', () => {

@@ -24,7 +24,9 @@ Plano: `docs/superpowers/plans/2026-12-06-telas-views.md` (revisão Fable 5.2 + 
 - [x] Plano e ADR-0219 revisados (Fable + Codex, 2 rodadas).
 - [x] F0: migration `telas_views` (cópia de `publicados_views`) + teste SQL; componentes e hooks genéricos; Publicados sem mudança visível.
 - [x] F0 passo 2: migration-portão que apaga `publicados_views` (após validação em produção, 06/12).
-- [ ] F1 Vendas SKU · F2 Estoque · F3 Financeiro Detalhe · F4 Promoção Detalhe · F5 Faturamento Vendas · F6 Reposição · F7 Pulse Radar · F8 Ads · F9 Revisão (só facetado).
+- [x] F1 Vendas SKU (06/12): Família/Fornecedor/Origem facetados com contagem por SKU, atalhos, ABC e ordenação na URL; Exibição (9 colunas, todas visíveis por padrão); views `vendas-sku`; escritor único no Faturamento; favorita não reabre ao voltar à aba nem do dossiê. Plano `docs/superpowers/plans/2026-12-06-telas-views-f1-vendas-sku.md`.
+- [x] F2 Estoque (06/12): Situação (sem estoque, não publicado, fiscal pendente) e Fornecedor facetados com contagem por produto, ordenação e busca na URL; valor indisponível (canais/regime carregando, sem módulo fiscal) fica na URL e sai do filtro; Exibição (SKUs, Saldo, Disponibilidade, Canais) com grid do card na ordem do operador; views `estoque`. Plano `docs/superpowers/plans/2026-12-06-telas-views-f2-estoque.md`.
+- [ ] F3 Financeiro Detalhe · F4 Promoção Detalhe · F5 Faturamento Vendas · F6 Reposição · F7 Pulse Radar · F8 Ads · F9 Revisão (só facetado).
 
 ## Publicados: filtros facetados, colunas e views salvas (ADR-0218) — 2026-12-05
 

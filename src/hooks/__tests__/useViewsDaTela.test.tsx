@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { MemoryRouter, useSearchParams } from 'react-router-dom';
+import { MemoryRouter, useNavigate, useSearchParams } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { criarRegistroColunas } from '@/lib/colunas';
 import type { ConfigView, ViewSalva } from '@/lib/views';
@@ -38,7 +38,12 @@ const view = (id: string, q: string, extra: Partial<ViewSalva> = {}): ViewSalva 
   id, nome: id, favorita: false, config: { v: 1, q, exibicao: { ordem: ['b', 'a'], ocultas: [] } }, ...extra,
 });
 
+// Opções da página (aba de uma página com várias): por teste.
+let podeEscrever: (() => boolean) | undefined;
+let refPagina: { current: boolean } | undefined;
+
 function useHarness() {
+  const ir = useNavigate();
   const [sp, setSp] = useSearchParams();
   const url = useUrlViva(sp, setSp);
   const ex = useExibicao<Id>('teste.exibicao', registro.normalizar);
@@ -48,8 +53,9 @@ function useHarness() {
     chave: (c) => JSON.stringify([c.q, c.exibicao]),
     paramsDeEstado: ESTADO, searchParams: sp, urlViva: url.urlViva, navegar: url.navegar,
     setExibicao: ex.setExibicao, exibicaoNaSessao: ex.exibicaoNaSessao, bloqueiaFavorita: naoBloqueia,
+    podeEscrever, montagemDecidida: refPagina,
   });
-  return { sp, url, ex, r };
+  return { sp, url, ex, r, ir };
 }
 const montar = (rota: string) => renderHook(useHarness, {
   wrapper: ({ children }: { children: ReactNode }) => <MemoryRouter initialEntries={[rota]}>{children}</MemoryRouter>,
@@ -62,6 +68,8 @@ beforeEach(() => {
   carregadas = true;
   mutacoes = { criar: mut(), atualizar: mut(), apagar: mut(), favoritar: mut() };
   sessionStorage.clear();
+  podeEscrever = undefined;
+  refPagina = undefined;
 });
 
 describe('useViewsDaTela', () => {
@@ -206,5 +214,56 @@ describe('useViewsDaTela', () => {
     act(() => pendentes.forEach((f) => f()));
     expect(result.current.sp.getAll('f')).toEqual(['1', '7']);
     expect(result.current.sp.has('view')).toBe(false);
+  });
+
+  it('escrita atrasada não traz o operador de volta à rota que ele deixou', () => {
+    views = [view('v1', 'f=1')];
+    adiar = true;
+    const { result } = montar('/t?view=v1');
+    act(() => result.current.r.props.onDuplicar('v1'));
+    const exibicaoAntes = result.current.ex.exibicao;
+    // Conclusão entre a navegação e o próximo render (no app, enquanto o chunk da rota nova carrega).
+    act(() => { result.current.ir('/outra?x=1'); pendentes.forEach((f) => f()); });
+    expect(result.current.sp.toString()).toBe('x=1');
+    expect(result.current.ex.exibicao).toEqual(exibicaoAntes); // escrita barrada não aplica colunas
+  });
+
+  it('navegar devolve false fora da rota da tela e true nela', () => {
+    const { result } = montar('/t');
+    let escreveu = false;
+    act(() => { escreveu = result.current.url.navegar(new URLSearchParams('f=1')); });
+    expect(escreveu).toBe(true);
+    act(() => { result.current.ir('/outra'); escreveu = result.current.url.navegar(new URLSearchParams('f=2')); });
+    expect(escreveu).toBe(false);
+  });
+
+  it('podeEscrever falso: conclusões de duplicar, salvar como e apagar não escrevem', async () => {
+    views = [view('v1', 'f=1')];
+    let ativa = true;
+    podeEscrever = () => ativa;
+    adiar = true;
+    const { result } = montar('/t?view=v1&f=1');
+    act(() => result.current.r.props.onDuplicar('v1'));
+    act(() => result.current.r.props.onApagar('v1'));
+    ativa = false;
+    act(() => pendentes.forEach((f) => f()));
+    await act(async () => { await result.current.r.props.onSalvarComo('Nova'); });
+    expect(result.current.sp.toString()).toBe('view=v1&f=1');
+  });
+
+  it('ref da página: remontar a aba não reabre a favorita', () => {
+    views = [view('fav', 'f=1', { favorita: true })];
+    refPagina = { current: false };
+    const primeira = montar('/t');
+    expect(primeira.result.current.sp.get('view')).toBe('fav');
+    primeira.unmount();
+    const segunda = montar('/t');
+    expect(segunda.result.current.sp.get('view')).toBeNull();
+  });
+
+  it('sem ref da página: cada montagem decide (Publicados inalterado)', () => {
+    views = [view('fav', 'f=1', { favorita: true })];
+    montar('/t').unmount();
+    expect(montar('/t').result.current.sp.get('view')).toBe('fav');
   });
 });

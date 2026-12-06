@@ -11,6 +11,10 @@ import type { FiltroValores } from '@/lib/publicados';
 export interface OpcaoFaceta {
   valor: string;
   rotulo: string;
+  /** Contagem indisponível só desta opção (ex.: canais carregando): sem número. */
+  semContagem?: boolean;
+  /** Não pode ser marcada agora (dado indisponível); se já marcada, pode ser desmarcada. */
+  bloqueada?: boolean;
 }
 
 interface Props {
@@ -116,14 +120,15 @@ export function FiltroFacetado({ titulo, opcoes, filtro, contagens, atalhos, onC
             <CommandGroup>
               {opcoes.map((o) => {
                 const n = contagens?.get(o.valor) ?? 0;
+                const comNumero = contagens && !o.semContagem;
                 return (
                   <CommandItem key={o.valor} value={`${o.rotulo} ${o.valor}`} aria-checked={marcados.has(o.valor)}
-                    onSelect={() => alternar(o.valor)}>
+                    disabled={o.bloqueada && !marcados.has(o.valor)} onSelect={() => alternar(o.valor)}>
                     <Caixa marcada={marcados.has(o.valor)} />
-                    <span className={cn('flex-1 truncate', contagens && n === 0 && !marcados.has(o.valor) && 'text-muted-foreground')}>
+                    <span className={cn('flex-1 truncate', comNumero && n === 0 && !marcados.has(o.valor) && 'text-muted-foreground')}>
                       {o.rotulo}
                     </span>
-                    {contagens && <span className="ml-2 font-mono text-xs tabular-nums text-muted-foreground">{n}</span>}
+                    {comNumero && <span className="ml-2 font-mono text-xs tabular-nums text-muted-foreground">{n}</span>}
                   </CommandItem>
                 );
               })}

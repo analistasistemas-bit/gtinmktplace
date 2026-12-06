@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import Estoque from '../Estoque';
 import { QK } from '@/lib/queries';
@@ -12,11 +12,6 @@ import type { FamiliaStatusRow } from '@/lib/estoque-update-status';
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() },
 }));
-
-// `typeof import(...)` em vez de `import type { filtrarProdutos as X }`: importar um VALOR sob
-// `import type` não produz um tipo utilizável em `Parameters<X>`/`ReturnType<X>` — TS recusa com
-// "refers to a value, but is being used as a type" (pedindo `typeof X`, que aqui já nasce certo).
-type FiltrarProdutosFn = (typeof import('@/lib/produtos-saldo-filtro'))['filtrarProdutos'];
 
 const produto: ProdutoEstoqueResumo = {
   codigoPai: '00000004', nomePai: 'Protetor Solar', descricaoPai: null,
@@ -82,31 +77,40 @@ vi.mock('@/lib/produtos-saldo', async (orig) => ({
   fetchCanaisPorProduto: () => fetchCanaisPorProdutoMock(),
 }));
 
-// Achado 3 (revisão de baixas): spy que delega pro real `filtrarProdutos`, mas grava os
-// argumentos de CADA chamada — inclusive a do render que acontece ANTES do useEffect de reset
-// rodar. É essa história de chamadas, não o DOM num instante específico, que prova
-// deterministicamente se o `filtro` usado nesse render já veio corrigido (sem depender de
-// vencer a corrida contra o efeito, que o React já roda em lote nos testes).
-// `vi.hoisted` guarda o mock isolado da variável interna do módulo mockado: o factory pega o
-// `filtrarProdutos` ORIGINAL de `orig()` (não do módulo já mockado, senão a implementação
-// chamaria a si mesma e estouraria a pilha).
-const { filtrarProdutosMock } = vi.hoisted(() => ({
-  filtrarProdutosMock: vi.fn<FiltrarProdutosFn>(),
+// ADR-0219 F2: views da tela (useViewsDaTela) sem rede.
+const viewsMock = vi.hoisted(() => ({ lista: [] as unknown[] }));
+vi.mock('@/hooks/useViews', () => ({
+  useViews: () => ({ data: viewsMock.lista, isSuccess: true }),
+  useMutacoesViews: () => {
+    const m = () => ({ mutate: vi.fn(), isPending: false, mutateAsync: vi.fn() });
+    return { criar: m(), atualizar: m(), apagar: m(), favoritar: m() };
+  },
+  erroView: (e: unknown) => e,
 }));
-vi.mock('@/lib/produtos-saldo-filtro', async (orig) => {
-  const mod = await orig<typeof import('@/lib/produtos-saldo-filtro')>();
-  filtrarProdutosMock.mockImplementation((...args: Parameters<typeof mod.filtrarProdutos>) => mod.filtrarProdutos(...args));
-  return { ...mod, filtrarProdutos: filtrarProdutosMock };
-});
+const empresaFiscalMock = vi.hoisted(() => ({ data: undefined as unknown }));
+const filaFiscal = vi.hoisted(() => ({ atual: [] as string[] }));
+vi.mock('@/components/estoque/dialog-fiscal-produto', () => ({
+  DialogFiscalProduto: ({ fila }: { fila: string[] }) => { filaFiscal.atual = fila; return null; },
+}));
+vi.mock('@/hooks/useConfiguracoes', async (orig) => ({
+  ...(await orig<typeof import('@/hooks/useConfiguracoes')>()),
+  useEmpresaFiscal: () => ({ data: empresaFiscalMock.data }),
+}));
 
-function renderEstoque() {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function UrlAtual() {
+  const l = useLocation();
+  return <output data-testid="url">{l.search}</output>;
+}
+const urlAtual = () => new URLSearchParams(screen.getByTestId('url').textContent ?? '');
+function renderEstoque(rota = '/estoque', qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter><Estoque /></MemoryRouter>
+      <MemoryRouter initialEntries={[rota]}><Estoque /><UrlAtual /></MemoryRouter>
     </QueryClientProvider>,
   );
+  return qc;
 }
+const abrirFaceta = async (user: ReturnType<typeof userEvent.setup>, titulo: RegExp) => user.click(screen.getByRole('button', { name: titulo }));
 
 describe('Estoque', () => {
   afterEach(() => {
@@ -140,7 +144,9 @@ describe('Estoque', () => {
     renderEstoque();
     await screen.findByText('Protetor Solar');
     // O único produto do mock tem saldo 20 — "Sem estoque" zera a lista sem envolver a busca.
-    await user.click(screen.getByRole('button', { name: 'Sem estoque' }));
+    await abrirFaceta(user, /Filtrar por situação/);
+    await user.click(screen.getByRole('option', { name: /Sem estoque/ }));
+    expect(urlAtual().getAll('situacao')).toEqual(['sem-estoque']);
     expect(screen.getByText('Nenhum produto encontrado com o filtro selecionado.')).toBeInTheDocument();
     expect(screen.queryByText(/bate com/)).not.toBeInTheDocument();
   });
@@ -151,80 +157,38 @@ describe('Estoque', () => {
     expect(document.querySelectorAll('table')).toHaveLength(0);
   });
 
-  // Achado 2 (revisão final, guarda que a spec §7 já exigia): isLoading e isError da query de
-  // canais eram colapsados num único booleano — a UI mostrava a mensagem de ERRO durante o
-  // estado transitório de loading, o que é factualmente falso.
-  it('canais em erro: opção "não publicado" fica desabilitada, o erro aparece, e uma seleção prévia cai para "todos" com aviso', async () => {
+  // ADR-0219 F2: canais em erro com "Não publicado" escolhido — a escolha fica na URL (view não se perde), sai do
+  // filtro (lista inteira, nunca vazia por falta de dado), a opção perde o número e o aviso inline explica.
+  it('canais em erro: "não publicado" fica na URL, suspenso (lista inteira), sem contagem e com aviso', async () => {
     const user = userEvent.setup();
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    // Semeia a query já resolvida, para poder selecionar "não publicado" antes de forçar o erro
-    // — a opção fica desabilitada durante loading/erro, então só dá pra clicar nela com sucesso.
     qc.setQueryData(QK.canaisPorProduto, new Map());
-    render(
-      <QueryClientProvider client={qc}>
-        <MemoryRouter><Estoque /></MemoryRouter>
-      </QueryClientProvider>,
-    );
+    renderEstoque('/estoque', qc);
     await screen.findByText('Protetor Solar');
-
-    await user.click(screen.getByRole('button', { name: 'Não publicado' }));
-    expect(screen.getByRole('button', { name: 'Não publicado' })).toHaveAttribute('data-variant', 'secondary');
+    await abrirFaceta(user, /Filtrar por situação/);
+    await user.click(screen.getByRole('option', { name: /Não publicado/ }));
+    await user.keyboard('{Escape}');
+    expect(screen.getByText('Protetor Solar')).toBeInTheDocument(); // não publicado de fato
 
     fetchCanaisPorProdutoMock.mockRejectedValueOnce(new Error('falhou ao carregar canais'));
     await qc.refetchQueries({ queryKey: QK.canaisPorProduto });
-
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Não publicado' })).toBeDisabled();
-    });
-    expect(screen.getByText(/não foi possível carregar os canais/i)).toBeInTheDocument();
-    // Caiu de volta para "todos" — a seleção anterior não sobrevive a um filtro que a UI sabe
-    // que responderia errado.
-    expect(screen.getByRole('button', { name: 'Todos' })).toHaveAttribute('data-variant', 'secondary');
+    await waitFor(() => expect(screen.getByText(/não foi possível carregar os canais/i)).toBeInTheDocument());
+    expect(urlAtual().getAll('situacao')).toEqual(['nao-publicado']);
+    expect(screen.getByText('Protetor Solar')).toBeInTheDocument();
+    expect(toast.error).not.toHaveBeenCalled();
+    await abrirFaceta(user, /Situação: Não publicado/);
+    expect(screen.getByRole('option', { name: /Não publicado/ }).textContent).not.toMatch(/\d/);
+    expect(screen.getByRole('option', { name: /Sem estoque/ }).textContent).toMatch(/0/);
   });
 
-  // Achado 3 (revisão de baixas): o useEffect que reseta `filtro` para 'todos' quando os canais
-  // ficam indisponíveis só se aplica no PRÓXIMO render — sem um `filtroEfetivo` calculado no
-  // render atual, a MESMA chamada de `filtrarProdutos` que dispara logo que a query de canais
-  // erra ainda usaria `filtro: 'nao-publicado'` com `canaisPorProduto: undefined`, e a lista
-  // apareceria vazia por um frame (mesmo havendo produtos) até o efeito corrigir o state.
-  //
-  // Testar Library com act()/waitFor não prova ausência de flash de forma confiável: o React
-  // já lida com passive effects em lote nos testes, então checar o DOM depois de um `waitFor`
-  // não garante que a checagem aconteceu ANTES do efeito rodar. Em vez de correr essa corrida,
-  // o teste inspeciona o HISTÓRICO de chamadas de `filtrarProdutos` (spy que delega pro real) —
-  // nenhuma delas, nem a que roda no exato render em que a query vira erro, pode combinar
-  // `filtro: 'nao-publicado'` com `canaisPorProduto: undefined`. Essa combinação é precisamente
-  // a que produz lista vazia (ver `produtoPublicado`, que assume "publicado" com canais
-  // indisponíveis).
-  it('canais falham com "não publicado" selecionado: nenhuma chamada de filtrarProdutos combina o filtro velho com canais indisponíveis (sem flash de lista vazia)', async () => {
-    const user = userEvent.setup();
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    qc.setQueryData(QK.canaisPorProduto, new Map());
-    render(
-      <QueryClientProvider client={qc}>
-        <MemoryRouter><Estoque /></MemoryRouter>
-      </QueryClientProvider>,
-    );
-    await screen.findByText('Protetor Solar');
-    await user.click(screen.getByRole('button', { name: 'Não publicado' }));
-
-    filtrarProdutosMock.mockClear();
-    fetchCanaisPorProdutoMock.mockRejectedValueOnce(new Error('falhou ao carregar canais'));
-    await qc.refetchQueries({ queryKey: QK.canaisPorProduto });
-
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Não publicado' })).toBeDisabled();
-    });
-
-    const chamadasComCanaisIndisponiveis = filtrarProdutosMock.mock.calls.filter(
-      ([, opts]) => opts.canaisPorProduto === undefined,
-    );
-    expect(chamadasComCanaisIndisponiveis.length).toBeGreaterThan(0);
-    for (const [, opts] of chamadasComCanaisIndisponiveis) {
-      expect(opts.filtro).not.toBe('nao-publicado');
-    }
-    // E a lista de fato não fica vazia no estado final.
-    expect(screen.getByText('Protetor Solar')).toBeInTheDocument();
+  it('canais carregando → prontos: o filtro passa a valer sem mexer na URL', async () => {
+    let resolver!: (m: Map<string, string[]>) => void;
+    fetchCanaisPorProdutoMock.mockImplementationOnce(() => new Promise((r) => { resolver = r; }));
+    renderEstoque('/estoque?situacao=nao-publicado');
+    await screen.findByText('Protetor Solar'); // suspenso enquanto carrega
+    resolver(new Map([['00000004', ['mercado_livre']]]));
+    await waitFor(() => expect(screen.getByText('Nenhum produto encontrado com o filtro selecionado.')).toBeInTheDocument());
+    expect(urlAtual().toString()).toBe('situacao=nao-publicado');
   });
 
   // Achado 2026-08-21: o badge "Atualizando…" só sumia — sem toast nem invalidação da lista
@@ -275,6 +239,111 @@ describe('Estoque', () => {
 
     await screen.findByText('Erro na última atualização');
     expect(toast.success).not.toHaveBeenCalled();
+  });
+});
+
+describe('Estoque — filtros na URL, Exibição e views (ADR-0219 F2)', () => {
+  afterEach(() => { viewsMock.lista = []; modulosMock.mockReturnValue({ data: ['estoque'], isLoading: false }); empresaFiscalMock.data = undefined; sessionStorage.clear(); });
+
+  it('ordenação da URL reordena a lista; a fila do Fiscal segue a lista filtrada e ordenada', async () => {
+    modulosMock.mockReturnValue({ data: ['estoque', 'fiscal'], isLoading: false });
+    empresaFiscalMock.data = { regime_tributario: 'simples' };
+    const original = resumoMock.produtos;
+    const p = (codigoPai: string, nomePai: string, saldoTotal: number, fornecedor: string) =>
+      ({ ...produto, codigoPai, nomePai, saldoTotal, fornecedor, familiaId: `fam-${codigoPai}`, ncm: null });
+    resumoMock.produtos = [p('A', 'Alfa', 9, 'X'), p('B', 'Beta', 1, 'Y'), p('C', 'Gama', 3, 'X')];
+    try {
+      renderEstoque('/estoque?ord=saldo-asc&fornecedor=X');
+      await screen.findByText('Gama');
+      const nomes = screen.getAllByText(/^(Alfa|Beta|Gama)$/).map((e) => e.textContent);
+      expect(nomes).toEqual(['Gama', 'Alfa']); // Beta (Y) fora; menor saldo primeiro
+      expect(filaFiscal.atual).toEqual(['fam-C', 'fam-A']);
+    } finally { resumoMock.produtos = original; }
+  });
+
+  it('canais em erro com produto publicado: ele volta à lista (filtro suspenso), URL intacta', async () => {
+    const original = resumoMock.produtos;
+    resumoMock.produtos = [produto, { ...produto, codigoPai: '00000009', nomePai: 'Publicado X', mlItemId: 'MLB9' }];
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(QK.canaisPorProduto, new Map());
+    try {
+      renderEstoque('/estoque?situacao=nao-publicado', qc);
+      await screen.findByText('Protetor Solar');
+      expect(screen.queryByText('Publicado X')).toBeNull();
+      fetchCanaisPorProdutoMock.mockRejectedValueOnce(new Error('falhou'));
+      await qc.refetchQueries({ queryKey: QK.canaisPorProduto });
+      await screen.findByText('Publicado X');
+      expect(urlAtual().toString()).toBe('situacao=nao-publicado');
+      expect(screen.queryByRole('button', { name: /^Limpar$/ })).toBeNull(); // suspenso não é filtro ativo
+      expect(screen.getByRole('button', { name: /Situação: Não publicado \(suspenso\)/ })).toBeInTheDocument();
+    } finally { resumoMock.produtos = original; }
+  });
+
+  it('fiscal sem o módulo: esvaziar as visíveis ou trocar o operador não apaga o valor oculto', async () => {
+    const user = userEvent.setup();
+    renderEstoque('/estoque?situacao=fiscal-pendente&situacao=sem-estoque');
+    await screen.findByText(/Nenhum produto encontrado/);
+    await abrirFaceta(user, /Situação: Sem estoque/);
+    await user.click(screen.getByRole('option', { name: /Sem estoque/ }));
+    expect(urlAtual().getAll('situacao')).toEqual(['fiscal-pendente']);
+    await user.click(screen.getByRole('button', { name: 'não é' }));
+    expect(urlAtual().getAll('situacao')).toEqual(['fiscal-pendente']);
+  });
+
+  it('fiscal sem o módulo: opção oculta e valor da URL preservado ao marcar outra situação', async () => {
+    const user = userEvent.setup();
+    renderEstoque('/estoque?situacao=fiscal-pendente');
+    await screen.findByText('Protetor Solar'); // ignorado: lista inteira
+    await abrirFaceta(user, /Filtrar por situação/);
+    expect(screen.queryByRole('option', { name: /Fiscal pendente/ })).toBeNull();
+    await user.click(screen.getByRole('option', { name: /Sem estoque/ }));
+    expect(urlAtual().getAll('situacao').sort()).toEqual(['fiscal-pendente', 'sem-estoque']);
+  });
+
+  it('fiscal com regime carregando: opção marcada sem número e filtro suspenso', async () => {
+    const user = userEvent.setup();
+    modulosMock.mockReturnValue({ data: ['estoque', 'fiscal'], isLoading: false });
+    renderEstoque('/estoque?situacao=fiscal-pendente');
+    await screen.findByText('Protetor Solar');
+    await abrirFaceta(user, /Situação: Fiscal pendente/);
+    const op = screen.getByRole('option', { name: /Fiscal pendente/ });
+    expect(op).toHaveAttribute('aria-checked', 'true');
+    expect(op.textContent).not.toMatch(/\d/);
+  });
+
+  it('fornecedor facetado com contagem; Limpar apaga busca e facetas e mantém ordenação e view', async () => {
+    const user = userEvent.setup();
+    viewsMock.lista = [{ id: 'v1', nome: 'Minha', favorita: false, config: { v: 1, q: 'ord=recente', exibicao: { ordem: ['skus', 'saldo', 'disponibilidade', 'canais'], ocultas: [] } } }];
+    renderEstoque('/estoque?view=v1&ord=recente&q=protetor');
+    await screen.findByText('Protetor Solar');
+    await abrirFaceta(user, /Filtrar por fornecedor/);
+    expect(screen.getByRole('option', { name: /Eucerin/ }).textContent).toMatch(/1/);
+    await user.click(screen.getByRole('option', { name: /Eucerin/ }));
+    await user.keyboard('{Escape}');
+    expect(urlAtual().getAll('fornecedor')).toEqual(['Eucerin']);
+    await user.click(screen.getByRole('button', { name: /^Limpar$/ }));
+    expect(urlAtual().toString()).toBe('view=v1&ord=recente');
+    expect(screen.getByPlaceholderText(/Buscar por nome/)).toHaveValue('');
+  });
+
+  it('/estoque puro abre a favorita; q fica fora da view', async () => {
+    viewsMock.lista = [{ id: 'fav', nome: 'Sem estoque', favorita: true, config: { v: 1, q: 'situacao=sem-estoque', exibicao: { ordem: ['skus', 'saldo', 'disponibilidade', 'canais'], ocultas: [] } } }];
+    renderEstoque('/estoque?q=protetor');
+    await waitFor(() => expect(urlAtual().get('view')).toBe('fav'));
+    expect(urlAtual().getAll('situacao')).toEqual(['sem-estoque']);
+    expect(urlAtual().get('q')).toBe('protetor');
+  });
+
+  it('Exibição: ocultar Canais tira a coluna do cabeçalho', async () => {
+    const user = userEvent.setup();
+    renderEstoque();
+    await screen.findByText('Protetor Solar');
+    expect(screen.getByText('Canais')).toBeInTheDocument();
+    expect(screen.getByText('Disponibilidade')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Exibição/ }));
+    await user.click(screen.getByRole('switch', { name: 'Mostrar coluna Canais' }));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByText('Canais')).toBeNull();
   });
 });
 
