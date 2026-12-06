@@ -468,9 +468,9 @@ export default function PromocaoDetalhe() {
           </TabsList>
         </Tabs>
       </div>
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex w-full flex-col gap-3 sm:flex-row lg:max-w-2xl">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+        <div className="flex w-full flex-col gap-3 sm:flex-row sm:items-center xl:max-w-3xl">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           {/* Revisão Grok (seleção de outro PAI dentro da operação): agora a seleção fica, com aviso por ação na
               barra e inclusão explícita no preview (ADR-0219 F4). */}
           <FiltroFacetado titulo="Produto" opcoes={opcoesDePai} filtro={estado.filtros.pai}
@@ -488,7 +488,7 @@ export default function PromocaoDetalhe() {
               exibicao={exibicao} disponivel={() => true} onChange={editarPeloOperador} />
           </div>
         </div>
-        <div className="relative w-full sm:max-w-sm">
+        <div className="relative w-full sm:max-w-xs">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <Input
             value={textoBusca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar produto, MLB ou SKU"
