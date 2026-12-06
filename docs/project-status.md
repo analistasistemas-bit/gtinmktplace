@@ -4,7 +4,7 @@
 
 **Ultima atualizacao:** 2026-12-06
 
-## Tamanho único e grades de meia (ADR-0220): implementado, aceite real pendente (2026-12-06)
+## Tamanho único e grades de meia (ADR-0220): no ar desde 2026-12-06, aceite real pendente
 
 - **Roupa:** grade "Tamanho único" (só adulto); no ML equivale a P, M e G com a medida do M. Antes o operador usava "M" como contorno.
 - **Meias:** 3 grades de lista fechada (adulto 34-38…44-46; infantil por idade 2 a 4…10 a 12 anos; infantil por numeração 16-19…32-35), publicadas em `SOCKS` sem guia de tamanhos.

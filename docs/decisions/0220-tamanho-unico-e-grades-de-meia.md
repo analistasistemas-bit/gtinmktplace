@@ -1,6 +1,6 @@
 # ADR-0220 — Tamanho único e grades de meia
 
-**Status:** Aceito (design; implementação pendente)
+**Status:** Aceito (no ar em 2026-12-06, main `c21a2c4d`; aceite real pendente)
 **Data:** 2026-12-06
 **Decisor:** Diego
 **Relacionado:** [ADR-0166](0166-tipo-de-produto-por-organizacao.md) (tirou "Tamanho Único" da lista),
