@@ -227,6 +227,10 @@ describe('Pulse › Radar: filtros e views (ADR-0219 F7)', () => {
       await waitFor(() => expect(screen.getByText('Comparando com o mercado…')).toBeInTheDocument());
       expect(screen.queryByText('Nenhum produto neste filtro.')).toBeNull();
       expect(visiveis()).toEqual([]);
+      // Contagem de Foco sem ofertas seria 0 inventado: o menu mostra os valores sem número.
+      await userEvent.click(screen.getByRole('button', { name: /^Foco:/ }));
+      expect(screen.getByRole('option', { name: /Você é o menor preço/ })).not.toHaveTextContent(/\d/);
+      await userEvent.keyboard('{Escape}');
       r.unmount();
     }
   });

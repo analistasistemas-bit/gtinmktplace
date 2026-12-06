@@ -93,6 +93,8 @@ interface AbaRadarProps {
   onTentarDeNovo: () => void;
   resumoOfertas: Map<string, PulseResumoOfertas> | undefined;
   resumoCarregando: boolean;
+  /** 1ª leitura das ofertas ainda sem resposta — inclui consulta pausada (offline), que não é `isLoading`. */
+  resumoPendente: boolean;
   contextos: ComponentProps<typeof TabelaRadar>['contextos'];
   contextosErro: boolean;
   historico: ComponentProps<typeof TabelaRadar>['historico'];
@@ -105,7 +107,7 @@ interface AbaRadarProps {
  *  TabsContent (desmonta fora do Radar): a escrita pós-mutação e a favorita nunca tocam a URL de outra aba. */
 function AbaRadar({
   url, montagemDecidida, podeEscrever, lista, isLoading, isError, error, onTentarDeNovo, resumoOfertas,
-  resumoCarregando, contextos, contextosErro, historico, onAdicionar, onAbrirDetalhe, onReprecificar,
+  resumoCarregando, resumoPendente, contextos, contextosErro, historico, onAdicionar, onAbrirDetalhe, onReprecificar,
 }: AbaRadarProps) {
   const { searchParams, urlViva, navegar, atualizarUrl } = url;
   const estado = useMemo(() => lerEstadoRadar(searchParams), [searchParams]);
@@ -138,7 +140,7 @@ function AbaRadar({
   const filtrada = recorte.produtos;
   const filtrando = temFiltroAtivo(filtros);
   // Foco de posição antes das ofertas: "é" daria vazio e "não é" a lista inteira — nenhum dos dois é verdade.
-  const aguardandoOfertas = resumoCarregando && focoDependeDoResumo(filtros);
+  const aguardandoOfertas = resumoPendente && focoDependeDoResumo(filtros);
 
   const { exibicao, setExibicao, editarPeloOperador, exibicaoNaSessao } =
     useExibicao<ColunaRadar>(CHAVE_EXIBICAO_RADAR, REGISTRO_RADAR.normalizar);
@@ -223,7 +225,7 @@ function AbaRadar({
               contagens={aguardandoOfertas ? undefined : recorte.contagens.situacao} onChange={(v) => setFaceta('situacao', v)} />
             <FiltroFacetado titulo="Foco" opcoes={OPCOES_FOCO} filtro={estado.foco}
               // Sem ofertas ainda, a posição não tem número: a contagem some em vez de mostrar 0.
-              contagens={resumoCarregando ? undefined : recorte.contagens.foco} onChange={(v) => setFaceta('foco', v)} />
+              contagens={resumoPendente ? undefined : recorte.contagens.foco} onChange={(v) => setFaceta('foco', v)} />
             {filtrando && (
               <Button variant="ghost" size="sm" className="h-8" onClick={limparFiltros}>
                 <X className="mr-1.5 h-3.5 w-3.5" />
@@ -334,7 +336,7 @@ export default function Pulse() {
   // os ids de TODOS os produtos (não os filtrados pela busca), senão cada tecla digitada criaria
   // uma entrada de cache nova e as colunas de mercado piscariam para "—".
   const ids = (produtos ?? []).map((p) => p.id);
-  const { data: resumoOfertas, isLoading: resumoCarregando } = useQuery({
+  const { data: resumoOfertas, isLoading: resumoCarregando, isPending: resumoSemResposta } = useQuery({
     queryKey: ['pulse', 'ofertas-resumo', ids],
     queryFn: () => fetchPulseResumoOfertas(ids),
     enabled: ids.length > 0,
@@ -456,6 +458,8 @@ export default function Pulse() {
             podeEscrever={() => abaDoPulse(url.urlViva.current) === 'radar'}
             lista={lista} isLoading={isLoading} isError={isError} error={error} onTentarDeNovo={() => refetch()}
             resumoOfertas={resumoOfertas} resumoCarregando={resumoCarregando}
+            // Erro terminal sai do pendente (regra de hoje: sem comparação não casa posição); offline pausado não.
+            resumoPendente={lista.length > 0 && resumoSemResposta}
             // Falha de leitura não pode virar esqueleto eterno: como na query irmã de ofertas, o
             // carregamento termina e a célula cai no travessão.
             contextos={codigosPai.length === 0 || contextoErro ? new Map() : contextosMargem}

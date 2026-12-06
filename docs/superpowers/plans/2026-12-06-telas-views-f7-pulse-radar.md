@@ -93,3 +93,12 @@ partindo de Foco negado; `Pulse.test.tsx` ganha mock de `useViews` e `initialEnt
 - Red checks (guarda quebrada → teste vermelho): aguardando ofertas, Reprecificar sem Sobra, fila base, limpeza de
   `tab=radar`, "Ver no Radar", card exato, barra sempre. `podeEscrever` fica como defesa (padrão F5): a aba desmonta
   fora do Radar e o `montado` do hook já barra a escrita, então não há janela observável para teste.
+
+## Revisões do diff
+- Fable: APROVADO COM AJUSTES (5 menores, corrigidos em d24b4495).
+- Codex r1 (a 1ª tentativa parou no limite de uso, sem veredito; refeita): APROVADO COM AJUSTES. Corrigidos: resumo
+  de ofertas pendente inclui consulta pausada (offline), não só `isLoading`; testes de contagem reforçados.
+- Fora, de propósito (compartilhados por todas as telas F1–F7, anteriores à F7, viram pendência própria):
+  favorita abrindo por cima de uma edição de Exibição feita enquanto as views carregam (`useViewsDaTela`); dois
+  cliques no mesmo `FiltroFacetado` antes do re-render (o componente calcula a partir do conjunto renderizado); o
+  texto do diálogo de nova view cita "ordenação" (`abas-views.tsx`).

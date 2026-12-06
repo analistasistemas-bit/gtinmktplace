@@ -200,6 +200,12 @@ describe('facetas do Radar (ADR-0219 F7)', () => {
     expect(r.produtos).toEqual([]);
     expect(Object.fromEntries(r.contagens.situacao)).toEqual({ pausado: 1 });
     expect(Object.fromEntries(r.contagens.foco)).toEqual({ mais_caro: 1, sem_vinculo: 1 });
+    const busca = (q: string) => recorteRadar(
+      [...lista, produto({ id: 'gel', titulo: 'Gel Pausado', anuncio_status: 'paused', meu_preco: 120 })],
+      filtros({ busca: q, situacao: { valores: ['pausado'] } }), menorFixo(100),
+    ).contagens;
+    expect([Object.fromEntries(busca('gel').situacao), Object.fromEntries(busca('gel').foco)])
+      .toEqual([{ pausado: 1 }, { mais_caro: 1 }]);
   });
 
   it('foco de posição depende do resumo de ofertas; só "sem vínculo" não', () => {
