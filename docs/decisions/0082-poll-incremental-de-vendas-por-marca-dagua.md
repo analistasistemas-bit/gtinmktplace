@@ -70,7 +70,8 @@ desmontam ao trocar (Radix `TabsContent`), cada ida e volta entre Vendas e Geogr
 fetch completo da janela e ainda descartava o cache de que o delta depende — medido: 3 fetches
 completos em 4 trocas de aba, contra **0** depois da correção.
 
-`chaveJanela` trunca **só o `ate`** na data, e só quando a janela termina hoje. Isso é seguro
+`chaveJanela` troca **só o `ate`** pelo fim do dia local (era a data até a emenda de 2026-12-06), e só
+quando a janela termina hoje. Isso é seguro
 porque não existe venda com `date_closed` no futuro: duas janelas que terminam no mesmo dia cobrem
 o mesmo conjunto pelo lado de cima. Desde a emenda de 2026-12-06 (abaixo) o `ate` da chave é o
 fim do dia local em ISO e é ele, não a janela da tela, que vai para a query.
