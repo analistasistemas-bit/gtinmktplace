@@ -31,6 +31,8 @@ export function useResumoVendas(janela: Janela, canal: CanalAtivo = 'todos'): {
   /** Frase da leitura que falhou (`null` sem erro). Não atribui falha de alíquota ou custo às vendas. */
   erroMensagem: string | null;
   dataUpdatedAt: number;
+  /** As vendas da chave já chegaram? Comparativo só com os dois lados carregados (na virada do dia a chave é nova). */
+  carregado: boolean;
   /** O mapa canônico já assentou (sucesso ou erro)? Só `resumo.porItem` depende dele — enquanto
    *  for false, as vendas do anúncio de catálogo ainda estão na chave do MLB de catálogo, não na
    *  do anúncio dono. Quem exibe vendas POR ANÚNCIO deve segurar até aqui virar true, senão a
@@ -81,6 +83,7 @@ export function useResumoVendas(janela: Janela, canal: CanalAtivo = 'todos'): {
     error: falhas.vendas || falhas.custos || falhas.aliquotas,
     erroMensagem: mensagemFalhaLeitura(falhas),
     dataUpdatedAt: vendasQ.dataUpdatedAt,
+    carregado: vendasQ.data !== undefined,
     // isError conta como assentado: sem o mapa, `porItem` volta ao comportamento de antes (vendas
     // de catálogo na chave do MLB de catálogo) em vez de a coluna ficar "—" para sempre.
     canonicoPronto: canonicoQ.isSuccess || canonicoQ.isError,

@@ -1,4 +1,5 @@
 import { useMemo, useState, type ComponentType } from 'react';
+import { useJanela } from '@/hooks/useJanela';
 import { Link } from 'react-router-dom';
 import {
   Plus, Wallet, Receipt, Coins, ShoppingBag, Target, PiggyBank, TrendingUp, Users,
@@ -17,7 +18,7 @@ import { MapaBrasil } from '@/components/faturamento/mapa-brasil';
 import { GraficoCockpit, type MetricaGrafico } from '@/components/dashboard/grafico-cockpit';
 import { BotaoExportar } from '@/components/export/botao-exportar';
 import { buildDashboardReport } from '@/lib/export/adapters';
-import { resolverJanela, janelaAnterior, rotuloAnterior, type Periodo } from '@/lib/metricas';
+import { janelaAnterior, rotuloAnterior, type Periodo } from '@/lib/metricas';
 import { agruparPorPeriodo, ehFaturavel, formatProximaLiberacao, ratearLiquidoPorFrete } from '@/lib/resumo-vendas';
 import { liquidoPorCanal } from '@/lib/resumo-por-canal';
 import { useResumoVendas } from '@/hooks/useResumoVendas';
@@ -99,12 +100,14 @@ export default function Dashboard() {
   const { canal: canalAtivo, setCanal, habilitados } = useCanalAtivo();
   const [periodo, setPeriodo] = useState<Periodo>({ tipo: 'mes_atual' });
 const [metrica, setMetrica] = useState<'faturamento' | MetricaGrafico>('faturamento');
-  const janela = useMemo(() => resolverJanela(periodo), [periodo]);
+  const { janela } = useJanela(periodo);
   const janelaAnt = useMemo(() => janelaAnterior(janela, periodo), [janela, periodo]);
-  const delta = (atual: number, anterior: number) => deltaCom(atual, anterior, rotuloAnterior(periodo));
+  const delta = (atual: number, anterior: number): { texto: string; trend: Trend } =>
+    (carregados ? deltaCom(atual, anterior, rotuloAnterior(periodo)) : { texto: '—', trend: 'neutral' });
 
-  const { resumo: r, isFetching, erroMensagem, canonicoPronto } = useResumoVendas(janela, canalAtivo);
-  const { resumo: rAnt } = useResumoVendas(janelaAnt, canalAtivo);
+  const { resumo: r, isFetching, erroMensagem, canonicoPronto, carregado } = useResumoVendas(janela, canalAtivo);
+  const { resumo: rAnt, carregado: carregadoAnt } = useResumoVendas(janelaAnt, canalAtivo);
+  const carregados = carregado && carregadoAnt;
   const vendasRaw = useVendas(janela, 'todos', canalAtivo); // mesma chave de cache do useResumoVendas → sem request extra
   const vendasRawAnt = useVendas(janelaAnt, 'todos', canalAtivo); // idem (já buscado pelo rAnt) → delta por pacote
   const { data: custos } = useCustos();

@@ -1,57 +1,29 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { buscarVendas, marcaDagua, mesclarVendas, type Venda, type OrigemVenda } from '@/lib/faturamento';
-import { diaLocal, type Janela } from '@/lib/metricas';
+import type { Janela } from '@/lib/metricas';
 import type { CanalAtivo } from '@/lib/canal-ativo';
 import { useOrgEfetivaId } from '@/hooks/useOrgEfetivaId';
 
-/** Chave de cache da janela: `desde` inteiro, `ate` truncado na data SÓ quando a janela termina
- *  HOJE — hoje no fuso LOCAL (`diaLocal`), não em UTC. Comparar `ate.slice(0, 10)` com a data UTC
- *  de hoje quebrava o "Personalizado": em BRT, um range que termina ONTEM 23:59:59.999 vira HOJE
- *  em UTC, era truncado, e colidia com a chave de 'mes_atual' (mesmo `desde`) — a tela mostrava os
- *  números do mês inteiro em cima do range escolhido.
+/** Chave de cache da janela = o limite da busca, por DIAS INTEIROS com folga: 21:00 local do dia anterior ao do
+ *  `desde` até 03:00 local do dia seguinte ao do `ate` − 1 ms, em ISO. O `queryFn` filtra SÓ pela chave (nunca pela janela da tela nem pelo
+ *  relógio), então o filtro é o mesmo em todo fetch da chave e o delta por marca d'água (ADR-0082) fica correto; o
+ *  `select` corta a `[desde, ate]` exata de quem chama. Assim o corte que anda com a tela aberta (`useJanela`, a cada
+ *  60 s) não muda a chave dentro do mesmo dia — sem carga completa por minuto (egress, ADR-0081) — e preset, range e o
+ *  "anterior" de Hoje que caem nos mesmos dias dividem o cache (emenda 2026-12-06b do ADR-0082).
  *
- *  `resolverJanela` chama `new Date()`, então o `ate` de 'hoje'/'mes_atual'/'preset' é sempre
- *  "agora". Com o ISO cheio na chave, duas montagens do mesmo período viravam caches distintos —
- *  e como as abas do Faturamento desmontam ao trocar (Radix `TabsContent`), cada ida e volta
- *  refazia o fetch completo da janela e descartava o cache de que o delta do ADR-0082 depende.
- *  Trocar o `ate` pelo FIM DO DIA LOCAL de hoje (em ISO) resolve isso e é seguro PRA JANELA QUE
- *  TERMINA HOJE: não existe venda com `date_closed` no futuro, então duas janelas que terminam hoje
- *  cobrem o mesmo conjunto pelo lado de cima.
- *
- *  O segundo elemento da chave É o limite da busca (o `queryFn` lê do `queryKey`, nunca da janela da
- *  tela). O delta (ADR-0082) só é correto se o filtro de linhas for o MESMO em todo fetch da chave:
- *  com o `ate` congelado da tela (T0, memoizado) no filtro e a chave só com a data, venda fechada
- *  depois de T0 ficava fora do delta e, quando outra venda avançava a marca, sumia até a próxima carga
- *  completa. Em ISO (não 'AAAA-MM-DD') para trocar de fuso com o cache vivo virar chave nova.
- *  O cache da chave guarda então até o fim do dia; cada tela vê só a própria janela pelo `select`.
- *  Efeito intencional: esse ISO pode ser igual ao `ate` de um range que termina no mesmo dia (ex.: cache de
- *  'mes_atual' de ontem reaproveitado hoje pelo range 1º..ontem). Benigno: o filtro das duas é idêntico.
- *
- *  Fora disso — a janela "anterior" de 'hoje' (termina ONTEM na mesma hora do relógio de agora,
- *  comparativo "vs. anterior") e qualquer range/'Personalizado' com data passada — o `ate` fica
- *  inteiro na chave. Truncar aí colidiria duas janelas com hora de corte DIFERENTE no mesmo dia
- *  PASSADO: ex. "anterior" de 'hoje' calculada às 06h (corta ontem 06h) e recalculada às 18h
- *  (corta ontem 18h) cairiam na mesma chave truncada; o refetch em modo delta (`buscarVendas` só
- *  filtra `atualizado_em >= marca`, ADR-0082) não preenche o buraco — uma venda de ontem entre
- *  06h-18h com `atualizado_em` mais velho que a marca já cacheada nunca seria buscada. KPI
- *  financeiro menor que o real, em silêncio.
- *
- *  O `desde` NÃO pode ser truncado, e isso custa caro: um preset resolvido às 15:00 começa às
- *  15:00 de N dias atrás, enquanto um range que escolha aquele mesmo dia começa às 00:00. Pela
- *  data os dois colidiriam, o segundo herdaria o cache do primeiro e o refetch — em modo delta —
- *  nunca traria as vendas da madrugada que faltam: KPI menor que o real, sem aviso. Preferimos
- *  perder o compartilhamento de cache entre presets a arriscar número financeiro errado.
- *  Consequência aceita: telas com período 'preset' ('preset' tem `desde` móvel) continuam
- *  refazendo o fetch completo a cada remontagem; 'hoje', 'mes_atual' e 'range' têm `desde` fixo
- *  e passam a reaproveitar o cache (quando `ate` também cai no dia de hoje). */
+ *  Folga e não meia-noite: na volta do horário de verão a meia-noite pode se repetir (montar a hora local pega a 1ª
+ *  ocorrência e a hora repetida ficaria fora) e há dia que não começa à meia-noite (montar 00:00 pula para depois do
+ *  1º instante). As sobras das pontas são cortadas no `select`.
+ *  Função pura: janela congelada (tela não migrada) mantém a chave depois da meia-noite. Em ISO (não 'AAAA-MM-DD')
+ *  para trocar de fuso com o cache vivo virar chave nova. */
 export function chaveJanela(janela: Janela): [string, string] {
-  const agora = new Date();
-  if (diaLocal(janela.ate) !== diaLocal(agora)) return [janela.desde, janela.ate];
-  // Próxima meia-noite local − 1 ms, não `23:59:59.999` local: na volta do horário de verão essa hora acontece duas
-  // vezes e o `Date` pega a primeira — o limite ficaria antes do corte de uma tela aberta na hora repetida.
-  const proximaMeiaNoite = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate() + 1);
-  return [janela.desde, new Date(proximaMeiaNoite.getTime() - 1).toISOString()];
+  const d = new Date(janela.desde);
+  const a = new Date(janela.ate);
+  if (Number.isNaN(d.getTime()) || Number.isNaN(a.getTime())) return [janela.desde, janela.ate];
+  const inicio = new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1, 21);
+  const fim = new Date(a.getFullYear(), a.getMonth(), a.getDate() + 1, 3).getTime() - 1;
+  return [inicio.toISOString(), new Date(fim).toISOString()];
 }
 
 /** Mesmo recorte do SQL (`gte desde` e `lte ate`), inclusive no empate do ms: o Postgres guarda µs e `Date.parse`
@@ -91,9 +63,8 @@ export function useVendas(janela: Janela, origem: OrigemVenda, canal: CanalAtivo
   return useQuery<Venda[], Error, Venda[], typeof queryKey>({
     queryKey,
     // Tempo real "leve": re-busca enquanto a aba está aberta e ao voltar o foco, para a venda
-    // incorporada pelo webhook (ADR-0037) aparecer sozinha, sem clicar Sincronizar. Só dentro do corte da
-    // tela: venda com `date_closed` depois do `ate` congelado entra no cache e aparece ao remontar ou trocar
-    // de período (emenda de 2026-12-06 do ADR-0082; corte que avança é decisão pendente).
+    // incorporada pelo webhook (ADR-0037) aparecer sozinha, sem clicar Sincronizar. O corte da tela anda com o
+    // relógio do `useJanela` (60 s) sem mudar a chave no mesmo dia: a venda nova aparece no tick seguinte ao poll.
     // refetchIntervalInBackground fica off (default) → não consome quando a aba não está visível.
     // 3min (era 45s): o payload é a janela inteira de vendas com itens (~centenas de KB) e o
     // poll respondia por ~30% do egress da conta (ADR-0081). refetchOnWindowFocus cobre o

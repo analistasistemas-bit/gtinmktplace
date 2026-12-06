@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useJanela } from '@/hooks/useJanela';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowUp, ArrowDown, ChevronsUpDown, RefreshCw, ExternalLink } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -13,7 +14,7 @@ import {
   Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
-import { periodoFromParams, resolverJanela, periodoToParams, type Periodo } from '@/lib/metricas';
+import { periodoFromParams, periodoToParams, type Periodo } from '@/lib/metricas';
 import { montarDetalheVendas, linhaVendaCasaBusca, type LinhaVenda, type SecaoVendas, type Taxas } from '@/lib/detalhe-vendas';
 import { useVendas } from '@/hooks/useVendas';
 import { useCustos } from '@/hooks/useCustos';
@@ -296,7 +297,7 @@ export default function DetalheVendas() {
   const [busca, setBusca] = useState('');
   const [search, setSearch] = useSearchParams();
   const periodo = useMemo(() => periodoFromParams((k) => search.get(k)), [search]);
-  const janela = useMemo(() => resolverJanela(periodo), [periodo]);
+  const { janela, avancar } = useJanela(periodo);
   // Trocar o período reescreve a URL (mantém o link compartilhável e dispara o refetch).
   const onPeriodo = (p: Periodo) => setSearch(periodoToParams(p));
 
@@ -338,7 +339,7 @@ export default function DetalheVendas() {
               </span>
               Ao vivo
             </span>
-            <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
+            <Button variant="outline" size="sm" onClick={() => { avancar(); refetch(); }} disabled={isFetching}>
               <RefreshCw className={cn('mr-1.5 h-4 w-4', isFetching && 'animate-spin')} />
               {isFetching ? 'Atualizando…' : 'Atualizar'}
             </Button>

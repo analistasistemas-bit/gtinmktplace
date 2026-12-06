@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { useJanela } from '@/hooks/useJanela';
 import { RotateCcw, ExternalLink, AlertTriangle } from 'lucide-react';
 import { useDevolucoes } from '@/hooks/useDevolucoes';
 import { labelTipoDevolucao, dataNoPeriodo, type Devolucao } from '@/lib/devolucoes';
@@ -60,7 +61,7 @@ export function AbaDevolucoes() {
   const [modoCustom, setModoCustom] = useState(false);
   const [rascunho, setRascunho] = useState(() => rascunhoDe(periodo));
   
-  const janela = useMemo(() => resolverJanela(periodo), [periodo]);
+  const { janela } = useJanela(periodo);
   const presetAtivo = !modoCustom && periodo.tipo === 'preset' ? periodo.dias : null;
   const ehHoje = !modoCustom && periodo.tipo === 'hoje';
   const rascunhoValido = !!rascunho.desde && !!rascunho.ate && rascunho.desde <= rascunho.ate;

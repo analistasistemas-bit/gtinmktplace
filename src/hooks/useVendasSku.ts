@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
-import { resolverJanela, janelaAnterior, type Janela, type Periodo } from '@/lib/metricas';
+import { useJanela } from '@/hooks/useJanela';
+import { janelaAnterior, type Janela, type Periodo } from '@/lib/metricas';
 import { useVendas } from '@/hooks/useVendas';
 import { useCustos } from '@/hooks/useCustos';
 import { useFotosProduto } from '@/hooks/useFotosProduto';
@@ -48,7 +49,9 @@ const faturamentoDa = (vendas: Venda[], j: Janela) =>
 /** `janelaFixa`: janela ISO pronta (ex.: dias BRT do painel de Ads), no lugar de `resolverJanela(periodo)`. */
 export function useVendasSku(periodo: Periodo, janelaFixa?: Janela, enabled = true, opcoes: OpcoesVendasSku = {}) {
   const { canal = 'todos', anteriorFixa } = opcoes;
-  const janela = useMemo(() => janelaFixa ?? resolverJanela(periodo), [periodo, janelaFixa]);
+  // Sempre chamado (regra dos hooks); com `janelaFixa` (dias BRT do painel de Ads) o relógio não mexe em nada.
+  const relogio = useJanela(periodo).janela;
+  const janela = janelaFixa ?? relogio;
   const anterior = useMemo(() => anteriorFixa ?? janelaAnterior(janela, periodo), [anteriorFixa, janela, periodo]);
   const estendida = useMemo(() => janelaEstendida(janela, anterior), [janela, anterior]);
   const vendasQ = useVendas(estendida, 'todos', canal, enabled);

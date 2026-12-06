@@ -127,6 +127,30 @@ em `docs/TASKS.md`: corte que avança com a tela aberta (decisão do dono), vend
 `janelaAnterior.ate == janela.desde` contando nos dois períodos e paginação por cursor.
 Plano: `docs/superpowers/plans/2026-12-06-usevendas-delta-corte.md`.
 
+### Emenda 2026-12-06b: o corte anda com a tela aberta (decisão do Diego)
+
+**Decisão:** o fim do período anda sozinho com a tela aberta, e o dia vira junto.
+- **Chave por dias inteiros com folga:** `[21:00 local da véspera do dia do desde, 03:00 local do dia seguinte ao do
+  ate − 1 ms]`, função pura da janela. Substitui "`desde` inteiro" e "`ate` truncado só quando termina hoje": como o
+  filtro da busca vem SÓ da chave, as colisões que aquelas regras evitavam (filtro herdado da 1ª janela) não existem
+  mais. As folgas cobrem dia que não começa à meia-noite e meia-noite repetida no fim do horário de verão; o `select`
+  corta as pontas. Preset, range e o anterior de Hoje nos mesmos dias dividem o cache (o preset do Publicados deixa
+  de refazer a carga completa a cada abertura).
+- **`useJanela(periodo)`:** relógio de 60 s parado com a aba oculta e acertado ao voltar; range fixo; `avancar()` em
+  Atualizar/Sincronizar. Usado no Dashboard, Financeiro, Detalhe do líquido, Detalhe de vendas, Faturamento (Vendas,
+  Geografia, Devoluções), Vendas SKU (Ads continua com a janela fixa dele) e Publicados. No mesmo dia o tick só
+  recorta de novo, sem busca; a virada do dia é uma chave nova (uma carga completa, como abrir a tela).
+- **Comparativo:** anterior de Hoje é ontem no calendário local, até a mesma hora (hora inexistente avança, hora
+  repetida usa a 1ª ocorrência, regra do `Date`); o delta só aparece com os dois períodos carregados.
+- **Saque (Detalhe do líquido):** no Confirmar a janela é resolvida com a hora do clique e o cache lido é o da chave
+  dela; chave diferente da abertura do diálogo (dia virou) ou pedido que saiu do período recusa, com a seleção mantida.
+- **Selo "Novo":** referência por org + período escolhido + chave do cache, preservada entre ticks.
+
+**Consequências aceitas:** o dado chega no poll (3 min) e o corte a cada minuto, então o atual de Hoje pode ficar
+alguns minutos atrás do anterior; Atualizar na virada do dia busca uma vez a chave velha (a nova busca sozinha);
+busca até ~3 h a mais em cada ponta; memos da Vendas SKU recalculam a cada minuto em preset (sem busca).
+Plano: `docs/superpowers/plans/2026-12-06-corte-que-avanca.md`.
+
 ## Verificação
 
 - Tick sem mudança: resposta `[]` (~2 bytes) em vez da janela inteira (~120 KB).

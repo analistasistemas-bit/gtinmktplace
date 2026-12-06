@@ -299,6 +299,33 @@ describe('Detalhe do líquido — saque só do alvo (F3, crítico)', () => {
     expect(typeof args.agora).toBe('number');
   });
 
+  it('preset: o dia vira com o diálogo aberto → recusa e a seleção fica (corte que anda, ADR-0082)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-08-31T22:00:00-03:00'));
+    const { qc } = montar('/financeiro/detalhe?dias=30');
+    marcar('1');
+    abrirRegistrar();
+    vi.setSystemTime(new Date('2026-09-01T00:30:00-03:00'));
+    semear(qc, dados, 'dias=30'); // a chave do dia novo já tem as mesmas vendas
+    await confirmar();
+    expect(registrarSaque).not.toHaveBeenCalled();
+    expect(marcado('1')).toBe(true);
+  });
+
+  it('preset: pedido que sai do começo do período antes do clique não vai (mesma chave)', async () => {
+    dados = [venda('x1', 11, 'Borda Lima', { date_closed: '2026-08-02T01:30:00Z' }), B]; // 01/08 22:30 BRT
+    mockVendas();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-08-31T22:00:00-03:00')); // desde = 01/08 22:00
+    const { qc } = montar('/financeiro/detalhe?dias=30');
+    marcar('11');
+    abrirRegistrar();
+    vi.setSystemTime(new Date('2026-08-31T23:00:00-03:00')); // desde = 01/08 23:00: x1 saiu, a chave é a mesma
+    expect(qc.getQueryData(chaveVendas(resolverJanela({ tipo: 'preset', dias: 30 }), 'todos', 'todos', null))).toBeDefined();
+    await confirmar();
+    expect(registrarSaque).not.toHaveBeenCalled();
+  });
+
   it('duplo clique em Confirmar = uma chamada', async () => {
     montar();
     marcar('1');

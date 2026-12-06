@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useJanela } from '@/hooks/useJanela';
 import { Link } from 'react-router-dom';
 import { Wallet, RefreshCw, Receipt, Percent, RotateCcw, CheckCircle2, ChevronRight, CalendarClock, ArrowUp, ArrowDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -8,7 +9,7 @@ import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
 import { useResumoVendas } from '@/hooks/useResumoVendas';
 import { AoVivo } from '@/components/ui/ao-vivo';
-import { periodoToParams, resolverJanela, janelaAnterior, rotuloAnterior, type Periodo, type PeriodoDias } from '@/lib/metricas';
+import { periodoToParams, janelaAnterior, rotuloAnterior, type Periodo, type PeriodoDias } from '@/lib/metricas';
 import { agruparPorPeriodo, formatProximaLiberacao } from '@/lib/resumo-vendas';
 import { GraficoEvolucao } from '@/components/financeiro/grafico-evolucao';
 import { BotaoExportar } from '@/components/export/botao-exportar';
@@ -20,12 +21,13 @@ import { KpiCard, KpiInfoButton } from '@/components/ui/kpi-card';
 export default function Financeiro() {
   const [periodo, setPeriodo] = useState<Periodo>({ tipo: 'preset', dias: 30 });
   const { canal: canalAtivo, setCanal, habilitados } = useCanalAtivo();
-  const janela = useMemo(() => resolverJanela(periodo), [periodo]);
-  const { resumo: r, isFetching, refetch, erroMensagem, dataUpdatedAt } = useResumoVendas(janela, canalAtivo);
+  const { janela, avancar } = useJanela(periodo);
+  const { resumo: r, isFetching, refetch, erroMensagem, dataUpdatedAt, carregado } = useResumoVendas(janela, canalAtivo);
   const janelaAnt = useMemo(() => janelaAnterior(janela, periodo), [janela, periodo]);
-  const { resumo: rAnt } = useResumoVendas(janelaAnt, canalAtivo);
+  const { resumo: rAnt, carregado: carregadoAnt } = useResumoVendas(janelaAnt, canalAtivo);
 
   const delta = (atual: number, anterior: number): { texto: string; trend: 'up' | 'down' | 'neutral' } => {
+    if (!carregado || !carregadoAnt) return { texto: '—', trend: 'neutral' };
     if (anterior === 0) return { texto: atual > 0 ? `${rotuloAnterior(periodo)}: zero` : '—', trend: atual > 0 ? 'up' : 'neutral' };
     const p = ((atual - anterior) / Math.abs(anterior)) * 100;
     const trend = p > 0.5 ? 'up' : p < -0.5 ? 'down' : 'neutral';
@@ -68,7 +70,7 @@ export default function Financeiro() {
                 buildFinanceiroReport({ r, serie, periodo, config })
               }
             />
-            <Button variant="outline" size="sm" onClick={() => refetch()} disabled={isFetching}>
+            <Button variant="outline" size="sm" onClick={() => { avancar(); refetch(); }} disabled={isFetching}>
               <RefreshCw className={cn('mr-1.5 h-4 w-4', isFetching && 'animate-spin')} />
               {isFetching ? 'Atualizando…' : 'Atualizar'}
             </Button>

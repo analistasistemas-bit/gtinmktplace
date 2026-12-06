@@ -33,6 +33,7 @@ import { montarFotoResolver } from '@/lib/fotos-produto';
 import { montarCorResolver } from '@/lib/cor-produto';
 import { labelStatusLiberacao, statusLiberacao } from '@/lib/status-liberacao';
 import { chaveVendas, recortarVendas, useVendas } from '@/hooks/useVendas';
+import { useJanela } from '@/hooks/useJanela';
 import { useOrgEfetivaId } from '@/hooks/useOrgEfetivaId';
 import { useUrlViva } from '@/hooks/useUrlViva';
 import { useTextoBusca } from '@/hooks/useTextoBusca';
@@ -319,6 +320,8 @@ interface SnapSaque {
   ignorados: number;
   /** Carimbo de custos e alíquotas do render (peso rateia o frete, alíquota dá o imposto: mudam líquido e busca). */
   auxEm: [number, number];
+  /** Chave do cache das vendas ao abrir: virou o dia com o diálogo aberto → recusa. */
+  chaveCache: string;
 }
 
 export default function DetalheFinanceiro() {
@@ -330,13 +333,9 @@ export default function DetalheFinanceiro() {
   // Período só pelos params dele, normalizados (F3): faceta, busca e view na URL não refazem a janela nem a carga.
   const chavePeriodo = chavePeriodoFin(search);
   const periodo = useMemo(() => JSON.parse(chavePeriodo) as Periodo, [chavePeriodo]);
-  const janela = useMemo(() => resolverJanela(periodo), [periodo]);
-  // Um instante para recorte, célula, contagem e elegibilidade; anda sozinho (a liberação vira pelo relógio).
-  const [agora, setAgora] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setAgora(Date.now()), 60_000);
-    return () => clearInterval(t);
-  }, []);
+  // Um relógio só para janela, recorte, célula, contagem e elegibilidade: anda sozinho (o corte do período e a
+  // liberação viram pelo relógio; emenda 2026-12-06b do ADR-0082).
+  const { janela, agora, avancar } = useJanela(periodo);
 
   const vendasQ = useVendas(janela, 'todos');
   const devolucoesQ = useDevolucoes();
@@ -592,6 +591,7 @@ export default function DetalheFinanceiro() {
     setSnap({
       acao, chave: chaveRender, estado, busca, itens, incluidas: new Set(), ignorados,
       auxEm: [custosQ.dataUpdatedAt ?? 0, aliquotasQ.dataUpdatedAt ?? 0],
+      chaveCache: JSON.stringify(chaveVendas(janela, 'todos', 'todos', orgId)),
     });
   }
   // Vale para a URL e os pedidos que o operador viu ao abrir.
@@ -634,13 +634,18 @@ export default function DetalheFinanceiro() {
     if (!snap || enviando.current) return;
     const recusar = () => { setSnap(null); toast.error('A lista mudou: confira de novo.'); };
     // O cache pode já ter dado novo que este render ainda não mostrou: refaz o recorte dele com as mesmas regras.
-    const bruto = queryClient.getQueryData<Venda[]>(chaveVendas(janela, 'todos', 'todos', orgId));
+    // Janela da hora do clique (o relógio da tela pode estar até 60 s atrás): pedido que saiu do período não vai, e se
+    // o dia virou a chave do cache não é a do diálogo — recusa (a seleção fica).
+    const agoraClique = Date.now();
+    const janelaClique = resolverJanela(periodo, agoraClique);
+    const chaveClique = chaveVendas(janelaClique, 'todos', 'todos', orgId);
+    if (JSON.stringify(chaveClique) !== snap.chaveCache) return recusar();
+    const bruto = queryClient.getQueryData<Venda[]>(chaveClique);
     if (!bruto) return recusar();
-    const vendasCache = recortarVendas(bruto, janela);
+    const vendasCache = recortarVendas(bruto, janelaClique);
     const porIdCache = new Map(vendasCache.map((v) => [v.id, v]));
     const pedidosCache = agrupar(vendasCache);
     const porChaveCache = new Map(pedidosCache.map((p) => [p.chave, p]));
-    const agoraClique = Date.now();
     const noRecorteCache = new Set(
       recorteFinanceiro(pedidosCache, snap.estado, snap.busca, agoraClique, orderIdsDevolucao).pedidos.map((p) => p.chave),
     );
@@ -707,7 +712,7 @@ export default function DetalheFinanceiro() {
                 })
               }
             />
-            <Button variant="outline" size="sm" onClick={() => vendasQ.refetch()} disabled={isFetching}>
+            <Button variant="outline" size="sm" onClick={() => { avancar(); vendasQ.refetch(); }} disabled={isFetching}>
               <RefreshCw className={cn('mr-1.5 h-4 w-4', isFetching && 'animate-spin')} />
               {isFetching ? 'Atualizando…' : 'Atualizar'}
             </Button>

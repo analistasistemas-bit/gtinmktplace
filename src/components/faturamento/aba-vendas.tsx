@@ -1,4 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { useJanela } from '@/hooks/useJanela';
 import { useSearchParams } from 'react-router-dom';
 import {
   ChevronDown, ChevronRight, DollarSign, ShoppingBag, Package, Target, TrendingUp,
@@ -8,7 +9,7 @@ import {
 import { cn } from '@/lib/utils';
 import { fmtBRL, fmtInt, fmtMarkup } from '@/lib/formato';
 import { resolverJanela, type PeriodoDias, type Periodo } from '@/lib/metricas';
-import { useVendas } from '@/hooks/useVendas';
+import { chaveVendas, useVendas } from '@/hooks/useVendas';
 import { useCustos } from '@/hooks/useCustos';
 import { useFotosProduto } from '@/hooks/useFotosProduto';
 import { useCoresProduto } from '@/hooks/useCoresProduto';
@@ -199,7 +200,7 @@ export function AbaVendas({ url: urlPagina, montagemDecidida, podeEscrever }: Ab
   const [sincronizando, setSincronizando] = useState(false);
   const [modoCustom, setModoCustom] = useState(false);
   const [rascunho, setRascunho] = useState(() => rascunhoDe(periodo));
-  const janela = useMemo(() => resolverJanela(periodo), [periodo]);
+  const { janela, avancar } = useJanela(periodo);
   const presetAtivo = !modoCustom && periodo.tipo === 'preset' ? periodo.dias : null;
   const ehHoje = !modoCustom && periodo.tipo === 'hoje';
   const ehMesAtual = !modoCustom && periodo.tipo === 'mes_atual';
@@ -265,7 +266,8 @@ export function AbaVendas({ url: urlPagina, montagemDecidida, podeEscrever }: Ab
     podeEscrever, montagemDecidida,
   });
 
-  // "Novo": pedidos que chegam no refetch da MESMA janela. Chaves das vendas brutas (sem filtro: mudar faceta não
+  // "Novo": pedidos que chegam no refetch do MESMO período (org + período escolhido + chave do cache: o corte anda a cada
+  // minuto sem zerar a referência, e preset × range que dividem a chave não marcam a madrugada como nova). Chaves das vendas brutas (sem filtro: mudar faceta não
   // marca nada); a 1ª carga de cada janela (inclusive vazia) é a referência; cada selo expira sozinho em 60s.
   const chavesConhecidasRef = useRef<{ janela: string; chaves: Set<string> } | null>(null);
   // Selo → token da marcação: o timer só apaga a marcação que ele criou (o mesmo pack pode ser marcado de novo).
@@ -274,7 +276,7 @@ export function AbaVendas({ url: urlPagina, montagemDecidida, podeEscrever }: Ab
   useEffect(() => () => timersNovo.current.forEach(clearTimeout), []);
   const [novosChaves, setNovosChaves] = useState<Map<string, number>>(new Map());
   const orgId = useOrgEfetivaId();
-  const chaveJanela = `${orgId}|${janela.desde}|${janela.ate}`;
+  const chaveJanela = `${orgId}|${JSON.stringify(periodo)}|${chaveVendas(janela, 'todos', 'todos', orgId).slice(1, 3).join('|')}`;
   useEffect(() => {
     if (!vendas) return;
     const atuais = new Set(vendas.map((v) => String(v.pack_id ?? v.order_id)));
@@ -334,11 +336,10 @@ export function AbaVendas({ url: urlPagina, montagemDecidida, podeEscrever }: Ab
     // o Sincronizar segue essa escolha. Antes era 7 dias fixo, então uma venda de 20 dias atrás
     // classificada errado nunca era reprocessada pela tela (só por console).
     // `sincronizarFaturamento` fatia a janela sozinho — o backfill não aguenta 30/90 dias de uma vez.
-    // Resolve de novo em vez de usar a `janela` memoizada: o memo congelou o `ate` na última troca
-    // de período, e quem clica Sincronizar quer justamente os pedidos que entraram DEPOIS disso.
-    // (O `refetch` abaixo ainda lê pela janela memoizada, então um pedido fechado após a troca de
-    // período é gravado mas só aparece ao retrocar o período — limitação pré-existente da tela.)
+    // Resolve na hora do clique (o relógio da tela pode estar até 60 s atrás) e avança o corte da tela junto: o pedido
+    // sincronizado aparece ao fim do refetch abaixo.
     const janela = resolverJanela(periodo);
+    avancar();
     const id = toast.loading('Sincronizando…');
     try {
       const r = await sincronizarFaturamento(janela, (feitas, total) => {

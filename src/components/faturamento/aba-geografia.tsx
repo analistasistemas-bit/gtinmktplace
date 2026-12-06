@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useJanela } from '@/hooks/useJanela';
 import { MapPin, Building2, AlertCircle, PieChart, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { fmtBRL, fmtInt, fmtMarkup, fmtPct } from '@/lib/formato';
@@ -37,7 +38,7 @@ export function AbaGeografia() {
   const [modoCustom, setModoCustom] = useState(false);
   const [rascunho, setRascunho] = useState(() => rascunhoDe(periodo));
   const [selecionada, setSelecionada] = useState<string | null>(null);
-  const janela = useMemo(() => resolverJanela(periodo), [periodo]);
+  const { janela } = useJanela(periodo);
 
   const presetAtivo = !modoCustom && periodo.tipo === 'preset' ? periodo.dias : null;
   const ehHoje = !modoCustom && periodo.tipo === 'hoje';

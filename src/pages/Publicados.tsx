@@ -58,7 +58,8 @@ import { useCatalogoEmRisco } from '@/hooks/useCatalogoEmRisco';
 import { useCanalAtivo } from '@/hooks/useCanalAtivo';
 import { traduzirMotivoModeracao } from '@/lib/moderacao';
 import type { PublicadoItem, StatusPublicado, FiltroPublicados, FiltroValores, ColunaOrdenavel, OrdenacaoPublicados } from '@/lib/publicados';
-import { MES_ATUAL, resolverJanela, type Periodo } from '@/lib/metricas';
+import { MES_ATUAL, type Periodo } from '@/lib/metricas';
+import { useJanela } from '@/hooks/useJanela';
 import { DashboardPublicados } from '@/components/dashboard-publicados';
 import { PainelAnalise } from '@/components/painel-analise';
 import { fetchFamiliaComCustoRecente } from '@/lib/queries';
@@ -1434,7 +1435,7 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
   const [refazerDeKit, setRefazerDeKit] = useState<KitVirtualParaRefazer | null>(null);
 
   const [periodo, setPeriodo] = useState<Periodo>(MES_ATUAL);
-  const janela = useMemo(() => resolverJanela(periodo), [periodo]);
+  const { janela } = useJanela(periodo);
 
   // Estado da tela (filtro/ordenação/página/tamanho) vive na URL: ao abrir um
   // detalhe e voltar (back), o navegador restaura tudo. Setters usam replace para

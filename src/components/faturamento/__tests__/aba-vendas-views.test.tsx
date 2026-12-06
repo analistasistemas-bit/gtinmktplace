@@ -33,7 +33,8 @@ const estado = vi.hoisted(() => ({
   views: {} as Record<string, ViewSalva[]>,
   relatorio: null as ReportData | null,
 }));
-vi.mock('@/hooks/useVendas', () => ({
+vi.mock('@/hooks/useVendas', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/useVendas')>()),
   useVendas: (_j: unknown, origem: unknown) => (estado.origens.push(origem),
   { data: estado.pendente ? undefined : estado.vendas, isFetching: estado.pendente, refetch: vi.fn() }),
 }));
@@ -222,6 +223,19 @@ describe('Aba Vendas (ADR-0219 F5)', () => {
     estado.vendas = [...VENDAS, venda({ id: 'd', order_id: 4, comprador_nome: 'Duda Melo' })];
     remontar(rerender);
     expect(screen.getAllByText('Novo')).toHaveLength(1);
+  });
+
+  it('o corte anda a cada minuto sem zerar a referência: venda nova depois do tick ainda vira Novo', () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    try {
+      montar();
+      // A venda fechada depois do corte só entra no recorte quando o corte anda: chega NO MESMO render do tick.
+      estado.vendas = [...VENDAS, venda({ id: 'd', order_id: 4, comprador_nome: 'Duda Melo' })];
+      act(() => { vi.advanceTimersByTime(60_000); }); // tick do relógio da janela (mes_atual)
+      expect(screen.getAllByText('Novo')).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('primeira venda depois de uma carga vazia vira Novo', () => {

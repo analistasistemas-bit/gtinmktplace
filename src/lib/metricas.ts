@@ -22,20 +22,20 @@ export function diaLocal(instante: string | Date): string {
 
 /** Calcula a janela ISO a partir do período (hoje → meia-noite local…agora; preset →
  *  agora−dias…agora; range → dia inteiro). */
-export function resolverJanela(p: Periodo): Janela {
+export function resolverJanela(p: Periodo, agoraMs: number = Date.now()): Janela {
   if (p.tipo === 'hoje') {
-    const ate = new Date();
+    const ate = new Date(agoraMs);
     const desde = new Date(ate);
     desde.setHours(0, 0, 0, 0);
     return { desde: desde.toISOString(), ate: ate.toISOString() };
   }
   if (p.tipo === 'mes_atual') {
-    const ate = new Date();
+    const ate = new Date(agoraMs);
     const desde = new Date(ate.getFullYear(), ate.getMonth(), 1);
     return { desde: desde.toISOString(), ate: ate.toISOString() };
   }
   if (p.tipo === 'preset') {
-    const ate = new Date();
+    const ate = new Date(agoraMs);
     const desde = new Date(ate.getTime() - p.dias * 24 * 60 * 60 * 1000);
     return { desde: desde.toISOString(), ate: ate.toISOString() };
   }
@@ -44,7 +44,7 @@ export function resolverJanela(p: Periodo): Janela {
   if (Number.isNaN(desde.getTime()) || Number.isNaN(ate.getTime())) {
     // range incompleto/inválido (ex.: "Personalizado" sem datas preenchidas): janela vazia,
     // a tela mostra zeros sem quebrar.
-    const agora = new Date().toISOString();
+    const agora = new Date(agoraMs).toISOString();
     return { desde: agora, ate: agora };
   }
   return { desde: desde.toISOString(), ate: ate.toISOString() };
@@ -59,10 +59,12 @@ export function resolverJanela(p: Periodo): Janela {
  *  até o dia correspondente (subestima o crescimento enquanto o dia não fecha, aceito). */
 export function janelaAnterior(j: Janela, p?: Periodo): Janela {
   if (p?.tipo === 'hoje') {
-    const DIA_MS = 24 * 60 * 60 * 1000;
+    // Ontem no calendário local, até a mesma hora do relógio: `− 24 h` erra o dia e a hora quando ontem teve 23 ou 25 h.
+    const a = new Date(j.ate);
+    const [ano, mes, dia] = [a.getFullYear(), a.getMonth(), a.getDate() - 1];
     return {
-      desde: new Date(Date.parse(j.desde) - DIA_MS).toISOString(),
-      ate: new Date(Date.parse(j.ate) - DIA_MS).toISOString(),
+      desde: new Date(ano, mes, dia).toISOString(),
+      ate: new Date(ano, mes, dia, a.getHours(), a.getMinutes(), a.getSeconds(), a.getMilliseconds()).toISOString(),
     };
   }
   if (p?.tipo === 'mes_atual') {

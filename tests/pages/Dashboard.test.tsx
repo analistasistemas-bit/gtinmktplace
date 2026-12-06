@@ -55,8 +55,9 @@ function venda(over: Partial<Venda> = {}): Venda {
   };
 }
 
+const estado = vi.hoisted(() => ({ carregado: true }));
 vi.mock('@/hooks/useResumoVendas', () => ({
-  useResumoVendas: () => ({ resumo, isFetching: false, error: null }),
+  useResumoVendas: () => ({ resumo, isFetching: false, error: null, carregado: estado.carregado }),
 }));
 vi.mock('@/hooks/useVendas', () => ({
   useVendas: () => ({
@@ -96,6 +97,17 @@ vi.mock('@/hooks/useCanaisHabilitados', () => ({
 }));
 
 describe('Dashboard', () => {
+  it('comparativo só com os dois períodos carregados (virada do dia troca a chave): sem "+0%" contra zero', () => {
+    useMostrarLucroDashboardMock.mockReturnValue({ data: false });
+    estado.carregado = false;
+    const { unmount } = render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect(screen.queryAllByText(/\+0%/)).toHaveLength(0);
+    unmount();
+    estado.carregado = true;
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect(screen.queryAllByText(/\+0%/).length).toBeGreaterThan(0);
+  });
+
   it('oferece a ação de exportar no cabeçalho', () => {
     useMostrarLucroDashboardMock.mockReturnValue({ data: false });
     render(<Dashboard />, { wrapper: MemoryRouter });

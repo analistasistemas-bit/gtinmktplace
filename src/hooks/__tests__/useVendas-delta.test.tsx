@@ -79,7 +79,7 @@ describe('useVendas — delta com a chave truncada em hoje', () => {
     expect(chamadas.at(-1)!.marca).toBe(iso('2026-12-06T10:09:00'));
   });
 
-  it('telas com cortes diferentes na mesma chave mandam o MESMO filtro ao banco: fim do dia local da chave', async () => {
+  it('telas com cortes diferentes na mesma chave mandam o MESMO filtro ao banco: o dia inteiro da chave', async () => {
     agora('2026-12-06T10:00:00');
     banco.vendas = [venda('A', '2026-12-06T09:00:00')];
     const t0 = montar(resolverJanela({ tipo: 'hoje' }));
@@ -89,8 +89,8 @@ describe('useVendas — delta com a chave truncada em hoje', () => {
     await act(() => t1.result.current.refetch());
     expect(chamadas.length).toBeGreaterThanOrEqual(2);
     for (const c of chamadas) {
-      expect(c.desde).toBe(iso('2026-12-06T00:00:00'));
-      expect(c.ate).toBe(iso('2026-12-06T23:59:59.999'));
+      expect(c.desde).toBe(iso('2026-12-05T21:00:00'));
+      expect(c.ate).toBe(iso('2026-12-07T02:59:59.999'));
     }
   });
 
@@ -151,24 +151,40 @@ describe('useVendas — delta com a chave truncada em hoje', () => {
     expect(ids(t.result.current.data)).toEqual(['A']);
   });
 
-  it('virada do dia: tela aberta em D que re-renderiza em D+1 troca para a chave com o ISO inteiro e busca até T0', async () => {
+  it('virada do dia: janela congelada mantém a chave; a janela do dia novo é chave nova com carga completa', async () => {
     agora('2026-12-06T22:00:00');
-    banco.vendas = [venda('A', '2026-12-06T21:00:00'), venda('B', '2026-12-06T23:30:00')];
-    const janela = resolverJanela({ tipo: 'hoje' }); // memoizada: corte 22:00 de D
+    banco.vendas = [venda('A', '2026-12-06T21:00:00'), venda('B', '2026-12-07T00:05:00')];
+    const janela = resolverJanela({ tipo: 'hoje' }); // corte 22:00 de D
     const t = renderHook(({ j }) => useVendas(j, 'todos'), { wrapper, initialProps: { j: janela } });
     await waitFor(() => expect(ids(t.result.current.data)).toEqual(['A']));
     agora('2026-12-07T00:10:00');
     t.rerender({ j: janela });
-    await waitFor(() => expect(chamadas).toHaveLength(2));
-    expect(chamadas[1]).toEqual({ desde: janela.desde, ate: janela.ate, marca: undefined });
-    await waitFor(() => expect(ids(t.result.current.data)).toEqual(['A']));
+    expect(chamadas).toHaveLength(1); // chave pura: nada muda só porque o relógio passou da meia-noite
+    t.rerender({ j: resolverJanela({ tipo: 'hoje' }) }); // o relógio do `useJanela` vira o dia
+    await waitFor(() => expect(ids(t.result.current.data)).toEqual(['B']));
+    expect(chamadas[1]).toEqual({ desde: iso('2026-12-06T21:00:00'), ate: iso('2026-12-08T02:59:59.999'), marca: undefined });
   });
 
-  it('janela que termina num dia passado busca até o `ate` dela', async () => {
+  it('corte que anda no mesmo dia: a venda que o poll trouxe aparece sem nova busca', async () => {
+    agora('2026-12-06T10:00:00');
+    banco.vendas = [venda('A', '2026-12-06T09:00:00')];
+    const t = renderHook(({ j }) => useVendas(j, 'todos'), { wrapper, initialProps: { j: resolverJanela({ tipo: 'preset', dias: 30 }) } });
+    await waitFor(() => expect(ids(t.result.current.data)).toEqual(['A']));
+    agora('2026-12-06T10:05:00');
+    banco.vendas.push(venda('B', '2026-12-06T10:04:00'));
+    await act(() => t.result.current.refetch()); // poll
+    await waitFor(() => expect(t.result.current.isFetching).toBe(false));
+    const n = chamadas.length;
+    t.rerender({ j: resolverJanela({ tipo: 'preset', dias: 30 }) }); // tick do relógio: preset com desde móvel
+    await waitFor(() => expect(ids(t.result.current.data)).toEqual(['A', 'B']));
+    expect(chamadas).toHaveLength(n);
+  });
+
+  it('janela num dia passado busca das 21:00 da véspera às 03:00 do dia seguinte (o `select` corta)', async () => {
     agora('2026-12-06T10:00:00');
     const range = resolverJanela({ tipo: 'range', desde: '2026-12-01', ate: '2026-12-03' });
     const t = montar(range);
     await waitFor(() => expect(t.result.current.data).toBeDefined());
-    expect(chamadas[0]).toMatchObject({ desde: range.desde, ate: range.ate });
+    expect(chamadas[0]).toMatchObject({ desde: iso('2026-11-30T21:00:00'), ate: iso('2026-12-04T02:59:59.999') });
   });
 });
