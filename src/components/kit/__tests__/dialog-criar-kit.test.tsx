@@ -43,7 +43,7 @@ vi.mock('@/lib/tarifa', async () => {
   return { ...actual, calcularTarifaML: vi.fn(async (preco: number, _c: string, _d: unknown, aliq = 0) => tarifaOficial(preco, aliq)) };
 });
 const aliquotasMock = { data: { nacional: 8, importado: 16, confirmada: true }, isLoading: false, isError: false, isFetched: true };
-vi.mock('@/hooks/useConfiguracoes', () => ({ useAliquotas: () => aliquotasMock }));
+vi.mock('@/hooks/useConfiguracoes', () => ({ useAliquotas: () => aliquotasMock, usePisoPlanilha: () => ({ data: 'liquido' }) }));
 
 // ADR-0205: módulos da org e edge da capa com N unidades (sem rede); upload fora do storage real.
 const modulosMock: { data: string[] | undefined } = { data: [] };

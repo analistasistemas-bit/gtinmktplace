@@ -35,6 +35,9 @@ interface LinhaEditavel extends LinhaPreview {
 }
 
 const ESPERA_DIGITACAO_MS = 500;
+// Pedido do Diego (06/12): o R$ 19 é lembrete do frete grátis, não "até onde baixar"; vai como observação no rodapé.
+const OBS_FRETE_19 = 'Obs.: a partir de R$ 19,00 o frete é grátis para o comprador. Não use preço abaixo de R$ 19,00.';
+const TEXTO_ABAIXO_19 = 'Abaixo de R$ 19,00: ajuste o preço (veja a observação no rodapé).';
 const formatarInput = (n: number | null) => (n == null ? '' : n.toFixed(2).replace('.', ','));
 const centavos = (n: number) => Math.round(n * 100);
 const exatoVale = (l: LinhaEditavel) => l.exato != null && l.preco != null && centavos(l.exato.preco) === centavos(l.preco);
@@ -131,6 +134,13 @@ export function PreviewOperacao({ acao, tipo, promocaoId, promocaoNome, itens, o
     );
   };
   const acimaDoOriginal = (l: LinhaEditavel) => acao === 'alterar_preco' && l.preco != null && originalDe(l.ml_item_id) != null && l.preco >= originalDe(l.ml_item_id)!;
+  // Piso da linha = o maior entre as cores (o mesmo número do "Ver cores"); régua gravada na projeção (ADR-0212 E10a).
+  const pisoDaLinha = (l: LinhaEditavel) => {
+    const cores = (itens.find((i) => i.ml_item_id === l.ml_item_id)?.projecao ?? []).filter((c) => c.piso != null);
+    if (cores.length === 0) return null;
+    const c = cores.reduce((a, b) => (b.piso! > a.piso! ? b : a));
+    return <span className="text-xs text-muted-foreground">{c.modo_piso === 'preco_venda' ? 'Preço mín. venda' : 'Mín. líquido'} <span className="font-medium text-foreground">{fmtBRL(c.piso!)}</span></span>;
+  };
   const abaixoDoPiso = (l: LinhaEditavel) => acao !== 'sair' && l.preco != null && l.preco < PRECO_MIN_PROMOCAO;
   // Oferta fixa do ML (SMART_LIGHTNING, PRICE_MATCHING): preço travado e enviado, sem preço não adere.
   const ofertaFixa = ehOfertaFixa(tipo);
@@ -373,13 +383,16 @@ export function PreviewOperacao({ acao, tipo, promocaoId, promocaoNome, itens, o
                     ) : null}
                     {semFaixa(l) && <span className="text-xs text-danger">O ML não informou a faixa de preço deste anúncio</span>}
                     {acimaDoOriginal(l) && <span className="text-xs text-danger">Precisa ser menor que o preço original ({fmtBRL(originalDe(l.ml_item_id)!)})</span>}
-                    <span className={cn('text-xs', abaixoDoPiso(l) ? 'text-danger' : 'text-muted-foreground')}>Mínimo R$ 19,00 (frete grátis)</span>
+                    {pisoDaLinha(l)}
+                    {abaixoDoPiso(l) && <span className="text-xs text-danger">{TEXTO_ABAIXO_19}</span>}
                     {tipo === 'LIGHTNING' && l.estoqueMin != null && <span className="text-xs text-muted-foreground">Reserva {l.estoqueMin} un.</span>}
                   </div>
                 ) : (
                   <div className="ml-7 flex flex-col gap-1">
                     <p className="text-sm tabular-nums">{l.preco != null ? fmtBRL(l.preco) : '—'}</p>
-                    {acao === 'aderir' && <span className={cn('text-xs', abaixoDoPiso(l) || semPrecoOfertaFixa(l) ? 'text-danger' : 'text-muted-foreground')}>Mínimo R$ 19,00 (frete grátis)</span>}
+                    {acao === 'aderir' && pisoDaLinha(l)}
+                    {acao === 'aderir' && abaixoDoPiso(l) && <span className="text-xs text-danger">{TEXTO_ABAIXO_19}</span>}
+                    {semPrecoOfertaFixa(l) && <span className="text-xs text-danger">Sem preço da oferta: não dá para aderir.</span>}
                     {tipo === 'SMART_LIGHTNING' && l.estoqueMin != null && <span className="text-xs text-muted-foreground">Reserva {l.estoqueMin} un.</span>}
                     {tipo === 'PRICE_MATCHING' && acao === 'aderir' && <span className="text-xs text-muted-foreground">Entra no ar assim que você confirmar.</span>}
                     {acao === 'aderir' && exatoVale(l) && detalhe(l)}
@@ -390,6 +403,7 @@ export function PreviewOperacao({ acao, tipo, promocaoId, promocaoNome, itens, o
           })}
         </ul>
         <SheetFooter>
+          {acao !== 'sair' && <p className="text-xs text-muted-foreground">{OBS_FRETE_19}</p>}
           {temRisco && (
             <div className="rounded-lg border border-danger/30 bg-danger/5 p-3 text-sm">
               <p className="font-medium text-danger">{textoRisco(risco.vermelho, risco.indisponivel)}</p>

@@ -161,6 +161,8 @@ export interface BaseParaKit {
   titulo: string;
   descricao: string;
   preco: number;
+  /** `PRECO` da planilha (`variacoes.preco`). No modo `preco_venda` (ADR-0212) é o preço mínimo de venda de 1 unidade. */
+  precoMinimo?: number | null;
   custo: number | null;
   pesoGramas: number | null;
   alturaCm: number | null;

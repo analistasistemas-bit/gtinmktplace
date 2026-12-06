@@ -1,5 +1,10 @@
 # PubliAI — Tasks
 
+## Preço mínimo de venda nas telas de kit e Aderir (ADR-0212) — 2026-12-06
+
+- [x] Criar kit (vinculado): com `piso_planilha = preco_venda`, o preview mostra "Preço mínimo de venda" = N × `PRECO` da base e avisa quando o kit fica abaixo (`BaseParaKit.precoMinimo`, `PrecoMinimoKit`). Antes o editor só recebia o preço publicado.
+- [x] Aderir: cada linha mostra o piso do item (maior entre as cores da projeção; "Preço mín. venda" ou "Mín. líquido"). O "Mínimo R$ 19,00 (frete grátis)" saiu da linha: observação fixa no rodapé, aviso vermelho só abaixo de R$ 19 (bloqueio igual). No ar 06/12 (main `e685a52b`, só frontend); revisão Grok 4.7 medium sem achados.
+
 ## Filtros, colunas e views em todas as telas (ADR-0219) — 2026-12-06
 
 Plano: `docs/superpowers/plans/2026-12-06-telas-views.md` (revisão Fable 5.2 + Codex em plano e em cada fatia).
