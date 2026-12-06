@@ -47,8 +47,9 @@ Separar **o que a chave guarda** de **o que a tela mostra**:
 
 4. **Fim do dia = próxima meia-noite local − 1 ms** (Codex r2 #1): `23:59:59.999` local acontece duas vezes
    na volta do horário de verão e o `Date` pega a primeira.
-5. **`dentroDaJanela` respeita µs no empate com o `ate`** (Codex r2 #2): o Postgres guarda µs e `Date.parse`
-   corta em ms; venda meio µs depois do corte, antes barrada pelo SQL, passaria no recorte.
+5. **O recorte respeita µs no empate com o `ate`** (Codex r2 #2): o Postgres guarda µs e `Date.parse`
+   corta em ms; venda meio µs depois do corte, antes barrada pelo SQL, passaria no recorte. Local ao
+   `useVendas` (Codex r3 #1: no `dentroDaJanela` compartilhado abria buraco na tendência da Vendas SKU).
 
 Efeito: B entra no cache no 1º delta após fechar (está no filtro da chave e tem `atualizado_em`
 acima da marca). A tela montada em T0 não a mostra (fora do seu corte, igual a hoje); remontagem ou

@@ -23,7 +23,7 @@ describe('chaveJanela', () => {
       process.env.TZ = 'America/New_York';
       expect(chaveJanela(j)[1]).toBe('2026-12-07T04:59:59.999Z');
     } finally {
-      process.env.TZ = tzOriginal;
+      if (tzOriginal === undefined) delete process.env.TZ; else process.env.TZ = tzOriginal;
     }
   });
 
@@ -38,7 +38,7 @@ describe('chaveJanela', () => {
       const j = { desde: '2026-04-04T03:00:00.000Z', ate: '2026-04-05T03:30:00.000Z' };
       expect(chaveJanela(j)[1]).toBe('2026-04-05T03:59:59.999Z');
     } finally {
-      process.env.TZ = tzOriginal;
+      if (tzOriginal === undefined) delete process.env.TZ; else process.env.TZ = tzOriginal;
     }
   });
 

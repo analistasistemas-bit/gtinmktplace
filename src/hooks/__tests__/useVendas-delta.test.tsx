@@ -35,6 +35,7 @@ const iso = (brt: string) => new Date(`${brt}-03:00`).toISOString();
 const agora = (brt: string) => vi.setSystemTime(new Date(`${brt}-03:00`));
 const venda = (id: string, fechada: string, atualizada = fechada) =>
   ({ id, date_closed: iso(fechada), atualizado_em: iso(atualizada) });
+const chamadaChave = () => qc.getQueryCache().getAll()[0].queryKey;
 const ids = (vs: Venda[] | undefined) => (vs ?? []).map((v) => v.id).sort();
 
 let qc: QueryClient;
@@ -72,6 +73,10 @@ describe('useVendas — delta com a chave truncada em hoje', () => {
     agora('2026-12-06T11:00:00'); // reabrir a tela: mesma chave, janela nova
     const t1 = montar(resolverJanela({ tipo: 'hoje' }));
     await waitFor(() => expect(ids(t1.result.current.data)).toEqual(['A', 'B']));
+    // Delta de verdade (não carga completa disfarçada): só a 1ª consulta sem marca, e a da remontagem já com a
+    // marca depois de B — B só aparece porque entrou no cache no tick das 10:03.
+    expect(chamadas.filter((c) => !c.marca)).toHaveLength(1);
+    expect(chamadas.at(-1)!.marca).toBe(iso('2026-12-06T10:09:00'));
   });
 
   it('telas com cortes diferentes na mesma chave mandam o MESMO filtro ao banco: fim do dia local da chave', async () => {
@@ -124,6 +129,7 @@ describe('useVendas — delta com a chave truncada em hoje', () => {
     banco.vendas.push(venda('B', '2026-12-06T10:04:00'));
     await act(() => t0.result.current.refetch());
     await waitFor(() => expect(t0.result.current.isFetching).toBe(false));
+    expect(ids(qc.getQueryData<Venda[]>(chamadaChave()))).toEqual(['A', 'B']); // B chegou ao cache bruto
     expect(t0.result.current.data).toBe(antes);
   });
 
@@ -143,6 +149,19 @@ describe('useVendas — delta com a chave truncada em hoje', () => {
     const t = montar(resolverJanela({ tipo: 'hoje' })); // corte 13:00:00.000Z
     await waitFor(() => expect(t.result.current.data).toBeDefined());
     expect(ids(t.result.current.data)).toEqual(['A']);
+  });
+
+  it('virada do dia: tela aberta em D que re-renderiza em D+1 troca para a chave com o ISO inteiro e busca até T0', async () => {
+    agora('2026-12-06T22:00:00');
+    banco.vendas = [venda('A', '2026-12-06T21:00:00'), venda('B', '2026-12-06T23:30:00')];
+    const janela = resolverJanela({ tipo: 'hoje' }); // memoizada: corte 22:00 de D
+    const t = renderHook(({ j }) => useVendas(j, 'todos'), { wrapper, initialProps: { j: janela } });
+    await waitFor(() => expect(ids(t.result.current.data)).toEqual(['A']));
+    agora('2026-12-07T00:10:00');
+    t.rerender({ j: janela });
+    await waitFor(() => expect(chamadas).toHaveLength(2));
+    expect(chamadas[1]).toEqual({ desde: janela.desde, ate: janela.ate, marca: undefined });
+    await waitFor(() => expect(ids(t.result.current.data)).toEqual(['A']));
   });
 
   it('janela que termina num dia passado busca até o `ate` dela', async () => {

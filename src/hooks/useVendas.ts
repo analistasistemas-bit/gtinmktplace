@@ -1,6 +1,5 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { dentroDaJanela } from '@/lib/vendas-sku';
 import { buscarVendas, marcaDagua, mesclarVendas, type Venda, type OrigemVenda } from '@/lib/faturamento';
 import { diaLocal, type Janela } from '@/lib/metricas';
 import type { CanalAtivo } from '@/lib/canal-ativo';
@@ -26,6 +25,8 @@ import { useOrgEfetivaId } from '@/hooks/useOrgEfetivaId';
  *  depois de T0 ficava fora do delta e, quando outra venda avançava a marca, sumia até a próxima carga
  *  completa. Em ISO (não 'AAAA-MM-DD') para trocar de fuso com o cache vivo virar chave nova.
  *  O cache da chave guarda então até o fim do dia; cada tela vê só a própria janela pelo `select`.
+ *  Efeito intencional: esse ISO pode ser igual ao `ate` de um range que termina no mesmo dia (ex.: cache de
+ *  'mes_atual' de ontem reaproveitado hoje pelo range 1º..ontem). Benigno: o filtro das duas é idêntico.
  *
  *  Fora disso — a janela "anterior" de 'hoje' (termina ONTEM na mesma hora do relógio de agora,
  *  comparativo "vs. anterior") e qualquer range/'Personalizado' com data passada — o `ate` fica
@@ -53,6 +54,17 @@ export function chaveJanela(janela: Janela): [string, string] {
   return [janela.desde, new Date(proximaMeiaNoite.getTime() - 1).toISOString()];
 }
 
+/** Mesmo recorte do SQL (`gte desde` e `lte ate`), inclusive no empate do ms: o Postgres guarda µs e `Date.parse`
+ *  corta em ms, então fração além do ms no mesmo ms do `ate` é DEPOIS do corte. Local de propósito: mexer no
+ *  `dentroDaJanela` compartilhado abriria um buraco de < 1 ms na tendência da Vendas SKU (`jAnt.ate = j30.desde − 1 ms`). */
+const FRACAO_ALEM_DO_MS = /\.\d{3}\d*[1-9]/;
+function noRecorte(data: string | null, desde: string, ate: string): boolean {
+  if (!data) return false;
+  const t = Date.parse(data);
+  const limite = Date.parse(ate);
+  return t >= Date.parse(desde) && (t < limite || (t === limite && !FRACAO_ALEM_DO_MS.test(data)));
+}
+
 export function useVendas(janela: Janela, origem: OrigemVenda, canal: CanalAtivo = 'todos', enabled = true) {
   const qc = useQueryClient();
   const orgId = useOrgEfetivaId();
@@ -65,11 +77,13 @@ export function useVendas(janela: Janela, origem: OrigemVenda, canal: CanalAtivo
   // termina hoje 00:00 e cai numa chave com o dia inteiro. Estável por limites: delta só com venda fora do
   // corte devolve a MESMA referência (structural sharing), sem recalcular KPIs nem o selo "Novo".
   const { desde, ate } = janela;
-  const recortar = useCallback((vs: Venda[]) => vs.filter((v) => dentroDaJanela(v.date_closed, { desde, ate })), [desde, ate]);
+  const recortar = useCallback((vs: Venda[]) => vs.filter((v) => noRecorte(v.date_closed, desde, ate)), [desde, ate]);
   return useQuery<Venda[], Error, Venda[], typeof queryKey>({
     queryKey,
     // Tempo real "leve": re-busca enquanto a aba está aberta e ao voltar o foco, para a venda
-    // incorporada pelo webhook (ADR-0037) aparecer sozinha, sem clicar Sincronizar.
+    // incorporada pelo webhook (ADR-0037) aparecer sozinha, sem clicar Sincronizar. Só dentro do corte da
+    // tela: venda com `date_closed` depois do `ate` congelado entra no cache e aparece ao remontar ou trocar
+    // de período (emenda de 2026-12-06 do ADR-0082; corte que avança é decisão pendente).
     // refetchIntervalInBackground fica off (default) → não consome quando a aba não está visível.
     // 3min (era 45s): o payload é a janela inteira de vendas com itens (~centenas de KB) e o
     // poll respondia por ~30% do egress da conta (ADR-0081). refetchOnWindowFocus cobre o

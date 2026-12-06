@@ -72,7 +72,8 @@ completos em 4 trocas de aba, contra **0** depois da correção.
 
 `chaveJanela` trunca **só o `ate`** na data, e só quando a janela termina hoje. Isso é seguro
 porque não existe venda com `date_closed` no futuro: duas janelas que terminam no mesmo dia cobrem
-o mesmo conjunto pelo lado de cima. A janela real, com hora, continua indo para a query.
+o mesmo conjunto pelo lado de cima. Desde a emenda de 2026-12-06 (abaixo) o `ate` da chave é o
+fim do dia local em ISO e é ele, não a janela da tela, que vai para a query.
 
 O "hoje" dessa comparação é o **dia local** (`diaLocal`), não a data do ISO. Comparar
 `ate.slice(0, 10)` com a data UTC de hoje quebrou o filtro "Personalizado" do Dashboard: em BRT, o
@@ -93,6 +94,37 @@ móvel; 'hoje', 'mes_atual' e 'range' têm `desde` fixo e reaproveitam. Medido n
 
 Fechar o resto exigiria mudar a semântica de `preset` para começar à meia-noite, o que altera os
 números exibidos — decisão do dono, não de refactor.
+
+### Emenda 2026-12-06: o filtro do delta vem da chave, a tela recorta no `select`
+
+**Bug (pré-existente, achado na revisão da F5 do ADR-0219):** a marca d'água só é correta se o filtro
+de linhas for o MESMO em todo fetch da mesma chave. A chave de "hoje" levava só a data, mas o `queryFn`
+filtrava `date_closed <= janela.ate` com o `ate` da janela memoizada da tela (T0 da montagem). Venda
+fechada depois de T0 ficava fora do delta; quando outra venda atualizava e a marca passava dela, ela
+sumia de Faturamento, Dashboard e Financeiro até a próxima carga completa. A correção "buscar até
+agora" foi revertida (relógio do navegador no filtro, cortes diferentes entre KPI e comparativo).
+
+**Decisão:**
+- A chave de janela que termina hoje carrega o limite da busca: **próxima meia-noite local − 1 ms, em
+  ISO** (não `23:59:59.999` local, que se repete na volta do horário de verão; não só a data, que com
+  troca de fuso mudaria o filtro sem mudar a chave). O `queryFn` lê filtro e cache **só do
+  `queryKey`**, nunca da janela da tela nem do relógio.
+- O `select` recorta o cache para a `[desde, ate]` de quem chama (memoizado pelos limites): KPIs,
+  tabela e comparativo continuam no mesmo corte T0, e o anterior de "range só hoje" (termina hoje
+  00:00, chave com o dia inteiro) não conta as vendas de hoje. Delta só com venda fora do corte
+  devolve a mesma referência (structural sharing).
+- O recorte do `select` respeita µs no empate com o `ate`, igual ao `lte` do SQL (o Postgres guarda µs;
+  `Date.parse` corta em ms). Fica local ao `useVendas`: mudar o `dentroDaJanela` compartilhado abriria um
+  buraco de < 1 ms na tendência da Vendas SKU (`jAnt.ate = j30.desde − 1 ms`).
+- Carga completa deduplicada por id (`mesclarVendas([], …)`): a paginação por offset repete a linha da
+  fronteira se uma venda entra durante a carga.
+
+**Consequências aceitas:** venda fechada depois de T0 entra no cache no tick seguinte, mas a tela aberta
+só a mostra ao remontar ou trocar de período (corte congelado, como antes). O selo "Novo" da aba
+Vendas não marca essas vendas na remontagem (já chegam na referência inicial). Pendências registradas
+em `docs/TASKS.md`: corte que avança com a tela aberta (decisão do dono), venda exatamente na fronteira
+`janelaAnterior.ate == janela.desde` contando nos dois períodos e paginação por cursor.
+Plano: `docs/superpowers/plans/2026-12-06-usevendas-delta-corte.md`.
 
 ## Verificação
 

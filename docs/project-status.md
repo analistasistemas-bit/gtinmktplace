@@ -10,6 +10,11 @@
 - **Meias:** 3 grades de lista fechada (adulto 34-38…44-46; infantil por idade 2 a 4…10 a 12 anos; infantil por numeração 16-19…32-35), publicadas em `SOCKS` sem guia de tamanhos.
 - **Só cadastros novos:** família já publicada não é convertida.
 
+## Vendas: venda recente não some mais do poll (emenda do ADR-0082, 2026-12-06)
+
+- Corrigido bug antigo em todas as telas de vendas (Faturamento, Dashboard, Financeiro, Vendas SKU): uma venda fechada depois do horário em que a tela abriu podia sumir até a próxima carga completa. Agora entra no cache no tick seguinte e aparece ao reabrir a tela ou trocar de período.
+- Com a tela aberta o corte continua o da abertura (KPIs, tabela e comparativo no mesmo horário). Fazer o corte avançar sozinho é decisão pendente.
+
 ## Filtros, colunas e views em todas as telas (ADR-0219): F0, F1, F2, F4, F5, F6, F7, F8 e F9 no ar (2026-12-06)
 
 - **F0 (generalização, sem mudança visível):** tabela `telas_views` (coluna `tela`) no lugar de `publicados_views`; componentes e hooks genéricos (`useViewsDaTela`, `useExibicao`, `useUrlViva`, `faceta.ts`, `colunas.ts`, `views.ts`). No ar em 06/12; `publicados_views` apagada pela migration-portão.
