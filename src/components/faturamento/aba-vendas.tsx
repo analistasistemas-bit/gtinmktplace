@@ -446,7 +446,7 @@ export function AbaVendas({ url: urlPagina, montagemDecidida, podeEscrever }: Ab
             temExpansao
             temKpis
             montarReport={(config) =>
-              buildVendasReport({ pedidos: pedidosOrdenados, kpis, periodo, filtros: estado.filtros, busca, config })
+              buildVendasReport({ pedidos: pedidosOrdenados, kpis, periodo, filtros: estado.filtros, busca: buscaAdiada, config })
             }
           />
         </div>
