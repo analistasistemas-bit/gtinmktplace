@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { chaveJanela } from '../useVendas';
+import { chaveJanela, janelaDaBusca } from '../useVendas';
 import { resolverJanela, janelaAnterior } from '@/lib/metricas';
 
 afterEach(() => {
@@ -69,5 +69,26 @@ describe('chaveJanela', () => {
   it("duas resoluções reais de 'mes_atual' colapsam na mesma chave", () => {
     const p = { tipo: 'mes_atual' } as const;
     expect(chaveJanela(resolverJanela(p))).toEqual(chaveJanela(resolverJanela(p)));
+  });
+});
+
+// Revisão Codex da F5 (bug pré-existente do delta, ADR-0082): a janela memoizada da tela congela o `ate`. Com a chave
+// truncada em "hoje", o delta seguinte (marca já avançada por outra venda) nunca trazia uma venda fechada entre o
+// `ate` congelado e a marca. Janela que termina hoje busca até agora, no momento do fetch.
+describe('janelaDaBusca', () => {
+  it('termina hoje: o `ate` vai até agora (nunca recua)', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-06T12:26:00-03:00'));
+    const j = { desde: '2026-12-06T03:00:00.000Z', ate: new Date('2026-12-06T09:00:00-03:00').toISOString() };
+    expect(janelaDaBusca(j).ate).toBe(new Date('2026-12-06T12:26:00-03:00').toISOString());
+    const fimDoDia = { ...j, ate: new Date('2026-12-06T23:59:59-03:00').toISOString() };
+    expect(janelaDaBusca(fimDoDia).ate).toBe(fimDoDia.ate);
+  });
+
+  it('termina num dia passado: janela intacta', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-06T12:26:00-03:00'));
+    const j = { desde: '2026-12-01T03:00:00.000Z', ate: new Date('2026-12-05T18:00:00-03:00').toISOString() };
+    expect(janelaDaBusca(j)).toBe(j);
   });
 });

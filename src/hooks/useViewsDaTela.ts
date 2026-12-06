@@ -68,10 +68,13 @@ export function useViewsDaTela<Id extends string>(o: Opcoes<Id>) {
   }, [views, configPadrao, aplicarConfig]);
 
   // Escrita automática (limpeza e favorita) só com a tela ativa: aba que divide a rota não mexe na URL da outra.
-  const ativa = o.podeEscrever;
+  // Por ref: a página passa uma arrow nova a cada render e ela não pode reexecutar os efeitos.
+  const ativaRef = useRef(o.podeEscrever);
+  useEffect(() => { ativaRef.current = o.podeEscrever; });
+  const ativa = useCallback(() => ativaRef.current?.() ?? true, []);
   // View apagada (ou de outra org) na URL: tira só o id, o resto da tela fica — se ele ainda é o da URL viva.
   useEffect(() => {
-    if (viewsCarregadas && viewId && !viewAtiva && urlViva.current.get(paramView) === viewId && (ativa?.() ?? true)) marcarView(null);
+    if (viewsCarregadas && viewId && !viewAtiva && urlViva.current.get(paramView) === viewId && ativa()) marcarView(null);
   }, [viewsCarregadas, viewId, viewAtiva, marcarView, urlViva, paramView, ativa]);
 
   // Na montagem, uma vez. A URL é a verdade dos filtros (view limpa até o padrão fica só `view=<id>` e não pode
@@ -82,7 +85,7 @@ export function useViewsDaTela<Id extends string>(o: Opcoes<Id>) {
   const montagemDecidida = o.montagemDecidida ?? montagemPropria;
   const bloqueiaFavorita = o.bloqueiaFavorita;
   useEffect(() => {
-    if (montagemDecidida.current || !viewsCarregadas || !(ativa?.() ?? true)) return;
+    if (montagemDecidida.current || !viewsCarregadas || !ativa()) return;
     montagemDecidida.current = true;
     const sp = urlInicial.current;
     const idUrl = sp.get(paramView);

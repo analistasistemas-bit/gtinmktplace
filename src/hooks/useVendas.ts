@@ -41,6 +41,14 @@ export function chaveJanela(janela: Janela): [string, string] {
   return [janela.desde, ateEhHoje ? hoje : janela.ate];
 }
 
+/** Janela que termina HOJE busca até agora, no momento do fetch (a da tela é memoizada e congela o `ate`): com a chave
+ *  truncada, o delta seguinte não traria uma venda fechada entre o `ate` congelado e a marca d'água. */
+export function janelaDaBusca(janela: Janela): Janela {
+  const agora = new Date();
+  if (diaLocal(janela.ate) !== diaLocal(agora)) return janela;
+  return agora.toISOString() > janela.ate ? { ...janela, ate: agora.toISOString() } : janela;
+}
+
 export function useVendas(janela: Janela, origem: OrigemVenda, canal: CanalAtivo = 'todos', enabled = true) {
   const qc = useQueryClient();
   const orgId = useOrgEfetivaId();
@@ -66,8 +74,9 @@ export function useVendas(janela: Janela, origem: OrigemVenda, canal: CanalAtivo
     queryFn: async () => {
       const prev = qc.getQueryData<Venda[]>(queryKey);
       const marca = prev && prev.length > 0 ? marcaDagua(prev) : null;
-      if (!marca) return buscarVendas(janela, origem, canal);
-      const delta = await buscarVendas(janela, origem, canal, marca);
+      const j = janelaDaBusca(janela);
+      if (!marca) return buscarVendas(j, origem, canal);
+      const delta = await buscarVendas(j, origem, canal, marca);
       return mesclarVendas(prev!, delta);
     },
     enabled: enabled && orgId != null,

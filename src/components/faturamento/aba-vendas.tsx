@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   ChevronDown, ChevronRight, DollarSign, ShoppingBag, Package, Target, TrendingUp,
@@ -14,6 +14,7 @@ import { useFotosProduto } from '@/hooks/useFotosProduto';
 import { useCoresProduto } from '@/hooks/useCoresProduto';
 import { useAnuncioCanonico } from '@/hooks/useAnuncioCanonico';
 import { useSessionState } from '@/hooks/useSessionState';
+import { useOrgEfetivaId } from '@/hooks/useOrgEfetivaId';
 import { useAliquotas } from '@/hooks/useConfiguracoes';
 import { aliquotasDeVenda, montarCustoResolver, montarPesoResolver, montarAliquotaResolver } from '@/lib/custos';
 import { montarFotoResolver } from '@/lib/fotos-produto';
@@ -243,7 +244,9 @@ export function AbaVendas({ url: urlPagina, montagemDecidida, podeEscrever }: Ab
 
   // Recorte final (tabela, KPIs e relatório) e contagens das facetas.
   const agrupamentos = useMemo(() => agruparPorOrigem(vendas ?? [], agrupar), [vendas, agrupar]);
-  const recorte = useMemo(() => recorteVendas(agrupamentos, estado, busca), [agrupamentos, estado, busca]);
+  // Busca adiada: digitar não bloqueia o input enquanto o recorte (até 3 agrupamentos) é refeito.
+  const buscaAdiada = useDeferredValue(busca);
+  const recorte = useMemo(() => recorteVendas(agrupamentos, estado, buscaAdiada), [agrupamentos, estado, buscaAdiada]);
   const pedidosFiltrados = recorte.pedidos;
   const kpis = useMemo(() => calcularKpisPedidos(pedidosFiltrados), [pedidosFiltrados]);
   const filtrosAtivos = !!busca || Object.values(estado.filtros).some((f) => !!f?.valores.length);
@@ -265,28 +268,40 @@ export function AbaVendas({ url: urlPagina, montagemDecidida, podeEscrever }: Ab
   // "Novo": pedidos que chegam no refetch da MESMA janela. Chaves das vendas brutas (sem filtro: mudar faceta não
   // marca nada); a 1ª carga de cada janela (inclusive vazia) é a referência; cada selo expira sozinho em 60s.
   const chavesConhecidasRef = useRef<{ janela: string; chaves: Set<string> } | null>(null);
+  // Selo → token da marcação: o timer só apaga a marcação que ele criou (o mesmo pack pode ser marcado de novo).
   const timersNovo = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const tokenNovo = useRef(0);
   useEffect(() => () => timersNovo.current.forEach(clearTimeout), []);
-  const [novosChaves, setNovosChaves] = useState<Set<string>>(new Set());
-  const chaveJanela = `${janela.desde}|${janela.ate}`;
+  const [novosChaves, setNovosChaves] = useState<Map<string, number>>(new Map());
+  const orgId = useOrgEfetivaId();
+  const chaveJanela = `${orgId}|${janela.desde}|${janela.ate}`;
   useEffect(() => {
     if (!vendas) return;
     const atuais = new Set(vendas.map((v) => String(v.pack_id ?? v.order_id)));
     const ref = chavesConhecidasRef.current;
     chavesConhecidasRef.current = { janela: chaveJanela, chaves: atuais };
     if (!ref || ref.janela !== chaveJanela) {
-      if (ref) setNovosChaves(new Set());
+      if (ref) {
+        timersNovo.current.forEach(clearTimeout);
+        timersNovo.current = [];
+        setNovosChaves(new Map());
+      }
       return;
     }
     const novos = [...atuais].filter((c) => !ref.chaves.has(c));
     if (!novos.length) return;
-    setNovosChaves((prev) => new Set([...prev, ...novos]));
+    const token = ++tokenNovo.current;
+    setNovosChaves((prev) => { const n = new Map(prev); novos.forEach((c) => n.set(c, token)); return n; });
     timersNovo.current.push(setTimeout(() => {
-      setNovosChaves((prev) => { const n = new Set(prev); novos.forEach((c) => n.delete(c)); return n; });
+      setNovosChaves((prev) => {
+        const n = new Map(prev);
+        novos.forEach((c) => { if (n.get(c) === token) n.delete(c); });
+        return n;
+      });
     }, 60_000));
   }, [vendas, chaveJanela]);
   const marcarVisto = (chave: string) =>
-    setNovosChaves((prev) => { const n = new Set(prev); n.delete(chave); return n; });
+    setNovosChaves((prev) => { const n = new Map(prev); n.delete(chave); return n; });
 
   const [sort, setSort] = useSessionState<Sort | null>('sort:faturamento-vendas', null);
   const toggleSort = (k: SortKey) => {
@@ -504,7 +519,9 @@ export function AbaVendas({ url: urlPagina, montagemDecidida, podeEscrever }: Ab
                 'tabular-nums transition-opacity hover:opacity-80',
                 !!estado.filtros.envio?.valores.length && !casaFaceta(estado.filtros.envio, (v) => v === status) && 'opacity-40',
               )}
-              aria-label={rotuloChaveEnvio(status)}
+              aria-label={`${rotuloChaveEnvio(status)}: ${n} ${n === 1 ? 'pedido' : 'pedidos'}`}
+              aria-pressed={!!estado.filtros.envio && !estado.filtros.envio.negar
+                && estado.filtros.envio.valores.length === 1 && estado.filtros.envio.valores[0] === status}
             >
               <span className="font-semibold">{n}</span>{' '}
               <span className="text-muted-foreground">{rotuloChaveEnvio(status)}</span>

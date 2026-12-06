@@ -27,12 +27,15 @@ const VENDAS: Venda[] = [
 
 const estado = vi.hoisted(() => ({
   vendas: [] as Venda[],
+  /** Simula a chave nova ainda sem dados (carga em curso). */
+  pendente: false,
   origens: [] as unknown[],
   views: {} as Record<string, ViewSalva[]>,
   relatorio: null as ReportData | null,
 }));
 vi.mock('@/hooks/useVendas', () => ({
-  useVendas: (_j: unknown, origem: unknown) => (estado.origens.push(origem), { data: estado.vendas, isFetching: false, refetch: vi.fn() }),
+  useVendas: (_j: unknown, origem: unknown) => (estado.origens.push(origem),
+  { data: estado.pendente ? undefined : estado.vendas, isFetching: estado.pendente, refetch: vi.fn() }),
 }));
 vi.mock('@/hooks/useCustos', () => ({ useCustos: () => ({ data: undefined }) }));
 vi.mock('@/hooks/useFotosProduto', () => ({ useFotosProduto: () => ({ data: undefined }) }));
@@ -82,8 +85,22 @@ const view = (id: string, q: string, extra: Partial<ViewSalva> = {}): ViewSalva 
   id, nome: id, favorita: false, config: { v: 1, q, exibicao: REGISTRO_VENDAS.padrao }, ...extra,
 });
 
+const kpi = (rotulo: string) => {
+  const span = screen.getAllByText(rotulo, { selector: 'span' }).find((e) => e.parentElement?.classList.contains('mb-1'))!;
+  return span.parentElement!.nextElementSibling!.textContent?.replace(/\s/g, ' ');
+};
+const remontar = (rerender: (ui: React.ReactElement) => void) => act(() => rerender(
+  <QueryClientProvider client={new QueryClient()}>
+    <MemoryRouter initialEntries={['/faturamento']}>
+      <Url />
+      <Routes><Route path="/faturamento" element={<Faturamento />} /></Routes>
+    </MemoryRouter>
+  </QueryClientProvider>,
+));
+
 beforeEach(() => {
   estado.vendas = VENDAS;
+  estado.pendente = false;
   estado.origens = [];
   estado.views = {};
   estado.relatorio = null;
@@ -104,21 +121,63 @@ describe('Aba Vendas (ADR-0219 F5)', () => {
 
   it('card de envio é atalho: clique filtra (é), o card mantém as outras contagens, clicar de novo limpa', () => {
     montar();
-    fireEvent.click(screen.getByRole('button', { name: 'Entregue' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Entregue: 2 pedidos' }));
     expect(url().getAll('venvio')).toEqual(['entregue']);
     expect(compradores()).toHaveLength(2);
-    expect(screen.getByRole('button', { name: 'Enviado' })).toHaveTextContent('1');
-    fireEvent.click(screen.getByRole('button', { name: 'Entregue' }));
+    expect(screen.getByRole('button', { name: 'Entregue: 2 pedidos' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Enviado: 1 pedido' })).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'Entregue: 2 pedidos' }));
     expect(url().has('venvio')).toBe(false);
   });
 
-  it('KPIs e export seguem o recorte final (origem + envio + busca)', () => {
-    montar('?vorigem=publiai&vq=caio');
+  it('KPIs da tela e do relatório seguem o recorte final: cada filtro tira uma venda diferente', () => {
+    estado.vendas = [
+      venda({ id: 'a', order_id: 1, is_publiai: true, comprador_nome: 'Ana Lima', total_amount: 100, liquido: 80 }),
+      venda({ id: 'b', order_id: 2, is_publiai: false, comprador_nome: 'Ana Souza', total_amount: 200, liquido: 150 }),
+      venda({ id: 'c', order_id: 3, is_publiai: true, comprador_nome: 'Ana Reis', shipping_status: 'shipped', total_amount: 300, liquido: 250 }),
+      venda({ id: 'd', order_id: 4, is_publiai: true, comprador_nome: 'Duda Melo', total_amount: 400, liquido: 350 }),
+    ];
+    montar('?vorigem=publiai&venvio=entregue&vq=ana');
     expect(compradores()).toHaveLength(1);
+    expect(compradores()[0]).toContain('Ana Lima');
+    expect([kpi('Pedidos'), kpi('Faturamento'), kpi('Líquido')]).toEqual(['1', 'R$ 100,00', 'R$ 80,00']);
+    expect(screen.getByText(/1 de 4 pedidos/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Exportar' }));
     expect(estado.relatorio!.linhas).toHaveLength(1);
-    expect(estado.relatorio!.filtros).toEqual(['Origem: PubliAI', 'Busca: caio']);
-    expect(estado.relatorio!.kpis!.find((k) => k.label === 'Pedidos')!.valor).toBe('1');
+    expect(estado.relatorio!.filtros).toEqual(['Origem: PubliAI', 'Envio: Entregue', 'Busca: ana']);
+    const k = (l: string) => estado.relatorio!.kpis!.find((x) => x.label === l)!.valor;
+    expect([k('Pedidos'), k('Faturamento').replace(/\s/g, ' ')]).toEqual(['1', 'R$ 100,00']);
+  });
+
+  it('ordenar por coluna oculta fica sem efeito (volta à ordem padrão) e reaparece ao mostrar a coluna', () => {
+    estado.vendas = [
+      venda({ id: 'a', order_id: 1, comprador_nome: 'Ana', total_amount: 100, date_closed: '2026-06-22T00:00:00Z' }),
+      venda({ id: 'b', order_id: 2, comprador_nome: 'Bia', total_amount: 300, date_closed: '2026-06-21T00:00:00Z' }),
+      venda({ id: 'c', order_id: 3, comprador_nome: 'Caio', total_amount: 200, date_closed: '2026-06-20T00:00:00Z' }),
+    ];
+    montar();
+    fireEvent.click(screen.getByRole('button', { name: 'Ordenar por Valor' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ordenar por Valor' }));
+    expect(compradores().map((t) => t.match(/Ana|Bia|Caio/)![0])).toEqual(['Ana', 'Caio', 'Bia']);
+    fireEvent.click(screen.getByRole('button', { name: /Exibição/ }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Mostrar coluna Valor' }));
+    expect(compradores().map((t) => t.match(/Ana|Bia|Caio/)![0])).toEqual(['Ana', 'Bia', 'Caio']);
+    fireEvent.click(screen.getByRole('switch', { name: 'Mostrar coluna Valor' }));
+    expect(compradores().map((t) => t.match(/Ana|Bia|Caio/)![0])).toEqual(['Ana', 'Caio', 'Bia']);
+  });
+
+  it('view com ordem própria de colunas: cabeçalho e células seguem a ordem; Restaurar padrão volta', () => {
+    estado.views = { 'faturamento-vendas': [{ ...view('vv', ''), config: { v: 1, q: '', exibicao: { ordem: ['origem', 'valor', 'produtos', 'unidades', 'liquido', 'markup', 'pagamento', 'envio'], ocultas: ['produtos'] } } }] };
+    montar();
+    fireEvent.click(screen.getByRole('tab', { name: 'vv' }));
+    const cab = () => tabela().getAllByRole('columnheader').map((h) => h.textContent).filter(Boolean);
+    expect(cab().slice(0, 4)).toEqual(['Data', 'Comprador', 'Origem', 'Valor']);
+    expect(cab()).not.toContain('Produtos');
+    const linha = tabela().getAllByRole('row')[1];
+    expect(within(linha).getAllByRole('cell')[3]).toHaveTextContent(/PubliAI|Fora/);
+    fireEvent.click(screen.getByRole('button', { name: /Exibição/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Restaurar padrão/ }));
+    expect(cab().slice(0, 4)).toEqual(['Data', 'Comprador', 'Produtos', 'Un.']);
   });
 
   it('Exibição: ocultar Origem tira a coluna, mantém o selo Devolução e o detalhe ocupa a linha toda', () => {
@@ -161,21 +220,25 @@ describe('Aba Vendas (ADR-0219 F5)', () => {
     fireEvent.click(screen.getByRole('option', { name: /Fora/ }));
     expect(screen.queryByText('Novo')).toBeNull();
     estado.vendas = [...VENDAS, venda({ id: 'd', order_id: 4, comprador_nome: 'Duda Melo' })];
-    act(() => rerender(
-      <QueryClientProvider client={new QueryClient()}>
-        <MemoryRouter initialEntries={['/faturamento']}>
-          <Url />
-          <Routes><Route path="/faturamento" element={<Faturamento />} /></Routes>
-        </MemoryRouter>
-      </QueryClientProvider>,
-    ));
+    remontar(rerender);
     expect(screen.getAllByText('Novo')).toHaveLength(1);
   });
 
-  it('trocar de período não marca os pedidos da nova janela como Novo', () => {
-    montar();
-    estado.vendas = [venda({ id: 'z', order_id: 99, comprador_nome: 'Zeca' })];
+  it('primeira venda depois de uma carga vazia vira Novo', () => {
+    estado.vendas = [];
+    const { rerender } = montar();
+    estado.vendas = [venda({ id: 'n', order_id: 50, comprador_nome: 'Nina' })];
+    remontar(rerender);
+    expect(screen.getAllByText('Novo')).toHaveLength(1);
+  });
+
+  it('trocar de período (com carga intermediária sem dados) não marca a nova janela como Novo', () => {
+    const { rerender } = montar();
+    estado.pendente = true;
     fireEvent.click(screen.getByRole('button', { name: '7 dias' }));
+    estado.pendente = false;
+    estado.vendas = [venda({ id: 'z', order_id: 99, comprador_nome: 'Zeca' })];
+    remontar(rerender);
     expect(screen.getByText(/Zeca/)).toBeInTheDocument();
     expect(screen.queryByText('Novo')).toBeNull();
   });

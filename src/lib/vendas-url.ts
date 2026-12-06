@@ -20,11 +20,20 @@ const FACETAS: readonly DefFacetaUrl<FacetaVendas>[] = [
   { faceta: 'origem', param: 'vorigem', validos: ORIGENS_VENDA, paramNao: 'vnao' },
   { faceta: 'envio', param: 'venvio', paramNao: 'vnao' },
 ];
+/** Só chave canônica de `chaveStatusEnvio` (snake_case, ponto fixo): rótulo (`Entregue`) e status cru que tem chave
+ *  própria (`pending` → `preparando`) saem, senão viravam uma 2ª opção com o mesmo rótulo e contagem 0. */
+const ehChaveEnvio = (v: string) => /^[a-z_]+$/.test(v) && chaveStatusEnvio(v) === v;
 /** O que uma view da aba controla (inclui o id da view). */
 export const PARAMS_DE_ESTADO_VENDAS = ['vorigem', 'venvio', 'vnao', PARAM_VIEW_VENDAS] as const;
 
 export function lerEstadoVendas(sp: URLSearchParams): EstadoVendas {
-  return { filtros: Object.fromEntries(FACETAS.map((d) => [d.faceta, lerFaceta(sp, d)])) };
+  const filtros: EstadoVendas['filtros'] = Object.fromEntries(FACETAS.map((d) => [d.faceta, lerFaceta(sp, d)]));
+  const envio = filtros.envio;
+  if (envio) {
+    const valores = envio.valores.filter(ehChaveEnvio);
+    filtros.envio = valores.length ? { ...envio, valores } : null;
+  }
+  return { filtros };
 }
 
 /** Troca só os filtros da aba em `atual`; view, buscas, período, `aba` e parâmetros da SKU ficam. */

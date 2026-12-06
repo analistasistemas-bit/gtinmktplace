@@ -38,9 +38,9 @@ const VENDAS: Venda[] = [
 
 describe('vendas-url: estado na URL (ADR-0219 F5)', () => {
   it('lê e escreve com prefixo `v`; origem inválida some; "não é" em `vnao`', () => {
-    const e = lerEstadoVendas(new URLSearchParams('vorigem=publiai&vorigem=xx&venvio=Entregue&vnao=envio&origem=importado&nao=origem'));
+    const e = lerEstadoVendas(new URLSearchParams('vorigem=publiai&vorigem=xx&venvio=entregue&vnao=envio&origem=importado&nao=origem'));
     expect(e.filtros.origem).toEqual({ valores: ['publiai'] });
-    expect(e.filtros.envio).toEqual({ valores: ['Entregue'], negar: true });
+    expect(e.filtros.envio).toEqual({ valores: ['entregue'], negar: true });
     const out = escreverEstadoVendas(new URLSearchParams('origem=importado&nao=origem&view=sku1&q=x&vq=y&vview=v1&aba=vendas'), e);
     expect(out.getAll('vorigem')).toEqual(['publiai']);
     expect(out.getAll('vnao')).toEqual(['envio']);
@@ -77,6 +77,26 @@ describe('vendas-url: recorte por order antes do agrupamento', () => {
     expect(recorteVendas(VENDAS, e, 'azul', agrupar).pedidos.map((p) => p.chave)).toEqual(['9']);
   });
 
+  it('pack com custo e duas orders PubliAI retidas dividindo o frete: líquido e markup fixos (mesmo agrupamento das orders filtradas)', () => {
+    const custo20 = (vs: Venda[]) => agruparPorPedido(vs, () => 20);
+    const vs = [
+      venda({ id: 'p1', order_id: 11, pack_id: 7, is_publiai: true, total_amount: 100, liquido: 70, frete_vendedor: 20, itens: [item('1', 'A') as never] }),
+      venda({ id: 'p2', order_id: 12, pack_id: 7, is_publiai: true, total_amount: 60, liquido: 40, frete_vendedor: 20, itens: [item('2', 'B') as never] }),
+      venda({ id: 'p3', order_id: 13, pack_id: 7, is_publiai: false, total_amount: 50, liquido: 30, frete_vendedor: 20, itens: [item('3', 'C') as never] }),
+    ];
+    const [pack] = recorteVendas(vs, lerEstadoVendas(new URLSearchParams('vorigem=publiai')), '', custo20).pedidos;
+    const servidor = custo20(vs.filter((v) => v.is_publiai))[0];
+    expect(pack.orderIds).toEqual(servidor.orderIds);
+    expect([pack.liquido, pack.custo, pack.markup]).toEqual([servidor.liquido, servidor.custo, servidor.markup]);
+    expect(pack.markup).not.toBeNull();
+    expect([pack.liquido, pack.custo, pack.markup]).toEqual([140, 40, 2.5]);
+  });
+
+  it('`venvio` só aceita chave canônica: rótulo (`Entregue`) e status cru com chave própria (`pending`) saem', () => {
+    expect(lerEstadoVendas(new URLSearchParams('venvio=Entregue&venvio=entregue&venvio=pending&venvio=status_novo')).filtros.envio)
+      .toEqual({ valores: ['entregue', 'status_novo'] });
+  });
+
   it('"não é PubliAI" = Fora; as duas marcadas = sem filtro', () => {
     const nao = recorteVendas(VENDAS, lerEstadoVendas(new URLSearchParams('vorigem=publiai&vnao=origem')), '', agrupar);
     const fora = recorteVendas(VENDAS, lerEstadoVendas(new URLSearchParams('vorigem=fora')), '', agrupar);
@@ -104,8 +124,8 @@ describe('vendas-url: recorte por order antes do agrupamento', () => {
       venda({ id: 'a', order_id: 1, pack_id: 9, is_publiai: true, shipping_status: 'shipped' }),
       venda({ id: 'b', order_id: 2, pack_id: 9, is_publiai: false, shipping_status: 'delivered' }),
     ];
-    const r = recorteVendas(vs, lerEstadoVendas(new URLSearchParams('venvio=Sumiu')), '', agrupar);
-    expect([...r.opcoesEnvio].sort()).toEqual([ENTREGUE, ENVIADO, 'Sumiu'].sort());
+    const r = recorteVendas(vs, lerEstadoVendas(new URLSearchParams('venvio=sumiu')), '', agrupar);
+    expect([...r.opcoesEnvio].sort()).toEqual([ENTREGUE, ENVIADO, 'sumiu'].sort());
   });
 
   it('"não é" vazio: as duas origens negadas não mostram nada', () => {
@@ -116,10 +136,10 @@ describe('vendas-url: recorte por order antes do agrupamento', () => {
 
 describe('vendas-url: views', () => {
   it('config guarda origem, envio e exibição; chave ignora ordem dos valores; JSON estranho vira Padrão', () => {
-    const e = lerEstadoVendas(new URLSearchParams('vorigem=fora&venvio=B&venvio=A'));
+    const e = lerEstadoVendas(new URLSearchParams('vorigem=fora&venvio=b&venvio=a'));
     const c = configDoEstadoVendas(e, REGISTRO_VENDAS.padrao);
-    expect(new URLSearchParams(c.q).getAll('venvio')).toEqual(['B', 'A']);
-    const c2 = configDoEstadoVendas(lerEstadoVendas(new URLSearchParams('venvio=A&venvio=B&vorigem=fora')), REGISTRO_VENDAS.padrao);
+    expect(new URLSearchParams(c.q).getAll('venvio')).toEqual(['b', 'a']);
+    const c2 = configDoEstadoVendas(lerEstadoVendas(new URLSearchParams('venvio=a&venvio=b&vorigem=fora')), REGISTRO_VENDAS.padrao);
     expect(chaveConfigVendas(c)).toBe(chaveConfigVendas(c2));
     expect(normalizarConfigVendas('lixo')).toEqual(CONFIG_PADRAO_VENDAS);
     expect(normalizarConfigVendas({ q: 'vorigem=zz&vq=busca&view=x' }).q).toBe('');
