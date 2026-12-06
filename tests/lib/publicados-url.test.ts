@@ -16,7 +16,7 @@ describe('paramsParaEstado', () => {
   it('lê filtro, ordenação, página e tamanho', () => {
     const p = new URLSearchParams('q=linha&fornecedor=DETALLIA&status=ativo&tipo=fita&ord=estoque&dir=desc&pg=3&ts=20');
     const e = paramsParaEstado(p);
-    expect(e.filtro).toEqual({ busca: 'linha', fornecedor: 'DETALLIA', status: 'ativo', tipo: 'fita' });
+    expect(e.filtro).toEqual({ busca: 'linha', fornecedor: { valores: ['DETALLIA'] }, status: { valores: ['ativo'] }, tipo: { valores: ['fita'] } });
     expect(e.ord).toEqual({ coluna: 'estoque', dir: 'desc' });
     expect(e.pagina).toBe(3);
     expect(e.tamanho).toBe(20);
@@ -30,7 +30,7 @@ describe('paramsParaEstado', () => {
 
   it('tipo aceita texto livre (categoria real do ML), não só o enum antigo', () => {
     const e = paramsParaEstado(new URLSearchParams('tipo=Alfinetes de Seguran%C3%A7a'));
-    expect(e.filtro.tipo).toBe('Alfinetes de Segurança');
+    expect(e.filtro.tipo).toEqual({ valores: ['Alfinetes de Segurança'] });
   });
 
   it('tamanho fora da lista cai para o padrão; página mínima 1', () => {
@@ -47,7 +47,7 @@ describe('estadoParaParams', () => {
 
   it('serializa só o que está setado', () => {
     const p = estadoParaParams({
-      filtro: { busca: 'x', fornecedor: 'F', status: 'pausado', tipo: 'botao' },
+      filtro: { busca: 'x', fornecedor: { valores: ['F'] }, status: { valores: ['pausado' as const] }, tipo: { valores: ['botao'] } },
       ord: { coluna: 'titulo', dir: 'asc' },
       pagina: 2,
       tamanho: 50,
@@ -64,7 +64,7 @@ describe('estadoParaParams', () => {
 
   it('round-trip preserva o estado', () => {
     const e: EstadoPublicados = {
-      filtro: { busca: 'fita cetim', fornecedor: 'DETALLIA', status: 'moderado', tipo: 'fita' },
+      filtro: { busca: 'fita cetim', fornecedor: { valores: ['DETALLIA'] }, status: { valores: ['moderado'] }, tipo: { valores: ['fita'] } },
       ord: { coluna: 'valorVendido', dir: 'desc' },
       pagina: 4,
       tamanho: 20,

@@ -342,8 +342,8 @@ describe('Publicados — seleção em massa', () => {
     renderPagina();
     fireEvent.click(caixaTitulo('01'));
     expect(screen.getByText('1 selecionado')).toBeInTheDocument();
-    fireEvent.click(screen.getAllByRole('combobox')[0]);
-    fireEvent.click(await screen.findByRole('option', { name: 'ACME' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Filtrar por fornecedor' }));
+    fireEvent.click(await screen.findByRole('option', { name: /^ACME/ }));
     expect(screen.queryByText('1 selecionado')).not.toBeInTheDocument();
   });
 

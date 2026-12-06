@@ -4,10 +4,6 @@ import { FiltroFacetado } from '../filtro-facetado';
 
 const opcoes = [{ valor: 'A', rotulo: 'Alfa' }, { valor: 'B', rotulo: 'Beta' }];
 
-// cmdk usa ResizeObserver/scrollIntoView, ausentes no jsdom.
-globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as never;
-Element.prototype.scrollIntoView ??= () => {};
-
 describe('FiltroFacetado', () => {
   it('marca várias opções em OU e mostra a contagem', () => {
     const onChange = vi.fn();

@@ -80,17 +80,17 @@ describe('filtrarPublicados', () => {
   });
 
   it('filtra por fornecedor', () => {
-    const result = filtrarPublicados(fixtures, { fornecedor: 'Avil' });
+    const result = filtrarPublicados(fixtures, { fornecedor: { valores: ['Avil'] } });
     expect(result.map((i) => i.familiaId)).toEqual(['f1', 'f3']);
   });
 
   it('filtra por status', () => {
-    const result = filtrarPublicados(fixtures, { status: 'ativo' });
+    const result = filtrarPublicados(fixtures, { status: { valores: ['ativo'] } });
     expect(result.map((i) => i.familiaId)).toEqual(['f1', 'f3']);
   });
 
   it('filtra por tipo (rótulo exibido)', () => {
-    const result = filtrarPublicados(fixtures, { tipo: 'Fita' });
+    const result = filtrarPublicados(fixtures, { tipo: { valores: ['Fita'] } });
     expect(result.map((i) => i.familiaId)).toEqual(['f1', 'f4']);
   });
 
@@ -123,9 +123,9 @@ describe('filtrarPublicados', () => {
     // fornecedor='Avil' → f1, f3 (2 itens)
     // status='ativo'   → f1, f3 (2 itens, mas por coincidência iguais)
     // fornecedor='Coats' + status='pausado' → apenas f2
-    const resultFornecedor = filtrarPublicados(fixtures, { fornecedor: 'Coats' });
-    const resultStatus = filtrarPublicados(fixtures, { status: 'pausado' });
-    const resultCombinado = filtrarPublicados(fixtures, { fornecedor: 'Coats', status: 'pausado' });
+    const resultFornecedor = filtrarPublicados(fixtures, { fornecedor: { valores: ['Coats'] } });
+    const resultStatus = filtrarPublicados(fixtures, { status: { valores: ['pausado'] } });
+    const resultCombinado = filtrarPublicados(fixtures, { fornecedor: { valores: ['Coats'] }, status: { valores: ['pausado'] } });
 
     expect(resultFornecedor.map((i) => i.familiaId)).toEqual(['f2', 'f4']);
     expect(resultStatus.map((i) => i.familiaId)).toEqual(['f2']);
@@ -231,9 +231,9 @@ describe('rotuloTipo (categoria real do ML resolvida pela IA)', () => {
       item({ familiaId: 'alf', categoria: 'Alfinetes de Segurança', tipo: 'outro' }),
       item({ familiaId: 'sem', categoria: null, tipo: 'outro' }),
     ];
-    expect(filtrarPublicados(itens, { tipo: 'Alfinetes de Segurança' }).map((i) => i.familiaId))
+    expect(filtrarPublicados(itens, { tipo: { valores: ['Alfinetes de Segurança'] } }).map((i) => i.familiaId))
       .toEqual(['alf']);
-    expect(filtrarPublicados(itens, { tipo: 'Outro' }).map((i) => i.familiaId)).toEqual(['sem']);
+    expect(filtrarPublicados(itens, { tipo: { valores: ['Outro'] } }).map((i) => i.familiaId)).toEqual(['sem']);
     expect(ordenarPublicados(itens, { coluna: 'tipo', dir: 'asc' }).map((i) => i.familiaId))
       .toEqual(['alf', 'fita', 'sem']); // Alfinetes < Fitas < Outro
   });
@@ -320,9 +320,9 @@ describe('kits na tela Publicados (filtro efetivo e índice pronto)', () => {
   const vinc = [{ codigoPai: 'K1', kitBaseCodigoPai: 'B1', multiplicador: 2, status: 'pronto', mlItemId: 'MLB1', criadoEm: '2026-01-01' }] as never;
 
   it('?comkit=1 antigo (variacao) com módulo desligado vira sem filtro de kit', () => {
-    expect(filtroKitEfetivo('variacao', false)).toBeNull();
-    expect(filtroKitEfetivo('variacao', true)).toBe('variacao');
-    expect(filtroKitEfetivo('vinculado', false)).toBe('vinculado');
+    expect(filtroKitEfetivo({ valores: ['variacao'] }, false)).toBeNull();
+    expect(filtroKitEfetivo({ valores: ['variacao'] }, true)).toEqual({ valores: ['variacao'] });
+    expect(filtroKitEfetivo({ valores: ['vinculado'] }, false)).toEqual({ valores: ['vinculado'] });
     expect(filtroKitEfetivo(undefined, true)).toBeNull();
   });
 
@@ -341,13 +341,13 @@ describe('kits na tela Publicados (filtro efetivo e índice pronto)', () => {
 
   it('com índice undefined o filtro de kit (sem) não esconde nenhuma linha', () => {
     const idx = indiceKitsDaTela(itens, undefined, [], false);
-    expect(filtrarPublicados(itens, { kit: 'sem' }, idx)).toHaveLength(3);
+    expect(filtrarPublicados(itens, { kit: { valores: ['sem'] } }, idx)).toHaveLength(3);
   });
 
   it('com índice pronto, kit=vinculado deixa só a base (e o kit, se ele tiver marca)', () => {
     const idx = indiceKitsDaTela(itens, vinc, [], false);
-    expect(filtrarPublicados(itens, { kit: 'vinculado' }, idx).map((i) => i.codigoPai)).toContain('B1');
-    expect(filtrarPublicados(itens, { kit: 'vinculado' }, idx).map((i) => i.codigoPai)).not.toContain('O1');
+    expect(filtrarPublicados(itens, { kit: { valores: ['vinculado'] } }, idx).map((i) => i.codigoPai)).toContain('B1');
+    expect(filtrarPublicados(itens, { kit: { valores: ['vinculado'] } }, idx).map((i) => i.codigoPai)).not.toContain('O1');
     expect(idx?.get('B1')?.[0]).toMatchObject({ tipo: 'vinculado', papel: 'tem' });
     expect(idx?.get('K1')?.[0]).toMatchObject({ tipo: 'vinculado', papel: 'e' });
   });

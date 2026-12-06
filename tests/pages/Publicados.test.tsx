@@ -323,9 +323,9 @@ describe('Publicados', () => {
       </MemoryRouter>,
     );
 
-    fireEvent.click(screen.getAllByRole('combobox')[2]);
+    fireEvent.click(screen.getByRole('button', { name: 'Filtrar por tipo' }));
 
-    expect(screen.getByRole('option', { name: 'Cola' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /^Cola/ })).toBeInTheDocument();
   });
 
   it('mostra a ponte de líquido linkando para o Financeiro quando há dados', () => {
@@ -864,11 +864,11 @@ describe('Publicados', () => {
       expect(screen.getByText('Sem kit')).toBeInTheDocument();
     });
 
-    it('escolher "Kit vinculado" no Select deixa só a base e o kit', async () => {
+    it('escolher "Kit vinculado" na faceta Kits deixa só a base e o kit', async () => {
       useKitsVinculadosOrgMock.mockReturnValue({ data: vinculado, isError: false });
       abrir();
-      fireEvent.click(screen.getByText('Todos kits'));
-      fireEvent.click(await screen.findByRole('option', { name: 'Kit vinculado' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Filtrar por kits' }));
+      fireEvent.click(await screen.findByRole('option', { name: /^Kit vinculado/ }));
       expect(screen.getByText('Produto Base')).toBeInTheDocument();
       expect(screen.getByText('Produto Kit')).toBeInTheDocument();
       expect(screen.queryByText('Produto Solto')).toBeNull();
