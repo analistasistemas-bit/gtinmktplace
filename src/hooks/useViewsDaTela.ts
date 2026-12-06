@@ -72,10 +72,12 @@ export function useViewsDaTela<Id extends string>(o: Opcoes<Id>) {
   const ativaRef = useRef(o.podeEscrever);
   useEffect(() => { ativaRef.current = o.podeEscrever; });
   const ativa = useCallback(() => ativaRef.current?.() ?? true, []);
+  // Lida no render: a tela que fica ativa sem mudar a URL (aba automática do Ads, F8) reroda os efeitos abaixo.
+  const ativaAgora = o.podeEscrever?.() ?? true;
   // View apagada (ou de outra org) na URL: tira só o id, o resto da tela fica — se ele ainda é o da URL viva.
   useEffect(() => {
     if (viewsCarregadas && viewId && !viewAtiva && urlViva.current.get(paramView) === viewId && ativa()) marcarView(null);
-  }, [viewsCarregadas, viewId, viewAtiva, marcarView, urlViva, paramView, ativa]);
+  }, [viewsCarregadas, viewId, viewAtiva, marcarView, urlViva, paramView, ativa, ativaAgora]);
 
   // Na montagem, uma vez. A URL é a verdade dos filtros (view limpa até o padrão fica só `view=<id>` e não pode
   // voltar a filtrar no reload): link de view só traz as colunas, se a sessão não tem as suas. Sem nenhum
@@ -91,7 +93,8 @@ export function useViewsDaTela<Id extends string>(o: Opcoes<Id>) {
     const idUrl = sp.get(paramView);
     if (idUrl) {
       const v = views.find((x) => x.id === idUrl);
-      if (v && !exibicaoNaSessao.current) setExibicao(v.config.exibicao);
+      // O operador já saiu do link (Padrão, outra view) antes de as views chegarem: as colunas não voltam.
+      if (v && !exibicaoNaSessao.current && urlViva.current.get(paramView) === idUrl) setExibicao(v.config.exibicao);
       return;
     }
     const fav = views.find((v) => v.favorita);
@@ -101,7 +104,7 @@ export function useViewsDaTela<Id extends string>(o: Opcoes<Id>) {
         && semEstadoDeView(sp, paramsDeEstado) && semEstadoDeView(agora, paramsDeEstado)) {
       abrirView(fav.id);
     }
-  }, [viewsCarregadas, views, abrirView, urlViva, paramsDeEstado, bloqueiaFavorita, exibicaoNaSessao, setExibicao, montagemDecidida, ativa, paramView]);
+  }, [viewsCarregadas, views, abrirView, urlViva, paramsDeEstado, bloqueiaFavorita, exibicaoNaSessao, setExibicao, montagemDecidida, ativa, paramView, ativaAgora]);
 
   // Conclusão de mutação chega depois: só escreve na URL com a tela montada e ainda ativa.
   const montado = useRef(true);

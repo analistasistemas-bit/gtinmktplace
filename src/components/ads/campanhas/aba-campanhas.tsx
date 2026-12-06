@@ -7,7 +7,7 @@ import type { useAdsCampanhas } from '@/hooks/useAdsCampanhas';
 import type { useAdsMetricas } from '@/hooks/useAdsMetricas';
 import { AvisoAcesso } from '@/components/ads/aviso';
 import { lidoAsAds as lidoAs } from '@/lib/ads-metricas';
-import { TabelaCampanhas } from './tabela-campanhas';
+import { TabelaCampanhas, type ControleCampanhas } from './tabela-campanhas';
 import { DetalheCampanha, type PedidoBaseDetalhe } from './detalhe-campanha';
 import { Competitividade } from './competitividade';
 import type { AcoesFamilia } from './familia-campanha';
@@ -24,7 +24,7 @@ export type MetricasCampanhas = Pick<ReturnType<typeof useAdsMetricas>, 'data' |
  * tabela e o detalhe. A configuração atual (ads-campanhas) só alimenta o detalhe e o aviso de alertas: carregar ou
  * falhar nela não esconde a tabela.
  */
-export function AbaCampanhas({ dados, metricas, pedido, conta, integridade, acoes }: {
+export function AbaCampanhas({ dados, metricas, pedido, conta, integridade, acoes, controle }: {
   dados: DadosCampanhas;
   metricas: MetricasCampanhas;
   /** Período e comparação compartilhados pela página; null = sem janela pronta. */
@@ -32,6 +32,8 @@ export function AbaCampanhas({ dados, metricas, pedido, conta, integridade, acoe
   conta?: ReactNode;
   integridade?: ReactNode;
   acoes?: AcoesFamilia;
+  /** Filtros e views da tabela (ADR-0219 F8), montados na página. */
+  controle?: ControleCampanhas;
 }) {
   const [aberta, setAberta] = useState<{ id: number; nome: string } | null>(null);
   // O detalhe monta só quando há campanha aberta, então o Radix não tem gatilho para devolver o foco (cairia no
@@ -93,7 +95,7 @@ export function AbaCampanhas({ dados, metricas, pedido, conta, integridade, acoe
             {`Não foi possível atualizar as campanhas agora; os valores exibidos são da leitura${lidoEm ? ` das ${lidoAs(lidoEm)}` : ' anterior'}.`}
           </p>
         )}
-        <TabelaCampanhas campanhas={metricas.data.campanhas} comparacao={metricas.data.comparacao} completa={completa}
+        <TabelaCampanhas campanhas={metricas.data.campanhas} comparacao={metricas.data.comparacao} completa={completa} controle={controle}
           onAbrir={id => abrir({ id, nome: nomes.get(id) ?? `Campanha ${id}` })} />
       </>
     );

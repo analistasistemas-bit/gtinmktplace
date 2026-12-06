@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { FamiliaPainel } from '@/lib/ads-painel';
 import {
-  ATALHO_ACIMA_EQUILIBRIO, buscarFamiliasAds, contarFamiliasAds, filtrarFamiliasAds, ordenarFamiliasAds,
+  buscarFamiliasAds, contarFamiliasAds, ordenarFamiliasAds,
 } from '@/lib/ads-apresentacao';
+import { recorteFamilias } from '@/lib/ads-familias-url';
 
 const base: FamiliaPainel = {
   codigoPai: 'A',
@@ -44,11 +45,11 @@ describe('apresentação de famílias Ads', () => {
       semReferencia: 1,
     });
 
-    expect(filtrarFamiliasAds(familias, 'acima', true).map(f => f.codigoPai))
+    expect(recorteFamilias(familias, { faixa: { valores: ['acima'] } }, '', true).familias.map(f => f.codigoPai))
       .toEqual(['B', 'D']);
-    expect(filtrarFamiliasAds(familias, 'dentro', true).map(f => f.codigoPai))
+    expect(recorteFamilias(familias, { faixa: { valores: ['dentro'] } }, '', true).familias.map(f => f.codigoPai))
       .toEqual(['A']);
-    expect(filtrarFamiliasAds(familias, 'sem_referencia', true).map(f => f.codigoPai))
+    expect(recorteFamilias(familias, { faixa: { valores: ['sem_referencia'] } }, '', true).familias.map(f => f.codigoPai))
       .toEqual(['C']);
   });
 
@@ -60,8 +61,8 @@ describe('apresentação de famílias Ads', () => {
       dentro: 0,
       semReferencia: 4,
     });
-    expect(filtrarFamiliasAds(familias, 'acima', false)).toEqual([]);
-    expect(filtrarFamiliasAds(familias, 'sem_referencia', false)).toEqual(familias);
+    expect(recorteFamilias(familias, { faixa: { valores: ['acima'] } }, '', false).familias).toEqual([]);
+    expect(recorteFamilias(familias, { faixa: { valores: ['sem_referencia'] } }, '', false).familias).toEqual(familias);
   });
 });
 
@@ -98,16 +99,10 @@ describe('busca, ordenação e atalho das famílias Ads', () => {
 
   it('busca e filtro não alteram as contagens da lista inteira', () => {
     const antes = contarFamiliasAds(lista, true);
-    const achadas = buscarFamiliasAds(filtrarFamiliasAds(lista, 'acima', true), 'p3');
+    const achadas = buscarFamiliasAds(recorteFamilias(lista, { faixa: { valores: ['acima'] } }, '', true).familias, 'p3');
     expect(ids(achadas)).toEqual(['P3']);
     expect(contarFamiliasAds(lista, true)).toEqual(antes);
     expect(antes.acima).toBe(2);
   });
 
-  it('atalho acima do equilíbrio filtra e ordena por maior investimento', () => {
-    expect(ATALHO_ACIMA_EQUILIBRIO).toEqual({ filtro: 'acima', coluna: 'investimento', direcao: 'desc' });
-    const { filtro, coluna, direcao } = ATALHO_ACIMA_EQUILIBRIO;
-    expect(ids(ordenarFamiliasAds(filtrarFamiliasAds(lista, filtro, true), coluna, direcao))).toEqual(['P3', 'P1']);
-    expect(filtrarFamiliasAds(lista, 'acima', false)).toEqual([]);
-  });
 });

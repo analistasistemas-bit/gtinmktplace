@@ -1,10 +1,8 @@
-import { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown, Search } from 'lucide-react';
+import { useMemo, useState, type ComponentProps } from 'react';
+import { ArrowDown, ArrowUp, ChevronRight, ChevronsUpDown } from 'lucide-react';
 import { Table, TableHeader, TableBody, TableHead, TableRow, TableCell } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { KpiInfoButton } from '@/components/ui/kpi-card';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { StatusPill, type StatusTone } from '@/components/ui/status-pill';
 import { cn } from '@/lib/utils';
 import {
@@ -13,6 +11,10 @@ import {
 } from '@/lib/ads-metricas';
 import { CelulaMetricaAds, LegendaCurtaAds } from '@/components/ads/delta-ads';
 import { OrdenarCartoes } from '@/components/ads/ordenar-cartoes';
+import { BarraTabelaAds } from '@/components/ads/barra-tabela-ads';
+import { FiltroFacetado } from '@/components/filtro-facetado';
+import type { AbasViews } from '@/components/abas-views';
+import { opcoesStatus, recorteCampanhas, type EstadoCampanhas, type VisaoCampanhas } from '@/lib/ads-campanhas-url';
 import {
   SEM_VALOR_ADS as SEM_VALOR, inteiroAds as inteiro, moedaAds as moeda, pctAds as pct, razaoAds as razao,
 } from '@/lib/ads-metricas';
@@ -21,7 +23,7 @@ import type { CampanhaPeriodoAds, RespostaAdsMetricas, ValorAds } from '../../..
 // Tabela de campanhas por período (plano ads-redesign §3.4/4.4/4.5). Mostra só as linhas recebidas: filtro, busca
 // e ordem NUNCA recalculam nem exibem totais da conta (o resumo da conta vem da faixa de KPIs, sobre a conta toda).
 
-type Visao = 'resultado' | 'eficiencia';
+type Visao = VisaoCampanhas;
 type Direcao = 'asc' | 'desc';
 type Coluna = 'nome' | string;
 
@@ -116,6 +118,33 @@ function Cabecalho({ rotulo, coluna, ordem, onOrdenar, className, direita }: {
   );
 }
 
+type Ordem = { coluna: Coluna; direcao: Direcao };
+/** Ordem que a tela mostra: métrica fora da Visão atual (link, view, Padrão) cai na primeira da Visão, desc. */
+const ordemEfetiva = (o: Ordem, v: Visao): Ordem =>
+  o.coluna === 'nome' || COLUNAS[v].some(d => d.chave === o.coluna) ? o : { coluna: COLUNAS[v][0].chave, direcao: 'desc' };
+
+/** Filtros da tabela (ADR-0219 F8): na página vivem na URL (`cstatus`, `cnao`, `cvisao`, `cq`) com views; sem
+ *  controle (testes da tabela isolada), estado local. */
+export interface ControleCampanhas {
+  estado: EstadoCampanhas;
+  /** Busca aplicada (URL); `textoBusca` é o do campo. */
+  busca: string;
+  textoBusca: string;
+  setBusca: (q: string) => void;
+  mudar: (m: (e: EstadoCampanhas) => EstadoCampanhas) => void;
+  limpar: () => void;
+  views?: ComponentProps<typeof AbasViews>;
+}
+
+function useControleLocal(): ControleCampanhas {
+  const [estado, setEstado] = useState<EstadoCampanhas>({ status: null, visao: 'resultado' });
+  const [busca, setBusca] = useState('');
+  return {
+    estado, busca, textoBusca: busca, setBusca, mudar: setEstado,
+    limpar: () => { setEstado(e => ({ ...e, status: null })); setBusca(''); },
+  };
+}
+
 /** Ordenação estável; métrica indisponível (null) vai sempre para o fim, em qualquer direção. */
 function ordenar(linhas: Linha[], coluna: Coluna, direcao: Direcao): Linha[] {
   const f = direcao === 'asc' ? 1 : -1;
@@ -128,17 +157,19 @@ function ordenar(linhas: Linha[], coluna: Coluna, direcao: Direcao): Linha[] {
   });
 }
 
-export function TabelaCampanhas({ campanhas, comparacao, onAbrir, completa = true }: {
+export function TabelaCampanhas({ campanhas, comparacao, onAbrir, completa = true, controle }: {
   campanhas: CampanhaPeriodoAds[];
   comparacao: RespostaAdsMetricas['comparacao'];
   /** false = leitura parcial: lista vazia não é "nenhuma campanha" (o aviso de incompleta fica com quem chama). */
   completa?: boolean;
   onAbrir: (campanhaId: number) => void;
+  controle?: ControleCampanhas;
 }) {
-  const [visao, setVisao] = useState<Visao>('resultado');
-  const [status, setStatus] = useState('todos');
-  const [busca, setBusca] = useState('');
-  const [ordem, setOrdem] = useState<{ coluna: Coluna; direcao: Direcao }>({ coluna: 'investimento', direcao: 'desc' });
+  const local = useControleLocal();
+  const { estado, busca, textoBusca, setBusca, mudar, limpar, views } = controle ?? local;
+  const visao = estado.visao;
+  const [ordemSalva, setOrdem] = useState<Ordem>({ coluna: 'investimento', direcao: 'desc' });
+  const ordem = ordemEfetiva(ordemSalva, visao);
 
   const provisoria = comparacao.estado === 'provisoria';
   const comparar = comparacao.estado === 'disponivel' || provisoria;
@@ -149,49 +180,37 @@ export function TabelaCampanhas({ campanhas, comparacao, onAbrir, completa = tru
     atual: indicadoresAds(c.atual.resumo, null),
     anterior: c.anterior ? indicadoresAds(c.anterior.resumo, null) : null,
   })), [campanhas]);
-  const statusPresentes = useMemo(() => [...new Set(campanhas.map(c => c.statusAtual))], [campanhas]);
-
-  const termo = busca.trim().toLocaleLowerCase('pt-BR');
-  const visiveis = ordenar(
-    linhas.filter(l => (status === 'todos' || l.c.statusAtual === status)
-      && (!termo || l.c.nome.toLocaleLowerCase('pt-BR').includes(termo) || String(l.c.id).includes(termo))),
-    ordem.coluna, ordem.direcao);
+  const recorte = recorteCampanhas(linhas.map(l => ({ ...l, id: l.c.id, nome: l.c.nome, statusAtual: l.c.statusAtual })), estado, busca);
+  const visiveis = ordenar(recorte.linhas, ordem.coluna, ordem.direcao);
+  const opcoes = opcoesStatus(campanhas, estado).map(v => ({ valor: v, rotulo: statusDe(v).txt }));
+  const filtrando = !!estado.status || !!busca.trim();
 
   const trocarVisao = (v: Visao) => {
-    setVisao(v);
+    mudar(e => ({ ...e, visao: v }));
     // A ordem que não existe na nova visão volta ao primeiro indicador dela.
-    setOrdem(o => o.coluna === 'nome' || COLUNAS[v].some(d => d.chave === o.coluna) ? o : { coluna: COLUNAS[v][0].chave, direcao: 'desc' });
+    setOrdem(o => ordemEfetiva(o, v));
   };
-  const ordenarPor = (coluna: Coluna) => setOrdem(o => o.coluna === coluna
-    ? { coluna, direcao: o.direcao === 'asc' ? 'desc' : 'asc' }
+  // A partir da ordem mostrada: o primeiro clique inverte o que se vê.
+  const ordenarPor = (coluna: Coluna) => setOrdem(ordem.coluna === coluna
+    ? { coluna, direcao: ordem.direcao === 'asc' ? 'desc' : 'asc' }
     : { coluna, direcao: coluna === 'nome' ? 'asc' : 'desc' });
 
-  const controles = (
-    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-      <div className="relative sm:w-72">
-        <Search aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-        <Input type="search" value={busca} onChange={e => setBusca(e.target.value)} placeholder="Buscar nome ou código"
-          aria-label="Buscar campanha por nome ou código" className="h-8 pl-8 text-sm max-sm:h-11 max-sm:text-base pointer-coarse:h-11" />
-      </div>
-      <Select value={status} onValueChange={setStatus}>
-        <SelectTrigger aria-label="Status" className="h-8 w-full data-[size=default]:max-sm:h-11 data-[size=default]:pointer-coarse:h-11 sm:w-48">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="todos">Todos os status</SelectItem>
-          {statusPresentes.map(s => <SelectItem key={s} value={s}>{statusDe(s).txt}</SelectItem>)}
-        </SelectContent>
-      </Select>
-      <div role="group" aria-label="Visão" className="inline-flex rounded-md border border-border p-0.5 sm:ml-auto">
-        {VISOES.map(v => (
-          <button key={v.chave} type="button" aria-pressed={visao === v.chave} onClick={() => trocarVisao(v.chave)}
-            className={cn('h-7 flex-1 rounded px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:h-11 pointer-coarse:h-11 sm:flex-none',
-              visao === v.chave ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground')}>
-            {v.rotulo}
-          </button>
-        ))}
-      </div>
+  const botoesVisao = (
+    <div role="group" aria-label="Visão" className="inline-flex rounded-md border border-border p-0.5">
+      {VISOES.map(v => (
+        <button key={v.chave} type="button" aria-pressed={visao === v.chave} onClick={() => trocarVisao(v.chave)}
+          className={cn('h-7 flex-1 rounded px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:h-11 pointer-coarse:h-11 sm:flex-none',
+            visao === v.chave ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground')}>
+          {v.rotulo}
+        </button>
+      ))}
     </div>
+  );
+  const controles = (
+    <BarraTabelaAds views={views} textoBusca={textoBusca} onBusca={setBusca} rotuloBusca="Buscar campanha por nome ou código"
+      filtrando={filtrando} onLimpar={limpar} direita={botoesVisao}
+      faceta={<FiltroFacetado titulo="Status" opcoes={opcoes} filtro={estado.status} contagens={recorte.contagens}
+        onChange={v => mudar(e => ({ ...e, status: v }))} />} />
   );
 
   const corpo = campanhas.length === 0 ? (
@@ -199,7 +218,7 @@ export function TabelaCampanhas({ campanhas, comparacao, onAbrir, completa = tru
   ) : visiveis.length === 0 ? (
     <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
       <p>Nenhuma campanha encontrada com esta busca e status.</p>
-      <Button type="button" variant="outline" size="sm" className="h-8 max-sm:h-11 pointer-coarse:h-11" onClick={() => { setStatus('todos'); setBusca(''); }}>Ver todas</Button>
+      <Button type="button" variant="outline" size="sm" className="h-8 max-sm:h-11 pointer-coarse:h-11" onClick={limpar}>Ver todas</Button>
     </div>
   ) : (
     <>

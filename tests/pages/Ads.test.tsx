@@ -1,6 +1,7 @@
 import { cloneElement, type ReactElement } from 'react';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import type { PainelAds } from '@/lib/ads-painel';
 import type { RetornoAdsPainel } from '@/hooks/useAdsPainel';
@@ -13,6 +14,16 @@ const hookCampanhas = vi.hoisted(() => vi.fn());
 vi.mock('@/hooks/useAdsCampanhas', () => ({ useAdsCampanhas: hookCampanhas }));
 const hookMetricas = vi.hoisted(() => vi.fn());
 vi.mock('@/hooks/useAdsMetricas', () => ({ useAdsMetricas: hookMetricas }));
+// ADR-0219 F8: views das duas tabelas (por tela); `carregadas` falso simula a resposta atrasada.
+const views = vi.hoisted(() => ({ porTela: {} as Record<string, unknown[]>, carregadas: true, criar: vi.fn() }));
+vi.mock('@/hooks/useViews', () => ({
+  useViews: (tela: string) => ({ data: views.porTela[tela] ?? [], isSuccess: views.carregadas }),
+  useMutacoesViews: () => {
+    const mut = () => ({ mutate: vi.fn(), mutateAsync: views.criar, isPending: false });
+    return { criar: mut(), atualizar: mut(), apagar: mut(), favoritar: mut() };
+  },
+  erroView: (e: unknown) => e,
+}));
 // Em jsdom o ResponsiveContainer fica 0x0: tamanho fixo para o gráfico existir.
 vi.mock('recharts', async (orig) => ({
   ...(await orig<typeof import('recharts')>()),
@@ -89,6 +100,10 @@ const montar = (
 beforeEach(() => {
   vi.restoreAllMocks();
   localStorage.clear();
+  sessionStorage.clear();
+  views.porTela = {};
+  views.carregadas = true;
+  views.criar = vi.fn(async () => 'nova');
   hook.mockReset();
   hookCampanhas.mockReset();
   hookMetricas.mockReset();
@@ -749,7 +764,7 @@ describe('Ads', () => {
       .queryByText('Dentro do equilíbrio')).not.toBeInTheDocument();
   });
 
-  it('trocar o período reinicia filtro e detalhes; refetch da mesma janela preserva', () => {
+  it('trocar o período mantém o filtro (URL, ADR-0219 F8) e fecha os detalhes; refetch da mesma janela preserva tudo', () => {
     const familias = [PAINEL.familias[0], { ...PAINEL.familias[1], semaforo: 'acima' as const, acosEquilibrio: 0.2 }];
     const view = montar({ ...PAINEL, familias });
     const ultimo = (): RetornoAdsPainel => hook.mock.results.at(-1)?.value;
@@ -766,12 +781,12 @@ describe('Ads', () => {
     expect(within(screen.getByRole('table', { name: 'Famílias por gasto' }))
       .getByRole('button', { name: 'Ver detalhes de Fam B' })).toHaveAttribute('aria-expanded', 'true');
 
-    // Troca de período: volta a todas, detalhes fechados.
+    // Troca de período: o filtro fica (vive na URL); ordem e detalhes reiniciam.
     hook.mockReturnValue({ ...ultimo(), isFetching: false, janela: { desde: '2026-09-27', ate: '2026-10-03' } });
     fireEvent.click(screen.getByRole('button', { name: '7 dias' }));
-    expect(screen.queryByRole('button', { name: 'Remover filtro Acima do equilíbrio' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remover filtro Acima do equilíbrio' })).toHaveAttribute('aria-pressed', 'true');
     const tabela = within(screen.getByRole('table', { name: 'Famílias por gasto' }));
-    expect(tabela.getByRole('row', { name: /Fam A/ })).toBeInTheDocument();
+    expect(tabela.queryByRole('row', { name: /Fam A/ })).toBeNull();
     expect(tabela.getByRole('button', { name: 'Ver detalhes de Fam B' })).toHaveAttribute('aria-expanded', 'false');
   });
   it('card com contagem 0 fica desabilitado, exceto Todas', () => {
@@ -1041,6 +1056,26 @@ describe('Ads', () => {
       fireEvent.click(within(screen.getByRole('dialog')).getAllByRole('button', { name: 'Ver anúncios de Fam A' })[0]);
       fireEvent.click(screen.getAllByRole('button', { name: 'Ver desempenho' })[0]);
       expect(screen.getByRole('tab', { name: 'Desempenho' })).toHaveAttribute('aria-selected', 'true');
+      expect(within(screen.getAllByRole('row', { name: /Fam A/ })[0]).getByRole('button', { name: 'Ver detalhes de Fam A' }))
+        .toHaveAttribute('aria-expanded', 'true');
+    });
+
+    // ADR-0219 F8: favorita filtrante e busca no ranking não escondem a família focada (atalho bloqueia a favorita).
+    it('Ver desempenho com favorita filtrante e busca na URL: limpa o ranking e a favorita não abre por cima', () => {
+      views.porTela['ads-familias'] = [{ id: 'f1', nome: 'f1', favorita: true, config: { v: 1, q: 'ffaixa=acima', exibicao: { ordem: [], ocultas: [] } } }];
+      const fam = { codigoPai: 'A', nome: 'Fam A', anuncios: [], equilibrioPct: 25, motivoEquilibrio: null,
+        patrocinados: 1, publicados: 1, alertas: [] };
+      hookCampanhas.mockReturnValue(dadosOk([{ id: 7, nome: 'Camp Verão', status: 'active', estrategia: null,
+        roasObjetivo: null, acosObjetivo: null, orcamentoDiario: null, familias: [fam], foraDoPubliai: [], totalAlertas: 0 }]));
+      comCampanhas();
+      montar(PAINEL, {}, 'campanhas', '/ads?fq=zzz');
+      fireEvent.click(screen.getAllByRole('button', { name: 'Ver campanha Camp Verão' })[0]);
+      fireEvent.click(within(screen.getByRole('dialog')).getAllByRole('button', { name: 'Ver anúncios de Fam A' })[0]);
+      fireEvent.click(screen.getAllByRole('button', { name: 'Ver desempenho' })[0]);
+      const sp = new URLSearchParams(screen.getByTestId('local').textContent ?? '');
+      expect(sp.get('fq')).toBeNull();
+      expect(sp.get('fview')).toBeNull();
+      expect(sp.get('aba')).toBe('desempenho');
       expect(within(screen.getAllByRole('row', { name: /Fam A/ })[0]).getByRole('button', { name: 'Ver detalhes de Fam A' }))
         .toHaveAttribute('aria-expanded', 'true');
     });
@@ -1458,5 +1493,123 @@ describe('estados: sem gasto e falhas parciais', () => {
     verificar();
     fireEvent.mouseDown(screen.getByRole('tab', { name: /Campanhas/ }));
     verificar();
+  });
+});
+
+// ADR-0219 F8: duas tabelas na mesma rota, cada uma com filtros na URL (prefixos `f`/`c`), views e (ranking) Exibição.
+describe('Ads — filtros, Exibição e views (ADR-0219 F8)', () => {
+  const ACIMA = { ...PAINEL, familias: [PAINEL.familias[0], { ...PAINEL.familias[1], semaforo: 'acima' as const, acosEquilibrio: 0.2 }] };
+  const local = () => new URLSearchParams(screen.getByTestId('local').textContent ?? '');
+  const ranking = () => within(screen.getByRole('table', { name: 'Famílias por gasto' }));
+  const fav = (id: string, q: string, exibicao = { ordem: [], ocultas: [] }) =>
+    ({ id, nome: id, favorita: true, config: { v: 1, q, exibicao } });
+  const linhaResumo = () => within(screen.getByTestId('linha-resultado'));
+
+  it('card escreve a faixa na URL; filtro de campanhas não mexe no ranking (e vice-versa)', async () => {
+    comCampanhas([campanhaPeriodo(), campanhaPeriodo({ id: 8, nome: 'Camp Inverno', statusAtual: 'paused' })]);
+    montar(ACIMA);
+    fireEvent.click(screen.getByRole('button', { name: 'Filtrar por Acima do equilíbrio' }));
+    expect(local().getAll('ffaixa')).toEqual(['acima']);
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /Campanhas/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Campanhas/ }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Filtrar por status' }));
+    await user.click(screen.getByRole('option', { name: /Pausada/ }));
+    await user.keyboard('{Escape}');
+    expect(local().getAll('cstatus')).toEqual(['paused']);
+    expect(local().getAll('ffaixa')).toEqual(['acima']);
+    expect(screen.queryByRole('row', { name: /Camp Verão/ })).toBeNull();
+  });
+
+  it('"Ver famílias acima" limpa busca e "não é"; a favorita que chega depois não abre por cima', () => {
+    views.carregadas = false;
+    views.porTela['ads-familias'] = [fav('f1', 'ffaixa=dentro')];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(cb => { cb(0); return 0; });
+    const v = montar(ACIMA, {}, 'desempenho', '/ads?fq=zzz&ffaixa=dentro&fnao=faixa');
+    fireEvent.click(linhaResumo().getByRole('button', { name: 'Ver famílias acima do equilíbrio' }));
+    views.carregadas = true;
+    v.rerender(<MemoryRouter><Ads /><Local /></MemoryRouter>);
+    expect(local().get('fq')).toBeNull();
+    expect(local().get('fnao')).toBeNull();
+    expect(local().getAll('ffaixa')).toEqual(['acima']);
+    expect(local().get('fview')).toBeNull();
+    expect(ranking().getByRole('row', { name: /Fam B/ })).toBeInTheDocument();
+    expect(localStorage.getItem('ads-aba')).toBe('desempenho');
+  });
+
+  it('favorita abre com a aba vinda do localStorage e com a automática (sem `aba` na URL)', () => {
+    views.porTela['ads-familias'] = [fav('f1', 'ffaixa=dentro')];
+    const a = montar(ACIMA, {}, 'desempenho');
+    expect(local().get('fview')).toBe('f1');
+    expect(local().getAll('ffaixa')).toEqual(['dentro']);
+    a.unmount();
+    localStorage.clear();
+    montar(ACIMA, {}, null);
+    expect(local().get('aba')).toBeNull();
+    expect(local().get('fview')).toBe('f1');
+  });
+
+  it('favorita do ranking não abre com a aba Campanhas ativa', () => {
+    comCampanhas();
+    views.porTela['ads-familias'] = [fav('f1', 'ffaixa=dentro')];
+    montar(ACIMA, {}, 'campanhas');
+    expect(local().get('fview')).toBeNull();
+    expect(local().get('ffaixa')).toBeNull();
+  });
+
+  it('sem Ads no período com faixa na URL: a barra aparece e Limpar mantém período e view', () => {
+    montar({ ...PAINEL, estado: 'sem_ads', conta: null, familias: [], compartilhados: [] }, {}, 'desempenho',
+      '/ads?periodo=30&ffaixa=acima&fq=x&fview=v9');
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+    expect(local().get('ffaixa')).toBeNull();
+    expect(local().get('fq')).toBeNull();
+    expect(local().get('periodo')).toBe('30');
+  });
+
+  it('Exibição: ocultar ACOS direto tira a coluna da tabela e do cartão; o selo do semáforo fica na Família', () => {
+    sessionStorage.setItem('ads-familias.exibicao', JSON.stringify({ ordem: ['investimento', 'acos_direto', 'equilibrio', 'resultado'], ocultas: ['acos_direto'] }));
+    montar(ACIMA);
+    expect(ranking().queryByRole('columnheader', { name: /ACOS direto/ })).toBeNull();
+    const cartoes = within(screen.getByRole('list', { name: 'Famílias por gasto em cartões' }));
+    expect(cartoes.queryByText('ACOS direto')).toBeNull();
+    expect(within(ranking().getByRole('row', { name: /Fam B/ })).getByText('Acima do equilíbrio')).toBeInTheDocument();
+  });
+
+  it('ordem em coluna oculta cai na primeira métrica visível; o primeiro clique inverte o que se vê', () => {
+    sessionStorage.setItem('ads-familias.exibicao', JSON.stringify({ ordem: ['investimento', 'acos_direto', 'equilibrio', 'resultado'], ocultas: ['investimento'] }));
+    montar(ACIMA);
+    const acos = ranking().getByRole('columnheader', { name: /ACOS direto/ });
+    expect(acos).toHaveAttribute('aria-sort', 'descending');
+    fireEvent.click(within(acos).getAllByRole('button', { name: /ACOS direto/ })[0]);
+    expect(ranking().getByRole('columnheader', { name: /ACOS direto/ })).toHaveAttribute('aria-sort', 'ascending');
+  });
+
+  it('link com fview e views atrasadas: ir a Campanhas e voltar mantém as colunas da view', () => {
+    comCampanhas();
+    views.carregadas = false;
+    views.porTela['ads-familias'] = [{ id: 'v1', nome: 'v1', favorita: false,
+      config: { v: 1, q: '', exibicao: { ordem: ['resultado', 'investimento', 'acos_direto', 'equilibrio'], ocultas: ['equilibrio'] } } }];
+    const v = montar(ACIMA, {}, 'desempenho', '/ads?fview=v1');
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /Campanhas/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Campanhas/ }));
+    fireEvent.mouseDown(screen.getByRole('tab', { name: /Desempenho/ }));
+    fireEvent.click(screen.getByRole('tab', { name: /Desempenho/ }));
+    views.carregadas = true;
+    v.rerender(<MemoryRouter><Ads /><Local /></MemoryRouter>);
+    expect(ranking().queryByRole('columnheader', { name: /Equilíbrio observado/ })).toBeNull();
+    expect(ranking().getAllByRole('columnheader').map(h => h.textContent)[1]).toMatch(/Resultado após Ads/);
+  });
+
+  it('Campanhas por link em Eficiência: colunas e ordem da Visão; status da URL ausente fica removível', async () => {
+    comCampanhas();
+    montar(ACIMA, {}, 'campanhas', '/ads?cvisao=eficiencia&cstatus=error');
+    expect(screen.getByRole('button', { name: 'Eficiência' })).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByText('Nenhuma campanha encontrada com esta busca e status.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Status: Com erro/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Ver todas' }));
+    expect(local().get('cstatus')).toBeNull();
+    expect(local().get('cvisao')).toBe('eficiencia');
+    const t = within(screen.getByRole('table', { name: 'Campanhas no período' }));
+    expect(t.getByRole('columnheader', { name: /Impressões/ })).toHaveAttribute('aria-sort', 'descending');
   });
 });

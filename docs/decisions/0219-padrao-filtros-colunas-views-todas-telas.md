@@ -110,3 +110,27 @@ lê `publicados_views` e a RPC de favorita é `publicados_view_favoritar`.
   eram só md/xl seguem só nesses tamanhos.
 - Barra de filtros sempre com itens (antes só acima de 3): filtro vindo de link ou view precisa ser editável.
 - Risco aceito: `?foco=<valor inválido>` montado à mão ainda impede a favorita de abrir.
+
+## Emenda 2026-12-06 — F8 (Ads: ranking de famílias e campanhas)
+
+- Duas telas de views na mesma rota, cada uma com prefixo (padrão F5): `ads-familias` (`ffaixa`, `fnao`, `fview`;
+  busca `fq`) e `ads-campanhas` (`cstatus`, `cnao`, `cvisao`, `cview`; busca `cq`). `aba` e período ficam fora das
+  duas; uma tabela nunca mexe nos parâmetros da outra.
+- Faixa (`acima` inclui sem espaço, como o card; semáforo desligado = tudo sem referência) e Status (multi; opções =
+  presentes ∪ URL, valor da URL só `^[a-z_]{1,30}$`, status que sumiu continua removível). Contagens com a busca e sem a
+  própria faceta. Cards do ranking = atalhos da Faixa (contagem do período inteiro; "Todas" limpa faixa e busca; card
+  aceso nunca fica preso com zero).
+- Trocar o período **mantém** filtros e busca (antes a remontagem os zerava); a `key` reinicia só ordem e detalhes.
+  "Ver famílias acima" e "Ver desempenho" escrevem aba + filtros numa escrita só, limpam a busca do ranking e bloqueiam
+  a favorita (as colunas de um link de view continuam valendo).
+- Hooks de views e Exibição no nível da página, acima das abas e da `key`. Aba efetiva = URL → escolha salva →
+  automática, a mesma no render e no `podeEscrever`. `useViewsDaTela` passa a reagir à tela que fica ativa sem mudar a
+  URL (aba automática) e só restaura as colunas do link se o id ainda é o da URL viva.
+- Exibição só no ranking (4 métricas; selo do semáforo na coluna Família; larguras proporcionais; ordem em coluna
+  oculta cai na primeira visível e o clique parte da ordem mostrada; cartões seguem a Exibição). Campanhas sem Exibição
+  livre: a Visão Resultado/Eficiência é o controle de colunas e vai na view (`cvisao`); ordem fora da Visão cai na
+  primeira métrica dela.
+- Barra do ranking aparece também sem ranking (sem Ads no período, coleta, erro) quando há filtro: o filtro vindo de
+  link ou view continua removível.
+- Risco aceito: marcas de custo e "Composição da conta divergente" moram no Resultado após Ads; ocultar a coluna
+  oculta as marcas daquele número.

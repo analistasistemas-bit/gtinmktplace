@@ -70,7 +70,9 @@ describe('TabelaCampanhas', () => {
     expect(antes).toContain('450,00');
     expect(nomesNaTabela()).toHaveLength(3);
 
-    await escolherNoSelect(user, 'Status', 'Pausada');
+    await user.click(screen.getByRole('button', { name: 'Filtrar por status' }));
+    await user.click(screen.getByRole('option', { name: /Pausada/ }));
+    await user.keyboard('{Escape}');
     expect(nomesNaTabela()).toEqual([expect.stringContaining('Inverno pausada')]);
     await user.type(screen.getByRole('searchbox', { name: /buscar campanha/i }), 'zzz');
     expect(screen.getByText(/nenhuma campanha encontrada/i)).toBeTruthy();

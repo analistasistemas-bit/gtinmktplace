@@ -322,4 +322,44 @@ describe('useViewsDaTela com paramView (ADR-0219 F5)', () => {
     expect(result.current.sp.has('f')).toBe(false);
     expect(refPagina.current).toBe(false);
   });
+
+  // ADR-0219 F8 (Codex r3): a aba automática do Ads decide depois que as views já carregaram, sem mexer na URL.
+  it('tela que fica ativa depois das views carregadas abre a favorita', () => {
+    comPrefixo();
+    views = [view('fav', 'f=2', { favorita: true })];
+    let ativa = false;
+    podeEscrever = () => ativa;
+    refPagina = { current: false };
+    const h = montar('/t');
+    expect(h.result.current.sp.has('vview')).toBe(false);
+    ativa = true;
+    h.rerender();
+    expect(h.result.current.sp.get('vview')).toBe('fav');
+    expect(h.result.current.sp.get('f')).toBe('2');
+  });
+
+  it('id inválido fica com a tela inativa e sai quando ela fica ativa', () => {
+    comPrefixo();
+    let ativa = false;
+    podeEscrever = () => ativa;
+    const h = montar('/t?vview=sumiu&view=sku1');
+    expect(h.result.current.sp.get('vview')).toBe('sumiu');
+    ativa = true;
+    h.rerender();
+    expect(h.result.current.sp.has('vview')).toBe(false);
+    expect(h.result.current.sp.get('view')).toBe('sku1');
+  });
+});
+
+describe('link de view conferindo a URL viva (ADR-0219 F8)', () => {
+  it('Padrão antes das views carregarem: as colunas da view do link não voltam', () => {
+    views = [view('v1', '')];
+    carregadas = false;
+    const h = montar('/t?view=v1');
+    act(() => h.result.current.r.props.onAbrir(null));
+    expect(h.result.current.sp.has('view')).toBe(false);
+    carregadas = true;
+    h.rerender();
+    expect(h.result.current.ex.exibicao).toEqual(registro.padrao);
+  });
 });

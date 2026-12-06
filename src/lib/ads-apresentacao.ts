@@ -21,12 +21,6 @@ const MOTIVO: Record<Exclude<MotivoFamilia, null>, string> = {
 export const textoMotivo = (m: Exclude<MotivoFamilia, null>, historicoDesde: string | null) =>
   m === 'historico' && historicoDesde ? `${MOTIVO.historico} (desde ${dataBRT(historicoDesde)})` : MOTIVO[m];
 
-export type FiltroFamiliasAds =
-  | 'todas'
-  | 'acima'
-  | 'dentro'
-  | 'sem_referencia';
-
 export interface ContagemFamiliasAds {
   total: number;
   acima: number;
@@ -56,22 +50,6 @@ export function contarFamiliasAds(
   }
 
   return contagem;
-}
-
-export function filtrarFamiliasAds(
-  familias: readonly FamiliaPainel[],
-  filtro: FiltroFamiliasAds,
-  liberado: boolean,
-): FamiliaPainel[] {
-  return familias.filter(familia => {
-    const estado = liberado ? familia.semaforo : null;
-
-    if (filtro === 'todas') return true;
-    // Sem espaço (equilíbrio ≤ 0): qualquer gasto já passa do equilíbrio, então entra aqui; o selo da linha segue o domínio.
-    if (filtro === 'acima') return estado === 'acima' || estado === 'sem_espaco';
-    if (filtro === 'dentro') return estado === 'dentro';
-    return estado === null;
-  });
 }
 
 /** Busca por nome ou código da família (sem acento/caixa). Só reduz a lista: as contagens vêm da lista inteira. */
@@ -109,11 +87,6 @@ export function ordenarFamiliasAds(
     return c * sinal;
   });
 }
-
-/** "Ver famílias acima do equilíbrio": filtro + maior investimento primeiro. */
-export const ATALHO_ACIMA_EQUILIBRIO = {
-  filtro: 'acima', coluna: 'investimento', direcao: 'desc',
-} as const satisfies { filtro: FiltroFamiliasAds; coluna: ColunaFamiliasAds; direcao: DirecaoAds };
 
 /** Sem acesso à Publicidade do ML (conexão, anunciante, permissão): a tela mostra um aviso só, sem números. */
 const ESTADOS_ACESSO: readonly string[] = ['sem_conexao', 'sem_advertiser', 'sem_permissao', 'sem_acesso'];

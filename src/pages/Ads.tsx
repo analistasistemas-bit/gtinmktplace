@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AlertTriangle, CalendarClock, CalendarX2, Megaphone, RefreshCw } from 'lucide-react';
 import { PageHeader } from '@/components/ui/page-header';
@@ -16,7 +16,25 @@ import {
   MOTIVOS_PERIODO_ADS, PERIODO_PADRAO_ADS, resolverPeriodoAds, type DiasAds, type PeriodoAds,
 } from '@/lib/ads-painel-dados';
 import { indicadoresAds, lidoAsAds } from '@/lib/ads-metricas';
-import { ATALHO_ACIMA_EQUILIBRIO, contarFamiliasAds, ehEstadoAcesso } from '@/lib/ads-apresentacao';
+import { contarFamiliasAds, ehEstadoAcesso } from '@/lib/ads-apresentacao';
+import { useUrlViva } from '@/hooks/useUrlViva';
+import { useTextoBusca } from '@/hooks/useTextoBusca';
+import { useExibicao } from '@/hooks/useExibicao';
+import { useViewsDaTela } from '@/hooks/useViewsDaTela';
+import type { FiltroValores } from '@/lib/faceta';
+import { FiltroFacetado } from '@/components/filtro-facetado';
+import { ExibicaoColunas } from '@/components/exibicao-colunas';
+import { BarraTabelaAds } from '@/components/ads/barra-tabela-ads';
+import {
+  CHAVE_EXIBICAO_FAMILIAS, CONFIG_PADRAO_FAMILIAS, PARAM_BUSCA_FAMILIAS, PARAM_VIEW_FAMILIAS, PARAMS_DE_ESTADO_FAMILIAS,
+  REGISTRO_FAMILIAS, TELA_FAMILIAS, chaveConfigFamilias, configDoEstadoFamilias, escreverEstadoFamilias, lerEstadoFamilias,
+  normalizarConfigFamilias, recorteFamilias, urlVerAcima, urlVerDesempenho,
+  type ColunaFamilias, type EstadoFamilias, type FaixaAds,
+} from '@/lib/ads-familias-url';
+import {
+  CONFIG_PADRAO_CAMPANHAS, PARAM_BUSCA_CAMPANHAS, PARAM_VIEW_CAMPANHAS, PARAMS_DE_ESTADO_CAMPANHAS, TELA_CAMPANHAS,
+  chaveConfigCampanhas, configDoEstadoCampanhas, escreverEstadoCampanhas, lerEstadoCampanhas, normalizarConfigCampanhas,
+} from '@/lib/ads-campanhas-url';
 import { inicioAtribuicaoAberta } from '@/lib/sku-ads';
 import { PeriodoAdsSeletor, type CompararAds } from '@/components/ads/periodo-ads';
 import { FaixaKpis } from '@/components/ads/faixa-kpis';
@@ -26,6 +44,7 @@ import { RankingFamilias } from '@/components/ads/ranking-familias';
 import { IntegridadeAds } from '@/components/ads/integridade-ads';
 import { Aviso, AvisoAcesso, AVISO } from '@/components/ads/aviso';
 import { AbaCampanhas } from '@/components/ads/campanhas/aba-campanhas';
+import type { ControleCampanhas } from '@/components/ads/campanhas/tabela-campanhas';
 import type { PedidoBaseDetalhe } from '@/components/ads/campanhas/detalhe-campanha';
 import { contarFamiliasEmAlerta } from '@/components/ads/campanhas/formato-campanha';
 import { TELA_ADS } from '@/components/ads/tela-ads';
@@ -72,6 +91,17 @@ const abaValida = (v: string | null): Aba | null => (v === 'desempenho' || v ===
 // Desempenho sem dado para mostrar (ou campanha recém-criada): a aba útil é Campanhas.
 const ESTADOS_SEM_DADO: readonly string[] = ['sem_ads', 'aguardando_mes', 'sem_coleta', 'coletando'];
 
+const OPCOES_FAIXA: { valor: FaixaAds; rotulo: string }[] = [
+  { valor: 'acima', rotulo: 'Acima do equilíbrio' },
+  { valor: 'dentro', rotulo: 'Dentro do equilíbrio' },
+  { valor: 'sem_referencia', rotulo: 'Sem referência' },
+];
+/** Card aceso = Faixa é exatamente aquele valor ("é"). */
+const faixaDoCardDe = (e: EstadoFamilias) =>
+  (e.faixa && !e.faixa.negar && e.faixa.valores.length === 1 ? e.faixa.valores[0] : null);
+// Campanhas não têm Exibição livre (a Visão é o controle de colunas e vai na `q` da view).
+const semExibicao = () => {};
+
 function abaSalva(): Aba | null {
   try {
     return abaValida(localStorage.getItem(CHAVE_ABA));
@@ -82,6 +112,9 @@ function abaSalva(): Aba | null {
 
 export default function Ads() {
   const [params, setParams] = useSearchParams();
+  // Escritor único da página (ADR-0219 F8): aba, período e os filtros das duas tabelas partem da mesma URL viva.
+  const url = useUrlViva(params, setParams);
+  const { urlViva, navegar, atualizarUrl } = url;
   const periodo = periodoDaUrl(params) ?? periodoSalvo();
   const comparar: CompararAds = params.get('comparar') === 'nenhum' ? 'nenhum' : 'anterior';
   const {
@@ -123,30 +156,89 @@ export default function Ads() {
     setAutomatica(ESTADOS_SEM_DADO.includes(estadoPainel) ? 'campanhas' : 'desempenho');
   }
   const aba: Aba | null = escolha ?? automatica;
+  // A mesma regra, lida da URL viva: as views de cada tabela só escrevem com a aba dela ativa (a automática e a
+  // salva nunca vão para a URL).
+  const automaticaRef = useRef(automatica);
+  automaticaRef.current = automatica;
+  const abaEfetiva = useCallback(
+    (): Aba | null => abaValida(urlViva.current.get('aba')) ?? abaSalva() ?? automaticaRef.current, [urlViva]);
+
+  // ---- Ranking de famílias (ADR-0219 F8): filtros na URL com prefixo `f`, views 'ads-familias' ----
+  // Hooks aqui, acima das abas e da `key` do ranking: trocar aba ou período não refaz Exibição nem a montagem.
+  const estadoF = useMemo(() => lerEstadoFamilias(params), [params]);
+  const buscaF = params.get(PARAM_BUSCA_FAMILIAS) ?? '';
+  const [textoBuscaF, setBuscaF] = useTextoBusca(url, params, PARAM_BUSCA_FAMILIAS);
+  const exibF = useExibicao<ColunaFamilias>(CHAVE_EXIBICAO_FAMILIAS, REGISTRO_FAMILIAS.normalizar);
+  const colunasF = REGISTRO_FAMILIAS.visiveis(exibF.exibicao, () => true);
+  const familiasDecidida = useRef(false);
+  // "Ver desempenho"/"acima" já escreveram o filtro: a favorita não abre por cima (as colunas de um link ficam).
+  const atalhoFamilias = useRef(false);
+  const bloqueiaFavoritaF = useCallback(() => atalhoFamilias.current, []);
+  const viewsF = useViewsDaTela<ColunaFamilias>({
+    tela: TELA_FAMILIAS, normalizar: normalizarConfigFamilias, configPadrao: CONFIG_PADRAO_FAMILIAS,
+    configAtual: configDoEstadoFamilias(estadoF, exibF.exibicao), chave: chaveConfigFamilias,
+    paramsDeEstado: PARAMS_DE_ESTADO_FAMILIAS, paramView: PARAM_VIEW_FAMILIAS, searchParams: params, urlViva, navegar,
+    setExibicao: exibF.setExibicao, exibicaoNaSessao: exibF.exibicaoNaSessao, montagemDecidida: familiasDecidida,
+    bloqueiaFavorita: bloqueiaFavoritaF, podeEscrever: () => abaEfetiva() === 'desempenho',
+  });
+  const filtrandoF = !!estadoF.faixa || !!buscaF.trim();
+  const mudarF = (e: EstadoFamilias) => atualizarUrl(sp => escreverEstadoFamilias(sp, e));
+  // Decide pela URL viva: dois cliques antes do re-render ligam e desligam.
+  const alternarCardF = (f: FaixaAds) => atualizarUrl(sp =>
+    escreverEstadoFamilias(sp, { faixa: faixaDoCardDe(lerEstadoFamilias(sp)) === f ? null : { valores: [f] } }));
+  // Limpar / "Todas" / "Ver todas": faixa e busca saem; aba, período e view ficam.
+  const limparF = () => atualizarUrl(sp => {
+    const n = escreverEstadoFamilias(sp, { faixa: null });
+    n.delete(PARAM_BUSCA_FAMILIAS);
+    return n;
+  });
+
+  // ---- Campanhas (ADR-0219 F8): prefixo `c`, views 'ads-campanhas' ----
+  const estadoC = useMemo(() => lerEstadoCampanhas(params), [params]);
+  const [textoBuscaC, setBuscaC] = useTextoBusca(url, params, PARAM_BUSCA_CAMPANHAS);
+  const campanhasDecidida = useRef(false);
+  const semColunasNaSessao = useRef(true);
+  const viewsC = useViewsDaTela<never>({
+    tela: TELA_CAMPANHAS, normalizar: normalizarConfigCampanhas, configPadrao: CONFIG_PADRAO_CAMPANHAS,
+    configAtual: configDoEstadoCampanhas(estadoC), chave: chaveConfigCampanhas,
+    paramsDeEstado: PARAMS_DE_ESTADO_CAMPANHAS, paramView: PARAM_VIEW_CAMPANHAS, searchParams: params, urlViva, navegar,
+    setExibicao: semExibicao, exibicaoNaSessao: semColunasNaSessao, montagemDecidida: campanhasDecidida,
+    podeEscrever: () => abaEfetiva() === 'campanhas',
+  });
+  const controleC: ControleCampanhas = {
+    estado: estadoC, busca: params.get(PARAM_BUSCA_CAMPANHAS) ?? '', textoBusca: textoBuscaC, setBusca: setBuscaC,
+    mudar: m => atualizarUrl(sp => escreverEstadoCampanhas(sp, m(lerEstadoCampanhas(sp)))),
+    limpar: () => atualizarUrl(sp => {
+      const n = escreverEstadoCampanhas(sp, { ...lerEstadoCampanhas(sp), status: null });
+      n.delete(PARAM_BUSCA_CAMPANHAS);
+      return n;
+    }),
+    views: viewsC.props,
+  };
   const campanhasDados = useAdsCampanhas(aba === 'campanhas');
   const emAlerta = contarFamiliasEmAlerta(campanhasDados.campanhas);
 
-  const gravarUrl = (mudar: (p: URLSearchParams) => void) =>
-    setParams(atual => {
-      const p = new URLSearchParams(atual);
-      mudar(p);
-      return p;
-    }, { replace: true });
+  const gravarUrl = (mudar: (p: URLSearchParams) => void) => atualizarUrl(p => { mudar(p); return p; });
 
-  const trocarAba = (proxima: Aba) => {
-    gravarUrl(p => p.set('aba', proxima));
-
+  const salvarAba = (proxima: Aba) => {
     try {
       localStorage.setItem(CHAVE_ABA, proxima);
     } catch {
       // A escolha continua válida nesta visita (está na URL).
     }
   };
+  const trocarAba = (proxima: Aba) => {
+    gravarUrl(p => p.set('aba', proxima));
+    salvarAba(proxima);
+  };
   const codigosComDesempenho = new Set((painel?.familias ?? []).map(f => f.codigoPai));
+  // Uma escrita só (aba + filtros do ranking): a família focada precisa aparecer.
   const verDesempenho = (codigoPai: string) => {
+    atalhoFamilias.current = true;
     setFoco(codigoPai);
     setAtalho(0);
-    trocarAba('desempenho');
+    atualizarUrl(urlVerDesempenho);
+    salvarAba('desempenho');
   };
 
   const escolherContexto = ({ periodo: proximo, comparar: cmp }: { periodo: PeriodoAds; comparar: CompararAds }) => {
@@ -305,11 +397,22 @@ export default function Ads() {
   const liberado = painel?.semaforoLiberado ?? false;
   const contagem = painel ? contarFamiliasAds(painel.familias, liberado) : null;
   const temAcima = contagem != null && contagem.acima + contagem.semEspaco > 0;
+  const recorteF = painel ? recorteFamilias(painel.familias, estadoF, buscaF, liberado) : null;
+  const barraFamilias = (
+    <BarraTabelaAds views={viewsF.props} textoBusca={textoBuscaF} onBusca={setBuscaF}
+      rotuloBusca="Buscar família por nome ou código" filtrando={filtrandoF} onLimpar={limparF}
+      faceta={<FiltroFacetado titulo="Faixa" opcoes={OPCOES_FAIXA} filtro={estadoF.faixa} contagens={recorteF?.contagens}
+        onChange={v => mudarF({ faixa: v as FiltroValores<FaixaAds> | null })} />}
+      direita={<ExibicaoColunas registro={REGISTRO_FAMILIAS} fixasInicio={['Família']} fixasFim={['Detalhes']}
+        exibicao={exibF.exibicao} disponivel={() => true} onChange={exibF.editarPeloOperador} />} />
+  );
   const rankingRef = useRef<HTMLDivElement>(null);
   const verAcima = () => {
+    atalhoFamilias.current = true;
     setFoco(null);
     setAtalho(n => n + 1);
-    trocarAba('desempenho');
+    atualizarUrl(urlVerAcima);
+    salvarAba('desempenho');
     // O ranking remonta já filtrado; rola até ele depois do commit.
     requestAnimationFrame(() => rankingRef.current?.scrollIntoView?.({
       block: 'start',
@@ -375,6 +478,7 @@ export default function Ads() {
 
   // ---- Desempenho: famílias e integridade ----
   let corpo: ReactNode;
+  let rankingNoCorpo = false;
   if (isError) {
     // A nova consulta fica no alerta do resultado (mesma causa: vendas).
     corpo = <p className="text-sm text-muted-foreground">Famílias indisponíveis: as vendas do período não carregaram.</p>;
@@ -416,15 +520,19 @@ export default function Ads() {
       />
     );
   } else {
+    rankingNoCorpo = true;
     corpo = (
       <>
         {!painel.semaforoLiberado && (
           <p className="text-xs text-muted-foreground">Semáforo em validação: por ora o painel mostra o ACOS de equilíbrio de cada família como referência, sem verde ou vermelho.</p>
         )}
-        {/* A key reinicia filtro e detalhes ao trocar seleção, janela ou atalho; refetch da mesma janela não muda a key. */}
+        {/* A key reinicia ordem e detalhes ao trocar seleção, janela, foco ou atalho; os filtros vivem na URL. */}
         <div ref={rankingRef} className="scroll-mt-4 space-y-6">
         <RankingFamilias key={`${atual}:${janela?.desde}:${janela?.ate}:${foco}:${atalho}`} painel={painel}
-          historicoDesde={historicoDesde} focoCodigoPai={foco} inicial={atalho > 0 ? ATALHO_ACIMA_EQUILIBRIO : undefined} />
+          historicoDesde={historicoDesde} focoCodigoPai={foco} controle={{
+            lista: recorteF?.familias ?? [], faixaDoCard: faixaDoCardDe(estadoF), semFiltro: !filtrandoF,
+            buscando: !!buscaF.trim(), alternarCard: alternarCardF, limpar: limparF, colunas: colunasF, barra: barraFamilias,
+          }} />
         {integridade(true)}
         </div>
       </>
@@ -443,6 +551,8 @@ export default function Ads() {
       {semPeriodo ?? bloqueio ?? (
         <>
           {blocoConta(true)}
+          {/* Sem ranking (sem Ads no período, coleta, erro): filtro vindo de link ou view continua removível. */}
+          {!rankingNoCorpo && filtrandoF && barraFamilias}
           {corpo}
         </>
       )}
@@ -487,7 +597,7 @@ export default function Ads() {
             {semPeriodo ?? bloqueio ?? (
               <AbaCampanhas dados={campanhasDados} metricas={metricasCampanhas} pedido={pedido} conta={blocoConta(false)}
                 integridade={integridade(false) || undefined}
-                acoes={{ verDesempenho, temDesempenho: codigo => codigosComDesempenho.has(codigo) }} />
+                acoes={{ verDesempenho, temDesempenho: codigo => codigosComDesempenho.has(codigo) }} controle={controleC} />
             )}
           </TabsContent>
         </Tabs>

@@ -10,7 +10,7 @@
 - **Meias:** 3 grades de lista fechada (adulto 34-38…44-46; infantil por idade 2 a 4…10 a 12 anos; infantil por numeração 16-19…32-35), publicadas em `SOCKS` sem guia de tamanhos.
 - **Só cadastros novos:** família já publicada não é convertida.
 
-## Filtros, colunas e views em todas as telas (ADR-0219): F0, F1, F2, F4, F5, F6 e F7 no ar (2026-12-06)
+## Filtros, colunas e views em todas as telas (ADR-0219): F0, F1, F2, F4, F5, F6, F7 e F8 no ar (2026-12-06)
 
 - **F0 (generalização, sem mudança visível):** tabela `telas_views` (coluna `tela`) no lugar de `publicados_views`; componentes e hooks genéricos (`useViewsDaTela`, `useExibicao`, `useUrlViva`, `faceta.ts`, `colunas.ts`, `views.ts`). No ar em 06/12; `publicados_views` apagada pela migration-portão.
 - **F1 (Vendas SKU):** filtros facetados (Família, Fornecedor, Origem), atalhos, curva ABC, ordenação e busca na URL (voltam no reload e do dossiê); Exibição de colunas e views salvas (`tela = vendas-sku`). O Faturamento passou a ter um escritor único de URL (aba, sub-aba, canal e a aba SKU); escrita atrasada não muda de rota.
@@ -19,6 +19,7 @@
 - **F5 (Faturamento › Vendas):** Origem e Envio facetados (é/não é, contagem), busca na URL, Exibição das colunas e views salvas (`tela = faturamento-vendas`). KPIs, tabela e relatório mostram o recorte filtrado ("N de M pedidos"); o card de status de envio vira atalho e conta ignorando o próprio filtro de envio. A Origem agora filtra no navegador, por order, com o mesmo resultado do filtro antigo do servidor. Corrigido: trocar o período não marca mais todos os pedidos como "Novo".
 - **F6 (Reposição › Sugestões):** Urgência e Fornecedor facetados (é/não é, contagem por produto), busca e switches na URL, Exibição das colunas e views salvas (`tela = reposicao`). Switch novo "Mostrar em dia": desligado, a tela abre como antes ("o que pedir hoje"). Os cards continuam com os totais e alternam entre si; "Com sugestão de compra" aparece como chip removível. Os links do resumo do Telegram e o selo do Estoque continuam abrindo o filtro e o produto certos.
 - **F7 (Pulse › Radar):** Situação e Foco facetados (é/não é, contagem), busca na URL, Exibição das colunas e views salvas (`tela = pulse-radar`). Os cards continuam como atalho; trocar para Sonar ou Alertas e voltar não perde mais o filtro; "Ver no Radar" dos alertas mantém a situação e a busca. Esconder "Sua posição" mantém a fila; "Reprecificar" só aparece com "Sobra hoje" visível.
+- **F8 (Ads):** ranking de famílias com Faixa facetada (os cards viram atalho), Exibição das 4 métricas (o selo do semáforo fica junto do nome) e views (`ads-familias`); campanhas com Status de vários valores e a Visão Resultado/Eficiência salva na view (`ads-campanhas`). Trocar o período não apaga mais os filtros; "Ver famílias acima" e "Ver desempenho" continuam levando ao ranking certo.
 - **Próximas fatias:** Ads → Revisão (só facetado) → Financeiro Detalhe (adiada para o fim). Fora: Admin e Pulse Sonar.
 
 ## Publicados: filtros facetados, colunas e views salvas (ADR-0218): no ar desde 2026-12-05
