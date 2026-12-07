@@ -73,12 +73,14 @@ describe('CommercialTermsForm', () => {
     expect(mocks.save).toHaveBeenLastCalledWith(expect.objectContaining({ due_day: 10 }));
   });
 
-  it('empresa nova: motivo opcional, vazio salva "Contrato inicial"', async () => {
+  // O banco grava "Contrato inicial" depois do lock: só ele sabe se a org ainda não tem termos
+  // (uma aba desatualizada não pode rotular uma renegociação como contrato inicial).
+  it('empresa nova: motivo opcional, vazio vai ao banco que grava "Contrato inicial"', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     render(<CommercialTermsForm orgId="org-a" current={null} onSaved={vi.fn()} />);
     await user.click(screen.getByRole('button', { name: 'Salvar condições' }));
     expect(screen.queryByText('Informe o motivo da alteração.')).toBeNull();
-    expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({ reason: 'Contrato inicial' }));
+    expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({ reason: '' }));
   });
 
   it('renegociação: motivo continua obrigatório', async () => {

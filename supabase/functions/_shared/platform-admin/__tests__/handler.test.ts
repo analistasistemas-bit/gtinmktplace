@@ -118,6 +118,18 @@ describe('createPlatformAdminHandler', () => {
     expect((await handler(request({ action: 'close', org_id: ORG, month: '2026-08', expected_revision: 'old' }))).status).toBe(409);
   });
 
+  it('maps a renegotiation without reason (recusada pelo banco) to 400', async () => {
+    const { handler, repository } = harness();
+    repository.saveTerms.mockRejectedValue(new Error('Informe o motivo da alteração.'));
+    const response = await handler(request({
+      action: 'save_terms', org_id: ORG, starts_on: '2026-10-01', modality: 1, monthly_fee_cents: 0,
+      revenue_bps_t1: 500, revenue_bps_t2: 400, revenue_bps_t3: 350, revenue_bps_t4: 300,
+      sonar_unit_cents: 0, setup_fee_cents: 0, setup_due_month: null, reason: '',
+    }));
+    expect(response.status).toBe(400);
+    expect(await payload(response)).toMatchObject({ code: 'invalid_input', error: 'Informe o motivo da alteração.' });
+  });
+
   it('maps a close without commercial terms to 422', async () => {
     const { handler, repository } = harness();
     repository.close.mockRejectedValue(new Error('commercial terms required'));

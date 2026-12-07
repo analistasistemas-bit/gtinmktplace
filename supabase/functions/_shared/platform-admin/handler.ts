@@ -66,7 +66,8 @@ export function createPlatformAdminHandler(deps: Dependencies): (req: Request) =
       if (error instanceof Response) return error;
       const message = error instanceof Error ? error.message : 'Erro interno';
       // 'commercial terms required' vem antes de /forbidden|required/, que o capturaria como 403.
-      const status = error instanceof TypeError ? 400 : /commercial terms required/i.test(message) ? 422 : /forbidden|required/i.test(message) ? 403 : /revision conflict/i.test(message) ? 409 : 500;
+      // 'Informe o motivo': renegociação sem motivo recusada por platform_save_terms (erro de entrada).
+      const status = error instanceof TypeError || /^Informe o motivo/.test(message) ? 400 : /commercial terms required/i.test(message) ? 422 : /forbidden|required/i.test(message) ? 403 : /revision conflict/i.test(message) ? 409 : 500;
       const code = status === 400 ? 'invalid_input' : status === 403 ? 'forbidden' : status === 409 ? 'conflict' : status === 422 ? 'commercial_terms_required' : 'internal_error';
       return json({ error: message, code }, status, headers);
     }

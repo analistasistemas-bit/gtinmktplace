@@ -182,7 +182,7 @@ begin
   -- Primeiro contrato: motivo vazio vira "Contrato inicial". Renegociação: continua obrigatório.
   if coalesce(v_reason, '') = '' then
     if exists (select 1 from public.platform_commercial_terms t where t.org_id = v_org_id) then
-      raise exception 'Invalid commercial terms input' using errcode = '22023';
+      raise exception 'Informe o motivo da alteração.' using errcode = '22023';
     end if;
     v_reason := 'Contrato inicial';
   end if;

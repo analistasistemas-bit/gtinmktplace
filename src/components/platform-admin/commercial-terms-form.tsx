@@ -170,9 +170,10 @@ export function CommercialTermsForm({ orgId, current, onSaved }: Props) {
       setError('Use valores positivos ou zero, com no máximo duas casas decimais.');
       return;
     }
-    // Empresa nova: motivo opcional (vazio = "Contrato inicial"); renegociação exige motivo.
-    const reason = form.reason.trim() || (isFirstContract ? 'Contrato inicial' : '');
-    if (!reason) {
+    // Empresa nova: motivo opcional — vazio vai ao banco, que grava "Contrato inicial" só se a org
+    // ainda não tem termos (decidido depois do lock). Renegociação exige motivo.
+    const reason = form.reason.trim();
+    if (!reason && !isFirstContract) {
       setError('Informe o motivo da alteração.');
       return;
     }
