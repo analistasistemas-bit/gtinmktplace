@@ -73,6 +73,22 @@ describe('CommercialTermsForm', () => {
     expect(mocks.save).toHaveBeenLastCalledWith(expect.objectContaining({ due_day: 10 }));
   });
 
+  it('empresa nova: motivo opcional, vazio salva "Contrato inicial"', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(<CommercialTermsForm orgId="org-a" current={null} onSaved={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: 'Salvar condições' }));
+    expect(screen.queryByText('Informe o motivo da alteração.')).toBeNull();
+    expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({ reason: 'Contrato inicial' }));
+  });
+
+  it('renegociação: motivo continua obrigatório', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(<CommercialTermsForm orgId="org-zero" current={current} onSaved={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: 'Salvar condições' }));
+    expect(screen.getByText('Informe o motivo da alteração.')).toBeInTheDocument();
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
   it('vencimento: renegociação parte do dia da condição atual', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     render(<CommercialTermsForm orgId="org-zero" current={current} onSaved={vi.fn()} />);

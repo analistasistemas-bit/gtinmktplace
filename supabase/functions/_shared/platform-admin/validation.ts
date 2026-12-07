@@ -47,7 +47,8 @@ export function validateTerms(input: unknown): CommercialTermsInput {
   if (value.modality === 2 && monthlyFeeCents !== 0) {
     fail('Modalidade 2 não tem infraestrutura separada: informe 0');
   }
-  if (typeof value.reason !== 'string' || !value.reason.trim()) fail('reason é obrigatório');
+  // Vazio passa: o banco grava "Contrato inicial" na empresa nova e recusa na renegociação.
+  if (typeof value.reason !== 'string') fail('reason é obrigatório');
   // ADR-0193 D-9: vencimento no mês seguinte à competência; ausente = dia 05.
   const dueDay = value.due_day === undefined ? 5 : value.due_day;
   if (typeof dueDay !== 'number' || !Number.isInteger(dueDay) || dueDay < 1 || dueDay > 28) fail('due_day deve estar entre 1 e 28');

@@ -170,7 +170,9 @@ export function CommercialTermsForm({ orgId, current, onSaved }: Props) {
       setError('Use valores positivos ou zero, com no máximo duas casas decimais.');
       return;
     }
-    if (!form.reason.trim()) {
+    // Empresa nova: motivo opcional (vazio = "Contrato inicial"); renegociação exige motivo.
+    const reason = form.reason.trim() || (isFirstContract ? 'Contrato inicial' : '');
+    if (!reason) {
       setError('Informe o motivo da alteração.');
       return;
     }
@@ -202,7 +204,7 @@ export function CommercialTermsForm({ orgId, current, onSaved }: Props) {
         image_unit_cents: image!,
         setup_fee_cents: isFirstContract ? setup! : 0,
         setup_due_month: effectiveSetupDue,
-        reason: form.reason.trim(),
+        reason,
         due_day: Number(form.dueDay),
       });
       set('reason', '');
@@ -396,6 +398,7 @@ export function CommercialTermsForm({ orgId, current, onSaved }: Props) {
                 id="terms-reason"
                 aria-label="Motivo"
                 className="min-h-20"
+                placeholder={isFirstContract ? 'Opcional — vazio salva "Contrato inicial"' : undefined}
                 value={form.reason}
                 onChange={(event) => set('reason', event.target.value)}
               />
