@@ -1,5 +1,5 @@
-// Exportar do Financeiro travado enquanto o período atual ou o anterior carrega: na virada do dia a chave das vendas é
-// nova e o relatório sairia zerado (ADR-0082, emenda 2026-12-06b).
+// Exportar do Financeiro travado enquanto o período atual carrega: na virada do dia a chave das vendas é nova e o
+// relatório sairia zerado (ADR-0082, emenda 2026-12-06b). O relatório não leva o anterior: ele não trava o botão.
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
@@ -30,12 +30,19 @@ vi.mock('@/components/export/botao-exportar', () => ({
 
 const renderizar = () => render(<MemoryRouter><Financeiro /></MemoryRouter>);
 
-describe('Financeiro — Exportar espera os dois períodos', () => {
-  it.each(['atual', 'anterior'] as const)('período %s carregando: Exportar travado', (lado) => {
+describe('Financeiro — Exportar espera o período atual', () => {
+  it('período atual carregando: Exportar travado', () => {
     estado.inicioAtual = '';
-    estado.pendente = lado;
+    estado.pendente = 'atual';
     renderizar();
     expect(screen.getByRole('button', { name: 'Exportar' })).toBeDisabled();
+  });
+
+  it('só o anterior carregando: Exportar liberado (o relatório não usa o anterior)', () => {
+    estado.inicioAtual = '';
+    estado.pendente = 'anterior';
+    renderizar();
+    expect(screen.getByRole('button', { name: 'Exportar' })).toBeEnabled();
   });
 
   it('os dois carregados: Exportar liberado', () => {

@@ -55,13 +55,14 @@ function venda(over: Partial<Venda> = {}): Venda {
   };
 }
 
-const estado = vi.hoisted(() => ({ pendente: null as null | 'atual' | 'anterior' }));
+const estado = vi.hoisted(() => ({ pendente: null as null | 'atual' | 'anterior', erroAnterior: false }));
 vi.mock('@/hooks/useResumoVendas', () => ({
   // Mês atual por padrão: a janela atual começa no dia 1º deste mês, a anterior no do mês passado.
   useResumoVendas: (j: { desde: string }) => {
     const ehAtual = Date.parse(j.desde) >= new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
     const pendente = estado.pendente === (ehAtual ? 'atual' : 'anterior');
-    return { resumo, isFetching: false, error: null, carregado: !pendente, canonicoPronto: true };
+    const erroMensagem = !ehAtual && estado.erroAnterior ? 'falhou' : null;
+    return { resumo, isFetching: false, error: null, erroMensagem, carregado: !pendente, canonicoPronto: true };
   },
 }));
 vi.mock('@/hooks/useVendas', () => ({
@@ -125,6 +126,19 @@ describe('Dashboard', () => {
     estado.pendente = null;
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
     expect(screen.getByRole('button', { name: 'Exportar' })).toBeEnabled();
+  });
+
+  it('erro no período anterior não prende o Exportar (o delta sai "—")', () => {
+    useMostrarLucroDashboardMock.mockReturnValue({ data: false });
+    estado.pendente = 'anterior';
+    estado.erroAnterior = true;
+    try {
+      render(<MemoryRouter><Dashboard /></MemoryRouter>);
+      expect(screen.getByRole('button', { name: 'Exportar' })).toBeEnabled();
+    } finally {
+      estado.pendente = null;
+      estado.erroAnterior = false;
+    }
   });
 
   it('oferece a ação de exportar no cabeçalho', () => {

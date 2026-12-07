@@ -106,8 +106,10 @@ const [metrica, setMetrica] = useState<'faturamento' | MetricaGrafico>('faturame
     (carregados ? deltaCom(atual, anterior, rotuloAnterior(periodo)) : { texto: '—', trend: 'neutral' });
 
   const { resumo: r, isFetching, erroMensagem, canonicoPronto, carregado } = useResumoVendas(janela, canalAtivo);
-  const { resumo: rAnt, carregado: carregadoAnt } = useResumoVendas(janelaAnt, canalAtivo);
+  const { resumo: rAnt, carregado: carregadoAnt, erroMensagem: erroAnt } = useResumoVendas(janelaAnt, canalAtivo);
   const carregados = carregado && carregadoAnt;
+  // Exportar espera o anterior (o PDF leva o delta), mas erro nele não prende o botão: o delta sai "—".
+  const exportPronto = carregado && (carregadoAnt || erroAnt != null);
   const vendasRaw = useVendas(janela, 'todos', canalAtivo); // mesma chave de cache do useResumoVendas → sem request extra
   const vendasRawAnt = useVendas(janelaAnt, 'todos', canalAtivo); // idem (já buscado pelo rAnt) → delta por pacote
   const { data: custos } = useCustos();
@@ -218,7 +220,7 @@ const metricaGrafico: MetricaGrafico = metrica === 'pedidos' ? 'pedidos' : 'liqu
           <div className="flex items-center gap-3">
             <AoVivo isFetching={isFetching} />
             <BotaoExportar
-              disabled={topCarregando || !carregados}
+              disabled={topCarregando || !exportPronto}
               temKpis
               pdfSempreCompleto
               montarReport={(config) => buildDashboardReport({
