@@ -46,8 +46,8 @@ vi.mock('@/hooks/useConfiguracoes', () => ({ useAliquotas: () => ({ data: undefi
 vi.mock('@/components/faturamento/detalhe-pedido-itens', () => ({ DetalhePedidoItens: () => <div>detalhe do pedido</div> }));
 vi.mock('@/components/faturamento/pilha-thumbs', () => ({ PilhaThumbs: () => <span>thumbs</span> }));
 vi.mock('@/components/export/botao-exportar', () => ({
-  BotaoExportar: ({ montarReport }: { montarReport: (c: unknown) => ReportData }) => (
-    <button type="button" onClick={() => { estado.relatorio = montarReport({ formato: 'csv', expandido: false, incluirKpis: true }); }}>Exportar</button>
+  BotaoExportar: ({ montarReport, disabled }: { montarReport: (c: unknown) => ReportData; disabled?: boolean }) => (
+    <button disabled={disabled} type="button" onClick={() => { estado.relatorio = montarReport({ formato: 'csv', expandido: false, incluirKpis: true }); }}>Exportar</button>
   ),
 }));
 const mut = () => ({ mutate: vi.fn(), isPending: false, mutateAsync: vi.fn() });
@@ -236,6 +236,12 @@ describe('Aba Vendas (ADR-0219 F5)', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('Exportar travado enquanto as vendas da chave não chegaram', () => {
+    estado.pendente = true;
+    montar();
+    expect(screen.getByRole('button', { name: 'Exportar' })).toBeDisabled();
   });
 
   it('primeira venda depois de uma carga vazia vira Novo', () => {

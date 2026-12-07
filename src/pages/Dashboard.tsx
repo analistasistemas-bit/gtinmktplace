@@ -218,7 +218,7 @@ const metricaGrafico: MetricaGrafico = metrica === 'pedidos' ? 'pedidos' : 'liqu
           <div className="flex items-center gap-3">
             <AoVivo isFetching={isFetching} />
             <BotaoExportar
-              disabled={topCarregando}
+              disabled={topCarregando || !carregados}
               temKpis
               pdfSempreCompleto
               montarReport={(config) => buildDashboardReport({

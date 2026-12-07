@@ -7,7 +7,7 @@ import type { Venda, VendaItem } from '@/lib/faturamento';
 vi.mock('@/components/faturamento/mapa-brasil', () => ({ MapaBrasil: () => <div /> }));
 vi.mock('@/components/dashboard/grafico-cockpit', () => ({ GraficoCockpit: () => <div /> }));
 vi.mock('@/components/export/botao-exportar', () => ({
-  BotaoExportar: () => <button type="button">Exportar</button>,
+  BotaoExportar: ({ disabled }: { disabled?: boolean }) => <button type="button" disabled={disabled}>Exportar</button>,
 }));
 
 const resumo = {
@@ -61,7 +61,7 @@ vi.mock('@/hooks/useResumoVendas', () => ({
   useResumoVendas: (j: { desde: string }) => {
     const ehAtual = Date.parse(j.desde) >= new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
     const pendente = estado.pendente === (ehAtual ? 'atual' : 'anterior');
-    return { resumo, isFetching: false, error: null, carregado: !pendente };
+    return { resumo, isFetching: false, error: null, carregado: !pendente, canonicoPronto: true };
   },
 }));
 vi.mock('@/hooks/useVendas', () => ({
@@ -114,6 +114,17 @@ describe('Dashboard', () => {
     estado.pendente = null;
     render(<MemoryRouter><Dashboard /></MemoryRouter>);
     expect(screen.queryAllByText(/\+0%/).length).toBeGreaterThan(0);
+  });
+
+  it('Exportar travado enquanto qualquer um dos dois períodos carrega (relatório sem zeros na virada do dia)', () => {
+    useMostrarLucroDashboardMock.mockReturnValue({ data: false });
+    estado.pendente = 'anterior';
+    const { unmount } = render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect(screen.getByRole('button', { name: 'Exportar' })).toBeDisabled();
+    unmount();
+    estado.pendente = null;
+    render(<MemoryRouter><Dashboard /></MemoryRouter>);
+    expect(screen.getByRole('button', { name: 'Exportar' })).toBeEnabled();
   });
 
   it('oferece a ação de exportar no cabeçalho', () => {

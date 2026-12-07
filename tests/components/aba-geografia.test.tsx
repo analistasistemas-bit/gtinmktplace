@@ -44,12 +44,13 @@ const VENDA_PE: Venda = {
 };
 
 let mockVendas: Venda[] = [];
+let vendasPendentes = false;
 
 const { useVendasSpy } = vi.hoisted(() => ({ useVendasSpy: vi.fn() }));
 vi.mock('@/hooks/useVendas', () => ({
   useVendas: (...args: unknown[]) => {
     useVendasSpy(...args);
-    return { data: mockVendas, isFetching: false, refetch: vi.fn() };
+    return { data: vendasPendentes ? undefined : mockVendas, isFetching: false, refetch: vi.fn() };
   },
 }));
 vi.mock('@/hooks/useCustos', () => ({ useCustos: () => ({ data: undefined }) }));
@@ -127,5 +128,15 @@ describe('AbaGeografia', () => {
     const janela = useVendasSpy.mock.calls.at(-1)![0] as { desde: string };
     const hoje = new Date();
     expect(janela.desde).toBe(new Date(hoje.getFullYear(), hoje.getMonth(), 1).toISOString());
+  });
+
+  it('Exportar travado enquanto as vendas da chave não chegaram', () => {
+    vendasPendentes = true;
+    try {
+      render(<AbaGeografia />);
+      expect(screen.getByRole('button', { name: 'Exportar' })).toBeDisabled();
+    } finally {
+      vendasPendentes = false;
+    }
   });
 });

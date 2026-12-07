@@ -144,6 +144,7 @@ export function AbaGeografia() {
         )}
         </div>
         <BotaoExportar
+          disabled={vendas === undefined}
           temKpis
           montarReport={(config) => buildGeografiaReport({ geo, periodo, config })}
         />

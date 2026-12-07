@@ -445,6 +445,7 @@ export function AbaVendas({ url: urlPagina, montagemDecidida, podeEscrever }: Ab
             {sincronizando ? 'Sincronizando…' : 'Sincronizar'}
           </Button>
           <BotaoExportar
+            disabled={vendas === undefined}
             temExpansao
             temKpis
             montarReport={(config) =>

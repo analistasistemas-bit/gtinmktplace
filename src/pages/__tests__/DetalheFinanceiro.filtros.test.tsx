@@ -37,8 +37,8 @@ vi.mock('@/lib/faturamento', async (orig) => ({
   desfazerSaque: vi.fn(),
 }));
 vi.mock('@/components/export/botao-exportar', () => ({
-  BotaoExportar: ({ montarReport }: { montarReport: (c: { incluirKpis: boolean }) => unknown }) => (
-    <button type="button" onClick={() => montarReport({ incluirKpis: true })}>Exportar</button>
+  BotaoExportar: ({ montarReport, disabled }: { montarReport: (c: { incluirKpis: boolean }) => unknown; disabled?: boolean }) => (
+    <button type="button" disabled={disabled} onClick={() => montarReport({ incluirKpis: true })}>Exportar</button>
   ),
 }));
 vi.mock('@/lib/export/adapters', () => ({ buildFinanceiroDetalheReport: vi.fn() }));
@@ -328,6 +328,15 @@ describe('Detalhe do líquido — saque só do alvo (F3, crítico)', () => {
     expect(qc.getQueryData(chaveVendas(resolverJanela({ tipo: 'preset', dias: 30 }), 'todos', 'todos', null))).toBeDefined();
     await confirmar();
     expect(registrarSaque).not.toHaveBeenCalled();
+  });
+
+  it('Exportar travado enquanto as vendas da chave não chegaram', () => {
+    vi.mocked(useVendas).mockImplementation(() => ({
+      data: undefined, isLoading: true, isFetching: true, isError: false, isSuccess: false, error: null, refetch: vi.fn(),
+      dataUpdatedAt: 0,
+    }) as never);
+    montar();
+    expect(screen.getByRole('button', { name: 'Exportar' })).toBeDisabled();
   });
 
   it('duplo clique em Confirmar = uma chamada', async () => {

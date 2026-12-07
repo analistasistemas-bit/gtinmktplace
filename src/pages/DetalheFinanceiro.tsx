@@ -698,6 +698,7 @@ export default function DetalheFinanceiro() {
           <div className="flex items-center gap-2">
             <AoVivo isFetching={isFetching} />
             <BotaoExportar
+              disabled={vendasQ.data === undefined}
               temExpansao
               temKpis
               totalLinhas={pedidosExport.length}

@@ -65,6 +65,7 @@ export default function Financeiro() {
           <div className="flex items-center gap-3">
             <AoVivo isFetching={isFetching} />
             <BotaoExportar
+              disabled={!carregado || !carregadoAnt}
               temKpis
               montarReport={(config) =>
                 buildFinanceiroReport({ r, serie, periodo, config })

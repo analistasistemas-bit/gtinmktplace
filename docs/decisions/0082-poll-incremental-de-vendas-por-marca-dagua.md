@@ -152,8 +152,8 @@ Plano: `docs/superpowers/plans/2026-12-06-usevendas-delta-corte.md`.
 **Consequências aceitas:** o dado chega no poll (3 min) e o corte a cada minuto, então o atual de Hoje pode ficar
 alguns minutos atrás do anterior; Atualizar na virada do dia busca uma vez a chave velha (a nova busca sozinha);
 busca até ~3 h a mais em cada ponta; memos da Vendas SKU recalculam a cada minuto em preset (sem busca); na virada
-do dia os KPIs e o relatório exportado mostram zero enquanto a chave nova carrega (igual a abrir a tela ou trocar de
-período); o detalhe aberto por um KPI perto da meia-noite usa o relógio dele (pode já estar no dia novo); no
+do dia os KPIs mostram zero enquanto a chave nova carrega (igual a abrir a tela ou trocar de período) — o Exportar
+fica travado nesse intervalo (também no diálogo já aberto), então nenhum arquivo sai zerado (07/12); o detalhe aberto por um KPI perto da meia-noite usa o relógio dele (pode já estar no dia novo); no
 horário de verão, o anterior de Hoje segue a regra do `Date` (o Brasil não tem horário de verão hoje).
 Plano: `docs/superpowers/plans/2026-12-06-corte-que-avanca.md`.
 

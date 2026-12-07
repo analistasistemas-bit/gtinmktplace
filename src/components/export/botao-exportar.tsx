@@ -34,7 +34,8 @@ interface BotaoExportarProps {
   /** Tamanho do botão (default 'sm'). */
   size?: 'sm' | 'default';
   className?: string;
-  /** Bloqueia a exportação enquanto os dados do relatório ainda carregam. */
+  /** Bloqueia a exportação enquanto os dados do relatório ainda carregam — também no diálogo já aberto (na virada
+   *  do dia a chave das vendas é nova e o relatório sairia zerado; ADR-0082, emenda 2026-12-06b). */
   disabled?: boolean;
 }
 
@@ -179,7 +180,7 @@ export function BotaoExportar({
             <Button variant="ghost" size="sm" onClick={() => setFormato(null)} disabled={gerando}>
               Cancelar
             </Button>
-            <Button size="sm" onClick={confirmar} disabled={gerando}>
+            <Button size="sm" onClick={confirmar} disabled={gerando || disabled}>
               {gerando ? 'Gerando…' : formato === 'imprimir' ? 'Imprimir' : 'Exportar'}
             </Button>
           </DialogFooter>
