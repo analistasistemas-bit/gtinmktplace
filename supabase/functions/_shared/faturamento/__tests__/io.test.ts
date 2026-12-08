@@ -154,6 +154,21 @@ describe('upsertVenda', () => {
       estorno: 12.5, money_release_date: '2026-07-30T00:00:00.000-04:00',
     });
   });
+
+  // Webhook de shipments agora reprocessa a cada aviso do ML: um GET /shipments com 429/5xx
+  // (buscarShipment → null) não pode gravar null por cima de "Entregue" já gravado.
+  it('reprocessar sem o envio (leitura falhou) não manda as colunas de envio — preserva o gravado', async () => {
+    const { admin, upsertVendas } = criarAdminFake();
+    const envio = { status: 'delivered', substatus: null, tracking: 'BR1', logistic: 'xd_drop_off', cidade: 'Recife', uf: 'PE', receiverNome: null };
+    await upsertVenda(admin, 'user-1', 'org-1', pedido, { ...opts, shipment: envio });
+    expect(upsertVendas.mock.calls[0][0]).toMatchObject({ shipping_status: 'delivered', tracking_number: 'BR1', uf: 'PE' });
+
+    await upsertVenda(admin, 'user-1', 'org-1', pedido, { ...opts, shipment: null });
+    const row = upsertVendas.mock.calls[1][0];
+    for (const k of ['shipping_status', 'shipping_substatus', 'tracking_number', 'shipping_logistic', 'cidade', 'uf']) {
+      expect(row).not.toHaveProperty(k);
+    }
+  });
 });
 
 it('transição para cancelado atualiza os snapshots do pack sem sincronizar mensagem nova', async () => {

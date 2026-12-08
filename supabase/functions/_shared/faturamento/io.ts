@@ -483,12 +483,16 @@ export async function upsertVenda(
     liquido: calcularLiquido(venda.total_amount, venda.sale_fee_total, venda.frete_vendedor, dadosMP.cupom_vendedor),
     comprador_nome: escolherCompradorNome(venda.comprador_nome, anterior?.comprador_nome ?? null, opts.shipment?.receiverNome ?? null),
     raw: pedido as unknown as Record<string, unknown>,
-    shipping_status: opts.shipment?.status ?? null,
-    shipping_substatus: opts.shipment?.substatus ?? null,
-    tracking_number: opts.shipment?.tracking ?? null,
-    shipping_logistic: opts.shipment?.logistic ?? null,
-    cidade: opts.shipment?.cidade ?? null,
-    uf: opts.shipment?.uf ?? null,
+    // Sem o envio (sem shipping_id, ou GET /shipments falhou) as colunas ficam fora do upsert: o
+    // PostgREST mantém o já gravado, em vez de apagar "Entregue" num 429 (venda nova nasce null).
+    ...(opts.shipment ? {
+      shipping_status: opts.shipment.status,
+      shipping_substatus: opts.shipment.substatus,
+      tracking_number: opts.shipment.tracking,
+      shipping_logistic: opts.shipment.logistic,
+      cidade: opts.shipment.cidade,
+      uf: opts.shipment.uf,
+    } : {}),
     atualizado_em: new Date().toISOString(),
   };
   const { data: up, error } = await admin.from('ml_vendas')
