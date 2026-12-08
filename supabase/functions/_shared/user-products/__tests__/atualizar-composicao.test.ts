@@ -522,6 +522,37 @@ describe('atualizarComposicao — crash no meio (confirmação falha)', () => {
     // B continua em paraAdicionar (status != ativo) numa nova avaliação.
   });
 
+  // Incidente 2026-12-08 (Zaven, cód. 185): 12 cores novas, o ML leva ~2 min para computar o
+  // family_id de cada item. Parar na 1ª cor sem family_id criava UMA cor por janela de lag e
+  // esgotava as 10 tentativas com metade do lote. Agora todas são criadas na mesma chamada.
+  it('cor nova sem family_id ainda não bloqueia as próximas: cria todas, ativa as confirmadas, retoma o resto', async () => {
+    const opts: Parameters<typeof fakeMundo>[0] = {
+      seed: [filho('A', 'MLB1'), filho('Z', 'MLB9')], confirmarFalhaNoItem: 'MLB5000',
+    };
+    const w = fakeMundo(opts);
+    const ent = entrada({
+      skusDesejados: ['A', 'B', 'C', 'D'], estoquePorSku: { A: 1, B: 1, C: 1, D: 1 },
+      precoPorSku: { A: 29.9, B: 29.9, C: 29.9, D: 29.9 },
+    });
+    const r1 = await atualizarComposicao(w.portas, ent);
+    expect(r1.tipo).toBe('incompleto');
+    expect(w.chamadas.criarPlano).toEqual(['B', 'C', 'D']);
+    expect(w.db.get('B')!.status).toBe('criado');
+    expect(w.db.get('C')!.status).toBe('ativo');
+    expect(w.db.get('D')!.status).toBe('ativo');
+    // Retirada só depois que todas as adições fecham (ordem da ADR-0088 preservada).
+    expect(w.db.get('Z')!.retirado).toBe(false);
+    expect(w.raiz().mudandoComposicao).toBe(true);
+
+    opts.confirmarFalhaNoItem = undefined;   // lag do ML passou
+    const r2 = await atualizarComposicao(w.portas, ent);
+    expect(r2.tipo).toBe('concluido');
+    expect(w.chamadas.criarPlano).toEqual(['B', 'C', 'D']);   // nada recriado
+    expect(w.db.get('B')!.status).toBe('ativo');
+    expect(w.db.get('Z')!.retirado).toBe(true);
+    expect(w.raiz().mudandoComposicao).toBe(false);
+  });
+
   it('retoma do zero: cor criada-mas-não-ativa é reprocessada (reusa o id, não recria)', async () => {
     // Estado deixado por um crash: B tem id MLB5000, status 'criado', retirado false.
     const w = fakeMundo({ seed: [filho('A', 'MLB1'), { sku: 'B', status: 'criado', retirado: false, itemExternoId: 'MLB5000', familyId: 'FAM-1' }] });

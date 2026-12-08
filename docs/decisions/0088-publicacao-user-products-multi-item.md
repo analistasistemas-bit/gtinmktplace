@@ -840,3 +840,17 @@ Premissa errada que sustentava o alarme, registrada para não se repetir: a varr
 conjunto conhecido" e nada além disso. Ela NÃO prova venda fora de controle nem estoque errado — a
 conciliação de venda é outra cadeia (catálogo + fallback por GTIN). E a função é só-leitura: propor
 encerrar anúncio a partir dela foi erro de julgamento, não de código.
+
+### Adendo (2026-12-08) — confirmação pendente de uma cor não para as próximas
+
+Incidente na Zaven (produto 185): 12 cores novas num anúncio UP. O ML leva ~2 min para computar o
+`family_id` de cada item criado, e a mini-saga devolvia `incompleto` na primeira cor sem `family_id`.
+Resultado: uma cor nova por janela de lag, e as 10 tentativas do worker se esgotavam com metade do lote
+("UPDATE não convergiu" com a saga ainda avançando).
+
+Agora, no passo 2-3, uma confirmação **transiente** (GET falhou, `family_id` ainda não computado, ativação
+ainda não refletida) deixa a cor pendente e o laço **segue para as próximas**: todas as cores novas são
+criadas (pausadas) na mesma execução e o lag corre em paralelo. Ao fim do laço, se sobrou pendente, a saga
+devolve `incompleto` **antes** de retirar qualquer cor — a ordem dos passos 3 e 4 não muda. Erros
+terminais (item errado, `family_id` divergente, busca ambígua) continuam parando na hora. A retomada é a
+mesma: cor `ativo` sai de `paraAdicionar` e cor `criado` reusa o item (sem novo POST).

@@ -326,6 +326,11 @@ export async function atualizarComposicao(
   };
 
   // 2-3. adicionar cada cor (nova genuína ou readicionada) → item ativo confirmado.
+  // Confirmação transiente (family_id ainda não computado, GET falhou, ativação não refletida)
+  // NÃO interrompe o laço: a cor fica pendente e as próximas seguem (incidente 2026-12-08 — o ML
+  // leva ~2 min por item para computar o family_id; parar na 1ª cor criava uma cor por janela de
+  // lag e esgotava o orçamento de retry). Erros terminais continuam parando na hora.
+  let pendentes = 0;
   for (const sku of paraAdicionar) {
     const existente = acharFilho(sku);
     const readd = !!existente && existente.retirado && !!existente.itemExternoId;
@@ -353,7 +358,7 @@ export async function atualizarComposicao(
     // confirmar family_id ANTES de ativar (readd/criado estão pausados aqui).
     const conf = await portas.confirmar(itemId!);
     if (conf.inesperado) return erroRemotoInesperado(sku); // GET ok mas item errado → terminal.
-    if (!conf.ok) return { tipo: 'incompleto' };   // GET falhou / family_id ainda não computado → transiente.
+    if (!conf.ok) { pendentes++; continue; }   // GET falhou / family_id ainda não computado → transiente.
     const erroFamilyId = await validarFamilyId(sku, conf.familyId!);
     if (erroFamilyId) return erroFamilyId;
     await portas.salvarConfirmacao(sku, {
@@ -363,13 +368,17 @@ export async function atualizarComposicao(
     await portas.ativar(itemId!);
     const confAtivo = await portas.confirmar(itemId!);
     if (confAtivo.inesperado) return erroRemotoInesperado(sku);
-    if (!confAtivo.ok || confAtivo.status !== 'active') return { tipo: 'incompleto' };
+    if (!confAtivo.ok || confAtivo.status !== 'active') { pendentes++; continue; }
     // Revalida o family_id da confirmação PÓS-ativação (revisão v3): o ML pode reagrupar entre as
     // duas chamadas de GET; nunca ativar/marcar a cor sem confirmar que o agrupamento se manteve.
     const erroFamilyIdPosAtivacao = await validarFamilyId(sku, confAtivo.familyId!);
     if (erroFamilyIdPosAtivacao) return erroFamilyIdPosAtivacao;
     await portas.marcarAtivo(sku);   // status=ativo, retirado=false (limpa readd)
   }
+
+  // Retirada só depois que TODAS as adições fecham (mesma ordem de antes): a flag persiste e o
+  // retry retoma — as cores já ativas saem de paraAdicionar, as criadas reusam o item (sem POST).
+  if (pendentes > 0) return { tipo: 'incompleto' };
 
   // 2-3. retirar cada cor: pausar + confirmar pausado.
   const retiradosConfirmados: string[] = [];
