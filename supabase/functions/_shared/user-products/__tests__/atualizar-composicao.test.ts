@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   atualizarComposicao,
+  familyIdDeReferencia,
   type PortasComposicao,
   type FilhoComp,
   type ConfirmacaoComp,
@@ -195,6 +196,17 @@ describe('atualizarComposicao — kit com variação (ADR-0200)', () => {
     expect(w.raiz().mudandoComposicao).toBe(false);
     expect(w.db.get('B')!.retirado).toBe(false);
     expect(w.db.get('D')!.retirado).toBe(true);
+  });
+});
+
+describe('familyIdDeReferencia', () => {
+  it('só filho ativo não-retirado conta; criado com family_id e retirado não', () => {
+    expect(familyIdDeReferencia([
+      { retirado: false, status: 'criado', family_id: 'X' },
+      { retirado: true, status: 'pausado', family_id: 'Y' },
+      { retirado: false, status: 'ativo', family_id: 'F' },
+    ])).toBe('F');
+    expect(familyIdDeReferencia([{ retirado: false, status: 'criado', family_id: 'X' }])).toBeNull();
   });
 });
 
@@ -574,6 +586,20 @@ describe('atualizarComposicao — crash no meio (confirmação falha)', () => {
     opts.confirmarFalhaNoItem = undefined;
     expect(await atualizarComposicao(w.portas, ent)).toMatchObject({ tipo: 'erro', codigo: 'familia_up_desagrupada' });
     expect(w.chamadas.ativar).toEqual(['MLB5000']);   // só B (a referência); C nunca
+  });
+
+  // Revisão Codex r2: na retomada a referência vem do adapter (familyIdDeReferencia). Uma cor que
+  // ficou `criado` com family_id gravado não pode virar referência — B e C na mesma família concluem.
+  it('retomada sem referência viva: cor só confirmada não vira referência; mesma família conclui', async () => {
+    const opts: Parameters<typeof fakeMundo>[0] = { criarFamilyIdPorSku: { B: 'FAM-1', C: 'FAM-1' }, confirmarFalhaNoItem: 'MLB5000' };
+    const w = fakeMundo(opts);
+    const ent = (fid: string | null) => entrada({ skusDesejados: ['B', 'C'], estoquePorSku: { B: 1, C: 1 }, precoPorSku: { B: 1, C: 1 }, familyIdEsperado: fid });
+    const referencia = () => familyIdDeReferencia([...w.db.values()].map((f) => ({ retirado: f.retirado, status: f.status, family_id: f.familyId })));
+    expect((await atualizarComposicao(w.portas, ent(referencia()))).tipo).toBe('incompleto');
+    expect(w.db.get('C')!.familyId).toBe('FAM-1');   // C confirmada e gravada, mas `criado`
+    expect(referencia()).toBeNull();
+    opts.confirmarFalhaNoItem = undefined;
+    expect(await atualizarComposicao(w.portas, ent(referencia()))).toMatchObject({ tipo: 'concluido' });
   });
 
   // Revisão Codex r1 #3: GET pós-ativação com outro family_id é terminal mesmo sem status active.

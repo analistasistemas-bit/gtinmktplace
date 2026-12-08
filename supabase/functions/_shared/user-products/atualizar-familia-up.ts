@@ -28,8 +28,7 @@ import { garantirChart, GENDER_VALUE, type ChartResolvido, type ChartSemGuia, ty
 import { gradeDaFamilia } from '../produto/tipos-produto-valores.ts';
 import { kitLigado, skusParticipantes } from '../kit-variacao/politica.ts';
 import {
-  atualizarComposicao, type PortasComposicao, type FilhoComp, type ConfirmacaoComp, type ResultadoComposicao,
-} from './atualizar-composicao.ts';
+  atualizarComposicao, type PortasComposicao, type FilhoComp, type ConfirmacaoComp, type ResultadoComposicao, familyIdDeReferencia } from './atualizar-composicao.ts';
 
 const ITENS = 'anuncios_externos_itens';
 const RAIZ = 'anuncios_externos';
@@ -179,7 +178,7 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
   const { data: filhosRaw } = await admin.from(ITENS)
     .select('sku, status, retirado, item_externo_id, family_id').eq('anuncio_externo_id', rootId);
   const filhos = (filhosRaw ?? []) as Array<Record<string, unknown>>;
-  const familyIdEsperado = (filhos.find((f) => !f.retirado && f.family_id != null)?.family_id as string | null) ?? null;
+  const familyIdEsperado = familyIdDeReferencia(filhos);
   const jaAtivos = new Set(filhos.filter((f) => !f.retirado && f.status === 'ativo' && f.item_externo_id).map((f) => f.sku as string));
   const adicionadas = skusDesejados.filter((sku) => !jaAtivos.has(sku)).length;
 

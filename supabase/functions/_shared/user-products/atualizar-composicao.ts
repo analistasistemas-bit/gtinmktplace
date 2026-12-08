@@ -201,6 +201,18 @@ async function reposicao(portas: PortasComposicao, entrada: EntradaComposicao, d
   }
 }
 
+/**
+ * family_id de referência para validar cor nova: só de filho ATIVO não-retirado. Uma cor em `criado`
+ * já tem family_id gravado (confirmada, ativação adiada para a retomada — adendo 2026-12-08 do
+ * ADR-0088) e ainda não foi validada contra nada: usá-la como referência faria a cor certa cair em
+ * `familia_up_desagrupada` (revisão Codex r2).
+ */
+export function familyIdDeReferencia(
+  filhos: ReadonlyArray<{ retirado?: unknown; status?: unknown; family_id?: unknown }>,
+): string | null {
+  return (filhos.find((f) => !f.retirado && f.status === 'ativo' && f.family_id != null)?.family_id as string | undefined) ?? null;
+}
+
 export async function atualizarComposicao(
   portas: PortasComposicao,
   entrada: EntradaComposicao,
