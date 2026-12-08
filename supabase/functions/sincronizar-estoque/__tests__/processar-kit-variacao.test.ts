@@ -98,7 +98,7 @@ function fakeAdmin(b: Banco) {
       eq: (c: string, v: unknown) => { filtros.push((r) => r[c] === v); return api; },
       in: (c: string, vs: unknown[]) => { filtros.push((r) => vs.includes(r[c])); return api; },
       is: (c: string, v: unknown) => { filtros.push((r) => !(c in r) || (r[c] ?? null) === v); return api; },
-      gt: () => api,
+      gt: (c: string, v: unknown) => { filtros.push((r) => (r[c] as never) > (v as never)); return api; },
       not: (c: string, _op: string, lista: string) => {
         if (tabela !== 'estoque_movimentos') { kitsVinculados = true; return api; }
         const fora = lista.slice(1, -1).split(',').map((x) => x.replace(/"/g, ''));

@@ -11,7 +11,7 @@ import type { ChannelConnector } from '../../_shared/canais/contrato';
 
 interface MovimentoFake {
   id: string; org_id: string; codigo_pai: string; codigo: string;
-  estoque_anterior: number; estoque_resultante: number; alertado_em: string | null;
+  estoque_anterior: number; estoque_resultante: number; alertado_em: string | null; criado_em?: string;
 }
 
 interface DB {
@@ -415,7 +415,7 @@ describe('alerta de estoque (ADR-0134)', () => {
 
   const mov = (over: Partial<MovimentoFake> = {}): MovimentoFake => ({
     id: 'm1', org_id: 'org-1', codigo_pai: 'P001', codigo: 'A1',
-    estoque_anterior: 2, estoque_resultante: 0, alertado_em: null, ...over,
+    estoque_anterior: 2, estoque_resultante: 0, alertado_em: null, criado_em: '2026-12-01T10:00:00Z', ...over,
   });
 
   const produto = (variacoes: DB['variacoes'], movimentos: MovimentoFake[], comAnuncio = true): DB => ({
@@ -460,6 +460,41 @@ describe('alerta de estoque (ADR-0134)', () => {
     const db = produto([{ codigo: 'A1', estoque: 1 }], [mov({ estoque_resultante: 1 })]);
     await processarSincronizacao(deps(db, { notificar }), JOB);
     expect(enviados).toEqual([]);
+  });
+
+  // Caso real 08/12: kit_saida zerou (sem aviso), kit_entrada repôs; a venda seguinte varria o zero velho.
+  const repos = (codigo: string, criado_em: string) =>
+    mov({ id: `r-${codigo}`, codigo, estoque_anterior: 0, estoque_resultante: 3, criado_em });
+
+  it('zero antigo já reposto não alerta e é marcado em silêncio', async () => {
+    const db = produto(
+      [{ codigo: 'A1', estoque: 3 }, { codigo: 'A2', estoque: 2 }],
+      [
+        mov({ id: 'velho', codigo: 'A1', criado_em: '2026-11-16T14:42:15Z' }),
+        repos('A1', '2026-11-22T20:54:14Z'),
+        mov({ id: 'venda', codigo: 'A2', estoque_anterior: 3, estoque_resultante: 2, criado_em: '2026-12-08T19:32:08Z' }),
+      ],
+    );
+    await processarSincronizacao(deps(db, { notificar }), { ...JOB, canal_origem: 'fake' });
+    expect(enviados).toEqual([]);
+    expect(db.movimentos!.find((m) => m.id === 'velho')!.alertado_em).not.toBeNull();
+  });
+
+  it('zero antigo reposto + zero real: o aviso cita só o zerado de agora, e não repete', async () => {
+    const db = produto(
+      [{ codigo: 'A1', estoque: 3, cor: 'Azul' }, { codigo: 'A2', estoque: 0, cor: 'Verde' }],
+      [
+        mov({ id: 'velho', codigo: 'A1', criado_em: '2026-11-16T14:42:15Z' }),
+        repos('A1', '2026-11-22T20:54:14Z'),
+        mov({ id: 'novo', codigo: 'A2', criado_em: '2026-12-08T19:32:08Z' }),
+      ],
+    );
+    await processarSincronizacao(deps(db, { notificar }), JOB);
+    await processarSincronizacao(deps(db, { notificar }), JOB);
+    await processarSincronizacao(deps(db, { notificar }), JOB);
+    expect(enviados).toHaveLength(1);
+    expect(enviados[0].texto).toContain('Verde (A2)');
+    expect(enviados[0].texto).not.toContain('Azul');
   });
 
   it('zerada de produto que já nasceu zerado (0 → 0) não alerta', async () => {
@@ -720,7 +755,7 @@ describe('aviso de filho UP fora do push (vínculo local não ativo)', () => {
     const notificar = vi.fn(async (_a: unknown, _o: string, _c: string, texto: string) => { enviados.push(texto); return 1; });
     const base = db({});
     base.variacoes = [{ codigo: 'A1', estoque: 0 }, { codigo: 'A2', estoque: 0 }];
-    base.movimentos = [{ id: 'm2', org_id: 'org-1', codigo_pai: 'P001', codigo: 'A2', estoque_anterior: 1, estoque_resultante: 0, alertado_em: null }];
+    base.movimentos = [{ id: 'm2', org_id: 'org-1', codigo_pai: 'P001', codigo: 'A2', estoque_anterior: 1, estoque_resultante: 0, alertado_em: null, criado_em: '2026-12-01T10:00:00Z' }];
     await processarSincronizacao(deps(base, { notificar: notificar as never }), JOB);
     expect(enviados.some((t) => t.includes('Estoque zerado'))).toBe(true);
     expect(enviados.join('\n')).not.toContain('Anúncio pausado');
