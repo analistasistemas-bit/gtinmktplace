@@ -20,6 +20,8 @@ function fakeMundo(opts: {
   criarFamilyIdPorSku?: Record<string, string>; // family_id por sku (grouping entre cores novas)
   confirmarFalhaNoItem?: string;     // GET de confirmação devolve ok:false p/ este itemId (crash)
   inesperadoNoItem?: string;         // GET confirma mas é o item ERRADO (seller/family divergente) → terminal
+  /** Após o PUT de ativação, o GET deste item volta pausado e com OUTRO family_id (reagrupamento). */
+  reagruparAoAtivar?: Record<string, string>;
   fichaPublicada?: unknown;          // ADR-0157: ficha crua que o GET do irmão devolve
   fichaFalha?: boolean;              // ADR-0157: leitura da ficha lança
 } = {}) {
@@ -82,7 +84,13 @@ function fakeMundo(opts: {
       if (!it || !it.existe) return Promise.resolve({ ok: false, status: null });
       return Promise.resolve({ ok: true, status: it.status, familyId: it.familyId, permalink: `https://ml/${itemExternoId}` });
     },
-    ativar: (itemExternoId) => { chamadas.ativar.push(itemExternoId); const it = remoto.get(itemExternoId); if (it) it.status = 'active'; return Promise.resolve(); },
+    ativar: (itemExternoId) => {
+      chamadas.ativar.push(itemExternoId);
+      const it = remoto.get(itemExternoId);
+      const outra = opts.reagruparAoAtivar?.[itemExternoId];
+      if (it && outra) { it.familyId = outra; it.status = 'paused'; } else if (it) it.status = 'active';
+      return Promise.resolve();
+    },
     pausar: (itemExternoId) => { chamadas.pausar.push(itemExternoId); const it = remoto.get(itemExternoId); if (it) it.status = 'paused'; return Promise.resolve(); },
     repor: (itemExternoId, patch) => { chamadas.repor.push({ id: itemExternoId, patch }); return Promise.resolve(); },
     confirmarPreco: (sku, preco) => { chamadas.confirmarPreco.push({ sku, preco }); return Promise.resolve(); },
@@ -537,20 +545,45 @@ describe('atualizarComposicao — crash no meio (confirmação falha)', () => {
     const r1 = await atualizarComposicao(w.portas, ent);
     expect(r1.tipo).toBe('incompleto');
     expect(w.chamadas.criarPlano).toEqual(['B', 'C', 'D']);
-    expect(w.db.get('B')!.status).toBe('criado');
-    expect(w.db.get('C')!.status).toBe('ativo');
-    expect(w.db.get('D')!.status).toBe('ativo');
+    // Todas criadas (o lag corre em paralelo), mas nenhuma ativa depois de uma pendente.
+    expect(w.chamadas.ativar).toEqual([]);
+    expect(['B', 'C', 'D'].map((k) => w.db.get(k)!.status)).toEqual(['criado', 'criado', 'criado']);
     // Retirada só depois que todas as adições fecham (ordem da ADR-0088 preservada).
     expect(w.db.get('Z')!.retirado).toBe(false);
     expect(w.raiz().mudandoComposicao).toBe(true);
 
     opts.confirmarFalhaNoItem = undefined;   // lag do ML passou
     const r2 = await atualizarComposicao(w.portas, ent);
-    expect(r2.tipo).toBe('concluido');
+    expect(r2).toMatchObject({ tipo: 'concluido', criadas: ['B', 'C', 'D'] });  // catálogo enfileira
     expect(w.chamadas.criarPlano).toEqual(['B', 'C', 'D']);   // nada recriado
     expect(w.db.get('B')!.status).toBe('ativo');
     expect(w.db.get('Z')!.retirado).toBe(true);
     expect(w.raiz().mudandoComposicao).toBe(false);
+  });
+
+  // Revisão Codex r1 #1: sem referência viva, a cor confirmada depois de uma pendente não pode
+  // virar a referência e ser ativada — o family_id divergente só aparece quando as duas confirmam.
+  it('sem referência viva: cor confirmada após uma pendente não é ativada; divergência vira erro', async () => {
+    const opts: Parameters<typeof fakeMundo>[0] = {
+      criarFamilyIdPorSku: { B: 'FAM-1', C: 'FAM-2' }, confirmarFalhaNoItem: 'MLB5000',
+    };
+    const w = fakeMundo(opts);
+    const ent = entrada({ skusDesejados: ['B', 'C'], estoquePorSku: { B: 1, C: 1 }, familyIdEsperado: null });
+    expect((await atualizarComposicao(w.portas, ent)).tipo).toBe('incompleto');
+    expect(w.chamadas.ativar).toEqual([]);
+    opts.confirmarFalhaNoItem = undefined;
+    expect(await atualizarComposicao(w.portas, ent)).toMatchObject({ tipo: 'erro', codigo: 'familia_up_desagrupada' });
+    expect(w.chamadas.ativar).toEqual(['MLB5000']);   // só B (a referência); C nunca
+  });
+
+  // Revisão Codex r1 #3: GET pós-ativação com outro family_id é terminal mesmo sem status active.
+  it('GET pós-ativação pausado e com family_id divergente: erro terminal, nada mais é criado', async () => {
+    const w = fakeMundo({ seed: [filho('A', 'MLB1')], reagruparAoAtivar: { MLB5000: 'OUTRA' } });
+    const r = await atualizarComposicao(w.portas, entrada({
+      skusDesejados: ['A', 'B', 'C'], estoquePorSku: { A: 1, B: 1, C: 1 }, precoPorSku: { A: 1, B: 1, C: 1 },
+    }));
+    expect(r).toMatchObject({ tipo: 'erro', codigo: 'familia_up_desagrupada' });
+    expect(w.chamadas.criarPlano).toEqual(['B']);
   });
 
   it('retoma do zero: cor criada-mas-não-ativa é reprocessada (reusa o id, não recria)', async () => {

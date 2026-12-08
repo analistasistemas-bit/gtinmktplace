@@ -327,9 +327,12 @@ export async function atualizarComposicao(
 
   // 2-3. adicionar cada cor (nova genuína ou readicionada) → item ativo confirmado.
   // Confirmação transiente (family_id ainda não computado, GET falhou, ativação não refletida)
-  // NÃO interrompe o laço: a cor fica pendente e as próximas seguem (incidente 2026-12-08 — o ML
-  // leva ~2 min por item para computar o family_id; parar na 1ª cor criava uma cor por janela de
-  // lag e esgotava o orçamento de retry). Erros terminais continuam parando na hora.
+  // NÃO interrompe o laço: a cor fica pendente e as próximas seguem sendo CRIADAS e confirmadas
+  // (incidente 2026-12-08 — o ML leva ~2 min por item para computar o family_id; parar na 1ª cor
+  // criava uma cor por janela de lag e esgotava o orçamento de retry). Depois de uma pendente,
+  // nenhuma cor é ATIVADA nesta execução (revisão Codex r1): sem referência viva, a 1ª confirmada
+  // viraria a referência às cegas; e as novas fecham juntas na execução final, entrando em
+  // `criadas` (opt-in de catálogo). Erros terminais continuam parando na hora.
   let pendentes = 0;
   for (const sku of paraAdicionar) {
     const existente = acharFilho(sku);
@@ -364,15 +367,20 @@ export async function atualizarComposicao(
     await portas.salvarConfirmacao(sku, {
       familyId: conf.familyId!, userProductId: conf.userProductId, permalink: conf.permalink,
     });
+    if (pendentes > 0) { pendentes++; continue; }   // criada e confirmada; ativa na retomada.
 
     await portas.ativar(itemId!);
     const confAtivo = await portas.confirmar(itemId!);
     if (confAtivo.inesperado) return erroRemotoInesperado(sku);
-    if (!confAtivo.ok || confAtivo.status !== 'active') { pendentes++; continue; }
     // Revalida o family_id da confirmação PÓS-ativação (revisão v3): o ML pode reagrupar entre as
     // duas chamadas de GET; nunca ativar/marcar a cor sem confirmar que o agrupamento se manteve.
-    const erroFamilyIdPosAtivacao = await validarFamilyId(sku, confAtivo.familyId!);
-    if (erroFamilyIdPosAtivacao) return erroFamilyIdPosAtivacao;
+    // Antes do teste de status (revisão Codex r1 #3): divergência é terminal mesmo se o GET ainda
+    // não mostra `active`.
+    if (confAtivo.ok) {
+      const erroFamilyIdPosAtivacao = await validarFamilyId(sku, confAtivo.familyId!);
+      if (erroFamilyIdPosAtivacao) return erroFamilyIdPosAtivacao;
+    }
+    if (!confAtivo.ok || confAtivo.status !== 'active') { pendentes++; continue; }
     await portas.marcarAtivo(sku);   // status=ativo, retirado=false (limpa readd)
   }
 
