@@ -647,8 +647,8 @@ export function DialogEstenderGrade({ produto, aberto, onFechar, onNaoEhGrade, r
                 <div className="flex flex-col gap-2">
                   <span className="text-sm font-medium">Foto por cor</span>
                   <span className="text-xs text-muted-foreground">
-                    Cores novas precisam de foto. Tamanhos novos de cores já publicadas usam a
-                    foto da cor.
+                    Cores novas com estoque precisam de foto. Tamanhos novos de cores já
+                    publicadas usam a foto da cor.
                   </span>
                   <div className="grid gap-2 sm:grid-cols-3">
                     {coresSemFotoHerdavel.map((cor, i) => (

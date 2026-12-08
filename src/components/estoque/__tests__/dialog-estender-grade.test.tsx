@@ -60,9 +60,10 @@ vi.mock('@/stores/support-store', () => ({
   useSupportStore: { getState: () => ({ context: null }) },
 }));
 vi.mock('@/hooks/useUploadLote', () => ({ storageOwnerForUpload: () => 'owner-1' }));
+const uploadMock = vi.hoisted(() => vi.fn((_bucket: string, path: string) => Promise.resolve(path)));
 vi.mock('@/lib/storage', async (orig) => ({
   ...(await orig<typeof import('@/lib/storage')>()),
-  uploadFile: (_bucket: string, path: string) => Promise.resolve(path),
+  uploadFile: uploadMock,
 }));
 vi.mock('@/lib/estoque-update-status', async (orig) => ({
   ...(await orig<typeof import('@/lib/estoque-update-status')>()),
@@ -132,6 +133,7 @@ function renderDialog(opts: {
 }
 
 beforeEach(() => {
+  uploadMock.mockClear();
   invokeMock.mockReset();
   familiaPublicadaMock.mockReset();
   familiaCanonicaMock.mockReset();
@@ -287,6 +289,8 @@ describe('DialogEstenderGrade — gate de Salvar', () => {
     const variacoes = (invokeMock.mock.calls[0] as [string, { body: { variacoes: Array<Record<string, unknown>> } }])[1].body.variacoes;
     expect(variacoes).toHaveLength(1);
     expect(variacoes[0]).toMatchObject({ nome: 'Verde', tamanho: 'M', estoqueInicial: 1 });
+    // Foto sobe só pela célula enviada (Verde·P = 0 não gera upload órfão).
+    expect(uploadMock).toHaveBeenCalledTimes(1);
   });
 
   it('estoque inválido numa célula nova continua travando', async () => {
@@ -294,7 +298,10 @@ describe('DialogEstenderGrade — gate de Salvar', () => {
     renderDialog();
     await screen.findByTitle('Preto · P: já publicado, 12 em estoque');
     await user.click(screen.getByRole('checkbox', { name: 'G' }));
-    await user.type(await screen.findByLabelText('Estoque inicial de Preto · G'), '-2');
+    await user.click(screen.getByRole('checkbox', { name: 'GG' }));
+    // Preto·GG válida: se o filtro descartasse o -2 em vez de travar, Salvar habilitaria.
+    await user.type(await screen.findByLabelText('Estoque inicial de Preto · GG'), '3');
+    await user.type(screen.getByLabelText('Estoque inicial de Preto · G'), '-2');
     expect(BOTAO_SALVAR()).toBeDisabled();
   });
 
