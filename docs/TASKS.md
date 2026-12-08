@@ -1,5 +1,10 @@
 # PubliAI — Tasks
 
+## Adicionar à grade: célula vazia não vira SKU — 2026-12-08
+
+- [x] `DialogEstenderGrade`: célula nova com estoque vazio ou 0 fica fora do gate, contador, upload e payload; aviso quando nenhuma tem estoque. Antes travava o Salvar sem motivo (cor nova × todos os tamanhos da grade). No ar 08/12 (main `2d2b5605`, só frontend); revisão Codex gpt-6.2-sol high aprovada na rodada 2.
+- [ ] Limitação conhecida: o teto de 60 variações ainda conta as células vazias da cor nova.
+
 ## Tamanho único e grades de meia (ADR-0220) — 2026-12-06
 
 Plano: `docs/superpowers/plans/2026-12-06-tamanho-unico-e-meias.md` (revisado pelo Codex). Base factual: Spike 051 §14.

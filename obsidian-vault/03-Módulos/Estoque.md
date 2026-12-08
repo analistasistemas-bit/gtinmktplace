@@ -139,7 +139,8 @@ tela: "Adicionar variação" abria o diálogo só de cor e a edge recusava com 4
 lista/Entrada/Ajuste/Movimentos não mostravam o tamanho — SKUs "Preto" indistinguíveis. Agora essas
 telas mostram `cor · tamanho` quando a variação tem tamanho, e "Adicionar variação" num produto de
 grade abre `DialogEstenderGrade` ("Adicionar à grade"), reaproveitando a `MatrizGrade` com as células já
-publicadas travadas (só leitura). Os SKUs novos vão ao Mercado Livre (User Products) com `SIZE`,
+publicadas travadas (só leitura). Célula nova com estoque vazio ou 0 não vira SKU (2026-12-08): cor nova
+ganha uma célula por tamanho da grade e o operador preenche só os que tem. Os SKUs novos vão ao Mercado Livre (User Products) com `SIZE`,
 `SIZE_GRID_ID`, `SIZE_GRID_ROW_ID` e `GENDER` próprios — deixam de herdar da ficha do irmão, que
 publicaria o SKU novo com o tamanho errado; produto sem tamanho continua exatamente como antes. Ver
 [spec](../../docs/superpowers/specs/2026-09-24-estoque-grade-operacao-design.md) e o amendment
