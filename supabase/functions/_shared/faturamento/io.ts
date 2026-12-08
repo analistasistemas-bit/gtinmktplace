@@ -476,6 +476,8 @@ export async function upsertVenda(
 
   // Webhook de envio reprocessa por semanas: um 429 no ML não pode apagar frete/status já gravados.
   // Só preserva no MESMO envio — envio trocado ou removido não herda nada do antigo.
+  // ponytail: preservação lida-e-grava, não atômica. Risco residual aceito (revisão Codex 08/12): troca de
+  // envio + 429 + 2 jobs simultâneos pode misturar envios; atômico exige RPC com checagem de versão.
   const mesmoEnvio = venda.shipping_id != null && anterior?.shipping_id != null
     && Number(anterior.shipping_id) === venda.shipping_id;
   if (venda.frete_vendedor == null && mesmoEnvio) venda.frete_vendedor = (anterior.frete_vendedor as number | null) ?? null;

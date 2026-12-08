@@ -88,7 +88,7 @@ Deno.serve(async (req) => {
       const janela = Math.floor(Date.now() / 20_000);
       await Promise.all(rota.orderIds.map((id) => qstashClient().publishJSON({
         url, body: { user_id: userId, order_id: id, org_id: orgId }, retries: 3,
-        deduplicationId: `envio-pedido-${id}-${janela}`,
+        deduplicationId: `envio-pedido-${userId}-${id}-${janela}`,
       })));
       return new Response(JSON.stringify({ ok: true, espalhado: rota.orderIds.length }), { status: 200, headers: corsHeaders });
     }
@@ -342,6 +342,11 @@ Deno.serve(async (req) => {
   // recomputado do status já gravado. Não marca processado_em nem registrarSyncOk.
   if (liquidoPorPayment === null) {
     return new Response(JSON.stringify({ ok: false, mpIndisponivel: true }), { status: 502, headers: corsHeaders });
+  }
+  // GET /shipments falhou (429/5xx): o status gravado foi preservado, mas pode estar velho — e
+  // pedido fora da janela de 72h/7 dias não tem outro backstop. Mesmo tratamento do MP: repete.
+  if (shippingId != null && shipment === null) {
+    return new Response(JSON.stringify({ ok: false, envioIndisponivel: true }), { status: 502, headers: corsHeaders });
   }
   // ADR-0200: baixa adiada pelo portão do catálogo. Mesmo tratamento do MP: o QStash repete.
   if (adiados.length > 0 || cancelamento === 'repetir') {

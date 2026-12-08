@@ -112,7 +112,7 @@ Deno.serve(async (req) => {
       url: target,
       body: { user_id: userId, [campo]: idJob, ...(ev.topic === 'claims' ? { org_id: orgId } : {}) },
       retries: 3,
-      ...opcoesFilaWebhook(ev.topic, idJob, Date.now()),
+      ...opcoesFilaWebhook(ev.topic, userId, idJob, Date.now()),
     });
   } catch (e) {
     // Falha ao enfileirar: registra o erro mas ACK (a reconciliação recupera depois).

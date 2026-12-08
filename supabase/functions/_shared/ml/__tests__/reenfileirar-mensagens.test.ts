@@ -66,15 +66,20 @@ describe('classificarDedupWebhook', () => {
 describe('opcoesFilaWebhook', () => {
   it('orders_v2/shipments: atraso de 20s e dedup pela janela de 20s — rajada vira 1 job que lê o estado final', () => {
     const t = 1_000_000_000_000;   // múltiplo de 20 s
-    const a = opcoesFilaWebhook('shipments', '48474704116', t);
-    expect(a).toEqual({ delay: 20, deduplicationId: 'shipments-48474704116-50000000' });
-    expect(opcoesFilaWebhook('shipments', '48474704116', t + 19_999)).toEqual(a);   // mesma janela
-    expect(opcoesFilaWebhook('shipments', '48474704116', t + 20_000).deduplicationId).not.toBe(a.deduplicationId);
-    expect(opcoesFilaWebhook('orders_v2', '2000019438555950', t).deduplicationId).toBe('orders_v2-2000019438555950-50000000');
+    const a = opcoesFilaWebhook('shipments', 'u1', '48474704116', t);
+    expect(a).toEqual({ delay: 20, deduplicationId: 'shipments-u1-48474704116-50000000' });
+    expect(opcoesFilaWebhook('shipments', 'u1', '48474704116', t + 19_999)).toEqual(a);   // mesma janela
+    expect(opcoesFilaWebhook('shipments', 'u1', '48474704116', t + 20_000).deduplicationId).not.toBe(a.deduplicationId);
+    expect(opcoesFilaWebhook('orders_v2', 'u1', '2000019438555950', t).deduplicationId).toBe('orders_v2-u1-2000019438555950-50000000');
+  });
+
+  it('mesmo pedido notificado a comprador e vendedor conectados: ids diferentes (um não suprime o outro)', () => {
+    expect(opcoesFilaWebhook('orders_v2', 'comprador', '1', 0).deduplicationId)
+      .not.toBe(opcoesFilaWebhook('orders_v2', 'vendedor', '1', 0).deduplicationId);
   });
 
   it('demais tópicos: sem atraso nem dedup (comportamento de antes)', () => {
-    expect(opcoesFilaWebhook('questions', '1', 0)).toEqual({});
-    expect(opcoesFilaWebhook('messages', '1', 0)).toEqual({});
+    expect(opcoesFilaWebhook('questions', 'u1', '1', 0)).toEqual({});
+    expect(opcoesFilaWebhook('messages', 'u1', '1', 0)).toEqual({});
   });
 });
