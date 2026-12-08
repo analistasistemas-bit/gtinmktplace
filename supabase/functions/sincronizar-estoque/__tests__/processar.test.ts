@@ -11,7 +11,7 @@ import type { ChannelConnector } from '../../_shared/canais/contrato';
 
 interface MovimentoFake {
   id: string; org_id: string; codigo_pai: string; codigo: string;
-  estoque_anterior: number; estoque_resultante: number; alertado_em: string | null; criado_em?: string;
+  estoque_anterior: number; estoque_resultante: number; alertado_em: string | null; criado_em?: string; ordem?: number;
 }
 
 interface DB {
@@ -478,6 +478,19 @@ describe('alerta de estoque (ADR-0134)', () => {
     await processarSincronizacao(deps(db, { notificar }), { ...JOB, canal_origem: 'fake' });
     expect(enviados).toEqual([]);
     expect(db.movimentos!.find((m) => m.id === 'velho')!.alertado_em).not.toBeNull();
+  });
+
+  // now() é o início da transação: a reposição pode ter criado_em anterior e ainda assim vir depois no ledger.
+  it('a ordem do ledger vence o criado_em: reposição com timestamp anterior mas ordem maior supera o zero', async () => {
+    const db = produto(
+      [{ codigo: 'A1', estoque: 3 }],
+      [
+        mov({ id: 'zero', codigo: 'A1', criado_em: '2026-12-08T19:00:00.500Z', ordem: 10 }),
+        { ...repos('A1', '2026-12-08T19:00:00.100Z'), ordem: 11 },
+      ],
+    );
+    await processarSincronizacao(deps(db, { notificar }), JOB);
+    expect(enviados).toEqual([]);
   });
 
   it('zero antigo reposto + zero real: o aviso cita só o zerado de agora, e não repete', async () => {

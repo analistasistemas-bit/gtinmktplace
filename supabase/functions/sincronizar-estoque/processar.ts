@@ -183,9 +183,10 @@ async function alertarEstoqueZerado(
   f: { fora?: string[]; so?: string[]; soLocais?: boolean; pausadoConfirmado?: boolean } = {},
 ): Promise<void> {
   try {
-    const candidatos = await paginarTudo<{ id: string; codigo: string; criado_em: string }>((de, ate) => {
+    type Mov = { id: string; codigo: string; criado_em: string; ordem: number | null };
+    const candidatos = await paginarTudo<Mov>((de, ate) => {
       let q = admin.from('estoque_movimentos')
-        .select('id, codigo, criado_em')
+        .select('id, codigo, criado_em, ordem')
         .eq('org_id', ctx.orgId).eq('codigo_pai', ctx.codigoPai)
         .eq('estoque_resultante', 0).gt('estoque_anterior', 0)
         .is('alertado_em', null);
@@ -197,25 +198,30 @@ async function alertarEstoqueZerado(
     const ids = candidatos.map((m) => m.id);
     if (ids.length === 0) return;
 
-    // Zero já reposto depois (ex.: kit_saida sem aviso e depois kit_entrada): é história, não estoque zerado.
-    // Marca em silêncio — a venda seguinte não pode anunciar como zerada uma cor que voltou a ter saldo.
-    const desde = new Date(Math.min(...candidatos.map((m) => Date.parse(m.criado_em)))).toISOString();
-    const reposicoes = await paginarTudo<{ codigo: string; criado_em: string }>((de, ate) =>
-      admin.from('estoque_movimentos')
-        .select('codigo, criado_em')
-        .eq('org_id', ctx.orgId).eq('codigo_pai', ctx.codigoPai)
-        .in('codigo', [...new Set(candidatos.map((m) => m.codigo))])
-        .gt('estoque_resultante', 0).gt('criado_em', desde)
-        .order('id').range(de, ate));
-    const repostoEm = new Map<string, number>();
-    for (const r of reposicoes) repostoEm.set(r.codigo, Math.max(repostoEm.get(r.codigo) ?? 0, Date.parse(r.criado_em)));
-    const superados = new Set(candidatos
-      .filter((m) => (repostoEm.get(m.codigo) ?? 0) > Date.parse(m.criado_em)).map((m) => m.id));
-
     const { data: marcados } = await admin.from('estoque_movimentos')
       .update({ alertado_em: new Date().toISOString() })
       .in('id', ids).is('alertado_em', null)
       .select('id, codigo');
+
+    // Zero já reposto depois (ex.: kit_saida sem aviso e depois kit_entrada): é história, não estoque zerado.
+    // Fica marcado e sem aviso — a venda seguinte não pode anunciar como zerada uma cor que voltou a ter saldo.
+    // Lido DEPOIS da marca: reposição gravada até aqui entra na conta. Ordem do ledger pela `ordem` (sequência
+    // no insert); linha legada sem `ordem` cai no `criado_em`, com 1h de folga na busca (now() é o início da transação).
+    const desde = new Date(Math.min(...candidatos.map((m) => Date.parse(m.criado_em))) - 3_600_000).toISOString();
+    // Falha aqui não pode perder o aviso de um zero real (a marca já foi gravada): sem a leitura, avisa como antes.
+    const reposicoes = await paginarTudo<Omit<Mov, 'id'>>((de, ate) =>
+      admin.from('estoque_movimentos')
+        .select('codigo, criado_em, ordem')
+        .eq('org_id', ctx.orgId).eq('codigo_pai', ctx.codigoPai)
+        .in('codigo', [...new Set(candidatos.map((m) => m.codigo))])
+        .gt('estoque_resultante', 0).gt('criado_em', desde)
+        .order('id').range(de, ate))
+      .catch((e) => { console.error('estoque_alerta_reposicoes_falhou', ctx.codigoPai, String(e)); return []; });
+    const depois = (r: Omit<Mov, 'id'>, m: Mov) => (r.ordem != null && m.ordem != null
+      ? r.ordem > m.ordem
+      : Date.parse(r.criado_em) > Date.parse(m.criado_em));
+    const superados = new Set(candidatos
+      .filter((m) => reposicoes.some((r) => r.codigo === m.codigo && depois(r, m))).map((m) => m.id));
     const codigos = [...new Set((marcados ?? []).filter((m) => !superados.has(m.id as string)).map((m) => m.codigo as string))];
     if (codigos.length === 0) return;
     // Marcado mas não enviado: publicar um produto velho não pode despejar a história inteira de
