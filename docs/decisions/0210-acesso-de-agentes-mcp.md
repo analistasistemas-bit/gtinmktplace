@@ -1185,3 +1185,135 @@ Feito pelo Diego, numa conversa nova do Claude Desktop, com a pergunta "o que me
   - os cartões "estoque acabando" (7) e "abaixo do mínimo" (2), na ordem recebida. O agente avisou que o primeiro lista só 3 nomes (limite de 3 por cartão, como no Telegram);
   - as seções zeradas, citadas sem seção nova.
 - **Inferência:** a falha de 30/11 (catálogo chamado duas vezes) veio do aplicativo ainda com as instruções antigas. A amostra é de 1 contra 1, sem prova; a trava no servidor não é necessária por ora.
+
+## Emenda 9 — v2, passo 5: reposição (leitura) e permissão `reposicao` (PROPOSTA, 2026-12-08)
+
+**Status:** proposta, sem código. Espera o OK do Diego (Pedido de OK abaixo).
+
+**Origem:** ideia 5 de `docs/superpowers/specs/2026-11-25-api-agentes-v2-solicitacoes-ideias.md`: "O que pode faltar antes da reposição chegar?" → lista por urgência, sem fornecedor. Promoção (ideia 6) fica para a emenda seguinte.
+
+### O que já existe (lido no código em 2026-12-08)
+
+- **A conta é a da tela Reposição (ADR-0207), e só lê o banco.** A edge `reposicao` (GET) faz `lerDados` (`_shared/reposicao/dados.ts`) e `calcularReposicao` (`_shared/reposicao/calculo.ts`), com `hoje` = dia de São Paulo. A `reposicao-diaria` usa as mesmas duas funções para a foto das 08h30 e o resumo do Telegram. Nenhuma das duas abre token do Mercado Livre.
+- **`lerDados` lê 6 fontes, todas filtradas pelo `org_id` da loja:** `organizations` (com configuração, Não repor, fornecedores, vínculos e pedidos embutidos), `variacoes` + `familias`, `estoque_movimentos`, `ml_vendas` (só o preço unitário dos itens), `anuncios_externos` (1ª publicação) e `kits_variacao`.
+- **A urgência sai da projeção por SKU (ADR-0207, item 14):**
+  - `ruptura`: estoque hoje 0 e velocidade > 0;
+  - `vai_faltar`: a projeção zera antes de hoje + prazo (o dia em que chega um pedido feito hoje);
+  - `pedir_agora`: há quantidade a pedir, mas não falta antes da chegada;
+  - `em_dia`.
+
+  Kit, fora de linha, Não repor e Completar grade já saem com velocidade 0 e, por isso, nunca caem em `ruptura` nem em `vai_faltar`.
+- **O que o resultado traz por SKU:** estoque hoje, velocidade usada (`v`), dias até zerar (`diasDeEstoque`), quantidade a caminho e data da 1ª chegada (dos pedidos abertos), quantidade sugerida e "pouco histórico".
+- **O que os dados também carregam e a ferramenta tem de cortar:** nome e CNPJ do fornecedor, código do produto no fornecedor, custo e preço do SKU, e os pedidos de compra com quem salvou, aprovou e alterou.
+- **O cartão "estoque acabando" do `publiai_meu_dia` é outra conta** (`_shared/notificacoes/gerencial/estoque-acabando.ts`): os 20 campeões de lucro de 30 dias, ritmo = unidades ÷ 30, alerta abaixo de 7 dias. Os números dele não batem com os da Reposição, e não devem.
+
+### Medição (2026-12-08, cerca de 10h de Brasília)
+
+SQL só leitura pela Management API (só contagens, sem nome) e log do gateway. Sem token do ML.
+
+**Medido:**
+- Duas lojas têm o módulo `reposicao`: a Zaven e uma segunda, **sem configuração e sem nenhuma variação**. Só a Zaven tem dado.
+- **Zaven, foto das 08h30 de hoje** (a mesma conta da tela naquele instante), 249 SKUs:
+
+  | Faixa | SKUs | Famílias | Sugestão (un.) |
+  |---|---|---|---|
+  | `ruptura` | 56 | 11 | 214 |
+  | `vai_faltar` | 6 | 3 | 24 |
+  | `pedir_agora` | 21 | 10 | 38 |
+  | `em_dia` | 166 | 19 | 0 |
+
+- **Últimos 8 dias (01 a 08/12):** `ruptura` + `vai_faltar` ficou entre 47 e 62 SKUs, em no máximo 14 famílias por dia (soma das duas faixas; uma família pode estar nas duas).
+- **Pedidos abertos na Zaven: 0.** "A caminho" e "chega em" nunca foram exercidos com dado real.
+- **Tempo do GET da `reposicao`** (gateway, respostas 200, 01 a 08/12): 36 chamadas; mediana diária entre 1,3 e 1,45 s; p95 diário de até 10,6 s; máximo de 15,5 s. Inclui partida a frio e rede; não é CPU.
+
+**Inferência:**
+- A mesma conta dentro da `agentes` deve levar o mesmo tempo: cabe numa chamada, sem cursor, na Zaven.
+- Numa loja com 3,4 mil SKUs (medição local da ADR-0207: cálculo em ~0,3 s), o tempo de leitura cresce. A fase 2 da ADR-0207 já exige medir antes de ligar o módulo em loja grande; a ferramenta herda essa condição.
+
+### Ferramenta (somente leitura)
+
+**`publiai_reposicao_faltas`**, sem argumentos: "o que pode faltar antes da reposição chegar?".
+
+- **Conta:** chama `lerDados` e `calcularReposicao` uma vez e só filtra e projeta o resultado. Nenhuma fórmula nova, nenhum número recalculado. A tela recalcula a cada abertura, então a paridade vale para o mesmo instante.
+- **Resposta (`estado: ok`):**
+  - `hoje`, `apurado_em`, `prazo_dias`, `cobertura_dias` e `reposicao_chega_em` (hoje + prazo: quando chega um pedido feito hoje);
+  - `contagens`: SKUs e famílias de `ruptura`, `vai_faltar` e `pedir_agora`;
+  - `familias`: só as que têm SKU em `ruptura` ou `vai_faltar`. Cada uma traz `codigo_pai`, `nome` (cortado em 80 caracteres), a pior urgência e os SKUs dessas duas faixas;
+  - por SKU: `sku`, `cor`, `tamanho`, `urgencia`, `estoque_hoje`, `vende_por_dia` (a `v` do cálculo, sem arredondar), `zera_em` (hoje + `diasDeEstoque`), `a_caminho`, `chega_em`, `pedir_sugerido` e `pouco_historico`;
+  - `pct_estimado_pela_familia` (o mesmo aviso da tela: SKU com pouca venda usa a curva da família);
+  - `lista_cortada` e `skus_fora_da_lista`.
+- **Ordem:** `ruptura` antes de `vai_faltar`; dentro da faixa, o que zera primeiro; empate pela maior venda por dia. A família fica na posição do seu SKU mais urgente.
+- **`pedir_agora` só em contagem:** não falta antes da chegada, então não responde à pergunta. A lista continua na tela.
+- **Corte:** até 150 SKUs listados, por família inteira e na ordem acima; as contagens são sempre da loja toda. Na Zaven, o máximo medido foi 62.
+- **Nunca devolve** (lista explícita de campos, com teste): fornecedor (nome, id, CNPJ), código do produto no fornecedor, custo, preço, preço das vendas, pedidos de compra e rascunhos, quem salvou, aprovou ou alterou, e qualquer dado de comprador. A ferramenta não faz a leitura de `profiles` que a GET da tela faz.
+- **Estados vazios e motivos:**
+  - `modulo_desligado`: a loja não usa a Reposição (nada é lido além do módulo);
+  - `sem_configuracao`: prazo e cobertura nunca salvos (caso da segunda loja hoje);
+  - `ok` com `familias` vazia: nada zera antes de `reposicao_chega_em`. Se nenhum SKU vendeu na janela de 60 dias, vem `sem_vendas_na_janela: true`, para o agente não dizer "está tudo bem" quando só falta histórico;
+  - `limite_diario`: passou do teto do dia (abaixo);
+  - `indisponivel`: a leitura falhou. Nunca vira lista vazia.
+- **Auditoria:** `alvo` = `hoje:<AAAA-MM-DD>`, nunca nome nem SKU.
+
+### Permissão `reposicao`
+
+- **Nova, desmarcada na criação e nunca dada por omissão:** `PERMISSOES_PADRAO` não muda.
+  - Nenhuma permissão atual serve. `margens` e `catalogo` tratam de margem e de cota do ML; reaproveitar `catalogo` daria a reposição, em silêncio, a toda chave que já existe.
+  - A resposta mostra ritmo de venda em unidades e falta de estoque: dado operacional que a loja pode não querer abrir a todo agente.
+- **Administrador revalidado a cada chamada**, como `vendas`, `ads` e `pedir_preco` (`FINANCEIRAS` em `credencial.ts`). Custo: uma leitura a mais. Na tela, qualquer membro lê a Reposição; a revalidação existe porque a chave não é um membro.
+- **Exige também o módulo `reposicao` ligado na loja** (`exigirModulo`, que fecha em `false` quando a leitura falha), além do módulo `agentes`.
+- **Migration:** um `alter table` com `drop` e `add` do check `permissoes <@ '{margens,catalogo,vendas,ads,pedir_preco,reposicao}' and cardinality(permissoes) >= 1`; default intocado e nenhum `update`. A RPC do pedido de preço (`@> '{pedir_preco,margens}'`) não muda.
+- **Tela:** caixa "Reposição (o que pode faltar no estoque)", desmarcada.
+- **Ordem de deploy:** a das Emendas 6 a 8: migration → `agentes` → `agente-conexoes` → merge. `credencial.ts` também é importado por `operacoes-massa` (via `_shared/operacoes/reajuste/pedido-agente.ts`), que entra no redeploy. A lista final sai de um grep no plano, com os arquivos baixados conferidos com o commit. No rollback, a edge antiga lê `reposicao` como inválida e tranca a chave: fecha, não abre.
+
+### Custo e carga
+
+- **Mercado Livre: zero chamadas.** A ferramenta não passa por `depsMargens`, não abre token e não gasta as cotas de leituras e tarifas.
+- **Banco:** a mesma leitura de uma abertura da tela (6 fontes, paginadas). As 60 chamadas por minuto são por chave e não protegem o banco (mesmo risco da Emenda 3).
+- **Teto diário de 200 cálculos por loja**, com contador `agt:rep:` próprio (o mesmo valor que o Diego deu para `vendas`), fechando quando o Redis falha.
+- **Sem cache:** um cache de 10 minutos faria o agente divergir da tela logo depois de uma venda ou de uma entrada de estoque. Na Zaven, um cálculo leva ~1,4 s.
+
+### Instruções do `initialize` (a acrescentar)
+
+- Na linha "Pergunta → ferramenta": "o que pode faltar ou o que repor → publiai_reposicao_faltas".
+- **Texto novo:** "'O que pode faltar antes da reposição chegar', 'o que repor' ou 'o que está acabando no estoque': use publiai_reposicao_faltas, a mesma conta da tela Reposição. Mostre ruptura antes de vai_faltar, na ordem recebida, e diga a data reposicao_chega_em. pedir_agora vem só em contagem. lista_cortada: diga quantos SKUs ficaram de fora. sem_vendas_na_janela: diga que não há venda para estimar, não que está tudo bem. modulo_desligado ou sem_configuracao: diga que a loja não usa ou não configurou a Reposição. A resposta não traz fornecedor, custo nem preço; não os busque em outra ferramenta. O cartão de estoque do publiai_meu_dia é outra conta: não o use para esta pergunta."
+- **Descrição da ferramenta** começa com "Mesma conta da tela Reposição; não gasta cota do Mercado Livre."
+
+### Plano de teste
+
+TDD, sem rede:
+- **Paridade:** a mesma `EntradaCalculo` passa por `calcularReposicao` e pela ferramenta. Cada SKU listado tem os números do resultado, e nenhum SKU de `ruptura` ou `vai_faltar` fica de fora sem estar contado em `skus_fora_da_lista`.
+- **Lista de campos:** com fornecedor, CNPJ, custo e preço preenchidos com valores-sentinela, o JSON da resposta não contém nenhum deles, e as chaves são exatamente as da lista.
+- **Filtro:** kit, fora de linha, Não repor, Completar grade e `pedir_agora` nunca aparecem na lista.
+- **Estados:** módulo desligado e sem configuração não chamam `lerDados`; leitura com erro vira `indisponivel`; teto estourado e Redis fora dão as mesmas recusas de `vendas`.
+- **Corte:** por família inteira, contagens inteiras, `lista_cortada` e ordem.
+- **Permissão:** sem `reposicao`, a ferramenta some do `tools/list` e a chamada dá `sem_permissao`; criador que deixou de ser admin perde a permissão antes de qualquer leitura.
+- **Isolamento:** a org vem só da autenticação, e `lerDados` recebe essa org.
+- **`initialize`:** o teste cobra o nome da ferramenta no texto. O guia `docs/reference/acesso-de-agentes.md` ganha a seção.
+
+### Aceite real na Zaven (cada passo com OK)
+
+1. **Pela edge real, depois do deploy:** chave temporária só com `reposicao`, criada por SQL (hash, `criada_por` do admin), como no aceite da Emenda 7. Chamadas JSON-RPC: `initialize`, `tools/list` e a ferramenta. Revogar no fim. Grava só a chave e as linhas de auditoria; nenhum dado da loja muda.
+2. **Paridade com a tela:** no mesmo minuto, o Diego abre a Reposição e confere os cards Ruptura e Vai faltar e 3 SKUs escolhidos por ele (estoque, chega em, sugestão). Critério: números iguais.
+3. **Claude Desktop, conversa nova:** "o que pode faltar antes da reposição chegar?" (ocupa o Mac; aviso antes). Critério: uma chamada só na auditoria e nenhum fornecedor, custo ou preço na resposta. Amostra de 1, sem garantia.
+4. **"Chega em"** só pode ser conferido quando houver um pedido aprovado na Zaven; até lá, fica registrado como não exercido.
+
+### Fora deste passo
+
+- Qualquer escrita: criar, editar ou aprovar pedido de compra; marcar fora de linha ou Não repor.
+- Fornecedor, custo, preço, valor do pedido, texto do WhatsApp, pedidos de compra e recebimentos.
+- Consulta de um produto só, a lista de `pedir_agora` e a sugestão de Completar grade.
+- Loja sem o módulo `reposicao` e a fase 2 da ADR-0207 (validade, lote, sazonalidade).
+- Promoção (ideia 6): emenda seguinte.
+
+### Pedido de OK
+
+1. **Aprovar esta emenda ou ajustar.** Decisões, com a minha recomendação:
+   - (a) uma ferramenta, só leitura, sem argumentos;
+   - (b) **permissão nova `reposicao`, desmarcada, com migration (recomendado).** A alternativa é reaproveitar `catalogo`, sem migration, mas toda chave atual ganharia a reposição sem ninguém marcar;
+   - (c) **administrador revalidado a cada chamada (recomendado).** A alternativa é não revalidar, porque na tela qualquer membro lê;
+   - (d) **`pedir_agora` só em contagem (recomendado).** A alternativa é listá-los também, com resposta maior;
+   - (e) **sem cache, com teto de 200 cálculos por dia por loja (recomendado).** A alternativa é cache de 10 minutos, que pode divergir da tela;
+   - (f) corte em 150 SKUs, por família inteira.
+2. Nenhuma medição a mais antes do código: a Zaven já foi medida acima, sem token do ML.
+
+**Classificação: crítica** (permissão nova, migration, dado de cliente fora do app). Depois da aprovação: plano curto, TDD e revisão independente do código (Codex Sol) antes do merge.
