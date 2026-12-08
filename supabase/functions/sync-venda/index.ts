@@ -14,7 +14,7 @@ import { depsCancelamento } from '../_shared/estoque/cancelamento-deps.ts';
 import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
 import { resolverConexao, type ConexaoCanal } from '../_shared/canais/conexao.ts';
 import {
-  buscarPedido, buscarFreteVendedor, buscarShipment, carregarCatalogo, upsertVenda, resolverOrgPorUserId,
+  buscarPedido, buscarFreteVendedor, lerShipment, carregarCatalogo, upsertVenda, resolverOrgPorUserId,
 } from '../_shared/faturamento/io.ts';
 import { ehVendaDaConta, totalNovaVenda, freteEfetivo, SUBSTATUS_ENVIO_CARO, rotearJobEnvio } from '../_shared/faturamento/venda.ts';
 import { reservarNotificacao } from '../_shared/faturamento/notificacoes-dedupe.ts';
@@ -78,7 +78,7 @@ Deno.serve(async (req) => {
   let orderId = job.order_id ?? null;
   if (!orderId && job.shipping_id) {
     const { data, error } = await admin.from('ml_vendas')
-      .select('order_id').eq('user_id', userId).eq('shipping_id', Number(job.shipping_id));
+      .select('order_id').eq('org_id', orgId).eq('shipping_id', Number(job.shipping_id));
     if (error) throw new Error(`ler pedidos do envio: ${error.message}`);   // 500 → QStash re-tenta
     const rota = rotearJobEnvio((data ?? []).map((r) => String(r.order_id)));
     if (rota.tipo === 'processar') orderId = rota.orderId;
@@ -88,7 +88,7 @@ Deno.serve(async (req) => {
       const janela = Math.floor(Date.now() / 20_000);
       await Promise.all(rota.orderIds.map((id) => qstashClient().publishJSON({
         url, body: { user_id: userId, order_id: id, org_id: orgId }, retries: 3,
-        deduplicationId: `envio-pedido-${userId}-${id}-${janela}`,
+        deduplicationId: `envio-pedido-${conexao.contaExternaId}-${id}-${janela}`,
       })));
       return new Response(JSON.stringify({ ok: true, espalhado: rota.orderIds.length }), { status: 200, headers: corsHeaders });
     }
@@ -118,14 +118,15 @@ Deno.serve(async (req) => {
 
   const { idsPubliai, codigoResolver, eanResolver, infoPorGtin, custoVigenteResolver, incompleto, kitLigado } = await carregarCatalogo(admin, userId, orgId);
   const shippingId = pedido.shipping?.id ?? null;
-  const [frete, shipment, liquidoPorPayment, { gtinPorItem, incerto: gtinFalhou }] = await Promise.all([
+  const [frete, leituraEnvio, liquidoPorPayment, { gtinPorItem, incerto: gtinFalhou }] = await Promise.all([
     buscarFreteVendedor(token, shippingId),
-    buscarShipment(token, shippingId),
+    lerShipment(token, shippingId),
     // Só os pagamentos deste pedido (1-2 requisições), não a varredura de 120 dias do MP.
     carregarLiquidoMPDoPedido(token, Number(conexao.contaExternaId),
       (pedido.payments ?? []).flatMap((p) => (p?.id != null ? [p.id] : []))),
     carregarGtinsDaVenda(token, [pedido], idsPubliai, kitLigado),
   ]);
+  const shipment = leituraEnvio.envio;
   const { novaPaga, itens, compradorNome } = await upsertVenda(admin, userId, orgId, pedido, {
     freteVendedor: frete, shipment, idsPubliai, codigoResolver, eanResolver, infoPorGtin, gtinPorItem, custoVigenteResolver, contaExternaId: conexao.contaExternaId,
     liquidoPorPayment: liquidoPorPayment ?? undefined,
@@ -343,9 +344,9 @@ Deno.serve(async (req) => {
   if (liquidoPorPayment === null) {
     return new Response(JSON.stringify({ ok: false, mpIndisponivel: true }), { status: 502, headers: corsHeaders });
   }
-  // GET /shipments falhou (429/5xx): o status gravado foi preservado, mas pode estar velho — e
-  // pedido fora da janela de 72h/7 dias não tem outro backstop. Mesmo tratamento do MP: repete.
-  if (shippingId != null && shipment === null) {
+  // GET /shipments falhou de forma transitória (429/5xx/rede; 403/404 não repetem, iriam p/ DLQ): o status
+  // gravado foi preservado mas pode estar velho, e fora de 72h/7 dias não há backstop. Mesmo tratamento do MP.
+  if (leituraEnvio.transitorio) {
     return new Response(JSON.stringify({ ok: false, envioIndisponivel: true }), { status: 502, headers: corsHeaders });
   }
   // ADR-0200: baixa adiada pelo portão do catálogo. Mesmo tratamento do MP: o QStash repete.

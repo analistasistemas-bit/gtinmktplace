@@ -110,9 +110,10 @@ Deno.serve(async (req) => {
     const target = `${Deno.env.get('SUPABASE_URL')}/functions/v1/${rota.fn}`;
     await qstashClient().publishJSON({
       url: target,
-      body: { user_id: userId, [campo]: idJob, ...(ev.topic === 'claims' ? { org_id: orgId } : {}) },
+      // org_id já resolvido aqui: resolver de novo pelo usuário falha quando ele conectou contas em duas orgs.
+      body: { user_id: userId, [campo]: idJob, ...(ev.topic === 'claims' || ev.topic === 'orders_v2' || ev.topic === 'shipments' ? { org_id: orgId } : {}) },
       retries: 3,
-      ...opcoesFilaWebhook(ev.topic, userId, idJob, Date.now()),
+      ...opcoesFilaWebhook(ev.topic, String(ev.mlUserId), idJob, Date.now()),
     });
   } catch (e) {
     // Falha ao enfileirar: registra o erro mas ACK (a reconciliação recupera depois).

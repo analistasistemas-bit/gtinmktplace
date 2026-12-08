@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { upsertVenda } from '../io';
+import { upsertVenda, lerShipment } from '../io';
 import type { PedidoML } from '../venda';
 
 type Linha = Record<string, unknown> | null;
@@ -14,6 +14,7 @@ function criarAdminFake(
   erroCusto: { message: string } | null = null,
 ) {
   let linha: Linha = null;
+  const concorrente = { mudou: false };   // simula outro job gravando entre a leitura e a gravação
   // ml_vendas_itens em memória: chave única (venda_id, ml_item_id, variation_id), como no banco.
   const itens: Array<Record<string, unknown> & { id: string }> = [];
   const falhas = { upsertItens: null as { message: string } | null, upsertVazio: false };
@@ -60,8 +61,20 @@ function criarAdminFake(
   const from = vi.fn((tabela: string) =>
     tabela === 'ml_vendas'
       ? {
-          select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: linha }) }) }) }),
+          select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: linha ? { id: 'venda-1', ...linha } : null }) }) }) }),
           upsert: upsertVendas,
+          // Gravação condicional (preservação): só grava se a versão lida ainda é a atual.
+          update: (row: Record<string, unknown>) => ({
+            eq: () => ({
+              eq: (_c: string, versao: unknown) => ({
+                select: async () => {
+                  if (concorrente.mudou || linha?.atualizado_em !== versao) return { data: [], error: null };
+                  upsertVendas(row);
+                  return { data: [{ id: 'venda-1' }], error: null };
+                },
+              }),
+            }),
+          }),
         }
       : tabela === 'ml_mensagens'
         ? { update: atualizarMensagens }
@@ -70,7 +83,7 @@ function criarAdminFake(
           : tabelaItens);
   return {
     admin: { from } as unknown as Parameters<typeof upsertVenda>[0],
-    upsertVendas, atualizarMensagens, upsertCustos, itens, falhas,
+    upsertVendas, atualizarMensagens, upsertCustos, itens, falhas, concorrente,
   };
 }
 
@@ -188,6 +201,15 @@ describe('upsertVenda', () => {
     expect(upsertVendas.mock.calls[2][0]).toMatchObject({ frete_vendedor: 12, liquido: 78 });
   });
 
+  it('preservando e outro job gravou no meio: não grava (misturaria envios) e lança para a fila repetir', async () => {
+    const { admin, upsertVendas, concorrente } = criarAdminFake();
+    await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, freteVendedor: 12, shipment: envioOk });
+    concorrente.mudou = true;
+    await expect(upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, shipment: null }))
+      .rejects.toThrow('mudou durante o sync');
+    expect(upsertVendas).toHaveBeenCalledTimes(1);
+  });
+
   it('envio trocado ou removido: não preserva nada do envio antigo', async () => {
     const { admin, upsertVendas } = criarAdminFake();
     await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, freteVendedor: 12, shipment: envioOk });
@@ -293,5 +315,30 @@ describe('upsertVenda — ADR-0211', () => {
     const { admin, upsertVendas } = criarAdminFake();
     await upsertVenda(admin, 'user-1', 'org-1', { ...pedido, status: 'cancelled' }, opts);
     expect(Object.keys(upsertVendas.mock.calls[0][0]).filter((k) => k.startsWith('cancelamento_'))).toEqual([]);
+  });
+});
+
+// Retry do sync-venda só em falha que melhora repetindo: 403/404 iriam esgotar retries e cair na DLQ.
+describe('lerShipment — falha transitória', () => {
+  const comStatus = (status: number) => vi.fn(async () => new Response(status === 200 ? '{"status":"delivered"}' : 'x', { status }));
+  it.each([[429, true], [500, true], [503, true], [403, false], [404, false]])('HTTP %i → transitorio %s', async (st, esperado) => {
+    vi.stubGlobal('fetch', comStatus(st));
+    expect(await lerShipment('t', 1)).toEqual({ envio: null, transitorio: esperado });
+    vi.unstubAllGlobals();
+  });
+  it('erro de rede: transitório', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('reset'); }));
+    expect(await lerShipment('t', 1)).toEqual({ envio: null, transitorio: true });
+    vi.unstubAllGlobals();
+  });
+  it('sem shipping_id: nada a repetir', async () => {
+    expect(await lerShipment('t', null)).toEqual({ envio: null, transitorio: false });
+  });
+  it('200: envio lido', async () => {
+    vi.stubGlobal('fetch', comStatus(200));
+    const r = await lerShipment('t', 1);
+    expect(r.transitorio).toBe(false);
+    expect(r.envio?.status).toBe('delivered');
+    vi.unstubAllGlobals();
   });
 });

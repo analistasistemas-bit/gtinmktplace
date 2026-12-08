@@ -48,12 +48,13 @@ export function classificarDedupWebhook(
 // "delivered" de outro (último a gravar vence). Id por janela vale qualquer que seja a retenção
 // de dedup do QStash.
 const JANELA_FILA_S = 20;
-// A conta entra no id: o mesmo pedido notifica comprador e vendedor quando os dois estão conectados
-// (compra entre orgs); sem ela, o aviso do comprador (ignorado no worker) suprimiria o do vendedor.
+// A conta ML entra no id (não o usuário local: o mesmo usuário pode ter conectado comprador e
+// vendedor): o mesmo pedido notifica as duas contas; sem ela, o aviso do comprador (ignorado no
+// worker) suprimiria o do vendedor.
 export function opcoesFilaWebhook(
-  topic: string, userId: string, resourceId: string, agoraMs: number,
+  topic: string, contaMl: string, resourceId: string, agoraMs: number,
 ): { delay?: number; deduplicationId?: string } {
   if (topic !== 'orders_v2' && topic !== 'shipments') return {};
   const janela = Math.floor(agoraMs / (JANELA_FILA_S * 1000));
-  return { delay: JANELA_FILA_S, deduplicationId: `${topic}-${userId}-${resourceId}-${janela}` };
+  return { delay: JANELA_FILA_S, deduplicationId: `${topic}-${contaMl}-${resourceId}-${janela}` };
 }
