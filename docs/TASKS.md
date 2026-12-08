@@ -282,8 +282,9 @@ Plano: `docs/superpowers/plans/2026-12-06-telas-views.md` (revisão Fable 5.2 + 
 - [x] Preço que o comprador paga na margem (ADR-0210, Emenda 5): no ar em 25/11 (`46f04c11`, `agentes` v9, `ads-campanhas` v35); aceite 5 de 5 e 50 de 50.
 - [x] Emenda 5: volta ao preço da Black Friday conferida às 00h05 de 26/11 (5 de 5); campo `status` do anúncio na API (pedido do aceite).
 - [ ] Emenda 5: abrir a aba Campanhas uma vez.
-- [ ] **Segundo momento:** v2 (solicitações por agentes), ideias, ordem e 3 decisões em aberto em [`2026-11-25-api-agentes-v2-solicitacoes-ideias.md`](superpowers/specs/2026-11-25-api-agentes-v2-solicitacoes-ideias.md). Não iniciada; não é a fatia 2 (OAuth).
+- [x] **Segundo momento:** v2 (solicitações por agentes), ideias, ordem e 3 decisões em aberto em [`2026-11-25-api-agentes-v2-solicitacoes-ideias.md`](superpowers/specs/2026-11-25-api-agentes-v2-solicitacoes-ideias.md). Passos 1–4 no ar e aceitos (último: pedido de preço, ADR-0214, 05/12); próximo: passo 5 (reposição, depois promoção). Não é a fatia 2 (OAuth).
 - [ ] Segunda loja: seguir o roteiro da seção "Pode ligar em outra loja?" da ADR-0210.
+- [ ] API de saldo de estoque (pedido de cliente em 29/11): proposta renumerada para ADR-0221 na branch `worktree-adr-0221-estoque-api` (o 0212 já era o preço mínimo de venda); aguarda aprovação do Diego.
 - [ ] `enviarTelegram` registra a mensagem crua do erro de rede, que pode trazer o token do bot (várias edges; achado do Grok em 25/11, não verificado em log).
 
 ## Central de Promoções: descoberta pela visão por anúncio (emenda 22/11 ao ADR-0170) — 2026-11-22
