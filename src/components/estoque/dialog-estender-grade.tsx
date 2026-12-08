@@ -102,6 +102,12 @@ async function fetchFamiliaCanonicaId(codigoPai: string): Promise<{ id: string }
   return (data?.[0] as { id: string } | undefined) ?? null;
 }
 
+// Célula nova vazia ou 0 = SKU não criado (Diego, 2026-12-08): o operador digita só os tamanhos
+// que tem; a edge recusa estoque 0 (ADR-0016), então essas linhas nem vão no payload.
+function celulaSemEstoque(v: string): boolean {
+  return v.trim() === '' || parseNumeroPtBr(v) === 0;
+}
+
 function estoqueValido(v: string): boolean {
   const n = parseNumeroPtBr(v);
   return typeof n === 'number' && Number.isInteger(n) && n > 0;
@@ -418,17 +424,19 @@ export function DialogEstenderGrade({ produto, aberto, onFechar, onNaoEhGrade, r
 
   // ADR-0181 D-8: modo nota = UMA combinação nova (a edge recusa mais) e estoque fixo = peças da nota.
   const variasNoModoNota = !!refNota && linhas.length > 1;
-  const podeSalvar = !!familiaCanonica && !bloqueadoPorTipo && !emVoo && linhas.length > 0 && !variasNoModoNota
-    && resolvidas.every((r) => CAMPOS_NUMERICOS.every((c) => (estoqueFixo != null && c === 'estoqueInicial') || !erroCampo(c, r[c])))
-    && (estoqueFixo != null || resolvidas.every((r) => estoqueValido(r.estoqueInicial)))
-    && resolvidas.every((r) => r.foto != null || fotoHerdavel(r.cor, skus) != null);
+  // Modo nota: estoque fixo vale pra todas; fora dele, só as células com estoque viram SKU.
+  const aEnviar = estoqueFixo != null ? resolvidas : resolvidas.filter((r) => !celulaSemEstoque(r.estoqueInicial));
+  const podeSalvar = !!familiaCanonica && !bloqueadoPorTipo && !emVoo && aEnviar.length > 0 && !variasNoModoNota
+    && aEnviar.every((r) => CAMPOS_NUMERICOS.every((c) => (estoqueFixo != null && c === 'estoqueInicial') || !erroCampo(c, r[c])))
+    && (estoqueFixo != null || aEnviar.every((r) => estoqueValido(r.estoqueInicial)))
+    && aEnviar.every((r) => r.foto != null || fotoHerdavel(r.cor, skus) != null);
   // Trava de 2026-10-19: um override de medida esvaziado no drawer trava "Salvar" sem sinal na
   // matriz — nomear o SKU (mesmo texto do cadastro em grade).
-  const semEmbalagem = resolvidas.filter((r) =>
+  const semEmbalagem = aEnviar.filter((r) =>
     (['pesoGramas', 'alturaCm', 'larguraCm', 'comprimentoCm'] as const).some((c) => !!erroCampo(c, r[c])));
   const motivoEmbalagem = semEmbalagem.length === 0
     ? null
-    : semEmbalagem.length === resolvidas.length
+    : semEmbalagem.length === aEnviar.length
       ? 'Preencha peso e medidas da embalagem — obrigatório em toda a grade.'
       : `Preencha peso e medidas da embalagem em: ${semEmbalagem.slice(0, 3).map((r) => `${r.cor} · ${r.tamanho}`).join(', ')}${semEmbalagem.length > 3 ? ` e mais ${semEmbalagem.length - 3}` : ''}.`;
 
@@ -445,7 +453,7 @@ export function DialogEstenderGrade({ produto, aberto, onFechar, onNaoEhGrade, r
       const owner = storageOwnerForUpload(userId, orgId, useSupportStore.getState().context?.scope ?? null);
 
       const imagemPorClientId = new Map<string, string>();
-      for (const r of resolvidas) {
+      for (const r of aEnviar) {
         if (r.foto instanceof File) {
           const path = await uploadFile(
             'imagens', buildStoragePath(owner, chave, `${r.clientId}-${r.foto.name}`), r.foto,
@@ -453,7 +461,7 @@ export function DialogEstenderGrade({ produto, aberto, onFechar, onNaoEhGrade, r
           imagemPorClientId.set(r.clientId, path);
         }
       }
-      const variacoes = payloadEstender(resolvidas, skus, imagemPorClientId)
+      const variacoes = payloadEstender(aEnviar, skus, imagemPorClientId)
         .map((v) => (estoqueFixo != null ? { ...v, estoqueInicial: estoqueFixo } : v));
 
       const { data, error } = await supabase.functions.invoke('adicionar-variacoes-familia', {
@@ -671,7 +679,7 @@ export function DialogEstenderGrade({ produto, aberto, onFechar, onNaoEhGrade, r
                     <span className="text-xs text-muted-foreground">
                       {estoqueFixo != null
                         ? `${linhas.length} SKU(s) novo(s) · ${estoqueFixo} peça(s) da nota`
-                        : `${linhas.length} SKU(s) novo(s) · ${totais.geral} unidades`}
+                        : `${aEnviar.length} SKU(s) novo(s) · ${totais.geral} unidades`}
                     </span>
                   </div>
                   {variasNoModoNota && (
@@ -700,7 +708,13 @@ export function DialogEstenderGrade({ produto, aberto, onFechar, onNaoEhGrade, r
                 </div>
               )}
 
-              {motivoEmbalagem && linhas.length > 0 && (
+              {estoqueFixo == null && linhas.length > 0 && aEnviar.length === 0 && (
+                <span className="text-xs text-muted-foreground">
+                  Preencha o estoque de pelo menos um tamanho novo — célula vazia ou 0 não é criada.
+                </span>
+              )}
+
+              {motivoEmbalagem && aEnviar.length > 0 && (
                 <span className="text-xs text-muted-foreground">{motivoEmbalagem}</span>
               )}
 

@@ -259,6 +259,43 @@ describe('DialogEstenderGrade — gate de Salvar', () => {
     await waitFor(() => expect(screen.getByLabelText('Estoque inicial de Preto · G')).toBeInTheDocument());
     // Preto·G herda foto de Preto (fotoHerdavel), então só falta o estoque.
     expect(BOTAO_SALVAR()).toBeDisabled();
+    expect(screen.getByText(/Preencha o estoque de pelo menos um tamanho novo/)).toBeInTheDocument();
+  });
+
+  // Caso real (Zaven, cód. 185, 2026-12-08): cor nova ganha uma célula por tamanho da grade;
+  // o operador digita só os que tem. Vazio/0 = SKU não criado — sem precisar da lixeira.
+  it('célula nova vazia ou 0 não vira SKU: salva só as preenchidas', async () => {
+    invokeMock.mockResolvedValue({
+      data: { loteId: 'l', familiaId: 'f', publicacaoOk: true, falhasEstoque: [], codigos: ['00000010'] },
+      error: null,
+    });
+    const user = userEvent.setup();
+    renderDialog();
+    await screen.findByTitle('Preto · P: já publicado, 12 em estoque');
+    await user.click(screen.getByRole('checkbox', { name: 'G' }));
+    await user.type(screen.getByLabelText('Nova cor'), 'Verde');
+    await user.click(screen.getByRole('button', { name: /Adicionar cor/ }));
+    await waitFor(() => expect(screen.getByLabelText('Estoque inicial de Verde · P')).toBeInTheDocument());
+    await user.type(screen.getByLabelText('Estoque inicial de Verde · P'), '0');
+    await user.type(screen.getByLabelText('Estoque inicial de Verde · M'), '1');
+    await user.upload(screen.getByLabelText('Foto da cor Verde'), new File(['a'], 'verde.png', { type: 'image/png' }));
+    // Preto·G e Verde·G vazias, Verde·P = 0: só Verde·M vai.
+    expect(screen.getByText(/1 SKU\(s\) novo\(s\)/)).toBeInTheDocument();
+    await waitFor(() => expect(BOTAO_SALVAR()).not.toBeDisabled());
+    await user.click(BOTAO_SALVAR());
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledTimes(1));
+    const variacoes = (invokeMock.mock.calls[0] as [string, { body: { variacoes: Array<Record<string, unknown>> } }])[1].body.variacoes;
+    expect(variacoes).toHaveLength(1);
+    expect(variacoes[0]).toMatchObject({ nome: 'Verde', tamanho: 'M', estoqueInicial: 1 });
+  });
+
+  it('estoque inválido numa célula nova continua travando', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await screen.findByTitle('Preto · P: já publicado, 12 em estoque');
+    await user.click(screen.getByRole('checkbox', { name: 'G' }));
+    await user.type(await screen.findByLabelText('Estoque inicial de Preto · G'), '-2');
+    expect(BOTAO_SALVAR()).toBeDisabled();
   });
 
   // Trava de 2026-10-19: irmã sem medidas → nada herdado → "Salvar" trava e o motivo aparece.
