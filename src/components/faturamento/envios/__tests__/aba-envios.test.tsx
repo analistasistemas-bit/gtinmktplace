@@ -62,9 +62,10 @@ describe('AbaEnvios', () => {
     expect(mutate).toHaveBeenCalledTimes(1);
   });
 
-  it('punida nova aparece destacada no topo, em qualquer filtro', async () => {
+  it('punida nova fica num bloco próprio no topo; a lista do filtro mostra só o filtro', async () => {
     vendas = [
       venda({ order_id: 1, titulo: 'Vence hoje A' }),
+      venda({ order_id: 2, titulo: 'Atrasada B', prazo: '2026-12-03T15:00:00-03:00' }),
       venda({
         order_id: 3, titulo: 'Punida C', prazo: '2026-12-03T15:00:00-03:00', entregue_em: '2026-12-03T16:10:00-03:00',
         sla_status: 'delayed', detectada_em: '2026-12-03T17:00:00-03:00',
@@ -72,10 +73,15 @@ describe('AbaEnvios', () => {
     ];
     mutate.mockImplementation((_v, o) => o.onSuccess('2026-12-01T00:00:00Z'));
     render(<MemoryRouter><AbaEnvios /></MemoryRouter>);
-    const cards = screen.getAllByText(/Vence hoje A|Punida C/);
-    expect(cards[0]).toHaveTextContent('Punida C');
+    const novas = screen.getByRole('region', { name: /Punidas desde a sua última visita/ });
+    expect(novas).toHaveTextContent('Punida C');
     expect(screen.getByText('Punida · nova')).toBeInTheDocument();
-    expect(screen.getByText('Entregue fora do horário')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: /Atrasado, não despachado/ }));
+    const filtrada = screen.getByRole('region', { name: 'Atrasado, não despachado' });
+    expect(filtrada).toHaveTextContent('Atrasada B');
+    expect(filtrada).not.toHaveTextContent('Punida C');
+    expect(filtrada).not.toHaveTextContent('Vence hoje A');
   });
 
   it('cursor "-infinity" (1ª visita sem punição) conta como primeira visita: punida aparece como nova', () => {

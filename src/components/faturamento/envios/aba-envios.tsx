@@ -176,9 +176,12 @@ export function AbaEnvios() {
   // Pendentes: prazo mais próximo primeiro; entregues e punidas: mais recentes primeiro.
   const sentido = filtro === 'no_prazo' || filtro === 'vence_hoje' || filtro === 'atrasado_nao_despachado' ? 1 : -1;
   const prazoMs = (v: VendaEnvio) => Date.parse(v.prazo ?? '') || 0;
-  const visiveis = linhas.filter((l) => ehNova(l.v) || casa(filtro, l))
-    .sort((a, b) => Number(ehNova(b.v)) - Number(ehNova(a.v)) || sentido * (prazoMs(a.v) - prazoMs(b.v)));
-  const produtos = useProdutosPedidos(visiveis.map((l) => l.v.order_id));
+  // Punidas novas ficam num bloco próprio, com título: misturadas à lista, pareciam furar o filtro.
+  const novas = linhas.filter((l) => ehNova(l.v)).sort((a, b) => prazoMs(b.v) - prazoMs(a.v));
+  const filtradas = linhas.filter((l) => !ehNova(l.v) && casa(filtro, l))
+    .sort((a, b) => sentido * (prazoMs(a.v) - prazoMs(b.v)));
+  const produtos = useProdutosPedidos([...novas, ...filtradas].map((l) => l.v.order_id));
+  const rotuloFiltro = filtro === 'punidas' ? 'Punidas em 60 dias' : SITUACAO[filtro].rotulo;
   const lendo = n('sem_prazo');
   const atrasados = n('atrasado_nao_despachado');
 
@@ -239,18 +242,25 @@ export function AbaEnvios() {
           {lendo > 0 && ` ${lendo === 1 ? '1 venda aguardando' : `${lendo} vendas aguardando`} a leitura do prazo no Mercado Livre.`}
         </p>
       )}
-      {visiveis.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 rounded-lg border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
-          <Inbox className="h-6 w-6" aria-hidden />
-          {filtro === 'vence_hoje' ? 'Nenhuma venda vence hoje.' : 'Nenhuma venda neste filtro.'}
-        </div>
-      ) : (
-        <div className="space-y-2">
-          {visiveis.map(({ v, s }) => (
-            <LinhaVenda key={v.order_id} v={v} situacao={s} nova={ehNova(v)} produto={produtos.get(v.order_id)} />
+      {novas.length > 0 && (
+        <section aria-label={`Punidas desde a sua última visita (${novas.length})`} className="space-y-2">
+          <h3 className="text-sm font-medium text-destructive">Punidas desde a sua última visita ({novas.length})</h3>
+          {novas.map(({ v, s }) => (
+            <LinhaVenda key={v.order_id} v={v} situacao={s} nova produto={produtos.get(v.order_id)} />
           ))}
-        </div>
+        </section>
       )}
+      <section aria-label={rotuloFiltro} className="space-y-2">
+        {novas.length > 0 && <h3 className="text-sm font-medium">{rotuloFiltro} ({filtradas.length})</h3>}
+        {filtradas.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 rounded-lg border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
+            <Inbox className="h-6 w-6" aria-hidden />
+            {filtro === 'vence_hoje' ? 'Nenhuma venda vence hoje.' : 'Nenhuma venda neste filtro.'}
+          </div>
+        ) : filtradas.map(({ v, s }) => (
+          <LinhaVenda key={v.order_id} v={v} situacao={s} nova={false} produto={produtos.get(v.order_id)} />
+        ))}
+      </section>
     </div>
   );
 }
