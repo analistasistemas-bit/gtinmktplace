@@ -59,6 +59,11 @@ Plano: `docs/superpowers/plans/2026-12-06-telas-views.md` (revisão Fable 5.2 + 
 - [x] Deploy 05/12: migration, edge `envios-despacho` v2 (`/history` exige `x-format-new`), redeploy `usuarios` e `fechar-mes-plataforma` (`_shared` de categorias), schedules `envios-agenda` e `envios-varredura` (`scripts/qstash-agendar-envios.ts`).
 - [ ] Aceite na Hairfly: punidas antigas na aba como histórico, sem Telegram (1ª leitura: 8 `delayed`, todas históricas; a API do ML já mostra verde, com 2 atrasos), mensagem de segunda, 1ª punição nova no Telegram.
 - [ ] Coleta (`cross_docking`) depois de provar a semântica da agenda.
+- [x] Fix aba: punidas novas em bloco próprio; o filtro mostra só o filtro (main `9f769f48`, 08/12).
+- [x] Auditoria contra o painel "Envios incorretos" do ML (Avil): reputação bate; lista 150 × 249 (71 iguais). Adendo no ADR-0217.
+- [x] Carga dos 60 dias: lote 100→300, reserva 30→200; venda nunca lida sai de "Entregue no prazo" (main `21408b7c`, envios-despacho v3, 08/12).
+- [ ] Conferir em 09/12: fronteira da carga em ~09/10 e "Punidas em 60 dias" perto de 260.
+- [ ] Contar como punida só o que afeta a reputação (79 `delayed` aparecem como "Não afetada" no ML) — pede ADR.
 
 ## Modelo do anúncio como termos de busca (ADR-0216) — 2026-12-05
 

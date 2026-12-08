@@ -111,3 +111,13 @@ A 4ª revisão vai para o Fable 5.2, pela regra de revisores.
 ### Revisão Fable 5.2 (rodada 4)
 
 Sem bloqueantes, com 1 achado importante: na 1ª visita sem punição, o cursor `-infinity` virava `NaN` no front e escondia a 1ª punição real. A correção aplica `nullif(v_antes, '-infinity')` na RPC, além de uma proteção no front, coberta por teste.
+
+## Adendo 2026-12-08 — auditoria contra o painel do ML e carga dos 60 dias
+
+Auditoria venda a venda contra "Envios incorretos" do ML (Avil, 60 dias): a reputação bate (249 / 4,89%), a lista não (PubliAI 150 punidas, ML 249, 71 iguais).
+
+1. **Carga lenta.** A reserva de 30 vagas, com ~70 urgentes por rodada, levaria ~5 dias para cobrir os 60 dias. Lote **100 → 300** e reserva **30 → 200** (`io.ts`). A primeira rodada em produção (envios-despacho v3) recuou a fronteira de 08/11 para 06/11 em 17 s, sem erro.
+2. **Venda não lida contava como "Entregue no prazo".** Já enviada, sem `sla_status`, `prazo` e `entregue_em` → agora `sem_prazo` ("aguardando a leitura do prazo") em `situacaoDespacho`.
+3. **Aberto: `delayed` ≠ punição na reputação.** 79 vendas `delayed` aparecem no ML como "Não afetada" (57 sem pedido de exclusão, 22 com exclusão aprovada). Contar só o que afeta a reputação exige confirmar se a API expõe esse sinal; decisão própria.
+4. **Aberto: coleta.** 63 das 249 punições são `cross_docking` (fora da aba, item "Coleta" acima). Motivo no ML: "O pacote foi entregue em uma Agência Mercado Livre".
+5. **Aba:** punidas novas ficam num bloco próprio com título; a lista do filtro mostra só o filtro (antes misturava e parecia que o filtro falhava).
