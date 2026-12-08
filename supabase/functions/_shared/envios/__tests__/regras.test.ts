@@ -35,6 +35,12 @@ describe('situacaoDespacho', () => {
     expect(situacaoDespacho({ ...base, shipping_status: 'ready_to_ship', shipping_substatus: 'dropped_off' }, agora))
       .toBe('entregue_no_prazo');
   });
+  it('saiu do vendedor e o ML ainda não foi lido: aguarda leitura, não conta como "no prazo"', () => {
+    const agora = T('2026-12-05T10:00:00-03:00');
+    const naoLido = { prazo: null, entregue_em: null, cancelado: false, sla_status: null };
+    expect(situacaoDespacho({ ...naoLido, shipping_status: 'delivered' }, agora)).toBe('sem_prazo');
+    expect(situacaoDespacho({ ...naoLido, shipping_status: 'shipped' }, agora)).toBe('sem_prazo');
+  });
   it('cancelado nunca vira "vence hoje" nem "atrasado"', () => {
     expect(situacaoDespacho({ ...base, cancelado: true }, T('2026-12-04T16:00:00-03:00'))).toBe('cancelado');
     expect(situacaoDespacho({ ...base, shipping_status: 'cancelled' }, T('2026-12-04T16:00:00-03:00'))).toBe('cancelado');

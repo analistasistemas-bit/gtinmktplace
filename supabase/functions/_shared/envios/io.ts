@@ -22,8 +22,9 @@ export interface DepsEnvios {
 }
 
 // ponytail: lote fixo + orçamento de tempo por rodada; cursor/posse por org (ADR-0173) se uma org passar disso.
-const LIMITE_POR_RODADA = 100;
-const RESERVA_HISTORICO = 30; // vagas garantidas para carga histórica/reconferência
+// Reserva alta: com ~70 urgentes por rodada, 30 vagas levavam ~5 dias para cobrir os 60 dias da aba.
+const LIMITE_POR_RODADA = 300;
+const RESERVA_HISTORICO = 200; // vagas garantidas para carga histórica/reconferência
 const CONCORRENCIA = 6;
 const ORCAMENTO_MS = 60_000; // depois disso não começa envio novo; grava o que leu
 const JANELA_PREVENTIVO_MS = 75 * 60_000; // rodada de hora em hora: avisa entre 45 e 75 min antes do limite

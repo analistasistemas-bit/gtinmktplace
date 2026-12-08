@@ -35,6 +35,8 @@ export function saiuDoVendedor(e: Pick<EnvioEstado, 'entregue_em' | 'shipping_st
 export function situacaoDespacho(e: EnvioEstado, agora: Date): Situacao {
   if (e.cancelado || e.shipping_status === 'cancelled') return 'cancelado';
   if (saiuDoVendedor(e)) {
+    // Nunca lido no ML (carga dos 60 dias ainda não chegou): sem sinal, não presume "no prazo".
+    if (!e.sla_status && !e.prazo && !e.entregue_em) return 'sem_prazo';
     if (!e.entregue_em || !e.prazo) return e.sla_status === 'delayed' ? 'fora_do_horario' : 'entregue_no_prazo';
     if (ms(e.entregue_em) <= ms(e.prazo)) return 'entregue_no_prazo';
     return diaBrt(new Date(e.entregue_em)) === diaBrt(new Date(e.prazo)) ? 'fora_do_horario' : 'fora_do_dia';
