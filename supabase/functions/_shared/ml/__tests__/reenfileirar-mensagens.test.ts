@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deveReenfileirarMensagens, classificarDedupWebhook } from '../reenfileirar-mensagens.ts';
+import { deveReenfileirarMensagens, classificarDedupWebhook, opcoesFilaWebhook } from '../reenfileirar-mensagens.ts';
 
 describe('deveReenfileirarMensagens', () => {
   const agora = new Date('2026-07-12T12:00:00.000Z').getTime();
@@ -60,5 +60,21 @@ describe('classificarDedupWebhook', () => {
     expect(classificarDedupWebhook({ erro: null, inseriu: false }, 'messages', ['read'])).toBe('enfileirar');
     expect(classificarDedupWebhook({ erro: null, inseriu: false }, 'messages', ['created'])).toBe('checar-messages');
     expect(classificarDedupWebhook({ erro: null, inseriu: false }, 'items', ['read'])).toBe('ignorar');
+  });
+});
+
+describe('opcoesFilaWebhook', () => {
+  it('orders_v2/shipments: atraso de 20s e dedup pela janela de 20s — rajada vira 1 job que lê o estado final', () => {
+    const t = 1_000_000_000_000;   // múltiplo de 20 s
+    const a = opcoesFilaWebhook('shipments', '48474704116', t);
+    expect(a).toEqual({ delay: 20, deduplicationId: 'shipments-48474704116-50000000' });
+    expect(opcoesFilaWebhook('shipments', '48474704116', t + 19_999)).toEqual(a);   // mesma janela
+    expect(opcoesFilaWebhook('shipments', '48474704116', t + 20_000).deduplicationId).not.toBe(a.deduplicationId);
+    expect(opcoesFilaWebhook('orders_v2', '2000019438555950', t).deduplicationId).toBe('orders_v2-2000019438555950-50000000');
+  });
+
+  it('demais tópicos: sem atraso nem dedup (comportamento de antes)', () => {
+    expect(opcoesFilaWebhook('questions', '1', 0)).toEqual({});
+    expect(opcoesFilaWebhook('messages', '1', 0)).toEqual({});
   });
 });

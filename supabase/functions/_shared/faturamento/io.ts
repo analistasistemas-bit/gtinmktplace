@@ -459,16 +459,26 @@ export async function upsertVenda(
   const { venda, itens } = mapearPedidoParaVenda(pedido, {
     idsPubliai: opts.idsPubliai, codigoResolver: opts.codigoResolver, eanResolver: opts.eanResolver,
     infoPorGtin: opts.infoPorGtin, gtinPorItem: opts.gtinPorItem, liquidoPorPayment: opts.liquidoPorPayment,
-    freteVendedor: freteEfetivo(opts.freteVendedor ?? null, opts.shipment?.substatus, opts.shipment?.tags, opts.shipment?.status),
+    // Frete só conta como lido com o envio E o custo lidos: com /shipments falhando, freteEfetivo não
+    // vê cost_exceeded/pending e gravaria a cotação crua. Não lido → preservado abaixo.
+    freteVendedor: opts.shipment
+      ? freteEfetivo(opts.freteVendedor ?? null, opts.shipment.substatus, opts.shipment.tags, opts.shipment.status)
+      : null,
   });
   // Estado anterior (para detectar "nova venda paga" e não realertar, não perder um comprador_nome
   // real já capturado — o ML é inconsistente e às vezes some com o buyer — e não apagar
   // estorno/liberação já gravados quando a leitura do MP falha ou não acha o pagamento).
   const { data: anterior, error: erroAnterior } = await admin.from('ml_vendas')
-    .select('id, status, comprador_nome, estorno, money_release_date, cupom_vendedor').eq('user_id', userId).eq('order_id', venda.order_id).maybeSingle();
+    .select('id, status, comprador_nome, estorno, money_release_date, cupom_vendedor, shipping_id, frete_vendedor').eq('user_id', userId).eq('order_id', venda.order_id).maybeSingle();
   // Sem o estado anterior a preservação do MP (estorno, liberação, cupom) não funciona: falha o sync
   // para o QStash re-tentar, em vez de regravar o líquido sem o cupom.
   if (erroAnterior) throw new Error(`ler ml_vendas anterior: ${erroAnterior.message}`);
+
+  // Webhook de envio reprocessa por semanas: um 429 no ML não pode apagar frete/status já gravados.
+  // Só preserva no MESMO envio — envio trocado ou removido não herda nada do antigo.
+  const mesmoEnvio = venda.shipping_id != null && anterior?.shipping_id != null
+    && Number(anterior.shipping_id) === venda.shipping_id;
+  if (venda.frete_vendedor == null && mesmoEnvio) venda.frete_vendedor = (anterior.frete_vendedor as number | null) ?? null;
 
   // ADR-0180: o líquido e o rateio por item usam o cupom JÁ preservado — com o MP fora do ar o
   // mapeamento vem com cupom null, e recalcular daqui evita reinflar o líquido pelo cupom.
@@ -483,15 +493,15 @@ export async function upsertVenda(
     liquido: calcularLiquido(venda.total_amount, venda.sale_fee_total, venda.frete_vendedor, dadosMP.cupom_vendedor),
     comprador_nome: escolherCompradorNome(venda.comprador_nome, anterior?.comprador_nome ?? null, opts.shipment?.receiverNome ?? null),
     raw: pedido as unknown as Record<string, unknown>,
-    // Sem o envio (sem shipping_id, ou GET /shipments falhou) as colunas ficam fora do upsert: o
-    // PostgREST mantém o já gravado, em vez de apagar "Entregue" num 429 (venda nova nasce null).
-    ...(opts.shipment ? {
-      shipping_status: opts.shipment.status,
-      shipping_substatus: opts.shipment.substatus,
-      tracking_number: opts.shipment.tracking,
-      shipping_logistic: opts.shipment.logistic,
-      cidade: opts.shipment.cidade,
-      uf: opts.shipment.uf,
+    // GET /shipments falhou no mesmo envio: colunas fora do upsert, o PostgREST mantém o gravado
+    // em vez de apagar "Entregue" num 429. Venda nova, envio trocado ou sem envio: grava (ou null).
+    ...(opts.shipment || !mesmoEnvio ? {
+      shipping_status: opts.shipment?.status ?? null,
+      shipping_substatus: opts.shipment?.substatus ?? null,
+      tracking_number: opts.shipment?.tracking ?? null,
+      shipping_logistic: opts.shipment?.logistic ?? null,
+      cidade: opts.shipment?.cidade ?? null,
+      uf: opts.shipment?.uf ?? null,
     } : {}),
     atualizado_em: new Date().toISOString(),
   };

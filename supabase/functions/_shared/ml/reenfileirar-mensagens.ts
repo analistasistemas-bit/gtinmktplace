@@ -31,6 +31,20 @@ const REPROCESSA_NO_DUPLICADO = new Set(['questions', 'claims', 'orders_v2', 'sh
 // o resto ignora. `messages` com action `read`: a linha de dedup da mensagem já existe
 // (do `created`, possivelmente processada) e o reconciliar só olha packs ainda não lidos no ML — sem
 // reenfileirar aqui a leitura nunca chegaria. O worker é idempotente (lida_ml_em é monotônico).
+// Pedido/envio reprocessam a cada aviso, e o ML manda rajadas (vários status e repetições em
+// segundos). Atraso de 20 s + dedup pela janela de 20 s: a rajada vira 1 job, que roda depois da
+// janela e lê o estado final no ML — sem isso, um job lento que leu "shipped" grava por cima do
+// "delivered" de outro (último a gravar vence). Id por janela vale qualquer que seja a retenção
+// de dedup do QStash.
+const JANELA_FILA_S = 20;
+export function opcoesFilaWebhook(
+  topic: string, resourceId: string, agoraMs: number,
+): { delay?: number; deduplicationId?: string } {
+  if (topic !== 'orders_v2' && topic !== 'shipments') return {};
+  const janela = Math.floor(agoraMs / (JANELA_FILA_S * 1000));
+  return { delay: JANELA_FILA_S, deduplicationId: `${topic}-${resourceId}-${janela}` };
+}
+
 export function classificarDedupWebhook(
   resultado: { erro: { code?: string } | null; inseriu: boolean },
   topic: string,

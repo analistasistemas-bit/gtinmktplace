@@ -36,6 +36,16 @@ export function extrairPackIdDeMensagem(resource: string | null | undefined): st
 
 /** Teto de tamanho do `resource`. Os maiores caminhos reais do ML (packs de mensagem) não
  *  passam de ~60 chars; 256 é folga generosa e ainda cabe no índice único (topic, resource). */
+/** Webhook `shipments` → pedido(s) do envio. Carrinho (pack) compartilha o `shipping_id`: com 2+
+ *  pedidos, um `maybeSingle` dava erro e o aviso de envio do carrinho era ignorado para sempre. */
+export type RotaJobEnvio = { tipo: 'ignorar' } | { tipo: 'processar'; orderId: string } | { tipo: 'espalhar'; orderIds: string[] };
+export function rotearJobEnvio(orderIds: string[]): RotaJobEnvio {
+  const unicos = [...new Set(orderIds)];
+  if (unicos.length === 0) return { tipo: 'ignorar' };
+  if (unicos.length === 1) return { tipo: 'processar', orderId: unicos[0] };
+  return { tipo: 'espalhar', orderIds: unicos };
+}
+
 export const MAX_RESOURCE_LEN = 256;
 /** Formato de caminho de recurso do ML: só segmentos alfanuméricos, '-', '_' e '.'. Rejeita
  *  espaço, byte de controle e qualquer coisa que não seja path — o valor vai para uma coluna
@@ -95,8 +105,7 @@ export const TAG_ENVIO_COTACAO_PROVISORIA = 'fallback_options';
 
 /** Frete que o vendedor realmente paga: 0 quando a etiqueta foi cancelada por custo excedido;
  *  null (não lido) quando o envio `pending` ainda carrega a cotação provisória — o valor real
- *  entra no `reconciliar-faturamento` (hora em hora, pedidos de até 72h); o webhook `shipments`
- *  repetido cai no dedup do `ml-webhook` e não reprocessa. */
+ *  entra no próximo aviso `shipments` (reprocessado desde 08/12/2026) ou no `reconciliar-faturamento`. */
 export function freteEfetivo(
   frete: number | null,
   substatusEnvio: string | null | undefined,

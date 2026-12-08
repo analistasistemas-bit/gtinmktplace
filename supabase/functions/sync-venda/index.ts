@@ -3,7 +3,7 @@
 // Faz fetch autenticado do pedido (+ shipment/frete), upsert e alerta Telegram em venda nova.
 import { corsHeaders } from '../_shared/cors.ts';
 import { adminClient } from '../_shared/supabase.ts';
-import { verificarAssinatura, enfileirarSincronizacaoEstoque, enfileirarReposicao } from '../_shared/queue.ts';
+import { verificarAssinatura, enfileirarSincronizacaoEstoque, enfileirarReposicao, qstashClient } from '../_shared/queue.ts';
 import { registrarBaixaVenda, despacharPushPendente } from '../_shared/estoque/baixa.ts';
 import { avisarKitsZerados } from '../_shared/kit-variacao/venda.ts';
 import { dispararReposicao } from '../_shared/kit-variacao/reposicao.ts';
@@ -16,7 +16,7 @@ import { resolverConexao, type ConexaoCanal } from '../_shared/canais/conexao.ts
 import {
   buscarPedido, buscarFreteVendedor, buscarShipment, carregarCatalogo, upsertVenda, resolverOrgPorUserId,
 } from '../_shared/faturamento/io.ts';
-import { ehVendaDaConta, totalNovaVenda, freteEfetivo, SUBSTATUS_ENVIO_CARO } from '../_shared/faturamento/venda.ts';
+import { ehVendaDaConta, totalNovaVenda, freteEfetivo, SUBSTATUS_ENVIO_CARO, rotearJobEnvio } from '../_shared/faturamento/venda.ts';
 import { reservarNotificacao } from '../_shared/faturamento/notificacoes-dedupe.ts';
 import { verificarAltaFrete } from '../_shared/faturamento/monitor-frete.ts';
 import { depsMonitorFrete } from '../_shared/faturamento/monitor-frete-deps.ts';
@@ -77,9 +77,21 @@ Deno.serve(async (req) => {
   // Resolve order_id: direto, ou via shipping_id (busca a venda já registrada com esse envio).
   let orderId = job.order_id ?? null;
   if (!orderId && job.shipping_id) {
-    const { data } = await admin.from('ml_vendas')
-      .select('order_id').eq('user_id', userId).eq('shipping_id', Number(job.shipping_id)).maybeSingle();
-    orderId = data?.order_id != null ? String(data.order_id) : null;
+    const { data, error } = await admin.from('ml_vendas')
+      .select('order_id').eq('user_id', userId).eq('shipping_id', Number(job.shipping_id));
+    if (error) throw new Error(`ler pedidos do envio: ${error.message}`);   // 500 → QStash re-tenta
+    const rota = rotearJobEnvio((data ?? []).map((r) => String(r.order_id)));
+    if (rota.tipo === 'processar') orderId = rota.orderId;
+    if (rota.tipo === 'espalhar') {
+      // Carrinho: 1 job por pedido (cada um faz o sync completo). Dedup por janela evita repetir a rajada.
+      const url = `${Deno.env.get('SUPABASE_URL')}/functions/v1/sync-venda`;
+      const janela = Math.floor(Date.now() / 20_000);
+      await Promise.all(rota.orderIds.map((id) => qstashClient().publishJSON({
+        url, body: { user_id: userId, order_id: id, org_id: orgId }, retries: 3,
+        deduplicationId: `envio-pedido-${id}-${janela}`,
+      })));
+      return new Response(JSON.stringify({ ok: true, espalhado: rota.orderIds.length }), { status: 200, headers: corsHeaders });
+    }
   }
   if (!orderId) return new Response(JSON.stringify({ ok: true, ignorado: true }), { status: 200, headers: corsHeaders });
 
@@ -316,7 +328,7 @@ Deno.serve(async (req) => {
         orgId, userId, orderId: Number(pedido.id), limiteMs: Date.now() + 8000,
         packId: pedido.pack_id != null ? Number(pedido.pack_id) : null,
         status: String(pedido.status ?? ''),
-        freteVendedor: freteEfetivo(frete, shipment?.substatus, shipment?.tags, shipment?.status), dataVenda: pedido.date_closed ?? pedido.date_created ?? null,
+        freteVendedor: shipment ? freteEfetivo(frete, shipment.substatus, shipment.tags, shipment.status) : null, dataVenda: pedido.date_closed ?? pedido.date_created ?? null,
         itens: itens.map((i) => ({ ml_item_id: i.ml_item_id, variation_id: i.variation_id, quantity: i.quantity, titulo: i.titulo })),
       }, depsMonitorFrete(admin));
     } catch (e) {

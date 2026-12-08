@@ -83,8 +83,12 @@ const pedido: PedidoML = {
   order_items: [{ item: { id: 'MLB1' }, quantity: 1, unit_price: 100, sale_fee: 10 }],
 };
 
+// Todos os callers reais passam frete + envio lidos juntos (o frete só conta com o envio lido).
+const envioOk = { status: 'delivered', substatus: null, tracking: 'BR1', logistic: 'xd_drop_off', cidade: 'Recife', uf: 'PE', receiverNome: null };
+const comEnvio = { ...pedido, shipping: { id: 777 } } as PedidoML;
+
 const opts = {
-  idsPubliai: new Set<string>(), codigoResolver: () => null, freteVendedor: 5,
+  idsPubliai: new Set<string>(), codigoResolver: () => null, freteVendedor: 5, shipment: envioOk as typeof envioOk | null,
   // Obrigatório (ADR-0109): o TS quebra a build de qualquer caller que esqueça.
   custoVigenteResolver: () => null as number | null,
   // Obrigatório pelo mesmo motivo: separa venda de COMPRA da empresa (ADR-0117).
@@ -159,15 +163,36 @@ describe('upsertVenda', () => {
   // (buscarShipment → null) não pode gravar null por cima de "Entregue" já gravado.
   it('reprocessar sem o envio (leitura falhou) não manda as colunas de envio — preserva o gravado', async () => {
     const { admin, upsertVendas } = criarAdminFake();
-    const envio = { status: 'delivered', substatus: null, tracking: 'BR1', logistic: 'xd_drop_off', cidade: 'Recife', uf: 'PE', receiverNome: null };
-    await upsertVenda(admin, 'user-1', 'org-1', pedido, { ...opts, shipment: envio });
+    await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, shipment: envioOk });
     expect(upsertVendas.mock.calls[0][0]).toMatchObject({ shipping_status: 'delivered', tracking_number: 'BR1', uf: 'PE' });
 
-    await upsertVenda(admin, 'user-1', 'org-1', pedido, { ...opts, shipment: null });
+    await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, shipment: null });
     const row = upsertVendas.mock.calls[1][0];
     for (const k of ['shipping_status', 'shipping_substatus', 'tracking_number', 'shipping_logistic', 'cidade', 'uf']) {
       expect(row).not.toHaveProperty(k);
     }
+  });
+
+  // Mesmo problema no frete: /costs ou /shipments com 429 gravava frete null e o líquido subia pelo
+  // valor do frete (ou, só /shipments falhando, gravava a cotação crua de um envio cost_exceeded).
+
+  it('frete não lido (custo ou envio falhou) no mesmo envio: preserva o frete e o líquido gravados', async () => {
+    const { admin, upsertVendas } = criarAdminFake();
+    await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, freteVendedor: 12, shipment: envioOk });
+    expect(upsertVendas.mock.calls[0][0]).toMatchObject({ frete_vendedor: 12, liquido: 78 });
+
+    await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, freteVendedor: null, shipment: envioOk });
+    expect(upsertVendas.mock.calls[1][0]).toMatchObject({ frete_vendedor: 12, liquido: 78 });
+
+    await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, freteVendedor: 30, shipment: null });
+    expect(upsertVendas.mock.calls[2][0]).toMatchObject({ frete_vendedor: 12, liquido: 78 });
+  });
+
+  it('envio trocado ou removido: não preserva nada do envio antigo', async () => {
+    const { admin, upsertVendas } = criarAdminFake();
+    await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, freteVendedor: 12, shipment: envioOk });
+    await upsertVenda(admin, 'user-1', 'org-1', { ...pedido, shipping: { id: 888 } } as PedidoML, { ...opts, freteVendedor: null, shipment: null });
+    expect(upsertVendas.mock.calls[1][0]).toMatchObject({ shipping_id: 888, frete_vendedor: null, shipping_status: null, tracking_number: null });
   });
 });
 
