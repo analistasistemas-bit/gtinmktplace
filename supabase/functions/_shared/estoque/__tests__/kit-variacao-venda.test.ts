@@ -156,7 +156,8 @@ describe('portão da Task 3: identidade estável por item (módulo ligado)', () 
 
   it('identidade ilegível: nada baixa nesta execução', async () => {
     const b = bancoKit({});
-    b.admin.from = () => { throw new Error('fora'); };
+    const from = b.admin.from;
+    b.admin.from = (t: string) => { if (t === 'kit_venda_identidade') throw new Error('fora'); return from(t); };
     const r = await registrarBaixaVenda(b.admin, { ...P, itens: [{ codigo: 'A', quantity: 1, ml_item_id: 'MLB1' }] },
       { kit: { incerto: false } });
     expect(r.adiados).toHaveLength(1);

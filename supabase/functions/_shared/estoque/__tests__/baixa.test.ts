@@ -479,6 +479,14 @@ describe('registrarBaixaVenda — item já registrado como venda sem SKU', () =>
     expect(r.falhas).toEqual([]);
   });
 
+  it('1ª execução com 2 linhas do mesmo anúncio (uma sem código): a com código baixa', async () => {
+    const admin = adminFake();
+    await registrarBaixaVenda(admin as never, {
+      ...pedido, itens: [{ codigo: null, quantity: 1, ml_item_id: 'MLB1' }, { codigo: 'A1', quantity: 2, ml_item_id: 'MLB1' }],
+    });
+    expect(admin.rpcs.map((a) => a.p_ref)).toEqual(['mercado_livre:999:A1']);
+  });
+
   it('sem registro anterior: baixa tudo como antes', async () => {
     const admin = adminFake();
     await registrarBaixaVenda(admin as never, pedido);

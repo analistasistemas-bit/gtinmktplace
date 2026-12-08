@@ -119,6 +119,23 @@ export async function registrarBaixaVenda(
 ): Promise<ResultadoBaixaVenda> {
   let adiados: ItemVendaBaixa[] = [];
   let divergentes: ResultadoBaixaVenda['divergentes'] = [];
+
+  // Decisão do Diego (08/12/2026): item que numa execução ANTERIOR virou "venda sem SKU" não baixa
+  // depois que o anúncio é vinculado — o aviso mandou ajustar à mão, e a baixa tardia descontaria 2×.
+  // Lido ANTES de gravar o diagnóstico desta execução e antes da identidade do kit (revisão Grok).
+  // ponytail: a ref não tem variation_id; uma linha irmã (mesmo item, com código desde o início) que
+  // cair aqui já foi baixada na 1ª execução (refBaixa idempotente) — só perderia a baixa se aquela
+  // 1ª tentativa tivesse falhado. Ref por variação exige migrar as refs gravadas.
+  const jaSemSku = await lerJaSemSku(admin, p);
+  if (jaSemSku === null) {
+    const falhas = selecionarBaixas(p.itens).map((b) => ({ codigo: b.codigo, mensagem: 'ler venda_sem_sku falhou' }));
+    return { pendentesDePush: await lerPushPendente(admin, p.orgId), vendaAcimaSaldo: [], desyncMl: [], falhas, semSku: [], skuDesconhecido: [], adiados, divergentes, semCodigo: selecionarSemSku(p.itens) };
+  }
+  if (jaSemSku.size > 0) {
+    console.log('baixa_pulada_venda_sem_sku', { orderId: p.orderId, itens: [...jaSemSku] });
+    p = { ...p, itens: p.itens.filter((i) => !(i.codigo && jaSemSku.has(refSemSku(p.canal, p.orderId, i.ml_item_id ?? null)))) };
+  }
+
   if (opts.kit) {
     // Identidade estável por item: a primeira baixa grava o SKU, as seguintes usam o gravado. Leitura falha:
     // nada baixa nesta execução (o chamador repete), nunca uma referência nova.
@@ -137,18 +154,6 @@ export async function registrarBaixaVenda(
   // O diagnóstico do que NÃO dá para baixar vem primeiro e roda mesmo quando não há nenhuma
   // baixa possível — era exatamente esse o caminho que saía calado.
   const semSku = await registrarVendaSemSku(admin, p);
-
-  // Decisão do Diego (08/12/2026): item que já foi "venda sem SKU" neste pedido não baixa depois
-  // que o anúncio é vinculado — o aviso mandou ajustar à mão, e a baixa tardia descontaria 2×.
-  const jaSemSku = await lerJaSemSku(admin, p);
-  if (jaSemSku === null) {
-    const falhas = selecionarBaixas(p.itens).map((b) => ({ codigo: b.codigo, mensagem: 'ler venda_sem_sku falhou' }));
-    return { pendentesDePush: [], vendaAcimaSaldo: [], desyncMl: [], falhas, semSku, skuDesconhecido: [], adiados, divergentes, semCodigo: selecionarSemSku(p.itens) };
-  }
-  if (jaSemSku.size > 0) {
-    console.log('baixa_pulada_venda_sem_sku', { orderId: p.orderId, itens: [...jaSemSku] });
-    p = { ...p, itens: p.itens.filter((i) => !(i.codigo && jaSemSku.has(refSemSku(p.canal, p.orderId, i.ml_item_id ?? null)))) };
-  }
 
   const baixas = selecionarBaixas(p.itens);
   if (baixas.length === 0) {
@@ -303,10 +308,14 @@ async function lerJaSemSku(
 ): Promise<Set<string> | null> {
   const refs = p.itens.filter((i) => i.codigo && i.quantity > 0).map((i) => refSemSku(p.canal, p.orderId, i.ml_item_id ?? null));
   if (refs.length === 0) return new Set();
-  const { data, error } = await admin.from('estoque_movimentos').select('referencia_externa')
-    .eq('org_id', p.orgId).in('referencia_externa', refs);
-  if (error) {
-    console.error('ler_venda_sem_sku_falhou', { orderId: p.orderId, erro: error.message });
+  let data: unknown[] | null = null;
+  try {
+    const r = await admin.from('estoque_movimentos').select('referencia_externa')
+      .eq('org_id', p.orgId).in('referencia_externa', refs);
+    if (r.error) throw new Error(r.error.message);
+    data = r.data;
+  } catch (e) {
+    console.error('ler_venda_sem_sku_falhou', { orderId: p.orderId, erro: String(e) });
     return null;
   }
   return new Set((data ?? []).map((r: { referencia_externa: string }) => r.referencia_externa));
