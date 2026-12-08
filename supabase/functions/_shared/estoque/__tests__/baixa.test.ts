@@ -112,6 +112,7 @@ describe('registrarBaixaVenda — venda sem SKU', () => {
           },
           select: () => ({
             eq: () => ({
+              in: () => Promise.resolve({ data: [], error: null }),   // nenhum item já 'sem SKU'
               is: () => ({
                 neq: () => ({ order: () => ({ limit: () => Promise.resolve({ data: [], error: null }) }) }),
               }),
@@ -202,6 +203,7 @@ describe('registrarBaixaVenda — SKU desconhecido pelo catálogo', () => {
           insert: () => Promise.resolve({ error: null }),
           select: () => ({
             eq: () => ({
+              in: () => Promise.resolve({ data: [], error: null }),   // nenhum item já 'sem SKU'
               is: () => ({
                 neq: () => ({ order: () => ({ limit: () => Promise.resolve({ data: [], error: null }) }) }),
               }),
@@ -348,6 +350,7 @@ describe('registrarBaixaVenda — saldo insuficiente vs desync ML', () => {
           insert: () => Promise.resolve({ error: null }),
           select: () => ({
             eq: () => ({
+              in: () => Promise.resolve({ data: [], error: null }),   // nenhum item já 'sem SKU'
               is: () => ({
                 neq: () => ({ order: () => ({ limit: () => Promise.resolve({ data: [], error: null }) }) }),
               }),
@@ -424,5 +427,68 @@ describe('registrarBaixaVenda — saldo insuficiente vs desync ML', () => {
     expect(r.desyncMl).toEqual([
       { codigo: '00220809', pedido: 1, kitCodigoPai: null, multiplicador: 1 },
     ]);
+  });
+});
+
+// Decisão do Diego (08/12/2026): item que já foi registrado como "venda sem SKU" NÃO baixa
+// sozinho depois que o anúncio é vinculado — o aviso mandou o operador ajustar à mão, e a baixa
+// tardia descontaria duas vezes. O sync-venda roda a cada aviso de envio, por semanas.
+describe('registrarBaixaVenda — item já registrado como venda sem SKU', () => {
+  function adminFake(over: { jaSemSku?: string[]; leituraErro?: boolean } = {}) {
+    const rpcs: Record<string, unknown>[] = [];
+    return {
+      rpcs,
+      from: (tabela: string) => {
+        if (tabela === 'variacoes') {
+          return {
+            select: () => ({ eq: () => ({ eq: () => ({
+              order: () => ({ limit: () => ({ maybeSingle: () => Promise.resolve({ data: null, error: null }) }) }),
+            }) }) }),
+          };
+        }
+        return {
+          insert: () => Promise.resolve({ error: null }),
+          select: () => ({
+            eq: () => ({
+              in: (_c: string, refs: string[]) => Promise.resolve(over.leituraErro
+                ? { data: null, error: { message: 'timeout' } }
+                : { data: (over.jaSemSku ?? []).filter((r) => refs.includes(r)).map((r) => ({ referencia_externa: r })), error: null }),
+              is: () => ({ neq: () => ({ order: () => ({ limit: () => Promise.resolve({ data: [], error: null }) }) }) }),
+            }),
+          }),
+        };
+      },
+      rpc: (_n: string, args: Record<string, unknown>) => {
+        rpcs.push(args);
+        return Promise.resolve({ data: { aplicado: true, motivo: 'ok' }, error: null });
+      },
+    };
+  }
+  const pedido = {
+    orgId: 'org1', canal: 'mercado_livre', orderId: 999,
+    itens: [
+      { codigo: 'A1', quantity: 2, ml_item_id: 'MLB1' },   // vinculado depois do aviso de sem SKU
+      { codigo: 'B2', quantity: 1, ml_item_id: 'MLB2' },   // sempre teve SKU
+    ],
+  };
+
+  it('vinculado depois: não baixa o item que já foi "sem SKU", baixa os outros', async () => {
+    const admin = adminFake({ jaSemSku: ['venda_sem_sku:mercado_livre:999:MLB1'] });
+    const r = await registrarBaixaVenda(admin as never, pedido);
+    expect(admin.rpcs.map((a) => a.p_ref)).toEqual(['mercado_livre:999:B2']);
+    expect(r.falhas).toEqual([]);
+  });
+
+  it('sem registro anterior: baixa tudo como antes', async () => {
+    const admin = adminFake();
+    await registrarBaixaVenda(admin as never, pedido);
+    expect(admin.rpcs.map((a) => a.p_ref)).toEqual(['mercado_livre:999:A1', 'mercado_livre:999:B2']);
+  });
+
+  it('leitura do ledger falhou: não baixa nada e reporta falha (o próximo evento repete)', async () => {
+    const admin = adminFake({ leituraErro: true });
+    const r = await registrarBaixaVenda(admin as never, pedido);
+    expect(admin.rpcs).toHaveLength(0);
+    expect(r.falhas.map((f) => f.codigo)).toEqual(['A1', 'B2']);
   });
 });

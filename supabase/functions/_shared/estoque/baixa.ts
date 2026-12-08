@@ -138,6 +138,18 @@ export async function registrarBaixaVenda(
   // baixa possível — era exatamente esse o caminho que saía calado.
   const semSku = await registrarVendaSemSku(admin, p);
 
+  // Decisão do Diego (08/12/2026): item que já foi "venda sem SKU" neste pedido não baixa depois
+  // que o anúncio é vinculado — o aviso mandou ajustar à mão, e a baixa tardia descontaria 2×.
+  const jaSemSku = await lerJaSemSku(admin, p);
+  if (jaSemSku === null) {
+    const falhas = selecionarBaixas(p.itens).map((b) => ({ codigo: b.codigo, mensagem: 'ler venda_sem_sku falhou' }));
+    return { pendentesDePush: [], vendaAcimaSaldo: [], desyncMl: [], falhas, semSku, skuDesconhecido: [], adiados, divergentes, semCodigo: selecionarSemSku(p.itens) };
+  }
+  if (jaSemSku.size > 0) {
+    console.log('baixa_pulada_venda_sem_sku', { orderId: p.orderId, itens: [...jaSemSku] });
+    p = { ...p, itens: p.itens.filter((i) => !(i.codigo && jaSemSku.has(refSemSku(p.canal, p.orderId, i.ml_item_id ?? null)))) };
+  }
+
   const baixas = selecionarBaixas(p.itens);
   if (baixas.length === 0) {
     return { pendentesDePush: [], vendaAcimaSaldo: [], desyncMl: [], falhas: [], semSku, skuDesconhecido: [], adiados, divergentes, semCodigo: selecionarSemSku(p.itens) };
@@ -282,6 +294,22 @@ async function registrarVendaSemSku(
     registrados.push({ titulo: i.titulo ?? null, mlItemId, quantidade: i.quantity });
   }
   return registrados;
+}
+
+/** Refs `venda_sem_sku` já gravadas para os itens COM código deste pedido. null = leitura falhou. */
+async function lerJaSemSku(
+  admin: SupabaseClient,
+  p: { orgId: string; canal: string; orderId: string | number; itens: ItemVendaBaixa[] },
+): Promise<Set<string> | null> {
+  const refs = p.itens.filter((i) => i.codigo && i.quantity > 0).map((i) => refSemSku(p.canal, p.orderId, i.ml_item_id ?? null));
+  if (refs.length === 0) return new Set();
+  const { data, error } = await admin.from('estoque_movimentos').select('referencia_externa')
+    .eq('org_id', p.orgId).in('referencia_externa', refs);
+  if (error) {
+    console.error('ler_venda_sem_sku_falhou', { orderId: p.orderId, erro: error.message });
+    return null;
+  }
+  return new Set((data ?? []).map((r: { referencia_externa: string }) => r.referencia_externa));
 }
 
 /**
