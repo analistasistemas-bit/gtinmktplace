@@ -71,7 +71,8 @@ Deno.serve(async (req) => {
   }
 
   // Dedup: 1 evento por (topic, resource), via upsert `ON CONFLICT DO NOTHING` — duplicado é
-  // 0 linhas retornadas, sem erro no Postgres. Duplicado → já recebido, não reenfileira — exceto
+  // 0 linhas retornadas, sem erro no Postgres. Duplicado de orders_v2/shipments/questions/claims
+  // reenfileira (é mudança de estado no mesmo resource — ver classificarDedupWebhook). Exceção
   // `messages` (Step 4, plan 035): o resource é o mesmo para toda a conversa, então a linha de
   // dedup fica "viva" enquanto o worker não processa. Se ela for antiga e nunca processada, é
   // sinal de job perdido: reenfileira mesmo com o conflito (a linha de dedup permanece intacta).

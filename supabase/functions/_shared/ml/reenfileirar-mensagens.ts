@@ -18,14 +18,17 @@ export type AcaoDedupWebhook = 'enfileirar' | 'ignorar' | 'checar-messages';
 // dois); `claims` = opened → in_mediation → closed. Dedup por (topic, resource) descartava essas
 // transições, e nenhum dos dois tem backstop — a resposta dada no ML só voltava na reconciliação
 // horária. O worker é idempotente e o throttle acima já cobre flood forjado, então reenfileirar
-// custa 1 job a mais por transição.
-const REPROCESSA_NO_DUPLICADO = new Set(['questions', 'claims']);
+// custa 1 job a mais por transição. `orders_v2`/`shipments` idem: o ML avisa postado/enviado/
+// entregue/cancelado no mesmo resource, e o backstop de 72h só relê pedidos CRIADOS nas últimas
+// 72h — ignorar o 2º evento congelava o status de envio para sempre (bug 08/12/2026). O sync-venda
+// é idempotente (baixa por ledger, avisos com reservarNotificacao).
+const REPROCESSA_NO_DUPLICADO = new Set(['questions', 'claims', 'orders_v2', 'shipments']);
 
 // Classifica o resultado do upsert da linha de dedup do webhook (`ON CONFLICT DO NOTHING`):
 // duplicado é 0 linhas retornadas, sem erro no Postgres. Qualquer erro do upsert (RLS/timeout/
 // pool) NÃO é duplicado — o evento é novo e não pode ser engolido. Duplicado real: `messages`
-// precisa da checagem temporal, `questions`/`claims` reenfileiram sempre, o resto (vendas/envios,
-// com backstop de 72h) ignora. `messages` com action `read`: a linha de dedup da mensagem já existe
+// precisa da checagem temporal, `questions`/`claims`/`orders_v2`/`shipments` reenfileiram sempre,
+// o resto ignora. `messages` com action `read`: a linha de dedup da mensagem já existe
 // (do `created`, possivelmente processada) e o reconciliar só olha packs ainda não lidos no ML — sem
 // reenfileirar aqui a leitura nunca chegaria. O worker é idempotente (lida_ml_em é monotônico).
 export function classificarDedupWebhook(

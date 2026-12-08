@@ -36,9 +36,15 @@ describe('classificarDedupWebhook', () => {
     expect(classificarDedupWebhook({ erro: {}, inseriu: false }, 'orders_v2')).toBe('enfileirar'); // erro sem code: na dúvida não perde o evento
   });
 
-  it('duplicado real (0 linhas, sem erro) de topic com resource estável (vendas/envios): ignorar', () => {
-    expect(classificarDedupWebhook({ erro: null, inseriu: false }, 'orders_v2')).toBe('ignorar');
-    expect(classificarDedupWebhook({ erro: null, inseriu: false }, 'shipments')).toBe('ignorar');
+  it('duplicado real (0 linhas) de orders_v2/shipments: enfileirar — postado/enviado/entregue chega no MESMO resource', () => {
+    // Bug 08/12/2026: ignorar congelava o status de envio no da 1ª notificação; o backstop de 72h só
+    // relê pedidos CRIADOS nas últimas 72h, então "Aguardando NF"/"Preparando" ficavam para sempre.
+    expect(classificarDedupWebhook({ erro: null, inseriu: false }, 'orders_v2')).toBe('enfileirar');
+    expect(classificarDedupWebhook({ erro: null, inseriu: false }, 'shipments')).toBe('enfileirar');
+  });
+
+  it('duplicado real de tópico fora da rota: ignorar', () => {
+    expect(classificarDedupWebhook({ erro: null, inseriu: false }, 'items')).toBe('ignorar');
   });
 
   it('duplicado real (0 linhas) de questions/claims: enfileirar — 2º evento é mudança de estado', () => {
@@ -53,6 +59,6 @@ describe('classificarDedupWebhook', () => {
   it('messages com action `read` em conflito (a linha do `created` já foi processada): enfileirar — senão a leitura se perde', () => {
     expect(classificarDedupWebhook({ erro: null, inseriu: false }, 'messages', ['read'])).toBe('enfileirar');
     expect(classificarDedupWebhook({ erro: null, inseriu: false }, 'messages', ['created'])).toBe('checar-messages');
-    expect(classificarDedupWebhook({ erro: null, inseriu: false }, 'orders_v2', ['read'])).toBe('ignorar');
+    expect(classificarDedupWebhook({ erro: null, inseriu: false }, 'items', ['read'])).toBe('ignorar');
   });
 });
