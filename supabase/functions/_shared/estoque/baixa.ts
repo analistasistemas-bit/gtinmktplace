@@ -308,12 +308,12 @@ async function lerJaSemSku(
 ): Promise<Set<string> | null> {
   const refs = p.itens.filter((i) => i.codigo && i.quantity > 0).map((i) => refSemSku(p.canal, p.orderId, i.ml_item_id ?? null));
   if (refs.length === 0) return new Set();
-  let data: unknown[] | null = null;
+  let data: Array<{ referencia_externa: string }> | null = null;
   try {
     const r = await admin.from('estoque_movimentos').select('referencia_externa')
       .eq('org_id', p.orgId).in('referencia_externa', refs);
     if (r.error) throw new Error(r.error.message);
-    data = r.data;
+    data = r.data as Array<{ referencia_externa: string }> | null;
   } catch (e) {
     console.error('ler_venda_sem_sku_falhou', { orderId: p.orderId, erro: String(e) });
     return null;
