@@ -1188,7 +1188,7 @@ Feito pelo Diego, numa conversa nova do Claude Desktop, com a pergunta "o que me
 
 ## Emenda 9 — v2, passo 5: reposição (leitura) e permissão `reposicao` (PROPOSTA, 2026-12-08)
 
-**Status:** proposta, sem código. Espera o OK do Diego (Pedido de OK abaixo).
+**Status:** **Aprovada pelo Diego em 2026-12-08**, com as decisões (a) a (h) como recomendadas no Pedido de OK, depois de duas rodadas do Codex e uma do Fable 5.2. Implementação a seguir; migration, deploy e merge com OK.
 
 **Origem:** ideia 5 de `docs/superpowers/specs/2026-11-25-api-agentes-v2-solicitacoes-ideias.md`: "O que pode faltar antes da reposição chegar?" → lista por urgência, sem fornecedor. Promoção (ideia 6) fica para a emenda seguinte.
 
