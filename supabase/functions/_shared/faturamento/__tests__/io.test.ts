@@ -15,6 +15,8 @@ function criarAdminFake(
 ) {
   let linha: Linha = null;
   const concorrente = { mudou: false };   // simula outro job gravando entre a leitura e a gravação
+  // Simula outro job gravando ENTRE a leitura e a gravação, com o mesmo atualizado_em (mesmo ms).
+  const gravarPorFora = (r: Record<string, unknown>) => { linha = { ...linha, ...r }; };
   // ml_vendas_itens em memória: chave única (venda_id, ml_item_id, variation_id), como no banco.
   const itens: Array<Record<string, unknown> & { id: string }> = [];
   const falhas = { upsertItens: null as { message: string } | null, upsertVazio: false };
@@ -67,11 +69,13 @@ function criarAdminFake(
           update: (row: Record<string, unknown>) => ({
             eq: () => ({
               eq: (_c: string, versao: unknown) => ({
-                select: async () => {
-                  if (concorrente.mudou || linha?.atualizado_em !== versao) return { data: [], error: null };
-                  upsertVendas(row);
-                  return { data: [{ id: 'venda-1' }], error: null };
-                },
+                eq: (_c2: string, envio: unknown) => ({
+                  select: async () => {
+                    if (concorrente.mudou || linha?.atualizado_em !== versao || linha?.shipping_id !== envio) return { data: [], error: null };
+                    upsertVendas(row);
+                    return { data: [{ id: 'venda-1' }], error: null };
+                  },
+                }),
               }),
             }),
           }),
@@ -83,7 +87,7 @@ function criarAdminFake(
           : tabelaItens);
   return {
     admin: { from } as unknown as Parameters<typeof upsertVenda>[0],
-    upsertVendas, atualizarMensagens, upsertCustos, itens, falhas, concorrente,
+    upsertVendas, atualizarMensagens, upsertCustos, itens, falhas, concorrente, gravarPorFora,
   };
 }
 
@@ -208,6 +212,25 @@ describe('upsertVenda', () => {
     await expect(upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, shipment: null }))
       .rejects.toThrow('mudou durante o sync');
     expect(upsertVendas).toHaveBeenCalledTimes(1);
+  });
+
+  it('mesmo milissegundo: outro job trocou o envio (777→888) sem mudar atualizado_em — o job de 777 não grava', async () => {
+    const { admin, upsertVendas, gravarPorFora } = criarAdminFake();
+    await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, freteVendedor: 12, shipment: envioOk });
+    // Leitura do job A acontece dentro de upsertVenda; para simular B "no meio", o fake troca o envio
+    // antes da gravação condicional preservando o mesmo atualizado_em.
+    const fromOriginal = (admin as unknown as { from: (t: string) => unknown }).from;
+    (admin as unknown as { from: (t: string) => unknown }).from = (t: string) => {
+      const tabela = fromOriginal(t) as Record<string, unknown>;
+      if (t !== 'ml_vendas') return tabela;
+      return { ...tabela, update: (row: Record<string, unknown>) => {
+        gravarPorFora({ shipping_id: 888, tracking_number: 'BR-B', shipping_status: 'shipped' });
+        return (tabela.update as (r: Record<string, unknown>) => unknown)(row);
+      } };
+    };
+    await expect(upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, shipment: null }))
+      .rejects.toThrow('mudou durante o sync');
+    expect(upsertVendas).toHaveBeenCalledTimes(1);   // só a 1ª gravação; B mantém rastreio e status
   });
 
   it('envio trocado ou removido: não preserva nada do envio antigo', async () => {

@@ -523,7 +523,9 @@ export async function upsertVenda(
   let vendaId: string;
   if (preservando) {
     const { data: upd, error } = await admin.from('ml_vendas').update(row)
-      .eq('id', anterior.id).eq('atualizado_em', anterior.atualizado_em).select('id');
+      // shipping_id também: barra a mistura de envios mesmo com 2 gravações no mesmo ms (atualizado_em vem
+      // do relógio do cliente). Sugestão do GPT-6.2 Astra (08/12).
+      .eq('id', anterior.id).eq('atualizado_em', anterior.atualizado_em).eq('shipping_id', anterior.shipping_id).select('id');
     if (error) throw new Error(`update ml_vendas: ${error.message}`);
     // 0 linhas = outro job gravou depois da leitura. Lança: o QStash repete com leitura nova.
     if (!upd?.length) throw new Error('ml_vendas mudou durante o sync — repetir');
