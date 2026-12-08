@@ -3,13 +3,15 @@
 //   node --experimental-transform-types scripts/medir-texto-kit.mts [execucoes=4] [modelo]
 // Env (do .env.local do checkout principal): OPENROUTER_API_KEY, SUPABASE_ACCESS_TOKEN.
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import {
   montarTextoKit, montarUserPromptKit, SYSTEM_KIT_VARIACAO, type DadosTextoKit,
 } from '../supabase/functions/_shared/ai/copywriter-kit-prompt.ts';
 import { linhaTamanhos, tamanhosDaGradeCopy } from '../supabase/functions/_shared/ai/copywriter-prompt.ts';
 import { PROIBIDOS } from '../supabase/functions/_shared/ai/titulo-grade.ts';
 
-const ENV = process.env.ENV_FILE ?? '/Users/diego/Desktop/IA/Anuncios MktPlace/.env.local';
+// .env.local da raiz do checkout onde o script está (worktree: copie o .env.local antes); ENV_FILE sobrepõe.
+const ENV = process.env.ENV_FILE ?? fileURLToPath(new URL('../.env.local', import.meta.url));
 const env = Object.fromEntries(fs.readFileSync(ENV, 'utf8').split('\n')
   .map((l) => l.match(/^([A-Z_]+)=(.*)$/)).filter(Boolean).map((m) => [m![1], m![2].trim().replace(/^"|"$/g, '')]));
 for (const k of ['OPENROUTER_API_KEY', 'SUPABASE_ACCESS_TOKEN']) if (!env[k]) throw new Error(`falta ${k} em ${ENV}`);
