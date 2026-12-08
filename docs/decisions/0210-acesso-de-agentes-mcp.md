@@ -1196,11 +1196,14 @@ Feito pelo Diego, numa conversa nova do Claude Desktop, com a pergunta "o que me
 
 - **A conta é a da tela Reposição (ADR-0207), e só lê o banco.** A edge `reposicao` (GET) faz `lerDados` (`_shared/reposicao/dados.ts`) e `calcularReposicao` (`_shared/reposicao/calculo.ts`), com `hoje` = dia de São Paulo. A `reposicao-diaria` usa as mesmas duas funções para a foto das 08h30 e o resumo do Telegram. Nenhuma das duas abre token do Mercado Livre.
 - **`lerDados` lê 6 fontes.** A tabela raiz de cada uma é filtrada pelo `org_id` da loja: `organizations` (com configuração, Não repor, fornecedores, vínculos e pedidos embutidos), `variacoes`, `estoque_movimentos`, `ml_vendas` (só o preço unitário dos itens), `anuncios_externos` (1ª publicação) e `kits_variacao`. Os embutidos (`familias`, `ml_vendas_itens`, `pedidos_compra_itens`, `kit_variacao_skus` e `kit_variacao_componentes`) vêm pela chave estrangeira, **sem filtro próprio** (ver Isolamento).
-- **Parte da regra da tela está no front, não na edge** (`src/hooks/useReposicao.ts`, `montarVisao`):
-  - SKU com Não repor é mostrado como `em_dia`, qualquer que seja a urgência do cálculo;
+- **A visão da tela é montada no front** (`src/hooks/useReposicao.ts`, `montarVisao`, função pura e exportada):
+  - SKU com Não repor é mostrado como `em_dia`. É redundante: o cálculo já lhe dá velocidade 0 e pedido 0 (`usada` só é preenchida para os elegíveis), então ele nunca sai em outra faixa;
   - o card de uma faixa conta os SKUs nela e, como "produtos", as famílias com **ao menos um** SKU nela (a mesma família pode contar em mais de um card);
   - "sem vendas" = nenhum SKU com `unidades > 0`;
   - o aviso de loja aparece com `pctEstimadoPelaFamilia` acima de 0,5.
+
+  Tudo isso sai direto do resultado do cálculo; a ferramenta não precisa do hook.
+- **A tela guarda o resultado por 60 s** (`staleTime` de `useReposicao`; o Estoque usa 5 min): não recalcula a cada abertura.
 - **A urgência sai da projeção por SKU (ADR-0207, item 14):**
   - `ruptura`: estoque hoje 0 e velocidade > 0;
   - `vai_faltar`: a projeção zera antes de hoje + prazo (o dia em que chega um pedido feito hoje);
@@ -1240,26 +1243,26 @@ SQL só leitura pela Management API (só contagens, sem nome) e log do gateway. 
 
 **`publiai_reposicao_faltas`**, sem argumentos: "o que pode faltar antes da reposição chegar?".
 
-- **Conta:** chama `lerDados` e `calcularReposicao` uma vez e só filtra e projeta o resultado. Nenhuma fórmula nova, nenhum número recalculado. A tela recalcula a cada abertura, então a paridade vale para os mesmos dados.
-- **A regra da tela que hoje vive no hook** (Não repor como `em_dia`, contagem dos cards, "sem vendas") **sai para um módulo puro compartilhado**, usado pela tela e pela ferramenta. Assim as duas não divergem por cópia.
+- **Conta:** chama `lerDados` e `calcularReposicao` uma vez e só filtra e projeta o resultado. Nenhuma fórmula nova, nenhum número recalculado. Paridade = mesmos dados de entrada.
+- **A tela não muda.** Faixas, contagens e "sem vendas" saem de `resultado.skus`; um teste compara a saída da ferramenta com `montarVisao` sobre os mesmos dados, para as duas não divergirem.
 - **Resposta (`estado: ok`):**
   - `hoje`, `apurado_em`, `prazo_dias`, `cobertura_dias` e `reposicao_chega_em` = hoje + prazo: a chegada de um pedido **hipotético** feito hoje, não de um pedido real;
   - `contagens`: por faixa (`ruptura`, `vai_faltar`, `pedir_agora`), `skus` e `familias` com a regra dos cards da tela (família com ao menos um SKU na faixa; a mesma família pode contar em mais de uma faixa);
-  - `familias`: só as que têm SKU em `ruptura` ou `vai_faltar`. Cada uma traz `codigo_pai`, `nome` (cortado em 80 caracteres), a pior urgência entre os seus SKUs e os SKUs dessas duas faixas;
-  - por SKU, copiados do resultado sem conta nova:
-    - `sku`, `cor`, `tamanho` e `urgencia`;
+  - `familias`: só as que têm SKU em `ruptura` ou `vai_faltar`. Cada uma traz `codigo_pai`, `nome` (só o campo `nome` de `FamiliaTela`, que também carrega o fornecedor; cortado em 80 caracteres), a pior urgência entre os seus SKUs e os SKUs dessas duas faixas;
+  - por SKU, sem conta nova:
+    - `sku` e `urgencia` (do resultado); `cor` e `tamanho` de `entrada.skus`, nunca de `SkuTela`, que carrega custo e preço;
     - `estoque_hoje`;
     - `vende_por_dia` = `v`, sem arredondar;
-    - `zera_em` = hoje + `diasDeEstoque`: o primeiro dia em que o saldo projetado, já somadas as chegadas daquele dia, fica em zero ou abaixo da tolerância do cálculo (`<= EPS`). Hoje quando o estoque já é 0; `null` quando não zera até hoje + prazo + cobertura;
-    - `a_caminho` = `aCaminho` e `chega_em` = `chegaEm`: a menor data dos pedidos abertos do SKU, **já normalizada como na tela** (`montarPedidosAbertos`: pedido aprovado sem data conta como hoje). `chegada_atrasada` = `chega_em` antes de hoje. A projeção põe amanhã toda chegada de hoje ou do passado, inclusive a sem data. Pedido sem data e pedido previsto para hoje saem iguais (`chega_em` = hoje, `chegada_atrasada` falso); o resultado do cálculo não os distingue;
+    - `zera_em` = hoje + `diasDeEstoque`: o primeiro dia em que o saldo projetado, já somadas as chegadas daquele dia, fica em zero ou abaixo da tolerância do cálculo (`<= EPS`). Na lista é sempre preenchido: hoje em `ruptura`; entre amanhã e o dia anterior a hoje + prazo em `vai_faltar`;
+    - `a_caminho` = `aCaminho` e `chega_em` = `chegaEm`: a menor data dos pedidos abertos do SKU, **já normalizada como na tela** (`montarPedidosAbertos`: pedido aprovado sem data conta como hoje). A data pode ter passado; a projeção põe amanhã toda chegada de hoje ou do passado, inclusive a sem data. Sem campo extra de atraso: o agente compara `chega_em` com `hoje`. O "atrasado" da tela é outra regra (só pedido enviado ou parcial);
     - `pedir_sugerido` = `pedir`, já com o múltiplo de compra;
     - `pouco_historico`;
   - `pct_estimado_pela_familia` = `pctEstimadoPelaFamilia` copiado (fração de 0 a 1 dos SKUs com `unidades > 0` e `w < 1`, Não repor incluído, como na tela); a tela avisa acima de 0,5;
   - `lista_cortada` e `skus_fora_da_lista`.
 - **Ordem:** `ruptura` antes de `vai_faltar`; dentro da faixa, o menor `zera_em`; depois a maior `vende_por_dia`; por fim o SKU em ordem alfabética. A família fica na posição do seu SKU mais urgente, e os SKUs dentro dela seguem a mesma ordem.
 - **`pedir_agora` só em contagem:** não falta antes da chegada, então não responde à pergunta. A lista continua na tela.
-- **Corte:** até 150 SKUs listados, família inteira, na ordem acima. Família que não cabe no saldo é pulada, e as seguintes que couberem entram. Se a **primeira** família sozinha passa de 150, ela entra cortada nos 150 primeiros SKUs dela (a lista nunca fica vazia com ruptura). As contagens são sempre da loja toda. Na Zaven, o máximo medido foi 62.
-- **Nunca sai pela resposta, pelo erro, pela auditoria nem pelo log:** fornecedor (nome, id, CNPJ), código do produto no fornecedor, custo, preço, preço das vendas, pedidos de compra e rascunhos, quem salvou, aprovou ou alterou, e qualquer dado de comprador.
+- **Corte:** até 150 SKUs listados, família inteira, na ordem acima. A lista **para na primeira família que não cabe**, então tudo o que fica de fora é menos urgente que o listado. Se a **primeira** família sozinha passa de 150, ela entra cortada nos 150 primeiros SKUs dela (a lista nunca fica vazia com ruptura). As contagens são sempre da loja toda. Na Zaven, o máximo medido foi 62.
+- **Nunca sai pela resposta, pelo erro, pela auditoria nem pelo log:** fornecedor (nome, id, CNPJ), código do produto no fornecedor, custo, preço, preço das vendas, pedidos de compra e rascunhos (id, status, quantidades por pedido), quem salvou, aprovou ou alterou, e qualquer dado de comprador. **Dos pedidos abertos sai só o agregado por SKU**: `a_caminho` e `chega_em`.
   - A resposta é montada por uma lista explícita de campos.
   - A ferramenta não faz a leitura de `profiles` que a GET da tela faz.
   - Erro de leitura vira `indisponivel`, com código fixo, sem a mensagem do banco (a captura atual do MCP já faz isso).
@@ -1268,10 +1271,9 @@ SQL só leitura pela Management API (só contagens, sem nome) e log do gateway. 
   - `modulo_desligado`: a loja não usa a Reposição;
   - `sem_configuracao`: prazo e cobertura nunca salvos (caso da segunda loja hoje).
 
-    Os dois saem de uma **leitura enxuta** de módulo e configuração antes de `lerDados`, que hoje descobre a configuração junto com os embutidos de fornecedor e pedido. Essa leitura distingue os três casos: módulo desligado, configuração ausente e **erro de leitura → `indisponivel`**. O `exigirModulo` de hoje devolve `false` também quando a leitura falha (a tela mostra isso como "módulo não habilitado"), por isso não serve aqui;
+    Os dois saem de uma **leitura enxuta** de módulo e configuração antes de `lerDados`, que hoje descobre a configuração junto com os embutidos de fornecedor e pedido. Essa leitura distingue os três casos: módulo desligado, configuração ausente e **erro de leitura → `indisponivel`**. O `exigirModulo` de hoje devolve `false` também quando a leitura falha (a tela mostra isso como "módulo não habilitado"), por isso não serve aqui. Ela roda **antes** do cache e do teto: loja sem módulo ou sem configuração não gasta cota. Se a configuração sumir entre ela e `lerDados` (`semConfig` tardio), a resposta também é `sem_configuracao`;
   - `ok` com `familias` vazia: o cálculo não pôs nenhum SKU em `ruptura` nem em `vai_faltar`. Quando o cálculo não tem nenhuma venda computada (o predicado "sem vendas" da tela: nenhum SKU com `unidades > 0`), vem `sem_vendas_na_janela: true`. Ele não afirma que a loja não vendeu: venda de SKU ainda sem anúncio publicado, por exemplo, fica fora da conta. Serve para o agente não dizer "está tudo bem" quando só falta histórico;
   - `limite_diario`: passou do teto do dia;
-  - `ocupado`: outro cálculo da mesma loja está em andamento (abaixo);
   - `indisponivel`: a leitura falhou. Nunca vira lista vazia.
 - **Auditoria:** `alvo` = `hoje:<AAAA-MM-DD>`, nunca nome nem SKU.
 
@@ -1294,12 +1296,12 @@ SQL só leitura pela Management API (só contagens, sem nome) e log do gateway. 
 - **Nova, desmarcada na criação e nunca dada por omissão:** `PERMISSOES_PADRAO` não muda.
   - Nenhuma permissão atual serve. `margens` e `catalogo` tratam de margem e de cota do ML; reaproveitar `catalogo` daria a reposição, em silêncio, a toda chave que já existe.
   - A resposta mostra ritmo de venda em unidades e falta de estoque: dado operacional que a loja pode não querer abrir a todo agente.
-- **Administrador revalidado a cada chamada**, como `vendas`, `ads` e `pedir_preco` (`FINANCEIRAS` em `credencial.ts`). Custo: uma leitura a mais. Na tela, qualquer membro lê a Reposição; a revalidação existe porque a chave não é um membro.
+- **Administrador revalidado a cada chamada**, como `vendas`, `ads` e `pedir_preco` (`FINANCEIRAS` em `credencial.ts`; o nome deixa de descrever o conjunto e muda no código, por exemplo para `REVALIDADAS`). Custo: uma leitura a mais. Na tela, qualquer membro lê a Reposição; a revalidação existe porque a chave não é um membro.
   - Criador que deixou de ser admin ativo (removido, rebaixado, nulo ou verificação com erro): `reposicao` sai das permissões efetivas **antes** do `tools/list`, de qualquer leitura da Reposição e do débito do teto, junto com `vendas`, `ads` e `pedir_preco`, que caem pela mesma regra (`permissoesEfetivas`). Só `margens` e `catalogo` continuam.
 - **Exige também o módulo `reposicao` ligado na loja** (pela leitura enxuta acima, que separa desligado de erro), além do módulo `agentes`.
 - **Migration:** um `alter table` com `drop` e `add` do check `permissoes <@ '{margens,catalogo,vendas,ads,pedir_preco,reposicao}' and cardinality(permissoes) >= 1`; default intocado e nenhum `update`. A RPC do pedido de preço (`@> '{pedir_preco,margens}'`) não muda.
 - **Tela:** caixa "Reposição (o que pode faltar no estoque)", desmarcada.
-- **Ordem de deploy:** a das Emendas 6 a 8: migration → `agentes` → `agente-conexoes` → merge. `credencial.ts` também é importado por `operacoes-massa` (via `_shared/operacoes/reajuste/pedido-agente.ts`), que entra no redeploy; com a decisão (h), `reposicao` e `reposicao-diaria` também (mudam `dados.ts`). A lista final sai de um grep no plano, com os arquivos baixados conferidos com o commit.
+- **Ordem de deploy:** primeiro, **em commit e deploy separados**, o filtro dos embutidos em `lerDados` (decisão h) com `reposicao` e `reposicao-diaria`, conferindo a tela e a foto do dia seguinte, para uma regressão na tela não se misturar com a ferramenta nova. Depois, a das Emendas 6 a 8: migration → `agentes` → `agente-conexoes` → merge. `credencial.ts` também é importado por `operacoes-massa` (via `_shared/operacoes/reajuste/pedido-agente.ts`), que entra no redeploy. A lista final sai de um grep no plano, com os arquivos baixados conferidos com o commit.
 - **Rollback:** a edge antiga lê uma lista com `reposicao` como inválida **inteira** (`permissoesDaLinha` devolve `[]`): a chave fica só com `publiai_loja`, inclusive as permissões que ela já tinha. Fecha, não abre.
   - O check ampliado **fica no banco** durante o rollback (não se volta a migration com chave que tenha `reposicao`).
   - Para devolver as permissões antigas, com OK do Diego:
@@ -1312,38 +1314,36 @@ SQL só leitura pela Management API (só contagens, sem nome) e log do gateway. 
 
 - **Mercado Livre: zero chamadas.** A ferramenta não passa por `depsMargens`, não abre token e não gasta as cotas de leituras e tarifas.
 - **Banco:** a mesma leitura de uma abertura da tela (6 fontes, paginadas). As 60 chamadas por minuto são por chave e não protegem o banco (mesmo risco da Emenda 3).
-- **Teto diário de 200 cálculos por loja**, com contador `agt:rep:` próprio (o mesmo valor que o Diego deu para `vendas`), reservado pela operação atômica de `limite.ts` (dia de São Paulo) **antes** da leitura pesada e fechando quando o Redis falha.
-- **Uma execução por vez por loja**: o teto limita o total do dia, não a rajada. A segunda chamada simultânea, de qualquer chave da loja, recebe `ocupado` sem ler o banco.
-  - **Ordem:** permissão efetiva → trava → débito do teto → leitura enxuta → `lerDados`. Chamada recusada pela trava não gasta cota.
-  - **Prazo da chamada: 45 s** (o mesmo de Ads). Passou do prazo → `indisponivel`, nunca lista pela metade.
-  - **A trava vale 120 s**, mais que o prazo, para não vencer com a leitura ainda rodando (a leitura não é cancelável). É liberada no fim pelo token de quem a pegou, como em `vendas`.
-- **Sem cache:** um cache de 10 minutos faria o agente divergir da tela logo depois de uma venda ou de uma entrada de estoque. Na Zaven, um cálculo leva ~1,4 s.
+- **Cache de 60 s por loja, reaproveitando `comCache` de `vendas.ts`** (o mesmo frescor da tela, que guarda o resultado por 60 s). O `comCache` já faz uma execução por vez: a segunda chamada simultânea, de qualquer chave da loja, **espera e recebe a mesma resposta**, sem ler o banco. Vai ao Redis só a resposta já filtrada pela lista de campos, como em `vendas`.
+- **Teto diário de 200 cálculos por loja** (só cálculo sem cache conta), com contador `agt:rep:` próprio (o mesmo valor que o Diego deu para `vendas`), pela operação atômica de `limite.ts` (dia de São Paulo), fechando quando o Redis falha. É o `reservar` do próprio `comCache`.
+- **Ordem:** permissão efetiva → leitura enxuta (módulo e configuração) → cache → teto → `lerDados`. Loja sem módulo ou sem configuração não gasta cota.
+- **Prazo e trava:** a trava de `comCache` (60 s) é liberada pelo token do dono **só quando `lerDados` termina**, com sucesso ou erro, nunca no meio. A leitura não é cancelável: se ela demorar mais que a trava, a trava vence por TTL. Na Zaven, um cálculo leva ~1,4 s; a medição do aceite confere a folga.
 
 ### Instruções do `initialize` (a acrescentar)
 
 - Na linha "Pergunta → ferramenta": "o que pode faltar no estoque antes da reposição chegar → publiai_reposicao_faltas".
-- **Texto novo:** "'O que pode faltar antes da reposição chegar' ou 'o que vai acabar no estoque': use publiai_reposicao_faltas, se ela estiver na sua lista de ferramentas; é a mesma conta da tela Reposição. Mostre ruptura antes de vai_faltar, na ordem recebida. reposicao_chega_em é quando chegaria um pedido feito hoje; chega_em é a data de um pedido já aberto, e chegada_atrasada quer dizer que ela já passou. A ferramenta não lista o que só precisa ser pedido sem faltar antes (pedir_agora vem só em contagem): para a lista completa de compra, indique a tela Reposição. lista_cortada: diga quantos SKUs ficaram de fora. sem_vendas_na_janela: diga que não há venda para estimar, não que está tudo bem. modulo_desligado ou sem_configuracao: diga que a loja não usa ou não configurou a Reposição. limite_diario, ocupado ou indisponivel: diga que a consulta não pôde ser feita agora; nunca conclua que o estoque está bem. A resposta não traz fornecedor, custo nem preço; não os busque em outra ferramenta. O cartão de estoque do publiai_meu_dia é outra conta: não o use no lugar desta."
+- **Texto novo:** "'O que pode faltar antes da reposição chegar' ou 'o que vai acabar no estoque': use publiai_reposicao_faltas, se ela estiver na sua lista de ferramentas; é a mesma conta da tela Reposição. Mostre ruptura antes de vai_faltar, na ordem recebida. reposicao_chega_em é quando chegaria um pedido feito hoje; chega_em é a data de um pedido já aberto (antes de hoje = já devia ter chegado). pouco_historico ou pct_estimado_pela_familia acima de 0,5: diga que o ritmo é estimado pela família, não medido no SKU. A ferramenta não lista o que só precisa ser pedido sem faltar antes (pedir_agora vem só em contagem): para a lista completa de compra, indique a tela Reposição. lista_cortada: diga quantos SKUs ficaram de fora. sem_vendas_na_janela: diga que não há venda para estimar, não que está tudo bem. modulo_desligado ou sem_configuracao: diga que a loja não usa ou não configurou a Reposição. limite_diario ou indisponivel: diga que a consulta não pôde ser feita agora; nunca conclua que o estoque está bem. A resposta não traz fornecedor, custo nem preço; não os busque em outra ferramenta. O cartão de estoque do publiai_meu_dia é outra conta: não o use no lugar desta."
 - **Descrição da ferramenta** começa com "Mesma conta da tela Reposição; não gasta cota do Mercado Livre."
 
 ### Plano de teste
 
 TDD, sem rede:
-- **Paridade, com dados congelados:** o mesmo conjunto de dados passa pela visão da tela (módulo compartilhado) e pela ferramenta. Cada SKU listado tem os números do resultado; as contagens são as dos cards; nenhum SKU de `ruptura` ou `vai_faltar` fica de fora sem estar contado em `skus_fora_da_lista`.
-- **Cenários obrigatórios de chegada** (a Zaven não tem pedido aberto, então só o teste cobre): pedido parcial; pedido vencido (`chega_em` no passado, `chegada_atrasada` verdadeiro); pedido previsto para hoje e pedido aprovado sem data (os dois com `chega_em` = hoje, `chegada_atrasada` falso e chegada projetada amanhã); chegada no mesmo dia em que o estoque zeraria, estoque que não zera no horizonte (`zera_em` nulo) e uma família com SKUs nas três faixas.
-- **Lista de campos e vazamento:** com fornecedor, CNPJ, custo, preço, pedido e usuário preenchidos com valores-sentinela, nenhum deles aparece na resposta, no erro, na auditoria nem no log, e as chaves da resposta são exatamente as da lista.
+- **Paridade, com dados congelados:** o mesmo conjunto de dados passa por `montarVisao` (a visão da tela, sem mudança) e pela ferramenta. Cada SKU listado tem os números do resultado; as contagens são as dos cards; nenhum SKU de `ruptura` ou `vai_faltar` fica de fora sem estar contado em `skus_fora_da_lista`.
+- **Cenários obrigatórios de chegada** (a Zaven não tem pedido aberto, então só o teste cobre): pedido parcial; pedido vencido (`chega_em` antes de hoje, chegada projetada amanhã); pedido previsto para hoje e pedido aprovado sem data (os dois com `chega_em` = hoje e chegada projetada amanhã); chegada no mesmo dia em que o estoque zeraria; e uma família com SKUs nas três faixas.
+- **Lista de campos e vazamento:** com fornecedor, CNPJ, custo, preço, id e status de pedido e usuário preenchidos com valores-sentinela, nenhum deles aparece na resposta, no erro, na auditoria, no log nem no valor guardado no cache, e as chaves da resposta são exatamente as da lista. Quantidade a caminho e data do pedido aberto saem, por desenho, só agregadas por SKU (`a_caminho`, `chega_em`).
 - **Filtro:** kit, fora de linha, Não repor, Completar grade e `pedir_agora` nunca aparecem na lista.
-- **Estados:** módulo desligado, sem configuração e erro na leitura enxuta dão cada um o seu estado (`modulo_desligado`, `sem_configuracao`, `indisponivel`) sem chamar `lerDados`; erro em `lerDados` e prazo estourado viram `indisponivel`; teto estourado, Redis fora e trava ocupada recusam sem ler o banco, inclusive com duas chaves da mesma loja chamando juntas; recusa pela trava não debita o teto; a trava é liberada só pelo token do dono.
+- **Estados:** módulo desligado, sem configuração e erro na leitura enxuta dão cada um o seu estado (`modulo_desligado`, `sem_configuracao`, `indisponivel`) sem chamar `lerDados` e sem gastar o teto; `semConfig` tardio de `lerDados` vira `sem_configuracao`; erro em `lerDados` vira `indisponivel`; teto estourado e Redis fora recusam sem ler o banco; duas chaves da mesma loja chamando juntas fazem uma leitura só e recebem a mesma resposta; a trava é liberada pelo token do dono só quando `lerDados` termina, com sucesso ou erro.
 - **"Sem vendas":** SKU Não repor com venda deixa `sem_vendas_na_janela` falso, como na tela.
-- **Corte:** família inteira, família pulada que não cabe, primeira família com 151 SKUs urgentes (sai cortada, nunca vazia), contagens inteiras, `lista_cortada` e ordem.
-- **Permissão:** sem `reposicao`, a ferramenta some do `tools/list` e a chamada dá `sem_permissao`. Criador removido, rebaixado, nulo ou verificação com erro: `reposicao` some antes de qualquer leitura ou débito do teto, e as outras permissões da chave continuam.
+- **Corte:** família inteira, lista que para na primeira família que não cabe, primeira família com 151 SKUs urgentes (sai cortada, nunca vazia), contagens inteiras, `lista_cortada` e ordem.
+- **Permissão:** sem `reposicao`, a ferramenta some do `tools/list` e a chamada dá `sem_permissao`. Criador removido, rebaixado, nulo ou verificação com erro: `reposicao` some antes de qualquer leitura ou débito do teto, junto com `vendas`, `ads` e `pedir_preco`; `margens` e `catalogo` continuam.
 - **Isolamento:** duas organizações com os mesmos códigos e sentinelas nos embutidos (seção Isolamento).
 - **`initialize`:** o teste cobra o nome da ferramenta no texto. O guia `docs/reference/acesso-de-agentes.md` ganha a seção.
 
 ### Aceite real na Zaven (cada passo com OK)
 
 1. **Pela edge real, depois do deploy:** chave temporária só com `reposicao`, criada por SQL (hash, `criada_por` do admin), como no aceite da Emenda 7. Chamadas JSON-RPC: `initialize`, `tools/list` e a ferramenta. Revogar no fim. Grava só a chave e as linhas de auditoria; nenhum dado da loja muda.
-   - **Medir na própria `agentes`:** 3 chamadas em sequência (fria e quente) e 2 simultâneas (a segunda tem de vir `ocupado`). Tempo de execução e status pelo log do gateway; CPU pelo log da função (estouro de CPU aparece como erro). Critério: abaixo do prazo de 45 s e nenhum estouro de CPU.
-2. **Conferência com a tela (verificação operacional, não prova de paridade):** logo depois, o Diego abre a Reposição e confere os cards Ruptura e Vai faltar e 3 SKUs escolhidos por ele (estoque, zera em, sugestão). Se diferir, conferir na auditoria e no ledger se houve venda ou entrada entre as duas leituras antes de chamar de erro. A prova de paridade é o teste com dados congelados.
+   - **Medir na própria `agentes`:** 1 chamada fria, 1 depois de 61 s (cache vencido) e 2 simultâneas (aceita uma leitura só ou duas respostas ok em sequência; a prova da execução única fica no teste). Tempo de execução e status pelo log do gateway; CPU pelo log da função (estouro de CPU aparece como erro). Critério: nenhum estouro de CPU e tempo registrado aqui.
+2. **Conferência com a tela (verificação operacional, não prova de paridade):** logo depois, o Diego **recarrega** a Reposição (a tela guarda o resultado por 60 s) e confere os cards Ruptura e Vai faltar e 3 SKUs escolhidos por ele (estoque, zera em, sugestão). Se diferir, conferir na auditoria e no ledger se houve venda ou entrada entre as duas leituras antes de chamar de erro. A prova de paridade é o teste com dados congelados.
 3. **Claude Desktop, conversa nova:** "o que pode faltar antes da reposição chegar?" (ocupa o Mac; aviso antes). Critério: uma chamada só na auditoria e nenhum fornecedor, custo ou preço na resposta. Amostra de 1, sem garantia.
 4. **"Chega em" com dado real** só quando houver um pedido aprovado na Zaven; até lá fica coberto só pelos cenários do teste e registrado como não exercido em produção.
 
@@ -1383,6 +1383,20 @@ Pacote sanitizado (lojas anonimizadas, sem `.env`, pasta isolada fora do reposit
 - trava: ordem trava → teto → leitura, prazo de 45 s, trava de 120 s liberada pelo token;
 - aceite mede tempo e CPU na própria `agentes`, com chamadas simultâneas.
 
+**Rodada 3 — Fable 5.2 (subagente, contexto limpo, só leitura), pedida pelo Diego: APROVAR COM AJUSTES**, sem bloqueador. 10 achados (5 importantes, 5 menores), todos conferidos no código e aplicados acima. Alguns **substituem** o que a rodada 2 tinha posto:
+1. Pedido de compra: dos pedidos abertos sai só o agregado por SKU (`a_caminho`, `chega_em`); o teste de sentinela foi corrigido.
+2. Não repor como `em_dia` é redundante (o cálculo já zera velocidade e pedido). **A tela não muda**: a ferramenta deriva do resultado, e um teste compara com `montarVisao`. Substitui a decisão (g) anterior (módulo compartilhado).
+3. A tela guarda o resultado por 60 s (`staleTime`), não recalcula a cada abertura; o aceite manda recarregar.
+4. Trava liberada só quando `lerDados` termina.
+5. O corte para na primeira família que não cabe (não pula), para nada mais urgente ficar de fora.
+6. `zera_em` nunca é nulo na lista.
+7. `chegada_atrasada` saiu: não era o "atrasado" da tela; o agente compara `chega_em` com `hoje`.
+8. `cor` e `tamanho` vêm de `entrada.skus`, nunca de `SkuTela` (que tem custo e preço); da família, só `nome`.
+9. Leitura enxuta antes do cache e do teto; `semConfig` tardio vira `sem_configuracao`.
+10. `initialize` fala de estimativa pela família; aceite das chamadas simultâneas sem exigir `ocupado`.
+
+Sobre as decisões: concordou com (a) a (d); (e) sugeriu **cache de 60 s reaproveitando `comCache`** no lugar da trava com `ocupado` (conferido: o `comCache` já faz uma execução por vez e a segunda chamada espera a primeira); (f) concordou, sem pular família; (g) discordou de mexer na tela; (h) concordou, em commit e deploy separados e antes. O texto acima já segue essas posições. Conferido também: a coluna `resultado` da auditoria é texto livre (sem check), então os estados novos não pedem migration. Fora do pacote e não conferido por ele: `exigirModulo`, `criadorAdminAtivo` com criador nulo e `gravarChamada`; o plano confere.
+
 ### Pedido de OK
 
 1. **Aprovar esta emenda ou ajustar.** Decisões, com a minha recomendação:
@@ -1390,10 +1404,10 @@ Pacote sanitizado (lojas anonimizadas, sem `.env`, pasta isolada fora do reposit
    - (b) **permissão nova `reposicao`, desmarcada, com migration (recomendado).** A alternativa é reaproveitar `catalogo`, sem migration, mas toda chave atual ganharia a reposição sem ninguém marcar;
    - (c) **administrador revalidado a cada chamada (recomendado).** A alternativa é não revalidar, porque na tela qualquer membro lê;
    - (d) **`pedir_agora` só em contagem (recomendado).** A alternativa é listá-los também, com resposta maior;
-   - (e) **sem cache, com teto de 200 cálculos por dia por loja e uma execução por vez por loja (recomendado).** A alternativa é cache de 10 minutos, que pode divergir da tela;
-   - (f) corte em 150 SKUs, por família inteira;
-   - (g) **a regra da visão da tela sai do hook para um módulo puro compartilhado (recomendado).** A alternativa é copiar a regra na edge, mais rápido, com risco de a tela e o agente divergirem depois;
-   - (h) **filtro de `org_id` também nos embutidos, dentro de `lerDados` (recomendado),** valendo para a tela, a foto diária e o agente: a mesma leitura mantém a paridade. Hoje há 0 linhas cruzadas, então nenhum número muda. Custo: redeploy de `reposicao` e `reposicao-diaria` junto.
+   - (e) **cache de 60 s por loja com o `comCache` que já existe, mais teto de 200 cálculos por dia por loja (recomendado).** Tem o mesmo frescor da tela, e quem chama junto recebe a mesma resposta. A alternativa é sem cache, com trava própria e recusa `ocupado`: mais código novo e pior para o agente;
+   - (f) corte em 150 SKUs, por família inteira, parando na primeira que não cabe;
+   - (g) **a tela não muda (recomendado):** a ferramenta deriva do resultado do cálculo, e um teste compara com `montarVisao`. A alternativa é tirar a visão do hook para um módulo compartilhado: mexe na tela em produção sem necessidade;
+   - (h) **filtro de `org_id` também nos embutidos, dentro de `lerDados` (recomendado),** valendo para a tela, a foto diária e o agente: a mesma leitura mantém a paridade. Hoje há 0 linhas cruzadas, então nenhum número muda. Vai **em commit e deploy separados e antes** (`reposicao`, `reposicao-diaria`).
 2. Nenhuma medição a mais antes do código: a Zaven já foi medida acima, sem token do ML.
 
 **Classificação: crítica** (permissão nova, migration, dado de cliente fora do app). Depois da aprovação: plano curto, TDD e revisão independente do código (Codex Sol) antes do merge.
