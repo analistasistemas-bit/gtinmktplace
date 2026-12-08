@@ -8,7 +8,7 @@ import { parseWebhookNotification, extrairPackIdDeMensagem } from '../_shared/fa
 import { resolverIdentidade } from '../_shared/faturamento/io.ts';
 import { deveThrottlar, JANELA_THROTTLE_MS } from '../_shared/ml/throttle-webhook.ts';
 import { redisIncrComTTL } from '../_shared/redis/client.ts';
-import { deveReenfileirarMensagens, classificarDedupWebhook } from '../_shared/ml/reenfileirar-mensagens.ts';
+import { deveReenfileirarMensagens, classificarDedupWebhook, opcoesFilaWebhook } from '../_shared/ml/reenfileirar-mensagens.ts';
 
 // topic → função worker + nome do campo do id no job.
 const ROTA: Record<string, { fn: string; campo: string }> = {
@@ -57,8 +57,9 @@ Deno.serve(async (req) => {
     // janela na chave, o pior caso é vazar uma chave: a janela seguinte usa outra de qualquer jeito.
     const janela = Math.floor(Date.now() / JANELA_THROTTLE_MS);
     const recentes = await redisIncrComTTL(`throttle:ml-webhook:${userId}:${janela}`, janelaSeg);
-    // Acima do limite: dropa (ACK, sem insert/enqueue). `orders_v2`/`shipments` voltam pelo
-    // job horário reconciliar-faturamento; `questions`, `claims` e `messages` NÃO têm backstop
+    // Acima do limite: dropa (ACK, sem insert/enqueue). `orders_v2`/`shipments` só voltam pelo
+    // reconciliar (pedido criado há < 72h) ou backfill diário (< 7 dias); mais velho que isso, o
+    // aviso se perde até o próximo. `questions`, `claims` e `messages` NÃO têm backstop
     // (ver comentário abaixo e reenfileirar-mensagens.ts) — para esses, o evento se perde.
     if (deveThrottlar(recentes)) {
       console.warn(`ml-webhook: throttle ativo p/ user ${userId} (${recentes} eventos na janela), evento ${ev.topic} descartado`);
@@ -71,7 +72,8 @@ Deno.serve(async (req) => {
   }
 
   // Dedup: 1 evento por (topic, resource), via upsert `ON CONFLICT DO NOTHING` — duplicado é
-  // 0 linhas retornadas, sem erro no Postgres. Duplicado → já recebido, não reenfileira — exceto
+  // 0 linhas retornadas, sem erro no Postgres. Duplicado de orders_v2/shipments/questions/claims
+  // reenfileira (é mudança de estado no mesmo resource — ver classificarDedupWebhook). Exceção
   // `messages` (Step 4, plan 035): o resource é o mesmo para toda a conversa, então a linha de
   // dedup fica "viva" enquanto o worker não processa. Se ela for antiga e nunca processada, é
   // sinal de job perdido: reenfileira mesmo com o conflito (a linha de dedup permanece intacta).
@@ -108,8 +110,10 @@ Deno.serve(async (req) => {
     const target = `${Deno.env.get('SUPABASE_URL')}/functions/v1/${rota.fn}`;
     await qstashClient().publishJSON({
       url: target,
-      body: { user_id: userId, [campo]: idJob, ...(ev.topic === 'claims' ? { org_id: orgId } : {}) },
+      // org_id já resolvido aqui: resolver de novo pelo usuário falha quando ele conectou contas em duas orgs.
+      body: { user_id: userId, [campo]: idJob, ...(ev.topic === 'claims' || ev.topic === 'orders_v2' || ev.topic === 'shipments' ? { org_id: orgId } : {}) },
       retries: 3,
+      ...opcoesFilaWebhook(ev.topic, String(ev.mlUserId), idJob, Date.now()),
     });
   } catch (e) {
     // Falha ao enfileirar: registra o erro mas ACK (a reconciliação recupera depois).

@@ -278,32 +278,43 @@ export async function buscarFreteVendedor(token: string, shippingId: number | st
   }
 }
 
-/** Status do envio + geografia (cidade/UF do receiver_address) via /shipments/{id}. null em erro. */
-export async function buscarShipment(token: string, shippingId: number | string | null): Promise<{
+export interface EnvioLido {
   status: string | null; substatus: string | null; tracking: string | null; logistic: string | null;
   cidade: string | null; uf: string | null; receiverNome: string | null; tags: string[];
-} | null> {
-  if (shippingId == null) return null;
+}
+
+/** Status do envio + geografia (cidade/UF do receiver_address) via /shipments/{id}. `transitorio`:
+ *  a falha vale repetir (429, 5xx, rede) — 403/404 não melhoram com retry e iriam para a DLQ. */
+export async function lerShipment(token: string, shippingId: number | string | null): Promise<{ envio: EnvioLido | null; transitorio: boolean }> {
+  if (shippingId == null) return { envio: null, transitorio: false };
   try {
     const resp = await fetch(`${API}/shipments/${shippingId}`, {
       headers: { Authorization: `Bearer ${token}`, 'x-format-new': 'true' },
     });
-    if (!resp.ok) return null;
+    if (!resp.ok) return { envio: null, transitorio: resp.status === 429 || resp.status >= 500 };
     const s = await resp.json();
     const geo = extrairGeo(s);
     return {
-      status: s?.status ?? null,
-      substatus: s?.substatus ?? null,
-      tracking: s?.tracking_number ?? null,
-      logistic: s?.logistic?.type ?? s?.logistic_type ?? null,
-      cidade: geo.cidade,
-      uf: geo.uf,
-      receiverNome: extrairReceiverNome(s),
-      tags: Array.isArray(s?.tags) ? s.tags : [],
+      envio: {
+        status: s?.status ?? null,
+        substatus: s?.substatus ?? null,
+        tracking: s?.tracking_number ?? null,
+        logistic: s?.logistic?.type ?? s?.logistic_type ?? null,
+        cidade: geo.cidade,
+        uf: geo.uf,
+        receiverNome: extrairReceiverNome(s),
+        tags: Array.isArray(s?.tags) ? s.tags : [],
+      },
+      transitorio: false,
     };
   } catch {
-    return null;
+    return { envio: null, transitorio: true };
   }
+}
+
+/** Mesmo que {@link lerShipment}, só o envio (null em erro). */
+export async function buscarShipment(token: string, shippingId: number | string | null): Promise<EnvioLido | null> {
+  return (await lerShipment(token, shippingId)).envio;
 }
 
 /** Teto de pedidos numa janela de varredura (ADR-0173): acima disso, `buscarPedidosPeriodoEstrito`
@@ -459,16 +470,32 @@ export async function upsertVenda(
   const { venda, itens } = mapearPedidoParaVenda(pedido, {
     idsPubliai: opts.idsPubliai, codigoResolver: opts.codigoResolver, eanResolver: opts.eanResolver,
     infoPorGtin: opts.infoPorGtin, gtinPorItem: opts.gtinPorItem, liquidoPorPayment: opts.liquidoPorPayment,
-    freteVendedor: freteEfetivo(opts.freteVendedor ?? null, opts.shipment?.substatus, opts.shipment?.tags, opts.shipment?.status),
+    // Frete só conta como lido com o envio E o custo lidos: com /shipments falhando, freteEfetivo não
+    // vê cost_exceeded/pending e gravaria a cotação crua. Não lido → preservado abaixo.
+    freteVendedor: opts.shipment
+      ? freteEfetivo(opts.freteVendedor ?? null, opts.shipment.substatus, opts.shipment.tags, opts.shipment.status)
+      : null,
   });
   // Estado anterior (para detectar "nova venda paga" e não realertar, não perder um comprador_nome
   // real já capturado — o ML é inconsistente e às vezes some com o buyer — e não apagar
   // estorno/liberação já gravados quando a leitura do MP falha ou não acha o pagamento).
   const { data: anterior, error: erroAnterior } = await admin.from('ml_vendas')
-    .select('id, status, comprador_nome, estorno, money_release_date, cupom_vendedor').eq('user_id', userId).eq('order_id', venda.order_id).maybeSingle();
+    .select('id, status, comprador_nome, estorno, money_release_date, cupom_vendedor, shipping_id, frete_vendedor, atualizado_em').eq('user_id', userId).eq('order_id', venda.order_id).maybeSingle();
   // Sem o estado anterior a preservação do MP (estorno, liberação, cupom) não funciona: falha o sync
   // para o QStash re-tentar, em vez de regravar o líquido sem o cupom.
   if (erroAnterior) throw new Error(`ler ml_vendas anterior: ${erroAnterior.message}`);
+
+  // Webhook de envio reprocessa por semanas: um 429 no ML não pode apagar frete/status já gravados.
+  // Só preserva no MESMO envio — envio trocado ou removido não herda nada do antigo.
+  const mesmoEnvio = venda.shipping_id != null && anterior?.shipping_id != null
+    && Number(anterior.shipping_id) === venda.shipping_id;
+  const preservaFrete = venda.frete_vendedor == null && mesmoEnvio;
+  if (preservaFrete) venda.frete_vendedor = (anterior.frete_vendedor as number | null) ?? null;
+  // Preservar é ler-e-gravar: se outro job mudou a linha no meio (ex.: gravou um envio novo), gravar
+  // por cima misturaria os dois envios. Nesse caso a gravação é condicionada à versão lida.
+  // Só condiciona quando há algo a preservar: frete null sobre frete null (pending sem cotação) é a
+  // corrida normal orders_v2 + shipments e não pode virar erro + retry (revisão Fable 08/12).
+  const preservando = mesmoEnvio && ((preservaFrete && anterior.frete_vendedor != null) || !opts.shipment);
 
   // ADR-0180: o líquido e o rateio por item usam o cupom JÁ preservado — com o MP fora do ar o
   // mapeamento vem com cupom null, e recalcular daqui evita reinflar o líquido pelo cupom.
@@ -483,18 +510,34 @@ export async function upsertVenda(
     liquido: calcularLiquido(venda.total_amount, venda.sale_fee_total, venda.frete_vendedor, dadosMP.cupom_vendedor),
     comprador_nome: escolherCompradorNome(venda.comprador_nome, anterior?.comprador_nome ?? null, opts.shipment?.receiverNome ?? null),
     raw: pedido as unknown as Record<string, unknown>,
-    shipping_status: opts.shipment?.status ?? null,
-    shipping_substatus: opts.shipment?.substatus ?? null,
-    tracking_number: opts.shipment?.tracking ?? null,
-    shipping_logistic: opts.shipment?.logistic ?? null,
-    cidade: opts.shipment?.cidade ?? null,
-    uf: opts.shipment?.uf ?? null,
+    // GET /shipments falhou no mesmo envio: colunas fora do upsert, o PostgREST mantém o gravado
+    // em vez de apagar "Entregue" num 429. Venda nova, envio trocado ou sem envio: grava (ou null).
+    ...(opts.shipment || !mesmoEnvio ? {
+      shipping_status: opts.shipment?.status ?? null,
+      shipping_substatus: opts.shipment?.substatus ?? null,
+      tracking_number: opts.shipment?.tracking ?? null,
+      shipping_logistic: opts.shipment?.logistic ?? null,
+      cidade: opts.shipment?.cidade ?? null,
+      uf: opts.shipment?.uf ?? null,
+    } : {}),
     atualizado_em: new Date().toISOString(),
   };
-  const { data: up, error } = await admin.from('ml_vendas')
-    .upsert(row, { onConflict: 'user_id,order_id' }).select('id').single();
-  if (error) throw new Error(`upsert ml_vendas: ${error.message}`);
-  const vendaId = up!.id as string;
+  let vendaId: string;
+  if (preservando) {
+    const { data: upd, error } = await admin.from('ml_vendas').update(row)
+      // shipping_id também: barra a mistura de envios mesmo com 2 gravações no mesmo ms (atualizado_em vem
+      // do relógio do cliente). Sugestão do GPT-6.2 Astra (08/12).
+      .eq('id', anterior.id).eq('atualizado_em', anterior.atualizado_em).eq('shipping_id', anterior.shipping_id).select('id');
+    if (error) throw new Error(`update ml_vendas: ${error.message}`);
+    // 0 linhas = outro job gravou depois da leitura. Lança: o QStash repete com leitura nova.
+    if (!upd?.length) throw new Error('ml_vendas mudou durante o sync — repetir');
+    vendaId = upd[0].id as string;
+  } else {
+    const { data: up, error } = await admin.from('ml_vendas')
+      .upsert(row, { onConflict: 'user_id,order_id' }).select('id').single();
+    if (error) throw new Error(`upsert ml_vendas: ${error.message}`);
+    vendaId = up!.id as string;
+  }
 
   // O webhook de pedido pode chegar sem uma mensagem nova. Atualiza sempre o snapshot: se uma
   // tentativa anterior falhou depois do upsert da venda, o retry ainda precisa refazê-lo.

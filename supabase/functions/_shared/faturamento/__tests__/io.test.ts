@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { upsertVenda } from '../io';
+import { upsertVenda, lerShipment } from '../io';
 import type { PedidoML } from '../venda';
 
 type Linha = Record<string, unknown> | null;
@@ -14,6 +14,9 @@ function criarAdminFake(
   erroCusto: { message: string } | null = null,
 ) {
   let linha: Linha = null;
+  const concorrente = { mudou: false };   // simula outro job gravando entre a leitura e a gravação
+  // Simula outro job gravando ENTRE a leitura e a gravação, com o mesmo atualizado_em (mesmo ms).
+  const gravarPorFora = (r: Record<string, unknown>) => { linha = { ...linha, ...r }; };
   // ml_vendas_itens em memória: chave única (venda_id, ml_item_id, variation_id), como no banco.
   const itens: Array<Record<string, unknown> & { id: string }> = [];
   const falhas = { upsertItens: null as { message: string } | null, upsertVazio: false };
@@ -60,8 +63,22 @@ function criarAdminFake(
   const from = vi.fn((tabela: string) =>
     tabela === 'ml_vendas'
       ? {
-          select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: linha }) }) }) }),
+          select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: linha ? { id: 'venda-1', ...linha } : null }) }) }) }),
           upsert: upsertVendas,
+          // Gravação condicional (preservação): só grava se a versão lida ainda é a atual.
+          update: (row: Record<string, unknown>) => ({
+            eq: () => ({
+              eq: (_c: string, versao: unknown) => ({
+                eq: (_c2: string, envio: unknown) => ({
+                  select: async () => {
+                    if (concorrente.mudou || linha?.atualizado_em !== versao || linha?.shipping_id !== envio) return { data: [], error: null };
+                    upsertVendas(row);
+                    return { data: [{ id: 'venda-1' }], error: null };
+                  },
+                }),
+              }),
+            }),
+          }),
         }
       : tabela === 'ml_mensagens'
         ? { update: atualizarMensagens }
@@ -70,7 +87,7 @@ function criarAdminFake(
           : tabelaItens);
   return {
     admin: { from } as unknown as Parameters<typeof upsertVenda>[0],
-    upsertVendas, atualizarMensagens, upsertCustos, itens, falhas,
+    upsertVendas, atualizarMensagens, upsertCustos, itens, falhas, concorrente, gravarPorFora,
   };
 }
 
@@ -83,8 +100,12 @@ const pedido: PedidoML = {
   order_items: [{ item: { id: 'MLB1' }, quantity: 1, unit_price: 100, sale_fee: 10 }],
 };
 
+// Todos os callers reais passam frete + envio lidos juntos (o frete só conta com o envio lido).
+const envioOk = { status: 'delivered', substatus: null, tracking: 'BR1', logistic: 'xd_drop_off', cidade: 'Recife', uf: 'PE', receiverNome: null };
+const comEnvio = { ...pedido, shipping: { id: 777 } } as PedidoML;
+
 const opts = {
-  idsPubliai: new Set<string>(), codigoResolver: () => null, freteVendedor: 5,
+  idsPubliai: new Set<string>(), codigoResolver: () => null, freteVendedor: 5, shipment: envioOk as typeof envioOk | null,
   // Obrigatório (ADR-0109): o TS quebra a build de qualquer caller que esqueça.
   custoVigenteResolver: () => null as number | null,
   // Obrigatório pelo mesmo motivo: separa venda de COMPRA da empresa (ADR-0117).
@@ -153,6 +174,78 @@ describe('upsertVenda', () => {
     expect(upsertVendas.mock.calls[1][0]).toMatchObject({
       estorno: 12.5, money_release_date: '2026-07-30T00:00:00.000-04:00',
     });
+  });
+
+  // Webhook de shipments agora reprocessa a cada aviso do ML: um GET /shipments com 429/5xx
+  // (buscarShipment → null) não pode gravar null por cima de "Entregue" já gravado.
+  it('reprocessar sem o envio (leitura falhou) não manda as colunas de envio — preserva o gravado', async () => {
+    const { admin, upsertVendas } = criarAdminFake();
+    await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, shipment: envioOk });
+    expect(upsertVendas.mock.calls[0][0]).toMatchObject({ shipping_status: 'delivered', tracking_number: 'BR1', uf: 'PE' });
+
+    await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, shipment: null });
+    const row = upsertVendas.mock.calls[1][0];
+    for (const k of ['shipping_status', 'shipping_substatus', 'tracking_number', 'shipping_logistic', 'cidade', 'uf']) {
+      expect(row).not.toHaveProperty(k);
+    }
+  });
+
+  // Mesmo problema no frete: /costs ou /shipments com 429 gravava frete null e o líquido subia pelo
+  // valor do frete (ou, só /shipments falhando, gravava a cotação crua de um envio cost_exceeded).
+
+  it('frete não lido (custo ou envio falhou) no mesmo envio: preserva o frete e o líquido gravados', async () => {
+    const { admin, upsertVendas } = criarAdminFake();
+    await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, freteVendedor: 12, shipment: envioOk });
+    expect(upsertVendas.mock.calls[0][0]).toMatchObject({ frete_vendedor: 12, liquido: 78 });
+
+    await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, freteVendedor: null, shipment: envioOk });
+    expect(upsertVendas.mock.calls[1][0]).toMatchObject({ frete_vendedor: 12, liquido: 78 });
+
+    await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, freteVendedor: 30, shipment: null });
+    expect(upsertVendas.mock.calls[2][0]).toMatchObject({ frete_vendedor: 12, liquido: 78 });
+  });
+
+  it('preservando e outro job gravou no meio: não grava (misturaria envios) e lança para a fila repetir', async () => {
+    const { admin, upsertVendas, concorrente } = criarAdminFake();
+    await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, freteVendedor: 12, shipment: envioOk });
+    concorrente.mudou = true;
+    await expect(upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, shipment: null }))
+      .rejects.toThrow('mudou durante o sync');
+    expect(upsertVendas).toHaveBeenCalledTimes(1);
+  });
+
+  it('mesmo milissegundo: outro job trocou o envio (777→888) sem mudar atualizado_em — o job de 777 não grava', async () => {
+    const { admin, upsertVendas, gravarPorFora } = criarAdminFake();
+    await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, freteVendedor: 12, shipment: envioOk });
+    // Leitura do job A acontece dentro de upsertVenda; para simular B "no meio", o fake troca o envio
+    // antes da gravação condicional preservando o mesmo atualizado_em.
+    const fromOriginal = (admin as unknown as { from: (t: string) => unknown }).from;
+    (admin as unknown as { from: (t: string) => unknown }).from = (t: string) => {
+      const tabela = fromOriginal(t) as Record<string, unknown>;
+      if (t !== 'ml_vendas') return tabela;
+      return { ...tabela, update: (row: Record<string, unknown>) => {
+        gravarPorFora({ shipping_id: 888, tracking_number: 'BR-B', shipping_status: 'shipped' });
+        return (tabela.update as (r: Record<string, unknown>) => unknown)(row);
+      } };
+    };
+    await expect(upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, shipment: null }))
+      .rejects.toThrow('mudou durante o sync');
+    expect(upsertVendas).toHaveBeenCalledTimes(1);   // só a 1ª gravação; B mantém rastreio e status
+  });
+
+  it('frete null sobre frete null com envio lido: grava direto, sem condição (não vira erro na corrida normal)', async () => {
+    const { admin, upsertVendas, concorrente } = criarAdminFake();
+    await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, freteVendedor: null, shipment: envioOk });
+    concorrente.mudou = true;
+    await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, freteVendedor: null, shipment: envioOk });
+    expect(upsertVendas).toHaveBeenCalledTimes(2);
+  });
+
+  it('envio trocado ou removido: não preserva nada do envio antigo', async () => {
+    const { admin, upsertVendas } = criarAdminFake();
+    await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, freteVendedor: 12, shipment: envioOk });
+    await upsertVenda(admin, 'user-1', 'org-1', { ...pedido, shipping: { id: 888 } } as PedidoML, { ...opts, freteVendedor: null, shipment: null });
+    expect(upsertVendas.mock.calls[1][0]).toMatchObject({ shipping_id: 888, frete_vendedor: null, shipping_status: null, tracking_number: null });
   });
 });
 
@@ -253,5 +346,30 @@ describe('upsertVenda — ADR-0211', () => {
     const { admin, upsertVendas } = criarAdminFake();
     await upsertVenda(admin, 'user-1', 'org-1', { ...pedido, status: 'cancelled' }, opts);
     expect(Object.keys(upsertVendas.mock.calls[0][0]).filter((k) => k.startsWith('cancelamento_'))).toEqual([]);
+  });
+});
+
+// Retry do sync-venda só em falha que melhora repetindo: 403/404 iriam esgotar retries e cair na DLQ.
+describe('lerShipment — falha transitória', () => {
+  const comStatus = (status: number) => vi.fn(async () => new Response(status === 200 ? '{"status":"delivered"}' : 'x', { status }));
+  it.each([[429, true], [500, true], [503, true], [403, false], [404, false]])('HTTP %i → transitorio %s', async (st, esperado) => {
+    vi.stubGlobal('fetch', comStatus(st));
+    expect(await lerShipment('t', 1)).toEqual({ envio: null, transitorio: esperado });
+    vi.unstubAllGlobals();
+  });
+  it('erro de rede: transitório', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('reset'); }));
+    expect(await lerShipment('t', 1)).toEqual({ envio: null, transitorio: true });
+    vi.unstubAllGlobals();
+  });
+  it('sem shipping_id: nada a repetir', async () => {
+    expect(await lerShipment('t', null)).toEqual({ envio: null, transitorio: false });
+  });
+  it('200: envio lido', async () => {
+    vi.stubGlobal('fetch', comStatus(200));
+    const r = await lerShipment('t', 1);
+    expect(r.transitorio).toBe(false);
+    expect(r.envio?.status).toBe('delivered');
+    vi.unstubAllGlobals();
   });
 });

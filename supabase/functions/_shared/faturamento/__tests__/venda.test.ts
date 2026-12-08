@@ -3,6 +3,7 @@ import {
   parseWebhookNotification,
   extrairIdDoResource,
   extrairPackIdDeMensagem,
+  rotearJobEnvio,
   mapearPedidoParaVenda,
   calcularLiquido,
   freteEfetivo,
@@ -630,5 +631,17 @@ describe('freteEfetivo', () => {
   });
   it('cost_exceeded continua 0 mesmo com a tag fallback_options', () => {
     expect(freteEfetivo(57, 'cost_exceeded', ['fallback_options'], 'pending')).toBe(0);
+  });
+});
+
+describe('rotearJobEnvio (webhook shipments → pedidos do envio)', () => {
+  it('nenhum pedido com esse envio: ignorar', () => {
+    expect(rotearJobEnvio([])).toEqual({ tipo: 'ignorar' });
+  });
+  it('um pedido: processa direto', () => {
+    expect(rotearJobEnvio(['2000019438555950'])).toEqual({ tipo: 'processar', orderId: '2000019438555950' });
+  });
+  it('carrinho (vários pedidos no mesmo envio): 1 job por pedido, sem repetir', () => {
+    expect(rotearJobEnvio(['1', '2', '1'])).toEqual({ tipo: 'espalhar', orderIds: ['1', '2'] });
   });
 });
