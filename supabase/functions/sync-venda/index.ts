@@ -78,7 +78,9 @@ Deno.serve(async (req) => {
   let orderId = job.order_id ?? null;
   if (!orderId && job.shipping_id) {
     const { data, error } = await admin.from('ml_vendas')
-      .select('order_id').eq('org_id', orgId).eq('shipping_id', Number(job.shipping_id));
+      // user_id, não org_id: a escrita (upsertVenda) é por (user_id, order_id); filtrar por org acharia a
+      // venda de outro conector após reconexão e a reescrita criaria uma 2ª linha (revisão Codex 08/12).
+      .select('order_id').eq('user_id', userId).eq('shipping_id', Number(job.shipping_id));
     if (error) throw new Error(`ler pedidos do envio: ${error.message}`);   // 500 → QStash re-tenta
     const rota = rotearJobEnvio((data ?? []).map((r) => String(r.order_id)));
     if (rota.tipo === 'processar') orderId = rota.orderId;
