@@ -850,7 +850,20 @@ Resultado: uma cor nova por janela de lag, e as 10 tentativas do worker se esgot
 
 Agora, no passo 2-3, uma confirmação **transiente** (GET falhou, `family_id` ainda não computado, ativação
 ainda não refletida) deixa a cor pendente e o laço **segue para as próximas**: todas as cores novas são
-criadas (pausadas) na mesma execução e o lag corre em paralelo. Ao fim do laço, se sobrou pendente, a saga
-devolve `incompleto` **antes** de retirar qualquer cor — a ordem dos passos 3 e 4 não muda. Erros
-terminais (item errado, `family_id` divergente, busca ambígua) continuam parando na hora. A retomada é a
-mesma: cor `ativo` sai de `paraAdicionar` e cor `criado` reusa o item (sem novo POST).
+criadas (pausadas) na mesma execução e o lag corre em paralelo. Regras (revisão Codex, 3 rodadas):
+
+- depois de uma cor pendente, **nenhuma cor é ativada** na mesma execução — as seguintes são criadas,
+  pausadas e (com referência viva) confirmadas, e ativam juntas na retomada, entrando em `criadas`
+  (opt-in de catálogo);
+- **sem referência viva** (nenhuma cor `ativo`), as cores depois da pendente só são criadas/pausadas, sem
+  confirmar: não há contra o que validar, e uma cor de outro agrupamento não pode virar a referência;
+- a referência (`familyIdEsperado`) vem **só de cor `ativo`** não-retirada — cor em `criado` já tem
+  `family_id` gravado mas ainda não foi validada;
+- `family_id` do GET pós-ativação é validado **antes** do teste de status (divergência é terminal mesmo
+  com o item ainda pausado).
+
+Ao fim do laço, se sobrou pendente, a saga devolve `incompleto` **antes** de retirar qualquer cor — a
+ordem dos passos 3 e 4 não muda. Erros terminais (item errado, `family_id` divergente, busca ambígua)
+continuam parando na hora. A retomada é a mesma: cor `ativo` sai de `paraAdicionar` e cor `criado` reusa o
+item (sem novo POST). Riscos pré-existentes que não mudam por cor: crash entre o POST e `salvarCriado`
+ou entre `salvarCriado` e a pausa, e exceção de transporte no GET (atravessa a porta e limpa a flag).

@@ -370,6 +370,11 @@ export async function atualizarComposicao(
     // catálogo nunca dispara o opt-in se a 1ª tentativa não fechar (base do reenfileirar catálogo).
     if (!readd) criadas.push(sku);
 
+    // Sem referência viva e com uma cor anterior pendente, não há contra o que validar: a cor fica
+    // só criada/pausada e é confirmada na retomada, quando a 1ª confirmada vira a referência
+    // (revisão Codex r3 — senão uma cor de outro agrupamento derrubava as certas).
+    if (pendentes > 0 && entrada.familyIdEsperado == null) { pendentes++; continue; }
+
     // confirmar family_id ANTES de ativar (readd/criado estão pausados aqui).
     const conf = await portas.confirmar(itemId!);
     if (conf.inesperado) return erroRemotoInesperado(sku); // GET ok mas item errado → terminal.

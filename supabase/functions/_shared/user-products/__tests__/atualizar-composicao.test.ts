@@ -588,6 +588,26 @@ describe('atualizarComposicao — crash no meio (confirmação falha)', () => {
     expect(w.chamadas.ativar).toEqual(['MLB5000']);   // só B (a referência); C nunca
   });
 
+  // Revisão Codex r3: sem referência viva, B pendente, C em F2 e D em F1 — C não pode virar a
+  // referência da tentativa e derrubar D. Na retomada B (F1) é a referência e só C diverge.
+  it('sem referência viva: cores após a pendente não se validam entre si; a divergente é C', async () => {
+    const opts: Parameters<typeof fakeMundo>[0] = {
+      criarFamilyIdPorSku: { B: 'F1', C: 'F2', D: 'F1' }, confirmarFalhaNoItem: 'MLB5000',
+    };
+    const w = fakeMundo(opts);
+    const ent = entrada({
+      skusDesejados: ['B', 'C', 'D'], estoquePorSku: { B: 1, C: 1, D: 1 }, precoPorSku: { B: 1, C: 1, D: 1 },
+      familyIdEsperado: null,
+    });
+    expect((await atualizarComposicao(w.portas, ent)).tipo).toBe('incompleto');
+    expect(w.chamadas.criarPlano).toEqual(['B', 'C', 'D']);   // lag corre em paralelo
+    expect(['B', 'C', 'D'].map((k) => w.db.get(k)!.status)).toEqual(['criado', 'criado', 'criado']);
+    opts.confirmarFalhaNoItem = undefined;
+    expect(await atualizarComposicao(w.portas, ent)).toMatchObject({ tipo: 'erro', codigo: 'familia_up_desagrupada' });
+    expect(w.db.get('C')!.status).toBe('erro');
+    expect(w.db.get('D')!.status).not.toBe('erro');
+  });
+
   // Revisão Codex r2: na retomada a referência vem do adapter (familyIdDeReferencia). Uma cor que
   // ficou `criado` com family_id gravado não pode virar referência — B e C na mesma família concluem.
   it('retomada sem referência viva: cor só confirmada não vira referência; mesma família conclui', async () => {
@@ -596,7 +616,7 @@ describe('atualizarComposicao — crash no meio (confirmação falha)', () => {
     const ent = (fid: string | null) => entrada({ skusDesejados: ['B', 'C'], estoquePorSku: { B: 1, C: 1 }, precoPorSku: { B: 1, C: 1 }, familyIdEsperado: fid });
     const referencia = () => familyIdDeReferencia([...w.db.values()].map((f) => ({ retirado: f.retirado, status: f.status, family_id: f.familyId })));
     expect((await atualizarComposicao(w.portas, ent(referencia()))).tipo).toBe('incompleto');
-    expect(w.db.get('C')!.familyId).toBe('FAM-1');   // C confirmada e gravada, mas `criado`
+    expect(w.db.get('C')!.status).toBe('criado');   // sem referência: criada/pausada, confirma na retomada
     expect(referencia()).toBeNull();
     opts.confirmarFalhaNoItem = undefined;
     expect(await atualizarComposicao(w.portas, ent(referencia()))).toMatchObject({ tipo: 'concluido' });
