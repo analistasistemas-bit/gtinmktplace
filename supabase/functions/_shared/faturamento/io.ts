@@ -493,7 +493,9 @@ export async function upsertVenda(
   if (preservaFrete) venda.frete_vendedor = (anterior.frete_vendedor as number | null) ?? null;
   // Preservar é ler-e-gravar: se outro job mudou a linha no meio (ex.: gravou um envio novo), gravar
   // por cima misturaria os dois envios. Nesse caso a gravação é condicionada à versão lida.
-  const preservando = mesmoEnvio && (preservaFrete || !opts.shipment);
+  // Só condiciona quando há algo a preservar: frete null sobre frete null (pending sem cotação) é a
+  // corrida normal orders_v2 + shipments e não pode virar erro + retry (revisão Fable 08/12).
+  const preservando = mesmoEnvio && ((preservaFrete && anterior.frete_vendedor != null) || !opts.shipment);
 
   // ADR-0180: o líquido e o rateio por item usam o cupom JÁ preservado — com o MP fora do ar o
   // mapeamento vem com cupom null, e recalcular daqui evita reinflar o líquido pelo cupom.

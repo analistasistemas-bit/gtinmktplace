@@ -233,6 +233,14 @@ describe('upsertVenda', () => {
     expect(upsertVendas).toHaveBeenCalledTimes(1);   // só a 1ª gravação; B mantém rastreio e status
   });
 
+  it('frete null sobre frete null com envio lido: grava direto, sem condição (não vira erro na corrida normal)', async () => {
+    const { admin, upsertVendas, concorrente } = criarAdminFake();
+    await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, freteVendedor: null, shipment: envioOk });
+    concorrente.mudou = true;
+    await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, freteVendedor: null, shipment: envioOk });
+    expect(upsertVendas).toHaveBeenCalledTimes(2);
+  });
+
   it('envio trocado ou removido: não preserva nada do envio antigo', async () => {
     const { admin, upsertVendas } = criarAdminFake();
     await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, freteVendedor: 12, shipment: envioOk });
