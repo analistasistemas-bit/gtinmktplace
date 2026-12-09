@@ -42,7 +42,8 @@ describe('seção Devoluções nos relatórios', () => {
     expect(col('CPF/CNPJ')).toBe('01234567890');   // zero à esquerda preservado
     expect(col('CFOP original')).toBe('6108');
     expect(col('Qtd devolvida')).toBe(1);
-    expect(col('Valor reembolsado')).toBe(60.45);
+    expect(col('Valor do item')).toBe(120.9);
+    expect(r[iCab]).not.toContain('Valor reembolsado');   // valor_em_jogo nunca é preenchido pelo ML (0/239)
     expect(col('Já tem nota de devolução')).toBe(CHAVE(900));
     const cel = wb.Sheets['Devoluções'][XLSX.utils.encode_cell({ r: iCab + 1, c: r[iCab].indexOf('Chave da nota original') })];
     expect(cel.t).toBe('s');

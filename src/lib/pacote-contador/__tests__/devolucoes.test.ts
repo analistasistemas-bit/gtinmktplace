@@ -23,7 +23,7 @@ describe('montarSecaoDevolucoes — blocos', () => {
   it('voltou ao vendedor no mês (data em America/Sao_Paulo: 30/11 23:30 BRT é novembro)', () => {
     const s = secao([dev({ recebida_em: '2026-12-01T02:30:00Z' })]);
     expect(s.linhas).toHaveLength(1);
-    expect(s.linhas[0]).toMatchObject({ bloco: 'voltou_no_mes', pedidos: ['2000001'], claims: ['1'], chegadaEm: '2026-12-01T02:30:00Z', reembolsoC: 6045 });
+    expect(s.linhas[0]).toMatchObject({ bloco: 'voltou_no_mes', pedidos: ['2000001'], claims: ['1'], chegadaEm: '2026-12-01T02:30:00Z' });
     expect(s.linhas[0].itens[0]).toMatchObject({ sku: 'BER-M', cfop: '6108', quantidadeDevolvida: 1 });
     expect(s.linhas[0].conferir).toEqual([]);
   });
@@ -131,10 +131,6 @@ describe('montarSecaoDevolucoes — conferência', () => {
     const l = secao([dev({ claim_id: 1, qtd: 1 }), dev({ claim_id: 2, qtd: 2 })]).linhas[0];
     expect(l.itens[0].quantidadeDevolvida).toBeNull();
     expect(l.conferir).toContain('conferir quantidade devolvida');
-  });
-  it('reembolso em centavos exatos pelo texto do decimal', () => {
-    expect(secao([dev({ valor_em_jogo: 0.29 })]).linhas[0].reembolsoC).toBe(29);
-    expect(secao([dev({ valor_em_jogo: 1005.1 })]).linhas[0].reembolsoC).toBe(100510);
   });
   it('avisos fixos com a posição da geração', () => {
     expect(secao([]).avisos.join(' ')).toMatch(/sem reclamação/);

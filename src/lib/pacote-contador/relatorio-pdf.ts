@@ -74,13 +74,13 @@ function paginaDevolucoes(doc: jsPDF, s: SecaoDevolucoes, cab: Cabecalho): void 
     autoTable(doc, {
       startY: y,
       head: [[{ content: `${titulo} (${ls.length})`, colSpan: 11, styles: { fillColor: [235, 235, 235], textColor: 20 } }],
-        ['Pedido(s)', 'Chave da nota original', 'Nº/Série', 'Destinatário (UF)', 'SKU / Descrição', 'NCM', 'CFOP', 'Qtd dev.', 'Reembolso', 'Chegada', 'Conferir']],
-      body: ls.flatMap((l) => (l.itens.length ? l.itens : [null]).map((i, k) => [
+        ['Pedido(s)', 'Chave da nota original', 'Nº/Série', 'Destinatário (UF)', 'SKU / Descrição', 'NCM', 'CFOP', 'Qtd dev.', 'Valor do item', 'Chegada', 'Conferir']],
+      body: ls.flatMap((l) => (l.itens.length ? l.itens : [null]).map((i) => [
         l.pedidos.join(', '), l.chaveParaDevolucao ?? '', l.nota ? `${l.nota.numero ?? ''}/${l.nota.serie ?? ''}` : '',
         l.nota ? `${l.nota.destinatario.nome ?? ''} (${l.nota.destinatario.uf ?? ''})` : '',
         i ? `${i.sku ?? ''} ${i.descricao ?? ''}`.trim() : '', i?.ncm ?? '', i?.cfop ?? '',
         i?.quantidadeDevolvida == null ? '' : String(i.quantidadeDevolvida),
-        k === 0 && l.reembolsoC != null ? brl(l.reembolsoC) : '',
+        i?.valorC != null ? brl(i.valorC) : '',
         l.chegadaEm ? dataHoraBR(Date.parse(l.chegadaEm)) : '',
         [l.jaTemDevolucao ? `já tem devolução (${l.jaTemDevolucao})` : '', ...l.conferir].filter(Boolean).join('; '),
       ])),

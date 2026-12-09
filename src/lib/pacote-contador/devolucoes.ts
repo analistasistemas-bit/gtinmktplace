@@ -42,7 +42,7 @@ export const BLOCOS: Array<[BlocoDevolucao, string]> = [
 export interface ItemDevolucao extends NotaOriginalItem { quantidadeDevolvida: number | null }
 export interface LinhaDevolucao {
   bloco: BlocoDevolucao; pedidos: string[]; claims: string[]; nota: NotaOriginal | null; motivo: string | null;
-  chegadaEm: string | null; reembolsoC: number | null; itens: ItemDevolucao[];
+  chegadaEm: string | null; itens: ItemDevolucao[];
   chaveParaDevolucao: string | null;   // chave que o contador referencia; null em nota cancelada
   jaTemDevolucao: string | null;       // chave da NF-e de devolução autorizada do zip que referencia a nota original
   conferir: string[];
@@ -51,12 +51,6 @@ export interface SecaoDevolucoes { mes: string; geradoEm: string; linhas: LinhaD
 
 const mesDe = (iso: string | null) => (iso ? competenciaSP(Date.parse(iso)) : null);
 const num = (v: unknown): number | null => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
-/** Centavos exatos pelo texto do decimal (mesmo critério de ler.ts), sem float. */
-function centavos(v: unknown): number | null {
-  const n = num(v);
-  const m = n == null || n < 0 ? null : /^(\d+)(?:\.(\d{1,2}))?$/.exec(String(n));
-  return m ? Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0')) : null;
-}
 const temRetorno = (d: DevolucaoLida) => d.return_id != null || d.return_shipment_id != null;
 
 function reembolsado(d: DevolucaoLida): boolean {
@@ -130,12 +124,10 @@ export function montarSecaoDevolucoes(mes: string, linhas: DevolucaoLida[], refs
     const qtd = qtds.length === 1 ? qtds[0] : null;   // só de claimed_quantity; claims do mesmo envio divergentes → vazia
     if (itensNota.length > 1) conferir.push('conferir quantidade devolvida por item');
     else if (itensNota.length === 1 && qtd == null) conferir.push('conferir quantidade devolvida');
-    const reembolsoC = ds.some(reembolsado) ? centavos(d.valor_em_jogo) : null;
     saida.push({
       bloco, nota, motivo: d.reason_texto, chegadaEm: d.recebida_em,
       pedidos: [...new Set(ds.map((x) => x.order_id).filter((x) => x != null).map(String))],
       claims: ds.map((x) => String(x.claim_id)),
-      reembolsoC,
       itens: itensNota.map((i) => ({ ...i, quantidadeDevolvida: itensNota.length === 1 ? qtd : null })),
       chaveParaDevolucao: nota && !nota.cancelada ? nota.chave : null,
       jaTemDevolucao: nota?.chave ? refsDevolucao.get(nota.chave) ?? null : null,
@@ -157,10 +149,10 @@ export function montarSecaoDevolucoes(mes: string, linhas: DevolucaoLida[], refs
 
 export const CABECALHO_DEVOLUCOES = ['Bloco', 'Pedido(s)', 'Claim(s)', 'Chave da nota original', 'Número', 'Série', 'Emissão',
   'Destinatário', 'CPF/CNPJ', 'UF', 'SKU', 'Descrição', 'NCM', 'CFOP original', 'CSOSN',
-  'Qtd vendida', 'Qtd devolvida', 'Valor do item', 'Desconto', 'Valor reembolsado',
+  'Qtd vendida', 'Qtd devolvida', 'Valor do item', 'Desconto',
   'Motivo', 'Chegada', 'Já tem nota de devolução', 'Conferir'] as const;
 /** Colunas de dinheiro (reais, 2 casas) em CABECALHO_DEVOLUCOES. */
-export const COLUNAS_DINHEIRO_DEVOLUCOES = [17, 18, 19];
+export const COLUNAS_DINHEIRO_DEVOLUCOES = [17, 18];
 
 const rotulo = new Map(BLOCOS);
 const dataBR = (iso: string | null) => (iso ? dataHoraBR(Date.parse(iso)) : '');
@@ -173,12 +165,11 @@ export function linhasPlanilhaDevolucoes(s: SecaoDevolucoes): Array<Array<string
   for (const l of s.linhas) {
     const n = l.nota;
     const itens: Array<ItemDevolucao | null> = l.itens.length ? l.itens : [null];
-    itens.forEach((i, k) => out.push([
+    itens.forEach((i) => out.push([
       rotulo.get(l.bloco)!, l.pedidos.join(', '), l.claims.join(', '), l.chaveParaDevolucao ?? '', n?.numero ?? '', n?.serie ?? '', dataBR(n?.emissao ?? null),
       n?.destinatario.nome ?? '', n?.destinatario.documento ?? '', n?.destinatario.uf ?? '',
       i?.sku ?? '', i?.descricao ?? '', i?.ncm ?? '', i?.cfop ?? '', i?.csosn ?? '',
       numOuVazio(i?.quantidade ?? null), numOuVazio(i?.quantidadeDevolvida ?? null), reaisOuVazio(i?.valorC ?? null), reaisOuVazio(i?.descontoC ?? null),
-      k === 0 ? reaisOuVazio(l.reembolsoC) : '',   // reembolso é do claim: só na 1ª linha, para não somar em dobro
       l.motivo ?? '', dataBR(l.chegadaEm), l.jaTemDevolucao ?? '', l.conferir.join('; '),
     ]));
   }
