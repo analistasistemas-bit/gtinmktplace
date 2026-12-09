@@ -366,3 +366,11 @@ emissão da nota de devolução" (Plano 2a).
 - O PubliAI não prescreve o CFOP da devolução: mostra o CFOP original, e quem decide é o contador.
 - Spec: `docs/superpowers/specs/2026-12-08-pacote-contador-devolucoes-design.md`. Plano:
   `docs/superpowers/plans/2026-12-09-pacote-contador-devolucoes.md`.
+
+### Decisões da revisão final (Fable 5.2, 09/12/2026)
+
+- **Uma devolução, um mês.** Chegada vista num mês posterior entra só no mês em que foi vista ("chegou antes"); envio de retorno que fecha sem entrega depois do reembolso entra no mês em que foi visto fechado. Carga inicial (lida antes de `LANCAMENTO_RETORNOS` = 11/12/2026 00:00 BRT) conta no mês do fato.
+- **Regerar os pacotes de outubro e novembro/2026** depois da carga inicial e entregar a aba Devoluções ao contador: as chegadas e os "sem retorno" desses meses só aparecem neles.
+- **Sem teto de dias na fila.** Linha sem saída (return sem envio, envio entregue sem data, nota com erro permanente) custa um GET/hora e nenhuma gravação; acompanhar o contador `retornos` por hora e agir se não cair ao número de retornos abertos.
+- **Envio cancelado e reemitido no mesmo return** (encerramento precoce): não bloqueia; amostrar no ML as linhas com `retorno_checado_em` + reembolso após a carga e só então tratar.
+- **Dois envios de retorno no mesmo pedido = duas linhas** (dois retornos físicos); "Já tem nota de devolução" cobre.

@@ -36,6 +36,14 @@ describe('montarSecaoDevolucoes — blocos', () => {
     expect(montarSecaoDevolucoes('2026-12', [d], new Map(), AGORA).linhas).toHaveLength(0);
     expect(montarSecaoDevolucoes('2027-01', [d], new Map(), AGORA).linhas[0].bloco).toBe('chegou_antes');
   });
+  it('reembolsado em dezembro com retorno a caminho; envio fecha sem entrega em janeiro → sem retorno em janeiro, não em dezembro', () => {
+    const d = dev({ fechado_em: '2026-12-15T12:00:00Z', recebida_em: null, recebida_detectada_em: null, retorno_destino: null,
+      retorno_checado_em: '2027-01-05T12:00:00Z', cobertura: 'false' });
+    expect(montarSecaoDevolucoes('2026-12', [d], new Map(), AGORA).linhas).toHaveLength(0);
+    expect(montarSecaoDevolucoes('2027-01', [d], new Map(), AGORA).linhas[0].bloco).toBe('sem_retorno_vendedor_arcou');
+    // Antes de fechar, em dezembro ele aparece "a caminho".
+    expect(montarSecaoDevolucoes('2026-12', [{ ...d, retorno_checado_em: null }], new Map(), AGORA).linhas[0].bloco).toBe('a_caminho');
+  });
   it('carga inicial (vista antes do lançamento) conta no mês da chegada', () => {
     expect(secao([dev({ recebida_em: '2026-11-10T12:00:00Z', recebida_detectada_em: '2026-12-10T12:00:00Z' })]).linhas[0].bloco).toBe('voltou_no_mes');
   });

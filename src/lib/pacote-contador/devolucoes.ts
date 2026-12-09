@@ -84,8 +84,15 @@ function blocoDe(d: DevolucaoLida, mes: string): BlocoDevolucao | null {
   }
   // Retorno ainda aberto: informativo, se o claim já existia no mês.
   if (temRetorno(d) && !d.retorno_checado_em) return (mesDe(d.aberto_em) ?? '9999') <= mes ? 'a_caminho' : null;
-  // Não chegou ao vendedor (sem envio, ou envio encerrado sem entrega): conta pelo mês em que o dinheiro fechou.
-  if (!reembolsado(d) || mesDe(d.fechado_em) !== mes) return null;
+  // Não chegou ao vendedor (sem envio, ou envio encerrado sem entrega): conta pelo mês em que o dinheiro fechou — ou,
+  // se o encerramento do envio foi visto depois (após o lançamento), no mês em que foi visto: estava "a caminho" antes.
+  if (!reembolsado(d) || !d.fechado_em) return null;
+  let m = mesDe(d.fechado_em)!;
+  if (d.retorno_checado_em && Date.parse(d.retorno_checado_em) >= Date.parse(LANCAMENTO_RETORNOS)) {
+    const mc = mesDe(d.retorno_checado_em)!;
+    if (mc > m) m = mc;
+  }
+  if (m !== mes) return null;
   return d.cobertura === 'true' ? 'sem_retorno_ml_cobriu' : d.cobertura === 'false' ? 'sem_retorno_vendedor_arcou' : 'sem_retorno_conferir';
 }
 
