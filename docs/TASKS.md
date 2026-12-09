@@ -1,5 +1,13 @@
 # PubliAI — Tasks
 
+## Pacote do contador: seção Devoluções (adendo ADR-0181) — 2026-12-09
+
+- [x] Etapa `retornos` no reconciliar: chegada do envio de retorno (data, destino) e nota original da venda; filas = índices parciais, grava só na transição.
+- [x] Seção/aba Devoluções no PDF e xlsx do pacote (blocos, uma linha por item, chave/CPF/NCM/CFOP como texto, cruzamento `refNFe`); falha isolada → PARCIAL.
+- [x] Carga inicial em produção (09/12): 39 chegadas, 20 encerradas sem entrega, 108 notas lidas; IO da carga inteira: 2 blocos lidos do disco.
+- [ ] Diego: regerar os pacotes de 10/2026 e 11/2026 e entregar a aba Devoluções ao contador (só neles aparecem as devoluções desses meses).
+- [ ] Acompanhar a fila de retornos (linhas sem saída: return sem envio, envio sem data, nota com erro permanente) e amostrar envios encerrados + reembolso (reemissão no mesmo return).
+
 ## Adicionar à grade: célula vazia não vira SKU — 2026-12-08
 
 - [x] `DialogEstenderGrade`: célula nova com estoque vazio ou 0 fica fora do gate, contador, upload e payload; aviso quando nenhuma tem estoque. Antes travava o Salvar sem motivo (cor nova × todos os tamanhos da grade). No ar 08/12 (main `2d2b5605`, só frontend); revisão Codex gpt-6.2-sol high aprovada na rodada 2.
