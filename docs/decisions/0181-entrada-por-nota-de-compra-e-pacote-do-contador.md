@@ -347,3 +347,22 @@ mas depende da API do ML no momento da exportação.
    planilha, importação de devolução emitida fora.
 5. ~~XML original da SEFAZ~~: dispensado pelo Diego em 2026-10-15. Os testes usam a exportação de ERP
    real (forma) e uma fixture no formato SEFAZ.
+
+## Adendo — 2026-12-09: devolução de venda emitida pelo contador
+
+Decisão do Diego em 08/12: **o contador emite a NF-e de devolução de venda.** O Faturador do ML não emite: em
+11/2026 a Zaven teve 13 pedidos devolvidos, com nota de venda autorizada, e nenhuma devolução no zip. Substitui a
+frase "a devolução de venda o Faturador do ML emite" (parecer, item 4) e complementa "devolução entra no mês de
+emissão da nota de devolução" (Plano 2a).
+
+- O relatório de vendas ganha a seção **Devoluções** (PDF e aba do xlsx), lista de trabalho do contador. Ela entra
+  no **mês em que o produto voltou ao vendedor**: `status_history.date_delivered` do envio de retorno, em
+  America/Sao_Paulo. Não entra pela data do reembolso, que o ML antecipa.
+- A nota original vem da API do Faturador (`/users/{conta}/invoices/orders/{pedido}`, chave em
+  `attributes.invoice_key`) e fica guardada em `ml_devolucoes.nota_original`. Ela é lida uma vez por claim.
+- Uma nota de devolução que já está no zip (finNFe=4) é cruzada pelo `refNFe` com a chave original, e a linha
+  fica marcada "já tem nota de devolução", para evitar nota em dobro.
+- **Disk IO:** a etapa `retornos` do reconciliar grava só na transição e consulta por índices parciais.
+- O PubliAI não prescreve o CFOP da devolução: mostra o CFOP original, e quem decide é o contador.
+- Spec: `docs/superpowers/specs/2026-12-08-pacote-contador-devolucoes-design.md`. Plano:
+  `docs/superpowers/plans/2026-12-09-pacote-contador-devolucoes.md`.
