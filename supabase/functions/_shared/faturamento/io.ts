@@ -542,7 +542,7 @@ export async function upsertVenda(
   }
   let vendaId: string;
   if (semMudanca) {
-    vendaId = anterior.id as string;
+    vendaId = anterior!.id as string;   // semMudanca só é true com anterior lido
   } else if (preservando) {
     const { data: upd, error } = await admin.from('ml_vendas').update(row)
       // shipping_id também: barra a mistura de envios mesmo com 2 gravações no mesmo ms (atualizado_em vem
