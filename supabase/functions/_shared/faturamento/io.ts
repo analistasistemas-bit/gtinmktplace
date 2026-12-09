@@ -521,9 +521,10 @@ export async function upsertVenda(
       uf: opts.shipment?.uf ?? null,
     } : {}),
     atualizado_em: new Date().toISOString(),
-    // Invalida a impressão até venda, itens e mensagens gravarem (gravada no fim). Falha no meio →
-    // o retry não acha impressão igual e refaz tudo (incidente 2026-09: pedido pago sem itens).
-    sync_fp: null as string | null,
+    // Marca única DESTE sync até venda, itens e mensagens gravarem (a impressão entra no fim, só se a
+    // marca ainda estiver lá). Falha no meio → o retry não acha impressão igual e refaz tudo (incidente
+    // 2026-09: pedido pago sem itens). Outro writer no meio → o trigger zera a marca → sem impressão.
+    sync_fp: `p:${crypto.randomUUID()}`,
   };
   // Nada mudou desde a última sincronização completa: não regrava (Disk IO, 08/12/2026). O custo
   // congelado segue abaixo — ele depende do catálogo de agora, não do pedido.
@@ -618,11 +619,12 @@ export async function upsertVenda(
     if (custoErr) throw new Error(`congelar custo da venda: ${custoErr.message}`);
   }
 
-  // Tudo gravou: guarda a impressão. Condicionada à versão que ESTE sync gravou — se outro job
-  // regravou no meio, a impressão dele (ou nenhuma) fica, nunca a deste sobre os dados do outro.
+  // Tudo gravou: guarda a impressão, só se a linha ainda tem a marca deste sync — outro job ou outro
+  // writer (cancelamento, devolução, liberação) no meio troca ou zera a marca, e nenhuma impressão
+  // valida dados que não são deste sync (revisão Fable 08/12).
   if (!semMudanca) {
     const { error: fpErr } = await admin.from('ml_vendas').update({ sync_fp: fp })
-      .eq('id', vendaId).eq('atualizado_em', row.atualizado_em);
+      .eq('id', vendaId).eq('sync_fp', row.sync_fp);
     if (fpErr) console.error('gravar_sync_fp_falhou', venda.order_id, fpErr.message);  // só perde a economia
   }
 

@@ -76,7 +76,7 @@ describe('upsertDevolucao', () => {
             }),
             update: vi.fn().mockReturnValue({
               eq: vi.fn().mockReturnValue({
-                eq: vi.fn().mockResolvedValue({ error: null }),
+                eq: vi.fn().mockReturnValue({ eq: vi.fn().mockResolvedValue({ error: null }) }),
               }),
             }),
           };

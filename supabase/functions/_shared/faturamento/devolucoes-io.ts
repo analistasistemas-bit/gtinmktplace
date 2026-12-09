@@ -250,8 +250,10 @@ export async function upsertDevolucao(
   // Marca a venda relacionada (atalho p/ badge na aba Vendas). atualizado_em bumped p/ o poll
   // incremental (ADR-0082) pegar o badge no delta — sem isso ele só aparece num fetch completo.
   if (row.order_id != null) {
+    // Só na transição: regravar a cada varredura (backfill/reconciliar) custava Disk IO e zerava o
+    // sync_fp da venda, forçando a regravação inteira no sync seguinte (revisão Fable 08/12).
     await admin.from('ml_vendas').update({ tem_devolucao: true, atualizado_em: new Date().toISOString() })
-      .eq('user_id', userId).eq('order_id', row.order_id);
+      .eq('user_id', userId).eq('order_id', row.order_id).eq('tem_devolucao', false);
   }
   return { nova, row, linha: (linha ?? undefined) as Record<string, unknown> | undefined };
 }

@@ -92,7 +92,7 @@ function criarAdminFake(
               },
               // Gravação da impressão no fim: só na versão que este sync gravou.
               then: (res: (v: { error: null }) => unknown) => {
-                if (linha && linha.atualizado_em === f.atualizado_em) { linha = { ...linha, ...row }; gravacoesFp.push(row.sync_fp as string); }
+                if (linha && linha.sync_fp === f.sync_fp) { linha = { ...linha, ...row }; gravacoesFp.push(row.sync_fp as string); }
                 return Promise.resolve({ error: null }).then(res);
               },
             };
@@ -259,8 +259,9 @@ describe('upsertVenda', () => {
     const { admin, upsertVendas, concorrente } = criarAdminFake();
     await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, freteVendedor: null, shipment: envioOk });
     concorrente.mudou = true;
-    await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, freteVendedor: null, shipment: envioOk });
-    expect(upsertVendas).toHaveBeenCalledTimes(1);   // nada mudou: nem regrava (e não lança)
+    // Conteúdo diferente (rastreio novo) para exercitar a gravação incondicional, não o pulo do hash.
+    await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, freteVendedor: null, shipment: { ...envioOk, tracking: 'BR2' } });
+    expect(upsertVendas).toHaveBeenCalledTimes(2);
   });
 
   it('envio trocado ou removido: não preserva nada do envio antigo', async () => {
@@ -458,6 +459,24 @@ describe('upsertVenda — não regrava o que não mudou', () => {
     expect(upsertVendas).toHaveBeenCalledTimes(2);
     expect(atual()).toMatchObject({ status: 'paid' });
     expect(r.novaPaga).toBe(true);   // como antes do hash: a transição volta a ser vista
+  });
+
+  // Revisão Fable 08/12: marcarConversaCancelada grava ENTRE o upsert da venda e a impressão final.
+  it('outro writer entre a gravação e a impressão final: impressão não é gravada, sync seguinte corrige', async () => {
+    const { admin, upsertVendas, atual, outroWriter, gravacoesFp } = criarAdminFake();
+    const fromOriginal = (admin as unknown as { from: (t: string) => unknown }).from;
+    let uma = true;
+    (admin as unknown as { from: (t: string) => unknown }).from = (t: string) => {
+      if (t === 'ml_mensagens' && uma) { uma = false; outroWriter({ status: 'cancelled' }); }
+      return fromOriginal(t);
+    };
+    await upsertVenda(admin, 'user-1', 'org-1', pedido, opts);
+    expect(gravacoesFp).toHaveLength(0);
+    expect(atual()).toMatchObject({ status: 'cancelled' });
+    await upsertVenda(admin, 'user-1', 'org-1', pedido, opts);
+    expect(upsertVendas).toHaveBeenCalledTimes(2);
+    expect(atual()).toMatchObject({ status: 'paid' });
+    expect(gravacoesFp).toHaveLength(1);
   });
 
   it('ordem das chaves do pedido não muda a impressão', async () => {
