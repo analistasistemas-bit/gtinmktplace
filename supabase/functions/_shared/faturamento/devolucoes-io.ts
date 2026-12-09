@@ -58,12 +58,18 @@ export function lerReturn(data: unknown): ReturnML | null {
     // low_cost sem envio físico vem com id 0: não há return → null (sem /returns/0/reviews).
     id: (numOuNull(r.id) ?? 0) > 0 ? numOuNull(r.id) : null,
     tracking: typeof envio?.tracking_number === 'string' ? envio.tracking_number : null,
-    shipment_id: (numOuNull(envio?.shipment_id) ?? 0) > 0 ? numOuNull(envio?.shipment_id) : null,
+    // Só o envio de RETORNO: o de ida (shipments[0]) daria a entrega ao comprador como chegada.
+    shipment_id: retornoId(envios),
     pedidos: pedidos.length ? pedidos : undefined,
     status: (r.status as string | undefined) ?? null,
     status_money: (r.status_money as string | undefined) ?? null,
     subtype: (r.subtype as string | undefined) ?? null,
   };
+}
+
+function retornoId(envios: Array<Record<string, unknown>>): number | null {
+  const n = numOuNull(envios.find((e) => e?.type === 'return')?.shipment_id);
+  return n != null && n > 0 ? n : null;
 }
 
 /** GET v2/claims/{id}/returns. 404 = claim sem devolução (lido, `valor: null`); qualquer outra
@@ -333,9 +339,12 @@ export async function claimDoPedido(
 }
 
 /** ADR-0181 (adendo): carga desde 01/10/2026 (BRT). Os filtros IS [NOT] NULL de cada fila são o predicado dos índices
- *  parciais da migration 20261209015726 (usados mesmo em plano genérico); `type` e `aberto_em` são filtro residual. */
+ *  parciais da migration 20261209015726 (sem constante: usados mesmo em plano genérico); `type` e `aberto_em` são chave do
+ *  índice, então cancel_purchase e claims antigos nunca são lidos da heap. */
 const CORTE_FILAS = '2026-10-01T03:00:00+00:00';
 const TIPOS_FILA = ['returns', 'mediations'];
+/** Nota a ler: o retorno chegou, o envio de retorno fechou sem entrega, ou o claim sem return fechou (pode ser reembolso). */
+const PEND_NOTA = 'recebida_em.not.is.null,retorno_checado_em.not.is.null,and(return_id.is.null,fechado_em.not.is.null)';
 const COLS_FILA = 'claim_id, order_id, return_id, return_shipment_id, return_status, recebida_em, retorno_checado_em, nota_checada_em';
 type LinhaFila = LinhaRetorno & { claim_id: number; order_id: number | null; return_id: number | null; return_status: string | null };
 
@@ -354,7 +363,7 @@ export async function varrerRetornos(
     .eq('org_id', org).in('type', TIPOS_FILA).gte('aberto_em', CORTE_FILAS).gt('claim_id', depoisDe);
   const [ret, nota] = await Promise.all([
     fila((b) => b.not('return_id', 'is', null).is('recebida_em', null).is('retorno_checado_em', null).order('claim_id', { ascending: true }).limit(limite)),
-    fila((b) => b.not('recebida_em', 'is', null).is('nota_checada_em', null).not('order_id', 'is', null).order('claim_id', { ascending: true }).limit(limite)),
+    fila((b) => b.is('nota_checada_em', null).not('order_id', 'is', null).or(PEND_NOTA).order('claim_id', { ascending: true }).limit(limite)),
   ]);
   if (ret.error || nota.error) throw new Error(`varrerRetornos: ${(ret.error ?? nota.error)!.message}`);
   // União ordenada das duas filas, cortada em `limite`: o cursor (último claim_id) não pula nenhuma das duas.
@@ -413,8 +422,10 @@ async function lerRetornoENota(token: string, conta: string, linha: LinhaFila): 
       }
     }
   }
-  const chegou = linha.recebida_em != null || l.estado?.tipo === 'recebida';
-  if (chegou && linha.nota_checada_em == null && linha.order_id != null) {
+  // Nota só quando o desfecho do retorno é conhecido (cancelamento anterior já aparece): chegou, fechou sem entrega, ou não há return.
+  const desfecho = linha.recebida_em != null || linha.retorno_checado_em != null || linha.return_id == null
+    || (l.estado != null && l.estado.tipo !== 'em_transito');
+  if (desfecho && linha.nota_checada_em == null && linha.order_id != null) {
     const resp = await fetchML(`${API}/users/${conta}/invoices/orders/${linha.order_id}`, token);
     if (resp.status === 404) l.nota = { tipo: 'nao_existe' };
     else if (resp.ok) {

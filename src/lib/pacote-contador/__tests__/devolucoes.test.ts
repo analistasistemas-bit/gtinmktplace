@@ -31,11 +31,20 @@ describe('montarSecaoDevolucoes — blocos', () => {
     expect(secao([dev({ recebida_em: '2026-12-01T03:30:00Z' })]).linhas).toHaveLength(0);
     expect(secao([dev({ recebida_em: '2026-12-01T02:00:00Z' })]).linhas[0].bloco).toBe('voltou_no_mes');
   });
-  it('chegou em outubro, registrada em novembro → chegou_antes', () => {
-    expect(secao([dev({ recebida_em: '2026-10-30T12:00:00Z', recebida_detectada_em: '2026-11-02T12:00:00Z' })]).linhas[0].bloco).toBe('chegou_antes');
-    expect(secao([dev({ recebida_em: '2026-10-30T12:00:00Z', recebida_detectada_em: '2026-10-30T13:00:00Z' })]).linhas).toHaveLength(0);
-    // Voltou para o depósito do ML em outubro, visto em novembro: outro destino, nunca "emitir".
-    expect(secao([dev({ recebida_em: '2026-10-30T12:00:00Z', recebida_detectada_em: '2026-11-02T12:00:00Z', retorno_destino: 'outro' })]).linhas[0].bloco).toBe('outro_destino');
+  it('uma chegada, um mês: entregue 28/11 e vista 02/12 (após o lançamento) → só em dezembro, como chegou_antes', () => {
+    const d = dev({ recebida_em: '2026-12-28T12:00:00Z', recebida_detectada_em: '2027-01-02T12:00:00Z' });
+    expect(montarSecaoDevolucoes('2026-12', [d], new Map(), AGORA).linhas).toHaveLength(0);
+    expect(montarSecaoDevolucoes('2027-01', [d], new Map(), AGORA).linhas[0].bloco).toBe('chegou_antes');
+  });
+  it('carga inicial (vista antes do lançamento) conta no mês da chegada', () => {
+    expect(secao([dev({ recebida_em: '2026-11-10T12:00:00Z', recebida_detectada_em: '2026-12-10T12:00:00Z' })]).linhas[0].bloco).toBe('voltou_no_mes');
+  });
+  it('chegou em dezembro, registrada em janeiro → chegou_antes em janeiro; vista no mesmo mês → fora de janeiro', () => {
+    const jan = (d: DevolucaoLida[]) => montarSecaoDevolucoes('2027-01', d, new Map(), AGORA).linhas;
+    expect(jan([dev({ recebida_em: '2026-12-30T12:00:00Z', recebida_detectada_em: '2027-01-02T12:00:00Z' })])[0].bloco).toBe('chegou_antes');
+    expect(jan([dev({ recebida_em: '2026-12-30T12:00:00Z', recebida_detectada_em: '2026-12-30T13:00:00Z' })])).toHaveLength(0);
+    // Voltou para o depósito do ML em dezembro, visto em janeiro: outro destino, nunca "emitir".
+    expect(jan([dev({ recebida_em: '2026-12-30T12:00:00Z', recebida_detectada_em: '2027-01-02T12:00:00Z', retorno_destino: 'outro' })])[0].bloco).toBe('outro_destino');
   });
   it('voltou para outro destino', () => {
     expect(secao([dev({ retorno_destino: 'outro' })]).linhas[0].bloco).toBe('outro_destino');
@@ -77,11 +86,21 @@ describe('montarSecaoDevolucoes — conferência', () => {
     expect(secao([dev({ claim_id: 1, recebida_em: '2026-10-10T12:00:00Z', recebida_detectada_em: '2026-10-10T13:00:00Z' }),
       dev({ claim_id: 2, type: 'mediations', return_id: null, return_shipment_id: null, recebida_em: null, cobertura: 'false' })]).linhas).toHaveLength(0);
   });
-  it('nota original cancelada → bloco próprio, sem a chave na coluna de cópia', () => {
+  it('nota original cancelada → bloco próprio, chave em lugar nenhum da linha', () => {
     const l = secao([dev({ nota_original: nota({ cancelada: true }) })]).linhas[0];
     expect(l.bloco).toBe('nota_cancelada');
     expect(l.chaveParaDevolucao).toBeNull();
     expect(l.conferir.join(' ')).toContain('nota original cancelada');
+    expect(l.conferir.join(' ')).not.toContain(CHAVE(106));
+  });
+  it('mesmo envio: claim cancelado com cobertura + claim que chegou → voltou_no_mes (o que chegou manda)', () => {
+    const s = secao([dev({ claim_id: 10, recebida_em: null, recebida_detectada_em: null, retorno_destino: null, retorno_checado_em: '2026-11-10T00:00:00Z', cobertura: 'true' }),
+      dev({ claim_id: 11 })]);
+    expect(s.linhas.map((l) => [l.bloco, l.claims])).toEqual([['voltou_no_mes', ['10', '11']]]);
+  });
+  it('dois claims com return e sem shipment do mesmo pedido → uma linha', () => {
+    const sem = { return_shipment_id: null, recebida_em: null, recebida_detectada_em: null, retorno_destino: null, return_status: 'opened' };
+    expect(secao([dev({ ...sem, claim_id: 1 }), dev({ ...sem, claim_id: 2 })]).linhas).toHaveLength(1);
   });
   it('nota não encontrada / ainda não lida → conferir', () => {
     expect(secao([dev({ nota_original: null })]).linhas[0].conferir).toContain('nota não encontrada no Mercado Livre');

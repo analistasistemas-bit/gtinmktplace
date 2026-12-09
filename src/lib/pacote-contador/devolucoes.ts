@@ -58,20 +58,29 @@ function centavos(v: unknown): number | null {
   return m ? Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0')) : null;
 }
 const temRetorno = (d: DevolucaoLida) => d.return_id != null || d.return_shipment_id != null;
-const chaveGrupo = (d: DevolucaoLida) => `${d.order_id ?? `c${d.claim_id}`}|${d.return_shipment_id ?? `c${d.claim_id}`}`;
 
 function reembolsado(d: DevolucaoLida): boolean {
   if (d.return_status_money === 'refunded') return true;
   try { return (JSON.parse(d.beneficiado ?? '[]') as string[]).includes('complainant'); } catch { return false; }
 }
 
+/** Lançamento da etapa `retornos`: a carga inicial (lida antes daqui) conta no mês da chegada — nenhum pacote anterior
+ *  teve a seção. Depois disso, a chegada vista num mês posterior conta SÓ no mês em que foi vista (nunca em dois pacotes). */
+export const LANCAMENTO_RETORNOS = '2026-12-11T03:00:00Z';
+/** Mês em que a chegada entra no pacote: o da chegada, ou o da detecção quando ela veio depois (uma chegada, um mês). */
+function mesDaChegada(d: DevolucaoLida): string {
+  const m = mesDe(d.recebida_em)!;
+  const det = d.recebida_detectada_em;
+  if (!det || Date.parse(det) < Date.parse(LANCAMENTO_RETORNOS)) return m;
+  const md = mesDe(det)!;
+  return md > m ? md : m;
+}
+
 function blocoDe(d: DevolucaoLida, mes: string): BlocoDevolucao | null {
   if (d.recebida_em) {
-    const m = mesDe(d.recebida_em)!;
-    const noMes = m === mes || (m < mes && mesDe(d.recebida_detectada_em) === mes);
-    if (!noMes) return null;
+    if (mesDaChegada(d) !== mes) return null;
     if (d.retorno_destino === 'outro') return 'outro_destino';
-    return m === mes ? 'voltou_no_mes' : 'chegou_antes';
+    return mesDe(d.recebida_em) === mes ? 'voltou_no_mes' : 'chegou_antes';
   }
   // Retorno ainda aberto: informativo, se o claim já existia no mês.
   if (temRetorno(d) && !d.retorno_checado_em) return (mesDe(d.aberto_em) ?? '9999') <= mes ? 'a_caminho' : null;
@@ -82,29 +91,32 @@ function blocoDe(d: DevolucaoLida, mes: string): BlocoDevolucao | null {
 
 /** Monta a seção do mês. `refsDevolucao`: chave da nota original → chave da NF-e de devolução autorizada que a referencia (zip). */
 export function montarSecaoDevolucoes(mes: string, linhas: DevolucaoLida[], refsDevolucao: Map<string, string>, agora: Date): SecaoDevolucoes {
-  // Pedido com envio de retorno: um claim sem envio do mesmo pedido (a mediação) é a MESMA devolução — junta, nunca 2ª linha.
-  const comEnvio = new Map<string, DevolucaoLida>();
-  for (const d of linhas) if (temRetorno(d) && d.order_id != null && !comEnvio.has(String(d.order_id))) comEnvio.set(String(d.order_id), d);
-  const grupos = new Map<string, { bloco: BlocoDevolucao | null; ds: DevolucaoLida[] }>();
+  // Uma devolução por (pedido, envio de retorno). Claim do mesmo pedido sem envio (mediação, ou return ainda sem
+  // shipment) junta ao 1º envio do pedido — nunca 2ª linha/nota. O bloco vem do claim mais avançado do grupo.
+  const grupos = new Map<string, DevolucaoLida[]>();
+  const primeiroEnvio = new Map<string, string>();
+  for (const d of linhas) if (d.order_id != null && d.return_shipment_id != null && !primeiroEnvio.has(String(d.order_id)))
+    primeiroEnvio.set(String(d.order_id), `${d.order_id}|${d.return_shipment_id}`);
   for (const d of linhas) {
-    const dono = !temRetorno(d) && d.order_id != null ? comEnvio.get(String(d.order_id)) : undefined;
-    const k = chaveGrupo(dono ?? d);
-    const g = grupos.get(k) ?? { bloco: null, ds: [] };
-    g.ds.push(d);
-    if (!dono) g.bloco = g.bloco ?? blocoDe(d, mes);   // bloco vem de quem tem o envio
-    grupos.set(k, g);
+    const k = d.order_id == null ? `c${d.claim_id}`
+      : d.return_shipment_id != null ? `${d.order_id}|${d.return_shipment_id}` : primeiroEnvio.get(String(d.order_id)) ?? `${d.order_id}|-`;
+    grupos.set(k, [...(grupos.get(k) ?? []), d]);
   }
   const ordem = new Map(BLOCOS.map(([b], i) => [b, i]));
   const saida: LinhaDevolucao[] = [];
-  for (const { bloco: b0, ds } of grupos.values()) {
-    if (!b0) continue;
+  for (const ds of grupos.values()) {
     ds.sort((a, b) => Number(a.claim_id) - Number(b.claim_id));
-    const d = ds.find((x) => temRetorno(x)) ?? ds[0];
+    const d = ds.find((x) => x.recebida_em) ?? ds.find((x) => temRetorno(x) && !x.retorno_checado_em) ?? ds.find(temRetorno) ?? ds[0];
+    // Reembolso e cobertura são do pedido: valem se qualquer claim do grupo os tiver.
+    const b0 = blocoDe({ ...d, return_status_money: ds.some(reembolsado) ? 'refunded' : d.return_status_money,
+      fechado_em: d.fechado_em ?? ds.find((x) => x.fechado_em)?.fechado_em ?? null,
+      cobertura: d.cobertura ?? ds.find((x) => x.cobertura != null)?.cobertura ?? null }, mes);
+    if (!b0) continue;
     const nota = ds.find((x) => x.nota_original)?.nota_original ?? null;
     const bloco: BlocoDevolucao = nota?.cancelada && b0 !== 'a_caminho' ? 'nota_cancelada' : b0;
     const conferir: string[] = [];
     if (!nota) conferir.push(ds.some((x) => x.nota_checada_em) ? 'nota não encontrada no Mercado Livre' : 'nota original ainda não lida');
-    else if (nota.cancelada) conferir.push(`nota original cancelada${nota.chave ? ` (${nota.chave})` : ''}`);
+    else if (nota.cancelada) conferir.push('nota original cancelada — não referenciar');
     else if (!nota.chave) conferir.push('chave da nota original ausente');
     const itensNota = nota?.itens ?? [];
     const qtds = [...new Set(ds.map((x) => num(x.qtd)))];
