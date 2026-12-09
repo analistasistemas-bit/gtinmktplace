@@ -29,6 +29,8 @@ export interface DevolucaoRow {
   revisao_status?: string | null;
   afeta_reputacao?: string | null;
   rastreio?: string | null;
+  /** Envio de retorno (`shipments[type=return].shipment_id`): a etapa `retornos` lê dele a data de chegada. */
+  return_shipment_id?: number | null;
   pedidos_devolucao?: number[] | null;
   enriquecido_em?: string | null;
 }
@@ -88,6 +90,8 @@ export interface ReturnML {
   id?: number | null;
   /** Código de rastreio da devolução. */
   tracking?: string | null;
+  /** `shipments[type=return].shipment_id` — envio de retorno (data de chegada ao vendedor). */
+  shipment_id?: number | null;
   /** `orders[].order_id` do return (carrinho: vários). */
   pedidos?: number[];
   status?: string | null;
@@ -229,7 +233,7 @@ export function mapearDevolucao(claim: ClaimML, ret?: ReturnML | null, contaExte
   };
 }
 
-const COLUNAS_RETURN = ['return_status', 'return_status_money', 'return_id', 'rastreio', 'pedidos_devolucao'] as const;
+const COLUNAS_RETURN = ['return_status', 'return_status_money', 'return_id', 'rastreio', 'return_shipment_id', 'pedidos_devolucao'] as const;
 
 /** Só as colunas cujas leituras deram `ok`. `enriquecido_em` só quando return + 3 extras deram `ok`. */
 export function colunasLidas(
@@ -243,6 +247,7 @@ export function colunasLidas(
     o.return_status_money = r?.status_money ?? null;
     o.return_id = r?.id ?? null;
     o.rastreio = r?.tracking ?? null;
+    o.return_shipment_id = r?.shipment_id ?? null;
     o.pedidos_devolucao = r?.pedidos ?? null;
   }
   if (extras.detalhe.ok) {

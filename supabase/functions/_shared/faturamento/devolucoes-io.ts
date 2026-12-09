@@ -43,7 +43,7 @@ const numOuNull = (v: unknown): number | null => {
 
 /** Forma medida do return (v2): `shipments[].tracking_number` (type 'return') e o pedido em
  *  `orders[]` (carrinho) ou `resource_id` (`resource_type: 'order'`). */
-function lerReturn(data: unknown): ReturnML | null {
+export function lerReturn(data: unknown): ReturnML | null {
   const d = data as Record<string, unknown> | null;
   const r = (Array.isArray(data) ? data[0] : ((d?.returns as unknown[] | undefined)?.[0] ?? data)) as Record<string, unknown> | null;
   if (!r || typeof r !== 'object') return null;
@@ -57,6 +57,7 @@ function lerReturn(data: unknown): ReturnML | null {
     // low_cost sem envio físico vem com id 0: não há return → null (sem /returns/0/reviews).
     id: (numOuNull(r.id) ?? 0) > 0 ? numOuNull(r.id) : null,
     tracking: typeof envio?.tracking_number === 'string' ? envio.tracking_number : null,
+    shipment_id: (numOuNull(envio?.shipment_id) ?? 0) > 0 ? numOuNull(envio?.shipment_id) : null,
     pedidos: pedidos.length ? pedidos : undefined,
     status: (r.status as string | undefined) ?? null,
     status_money: (r.status_money as string | undefined) ?? null,

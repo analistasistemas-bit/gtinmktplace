@@ -87,7 +87,7 @@ const CONTA = '1003820507';
 const DETALHE = { due_date: '2026-11-03T22:08:00.000-04:00', action_responsible: 'complainant', title: 'Devolução em preparação' };
 const ok = <T,>(valor: T): Leitura<T> => ({ ok: true, valor });
 const FALHA = { ok: false } as const;
-const RET: ReturnML = { id: 169980422, status: 'shipped', status_money: 'retained', tracking: 'BR123', pedidos: [2000018882300346] };
+const RET: ReturnML = { id: 169980422, status: 'shipped', status_money: 'retained', tracking: 'BR123', shipment_id: 45123, pedidos: [2000018882300346] };
 const extras = (o: Partial<ExtrasClaim> = {}): ExtrasClaim => ({
   detalhe: ok(DETALHE), reputacao: ok('affected'), revisoes: ok([{ order_id: 1, seller_status: 'success' }]), ...o,
 });
@@ -181,10 +181,11 @@ describe('linhaParaUpsert (objeto final)', () => {
     const o = montar(ok(RET), extras());
     expect(o).toMatchObject({ return_status: 'shipped', return_id: 169980422, rastreio: 'BR123',
       pedidos_devolucao: [2000018882300346], afeta_reputacao: 'affected', enriquecido_em: '2026-10-28T00:00:00Z' });
+    expect(o.return_shipment_id).toBe(45123);
   });
   it('ret falhou → sem colunas do return (e sem enriquecido_em)', () => {
     const o = montar(FALHA, extras());
-    for (const c of ['return_status', 'return_status_money', 'return_id', 'rastreio']) expect(o).not.toHaveProperty(c);
+    for (const c of ['return_status', 'return_status_money', 'return_id', 'rastreio', 'return_shipment_id']) expect(o).not.toHaveProperty(c);
     expect(o).not.toHaveProperty('enriquecido_em');
     expect(o.vez_de).toBe('comprador');
   });

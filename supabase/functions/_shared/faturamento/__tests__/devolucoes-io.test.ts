@@ -116,10 +116,10 @@ describe('leituras do pós-venda', () => {
     expect(await buscarReturnLeitura('t', '1')).toEqual({ ok: false });
     f.mockResolvedValueOnce(resp(200, {
       id: 169980422, status: 'delivered', status_money: 'refunded', subtype: 'return_total',
-      shipments: [{ type: 'return', tracking_number: 'J32' }], resource_type: 'order', resource_id: 2000018882300346,
+      shipments: [{ type: 'return', tracking_number: 'J32', shipment_id: 45123 }], resource_type: 'order', resource_id: 2000018882300346,
     }));
     expect(await buscarReturnLeitura('t', '1')).toEqual({
-      ok: true, valor: { id: 169980422, tracking: 'J32', pedidos: [2000018882300346], status: 'delivered', status_money: 'refunded', subtype: 'return_total' },
+      ok: true, valor: { id: 169980422, tracking: 'J32', shipment_id: 45123, pedidos: [2000018882300346], status: 'delivered', status_money: 'refunded', subtype: 'return_total' },
     });
   });
 
