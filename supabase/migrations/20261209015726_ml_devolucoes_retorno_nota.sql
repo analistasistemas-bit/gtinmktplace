@@ -19,14 +19,14 @@ comment on column public.ml_devolucoes.nota_original is
   '(nome, CPF/CNPJ, UF). Dado pessoal: leitura só pela org (RLS), escrita só pelo service_role; nunca logar o corpo.';
 commit;
 
--- Fora da transição do lock_timeout (os 3 s limitam a espera do lock, não a leitura da heap). Tabela pequena.
--- As filas da etapa `retornos`: o WHERE de cada consulta é IGUAL ao predicado do índice, então a varredura horária
--- só toca as linhas pendentes; a linha sai da fila quando chega, quando o envio fecha ou quando a nota é lida.
+-- Fora da transação do lock_timeout (os 3 s limitam a espera do lock, não a leitura da heap). Tabela pequena.
+-- As filas da etapa `retornos`: a linha sai da fila quando chega, quando o envio fecha ou quando a nota é lida.
+-- Predicado SÓ com IS [NOT] NULL, sem constante: o PostgREST manda os filtros como parâmetros e, em plano genérico,
+-- um `aberto_em >= $1` não implica `aberto_em >= '2026-10-01'` — o índice seria ignorado (EXPLAIN 09/12/2026).
+-- `type` e `aberto_em` ficam como filtro residual na consulta (36 linhas antigas hoje, fixas).
 create index ml_devolucoes_fila_retorno_idx on public.ml_devolucoes (org_id, claim_id)
-  where type in ('returns', 'mediations') and aberto_em >= timestamptz '2026-10-01 03:00:00+00'
-    and return_id is not null and recebida_em is null and retorno_checado_em is null;
+  where return_id is not null and recebida_em is null and retorno_checado_em is null;
 create index ml_devolucoes_fila_nota_idx on public.ml_devolucoes (org_id, claim_id)
-  where type in ('returns', 'mediations') and aberto_em >= timestamptz '2026-10-01 03:00:00+00'
-    and recebida_em is not null and nota_checada_em is null and order_id is not null;
+  where recebida_em is not null and nota_checada_em is null and order_id is not null;
 -- Leitura do pacote (front): devoluções da org por abertura.
 create index ml_devolucoes_org_aberto_idx on public.ml_devolucoes (org_id, aberto_em);

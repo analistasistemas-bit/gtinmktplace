@@ -268,3 +268,5 @@ export async function listarDevolucoesMes(mes: string, org: string): Promise<Dev
 4. Quantidade só de `claimed_quantity` (claims divergentes → vazia + conferir); centavos pelo texto do decimal.
 5. Disk IO → duas consultas, uma por índice; `return_shipment_id` só gravado com valor (o upsert não apaga); um UPDATE por grupo de colunas com a sua guarda; `CREATE INDEX` fora da transação do `lock_timeout`; lote 5.
 Média: cobertura nula → "conferir quem arcou"; virada 01/12 02:00Z testada; `database.types.ts` atualizado.
+
+Adendo pós-revisão (EXPLAIN em produção, transação com rollback, `plan_cache_mode=force_generic_plan`): predicado com `type`/`aberto_em` NÃO é usado em plano genérico (PostgREST parametriza). Índices ficam só com IS [NOT] NULL — ambas as filas fazem Index Scan no índice parcial.

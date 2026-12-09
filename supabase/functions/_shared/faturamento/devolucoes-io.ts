@@ -332,8 +332,8 @@ export async function claimDoPedido(
   return { tipo: String(c.type), motivo: (c.reason_texto as string | null) ?? null, desfecho: titulo ?? null };
 }
 
-/** ADR-0181 (adendo): carga desde 01/10/2026 (BRT). As duas filas abaixo repetem, literalmente, o predicado dos
- *  índices parciais da migration 20261209015726 — assim a varredura horária só toca linhas pendentes. */
+/** ADR-0181 (adendo): carga desde 01/10/2026 (BRT). Os filtros IS [NOT] NULL de cada fila são o predicado dos índices
+ *  parciais da migration 20261209015726 (usados mesmo em plano genérico); `type` e `aberto_em` são filtro residual. */
 const CORTE_FILAS = '2026-10-01T03:00:00+00:00';
 const TIPOS_FILA = ['returns', 'mediations'];
 const COLS_FILA = 'claim_id, order_id, return_id, return_shipment_id, return_status, recebida_em, retorno_checado_em, nota_checada_em';
