@@ -4,7 +4,7 @@ import type { ConexaoCanal } from '../../_shared/canais/conexao.ts';
 import type { PedidoML } from '../../_shared/faturamento/venda.ts';
 import type { ClaimML } from '../../_shared/faturamento/devolucao.ts';
 import { LOTE_PENDENCIAS } from '../../_shared/faturamento/pendencias.ts';
-import { LOTE_CLAIMS, LOTE_ENRIQUECER, LOTE_MENSAGENS, LOTE_PEDIDOS, desfechoPedido, passoReconciliar, resultadoVazio, type DepsReconciliar, type ParamsReconciliar } from '../passo.ts';
+import { LOTE_CLAIMS, LOTE_ENRIQUECER, LOTE_RETORNOS, LOTE_MENSAGENS, LOTE_PEDIDOS, desfechoPedido, passoReconciliar, resultadoVazio, type DepsReconciliar, type ParamsReconciliar } from '../passo.ts';
 
 const PARAMS: ParamsReconciliar = { desde: '2026-09-24T12:00:00.000Z', ate: '2026-09-27T12:00:00.000Z', hojeBRT: '2026-09-27' };
 const CX: ConexaoCanal = { id: 'cx-1', orgId: 'org-1', canal: 'mercado_livre', contaExternaId: '999', expiresAt: null };
@@ -42,6 +42,8 @@ function criarDeps(over: Partial<DepsReconciliar> = {}, pend: string[] = []) {
       const ids = Array.from({ length: 23 }, (_, i) => 201 + i).filter((id) => id > depoisDe).slice(0, limite);
       return { n: ids.length, ultimo: ids.length ? ids[ids.length - 1] : null };
     }),
+    // ADR-0181 (adendo): devoluções sem chegada/nota. Padrão: nenhuma pendente (os testes de antes ficam iguais).
+    retornos: vi.fn(async (_t: string, _cx: ConexaoCanal, _o: string, _d: number, _l: number) => ({ n: 0, ultimo: null as number | null })),
     // 51 tentativas abertas (ids a01..a51), páginas de 50 por id como o real.
     posvendaPendentes: vi.fn(async (_t: string, _cx: ConexaoCanal, _u: string, _o: string, depoisDe: string) => {
       const ids = Array.from({ length: 51 }, (_, i) => `a${String(i + 1).padStart(2, '0')}`).filter((id) => id > depoisDe).slice(0, 50);
@@ -132,8 +134,10 @@ describe('passoReconciliar', () => {
     expect(deps.enriquecer).toHaveBeenLastCalledWith('tok', CX, 'user-1', 'org-1', 220, 20);
     expect(r2.proximo).toBe('enriquecer|223');
     const r3 = await rodar(deps, r2.proximo, r2.acumulado);
-    expect(r3.proximo).toBe('mensagens|');
+    expect(r3.proximo).toBe('retornos|');
     expect(r3.acumulado).toEqual({ claims: 2, enriquecidos: 23 });
+    const r4 = await rodar(deps, r3.proximo, r3.acumulado);
+    expect(r4.proximo).toBe('mensagens|');
   });
 
   it('3a2. enriquecer: lote com falha de leitura (n < lote) avança o cursor mesmo assim, sem travar', async () => {
@@ -143,7 +147,25 @@ describe('passoReconciliar', () => {
     expect(r1.proximo).toBe('enriquecer|220');
     expect(r1.acumulado.enriquecidos).toBe(19);
     const r2 = await rodar(deps, r1.proximo, r1.acumulado);
-    expect(r2.proximo).toBe('mensagens|');
+    expect(r2.proximo).toBe('retornos|');
+  });
+
+  it('3a3. retornos: 12 devoluções pendentes → 10/2 paginadas pelo último claim_id, depois mensagens|', async () => {
+    expect(LOTE_RETORNOS).toBe(10);
+    const ids = Array.from({ length: 12 }, (_, i) => 301 + i);
+    const deps = criarDeps({ retornos: vi.fn(async (_t, _cx, _o, depoisDe: number, limite: number) => {
+      const lote = ids.filter((id) => id > depoisDe).slice(0, limite);
+      return { n: lote.length, ultimo: lote.length ? lote[lote.length - 1] : null };
+    }) });
+    const r1 = await rodar(deps, 'retornos|');
+    expect(deps.retornos).toHaveBeenLastCalledWith('tok', CX, 'org-1', 0, 10);
+    expect(r1.proximo).toBe('retornos|310');
+    const r2 = await rodar(deps, r1.proximo, r1.acumulado);
+    expect(deps.retornos).toHaveBeenLastCalledWith('tok', CX, 'org-1', 310, 10);
+    expect(r2.proximo).toBe('retornos|312');
+    const r3 = await rodar(deps, r2.proximo, r2.acumulado);
+    expect(r3.proximo).toBe('mensagens|');
+    expect(r3.acumulado).toEqual({ retornos: 12 });
   });
 
   it('3b. mensagens: 23 packs não lidos → 10/10/3 por id numérico com cursor, depois posvenda|', async () => {
@@ -215,7 +237,7 @@ describe('passoReconciliar', () => {
 
   it('6. token em toda etapa; SemAcessoRodada propaga de qualquer uma', async () => {
     const deps = criarDeps();
-    const cursores = [null, 'perguntas|', 'claims|', 'enriquecer|', 'mensagens|', 'posvenda|', 'vendas|', 'liberacoes|'];
+    const cursores = [null, 'perguntas|', 'claims|', 'enriquecer|', 'retornos|', 'mensagens|', 'posvenda|', 'vendas|', 'liberacoes|'];
     for (const c of cursores) await rodar(deps, c);
     expect(deps.token).toHaveBeenCalledTimes(cursores.length);
 
@@ -362,7 +384,7 @@ describe('10. MP não lido (carregarLiquidoMPDoPedido null) → nem ok nem falha
 });
 
 describe('11. ADR-0211: drenagem de cancelamentos na execução em que a fila comum está vazia', () => {
-  const ETAPAS = ['pendencias', 'perguntas', 'claims', 'enriquecer', 'mensagens', 'posvenda', 'vendas', 'liberacoes'];
+  const ETAPAS = ['pendencias', 'perguntas', 'claims', 'enriquecer', 'retornos', 'mensagens', 'posvenda', 'vendas', 'liberacoes'];
   const INICIO_MS = Date.parse(INICIO);
 
   it('P10 (r5). desligada: cursor e acumulado IDÊNTICOS aos de antes do ADR-0211, sem chamar a drenagem', async () => {

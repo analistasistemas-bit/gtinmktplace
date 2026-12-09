@@ -1,5 +1,5 @@
 // ADR-0173: um lote do reconciliar agendado por org, retomável pelo cursor:
-// pendencias (e, com a fila comum vazia, a drenagem de cancelamentos do ADR-0211) → perguntas → claims → enriquecer (linhas antigas) → mensagens (não lidas) → posvenda (ações pendentes) → vendas (72h) → liberacoes (120 d do MP) → fim.
+// pendencias (e, com a fila comum vazia, a drenagem de cancelamentos do ADR-0211) → perguntas → claims → enriquecer (linhas antigas) → retornos (chegada do retorno e nota original, ADR-0181) → mensagens (não lidas) → posvenda (ações pendentes) → vendas (72h) → liberacoes (120 d do MP) → fim.
 // Puro — só `import type` e módulos puros —, testável por vitest. Fiação real em index.ts.
 import type { ConexaoCanal } from '../_shared/canais/conexao.ts';
 import type { PedidoML } from '../_shared/faturamento/venda.ts';
@@ -11,6 +11,7 @@ import { gravarCursor, lerCursor, type Acumulado, type Passo, type ResultadoPass
 export interface ParamsReconciliar extends Record<string, unknown> { desde: string; ate: string; hojeBRT: string }
 export const LOTE_CLAIMS = 10;     // cada claim custa ~8 requisições (return + devolução + pedido + venda inteira)
 export const LOTE_ENRIQUECER = 20; // 4 GETs por claim (claim, return, detail/reputação/revisões em paralelo)
+export const LOTE_RETORNOS = 10;   // até 3 GETs por claim (return, envio de retorno, nota); grava só na transição
 export const LOTE_MENSAGENS = 10; // cada pack custa 1 GET de mensagens (timeout 15 s)
 export const LOTE_PEDIDOS = 25;
 const PARALELAS = 5;               // mesmo grau do laço legado
@@ -28,6 +29,9 @@ export interface DepsReconciliar {
   /** Enriquece até `limite` linhas de ml_devolucoes sem `enriquecido_em` com claim_id > depoisDe.
    *  `ultimo` = último claim_id do lote (cursor; null = acabou). Nunca lança por claim. */
   enriquecer(token: string, cx: ConexaoCanal, userId: string, orgId: string, depoisDe: number, limite: number): Promise<{ n: number; ultimo: number | null }>;
+  /** ADR-0181 (adendo): até `limite` devoluções sem chegada do retorno ou sem nota original checada, claim_id >
+   *  depoisDe. `ultimo` = último claim_id do lote (cursor; null = acabou). Nunca lança por claim. */
+  retornos(token: string, cx: ConexaoCanal, orgId: string, depoisDe: number, limite: number): Promise<{ n: number; ultimo: number | null }>;
   /** GET /messages/unread: packs com mensagem não lida — rede de segurança do webhook `messages`. */
   packsNaoLidos(token: string): Promise<string[]>;
   /** Sync de cada pack (mensagens + upsert). Nunca lança por pack. */
@@ -156,8 +160,14 @@ export function passoReconciliar(deps: DepsReconciliar, orgId: string): Passo<Pa
 
     if (c.etapa === 'enriquecer') {
       const r = await deps.enriquecer(token, cx, userId, orgId, posNumerica('enriquecer', c.pos), LOTE_ENRIQUECER);
-      if (r.ultimo == null) return { proximo: ir('mensagens'), acumulado };
+      if (r.ultimo == null) return { proximo: ir('retornos'), acumulado };
       return { proximo: ir('enriquecer', String(r.ultimo)), acumulado: somar(acumulado, 'enriquecidos', r.n) };
+    }
+
+    if (c.etapa === 'retornos') {
+      const r = await deps.retornos(token, cx, orgId, posNumerica('retornos', c.pos), LOTE_RETORNOS);
+      if (r.ultimo == null) return { proximo: ir('mensagens'), acumulado };
+      return { proximo: ir('retornos', String(r.ultimo)), acumulado: somar(acumulado, 'retornos', r.n) };
     }
 
     if (c.etapa === 'mensagens') {

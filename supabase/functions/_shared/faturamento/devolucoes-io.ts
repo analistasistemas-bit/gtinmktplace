@@ -8,6 +8,7 @@ import type { ConexaoCanal } from '../canais/conexao.ts';
 import { MLApiError } from '../ml/erro-ml.ts';
 import { chunk } from './utils.ts';
 import type { DevolucaoLocal } from './reconciliar-filtros.ts';
+import { lerEstadoRetorno, lerNotaOriginal, patchRetorno, type LeiturasRetorno, type LinhaRetorno } from './retorno-devolucao.ts';
 
 const API = 'https://api.mercadolibre.com';
 
@@ -329,4 +330,84 @@ export async function claimDoPedido(
   if (!c?.type) return null;
   const titulo = (c.detalhe as { title?: string } | null)?.title;
   return { tipo: String(c.type), motivo: (c.reason_texto as string | null) ?? null, desfecho: titulo ?? null };
+}
+
+/** ADR-0181 (adendo): só claims abertos desde 01/10/2026 (meses que o contador ainda recebe) e até 90 dias atrás —
+ *  depois disso o retorno que não chegou não chega mais, e a linha deixa de ser lida (sem escrita). */
+const CORTE_CARGA_MS = Date.parse('2026-10-01T00:00:00-03:00');
+const TETO_RETORNO_MS = 90 * 86_400_000;
+const PEND_RETORNO = 'and(return_id.not.is.null,recebida_em.is.null,retorno_checado_em.is.null)';
+const PEND_NOTA = 'and(nota_checada_em.is.null,order_id.not.is.null)';
+
+/**
+ * Etapa `retornos` do reconciliar: para cada devolução pendente, descobre se o envio de retorno chegou (e para quem)
+ * e guarda a nota original da venda. Disk IO (08/12/2026): grava SÓ na transição (null → valor), com guarda no WHERE;
+ * leitura sem novidade não escreve nada, e a consulta usa os índices parciais da migration 20261209015726.
+ * Nunca lança por claim: GET falho fica para a próxima hora. Devolve quantos leu e o último claim_id (cursor).
+ */
+export async function varrerRetornos(
+  admin: SupabaseClient, token: string, org: string, contaExternaId: string,
+  depoisDe = 0, limite = 10, agora: Date = new Date(),
+): Promise<{ n: number; ultimo: number | null }> {
+  const desde = new Date(Math.max(agora.getTime() - TETO_RETORNO_MS, CORTE_CARGA_MS)).toISOString();
+  const { data, error } = await admin.from('ml_devolucoes')
+    .select('claim_id, order_id, return_id, return_shipment_id, return_status, recebida_em, retorno_checado_em, nota_checada_em')
+    .eq('org_id', org).gt('claim_id', depoisDe).in('type', ['returns', 'mediations']).gte('aberto_em', desde)
+    .or(`${PEND_RETORNO},${PEND_NOTA}`)
+    .order('claim_id', { ascending: true }).limit(limite);
+  if (error) throw new Error(`varrerRetornos: ${error.message}`);
+  const linhas = (data ?? []) as Array<LinhaRetorno & { claim_id: number; order_id: number | null; return_id: number | null; return_status: string | null }>;
+  const agoraIso = agora.toISOString();
+  let n = 0;
+  for (const lote of chunk(linhas, 5)) {
+    await Promise.all(lote.map(async (linha) => {
+      try {
+        const l = await lerRetornoENota(token, contaExternaId, linha);
+        const patch = patchRetorno(linha, l, agoraIso);
+        n++;
+        if (Object.keys(patch).length === 0) return;   // nada mudou: nenhuma escrita
+        let q = admin.from('ml_devolucoes').update(patch).eq('org_id', org).eq('claim_id', linha.claim_id);
+        if ('recebida_em' in patch || 'retorno_checado_em' in patch) q = q.is('recebida_em', null).is('retorno_checado_em', null);
+        if ('nota_checada_em' in patch) q = q.is('nota_checada_em', null);
+        const { error: erroUp } = await q;
+        if (erroUp) console.warn(`retornos: claim ${linha.claim_id} da org ${org} não gravou: ${erroUp.message}`);
+      } catch (e) {
+        console.warn(`retornos: claim ${linha.claim_id} da org ${org} falhou: ${(e as Error).message}`);
+      }
+    }));
+  }
+  return { n, ultimo: linhas.length ? Number(linhas[linhas.length - 1].claim_id) : null };
+}
+
+/** Até 3 GETs: return (só sem shipment_id), envio de retorno (só pendente e não encerrado) e nota (só não checada). */
+async function lerRetornoENota(
+  token: string, conta: string,
+  linha: LinhaRetorno & { claim_id: number; order_id: number | null; return_id: number | null; return_status: string | null },
+): Promise<LeiturasRetorno> {
+  const l: LeiturasRetorno = {};
+  if (linha.return_id != null && linha.recebida_em == null && linha.retorno_checado_em == null) {
+    // Return cancelado/expirado: o produto não volta. Encerra sem GET e sem data inferida.
+    if (linha.return_status === 'cancelled' || linha.return_status === 'expired') l.estado = { tipo: 'final_sem_entrega' };
+    else {
+      let envio = linha.return_shipment_id;
+      if (envio == null) {
+        const ret = await buscarReturnLeitura(token, String(linha.claim_id));
+        if (ret.ok && ret.valor?.shipment_id) envio = l.shipmentId = ret.valor.shipment_id;
+      }
+      if (envio != null) {
+        const resp = await fetchML(`${API}/shipments/${envio}`, token);
+        if (resp.ok) l.estado = lerEstadoRetorno(await resp.json(), conta);
+        else await resp.body?.cancel().catch(() => {});
+      }
+    }
+  }
+  if (linha.nota_checada_em == null && linha.order_id != null) {
+    const resp = await fetchML(`${API}/users/${conta}/invoices/orders/${linha.order_id}`, token);
+    if (resp.status === 404) l.nota = { tipo: 'nao_existe' };
+    else if (resp.ok) {
+      const nota = lerNotaOriginal(await resp.json());
+      if (nota) l.nota = { tipo: 'ok', nota };   // corpo sem forma de nota: não marca, relê na próxima hora
+    } else await resp.body?.cancel().catch(() => {});
+  }
+  return l;
 }

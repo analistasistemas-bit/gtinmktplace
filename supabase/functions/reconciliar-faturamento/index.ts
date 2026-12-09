@@ -9,7 +9,7 @@ import { mapearConexao, type ConexaoCanal } from '../_shared/canais/conexao.ts';
 import { buscarPedidosPeriodo, buscarPedidosPeriodoEstrito, buscarPedido, memoCatalogo, upsertVenda, buscarShipment, buscarFreteVendedor, reconciliarLiberacoes } from '../_shared/faturamento/io.ts';
 import { carregarLiquidoMP, carregarLiquidoMPDoPedido, carregarGtinsDaVenda, mapaLiberacaoPorOrder } from '../_shared/faturamento/enriquecimento.ts';
 import { buscarPerguntasSeller, buscarTituloItem, upsertPergunta, carregarPerguntasLocais } from '../_shared/faturamento/perguntas-io.ts';
-import { buscarClaimsSeller, lerClaimCompleto, upsertDevolucao, carregarDevolucoesLocais, enriquecerPendentes, resolverPedidoDoClaim } from '../_shared/faturamento/devolucoes-io.ts';
+import { buscarClaimsSeller, lerClaimCompleto, upsertDevolucao, carregarDevolucoesLocais, enriquecerPendentes, resolverPedidoDoClaim, varrerRetornos } from '../_shared/faturamento/devolucoes-io.ts';
 import { mapearPergunta } from '../_shared/faturamento/pergunta.ts';
 import { buscarPacksNaoLidos, buscarMensagensPackEstrito, upsertMensagensEstrito, resolverMetaPack, registrarEstadoDoPack } from '../_shared/faturamento/mensagens-io.ts';
 import { recuperarComOrcamento, recuperarPendentes } from '../_shared/faturamento/posvenda-fluxo.ts';
@@ -444,6 +444,17 @@ function depsReconciliarReal(admin: ReturnType<typeof adminClient>, orgId: strin
         return await enriquecerPendentes(admin, token, org, { ...cx, criadoPor: userId }, depoisDe, limite);
       } catch (e) {
         console.warn(`reconciliar: enriquecer da org ${org} falhou: ${(e as Error).message}`);
+        return { n: 0, ultimo: null };
+      }
+    },
+
+    // ADR-0181 (adendo): chegada do retorno e nota original. Nunca lança (não pode segurar vendas/liberações).
+    async retornos(token, cx, org, depoisDe, limite) {
+      if (!cx.contaExternaId) return { n: 0, ultimo: null };
+      try {
+        return await varrerRetornos(admin, token, org, cx.contaExternaId, depoisDe, limite);
+      } catch (e) {
+        console.warn(`reconciliar: retornos da org ${org} falharam: ${(e as Error).message}`);
         return { n: 0, ultimo: null };
       }
     },
