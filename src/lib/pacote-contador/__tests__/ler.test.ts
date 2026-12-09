@@ -51,6 +51,8 @@ describe('lerPacote', () => {
   it('complementar (finNFe 2) e devolução de venda (tpNF 0, finNFe 4, CFOP 1202, refNFe)', () => {
     const l = ler({ 'x/a.xml': nfe({ n: 1, finNFe: '2' }), 'x/b.xml': nfe({ n: 2, tpNF: '0', finNFe: '4', cfops: ['1202'], refNFe: CHAVE(9) }) });
     expect(l.notas.map((n) => n.tipo)).toEqual(['complementar', 'devolucao']);
+    expect(l.notas[1].refNFe).toEqual([CHAVE(9)]);
+    expect(l.notas[0].refNFe).toBeUndefined();
     const ex = ler({ 'x/c.xml': nfe({ n: 3, tpNF: '0', finNFe: '4', cfops: ['3202'], refNFe: CHAVE(9) }) });
     expect(ex.notas[0].tipo).toBe('devolucao');
   });

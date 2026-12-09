@@ -114,6 +114,7 @@ export function lerPacote(bytes: Uint8Array, mes: string, agora: Date = new Date
         chave, numero: campos.nNF!, serie: campos.serie!, emissao: campos.dhEmi!, instante, competencia, tipo,
         status: 'autorizada', produtosC: valores.produtosC!, freteC: valores.freteC!, descontoC: valores.descontoC!,
         totalC: valores.totalC!, cartaCorrecao: false, arquivo: nome,
+        ...(tipo === 'devolucao' ? { refNFe: Array.from(ide!.getElementsByTagNameNS('*', 'refNFe'), (e) => e.textContent?.trim() ?? '').filter(Boolean) } : {}),
       });
       conta(tipo);
     } else if (raiz === 'procEventoNFe') {

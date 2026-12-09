@@ -1,4 +1,5 @@
 // ADR-0181 Plano 2a — modelo do pacote do contador (vendas). Valores em centavos inteiros.
+import type { SecaoDevolucoes } from './devolucoes';
 export type TipoNota = 'venda' | 'complementar' | 'devolucao';
 export type StatusNota = 'autorizada' | 'cancelada';
 
@@ -10,6 +11,7 @@ export interface NotaRelatorio {
   tipo: TipoNota; status: StatusNota;
   produtosC: number; freteC: number; descontoC: number; totalC: number;
   cartaCorrecao: boolean; arquivo: string;
+  refNFe?: string[];    // devolução: chaves das notas de venda que ela referencia (cruzamento da seção Devoluções)
 }
 
 export interface Inutilizacao {
@@ -37,6 +39,7 @@ export interface LeituraPacote {
   notas: NotaRelatorio[];
   conferencia: Conferencia;
   arquivos: Record<string, Uint8Array>;
+  devolucoes?: SecaoDevolucoes;   // ADR-0181 (adendo): seção Devoluções
 }
 
 export interface TotalGrupo {
