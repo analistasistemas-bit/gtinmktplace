@@ -247,7 +247,8 @@ export function colunasLidas(
     o.return_status_money = r?.status_money ?? null;
     o.return_id = r?.id ?? null;
     o.rastreio = r?.tracking ?? null;
-    o.return_shipment_id = r?.shipment_id ?? null;
+    // Só com valor: um /returns sem o envio não apaga o que a etapa `retornos` já gravou.
+    if (r?.shipment_id) o.return_shipment_id = r.shipment_id;
     o.pedidos_devolucao = r?.pedidos ?? null;
   }
   if (extras.detalhe.ok) {

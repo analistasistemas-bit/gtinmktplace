@@ -2313,6 +2313,8 @@ export type Database = {
           fechado_em: string | null
           id: string
           lido_em: string | null
+          nota_checada_em: string | null
+          nota_original: Json | null
           order_id: number | null
           org_id: string
           pedidos_devolucao: Json | null
@@ -2321,7 +2323,12 @@ export type Database = {
           raw: Json | null
           reason_id: string | null
           reason_texto: string | null
+          recebida_detectada_em: string | null
+          recebida_em: string | null
+          retorno_checado_em: string | null
+          retorno_destino: string | null
           return_id: number | null
+          return_shipment_id: number | null
           return_status: string | null
           return_status_money: string | null
           revisao_pendente: boolean
@@ -2345,6 +2352,8 @@ export type Database = {
           fechado_em?: string | null
           id?: string
           lido_em?: string | null
+          nota_checada_em?: string | null
+          nota_original?: Json | null
           order_id?: number | null
           org_id: string
           pedidos_devolucao?: Json | null
@@ -2353,7 +2362,12 @@ export type Database = {
           raw?: Json | null
           reason_id?: string | null
           reason_texto?: string | null
+          recebida_detectada_em?: string | null
+          recebida_em?: string | null
+          retorno_checado_em?: string | null
+          retorno_destino?: string | null
           return_id?: number | null
+          return_shipment_id?: number | null
           return_status?: string | null
           return_status_money?: string | null
           revisao_pendente?: boolean
@@ -2377,6 +2391,8 @@ export type Database = {
           fechado_em?: string | null
           id?: string
           lido_em?: string | null
+          nota_checada_em?: string | null
+          nota_original?: Json | null
           order_id?: number | null
           org_id?: string
           pedidos_devolucao?: Json | null
@@ -2385,7 +2401,12 @@ export type Database = {
           raw?: Json | null
           reason_id?: string | null
           reason_texto?: string | null
+          recebida_detectada_em?: string | null
+          recebida_em?: string | null
+          retorno_checado_em?: string | null
+          retorno_destino?: string | null
           return_id?: number | null
+          return_shipment_id?: number | null
           return_status?: string | null
           return_status_money?: string | null
           revisao_pendente?: boolean

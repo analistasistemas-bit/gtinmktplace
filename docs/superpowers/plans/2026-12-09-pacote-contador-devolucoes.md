@@ -259,3 +259,12 @@ export async function listarDevolucoesMes(mes: string, org: string): Promise<Dev
   - na hora seguinte à carga, as gravações devem tender a zero (só transições);
   - `EXPLAIN (ANALYZE, BUFFERS)` da consulta da varredura deve usar os índices parciais.
 - [ ] Atualizar `docs/project-status.md`, `docs/TASKS.md`, o Obsidian (decisão "contador emite devoluções") e a memória.
+
+## Revisão Grok 4.7 xhigh (09/12/2026) — REFAZER, aplicada
+
+1. Nota original cancelada → bloco próprio "não emitir", sem chave na coluna de cópia; a nota só é lida **depois** da chegada (cancelamento anterior já aparece).
+2. Nota em dobro → claim sem envio do mesmo pedido de um claim com envio é a mesma devolução (junta; se o retorno chegou em outro mês, não vira "sem retorno"); "já tem" só com devolução **autorizada**; aviso de que NF fora do zip não é detectada.
+3. Deixa de emitir → sem teto de 90 dias: as filas são os índices parciais (`ml_devolucoes_fila_retorno_idx`, `ml_devolucoes_fila_nota_idx`, predicado idêntico ao WHERE); envio encerrado sem entrega + reembolso no mês → "sem retorno"; "chegou antes" só com destino vendedor.
+4. Quantidade só de `claimed_quantity` (claims divergentes → vazia + conferir); centavos pelo texto do decimal.
+5. Disk IO → duas consultas, uma por índice; `return_shipment_id` só gravado com valor (o upsert não apaga); um UPDATE por grupo de colunas com a sua guarda; `CREATE INDEX` fora da transação do `lock_timeout`; lote 5.
+Média: cobertura nula → "conferir quem arcou"; virada 01/12 02:00Z testada; `database.types.ts` atualizado.

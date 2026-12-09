@@ -76,7 +76,7 @@ function paginaDevolucoes(doc: jsPDF, s: SecaoDevolucoes, cab: Cabecalho): void 
       head: [[{ content: `${titulo} (${ls.length})`, colSpan: 11, styles: { fillColor: [235, 235, 235], textColor: 20 } }],
         ['Pedido(s)', 'Chave da nota original', 'Nº/Série', 'Destinatário (UF)', 'SKU / Descrição', 'NCM', 'CFOP', 'Qtd dev.', 'Reembolso', 'Chegada', 'Conferir']],
       body: ls.flatMap((l) => (l.itens.length ? l.itens : [null]).map((i, k) => [
-        l.pedidos.join(', '), l.nota?.chave ?? '', l.nota ? `${l.nota.numero ?? ''}/${l.nota.serie ?? ''}` : '',
+        l.pedidos.join(', '), l.chaveParaDevolucao ?? '', l.nota ? `${l.nota.numero ?? ''}/${l.nota.serie ?? ''}` : '',
         l.nota ? `${l.nota.destinatario.nome ?? ''} (${l.nota.destinatario.uf ?? ''})` : '',
         i ? `${i.sku ?? ''} ${i.descricao ?? ''}`.trim() : '', i?.ncm ?? '', i?.cfop ?? '',
         i?.quantidadeDevolvida == null ? '' : String(i.quantidadeDevolvida),

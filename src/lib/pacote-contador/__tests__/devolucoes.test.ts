@@ -27,12 +27,15 @@ describe('montarSecaoDevolucoes — blocos', () => {
     expect(s.linhas[0].itens[0]).toMatchObject({ sku: 'BER-M', cfop: '6108', quantidadeDevolvida: 1 });
     expect(s.linhas[0].conferir).toEqual([]);
   });
-  it('chegada em 01/12 00:30 BRT não entra em novembro', () => {
+  it('chegada em 01/12 00:30 BRT não entra em novembro; 01/12 02:00Z (30/11 23:00 BRT) entra', () => {
     expect(secao([dev({ recebida_em: '2026-12-01T03:30:00Z' })]).linhas).toHaveLength(0);
+    expect(secao([dev({ recebida_em: '2026-12-01T02:00:00Z' })]).linhas[0].bloco).toBe('voltou_no_mes');
   });
   it('chegou em outubro, registrada em novembro → chegou_antes', () => {
     expect(secao([dev({ recebida_em: '2026-10-30T12:00:00Z', recebida_detectada_em: '2026-11-02T12:00:00Z' })]).linhas[0].bloco).toBe('chegou_antes');
     expect(secao([dev({ recebida_em: '2026-10-30T12:00:00Z', recebida_detectada_em: '2026-10-30T13:00:00Z' })]).linhas).toHaveLength(0);
+    // Voltou para o depósito do ML em outubro, visto em novembro: outro destino, nunca "emitir".
+    expect(secao([dev({ recebida_em: '2026-10-30T12:00:00Z', recebida_detectada_em: '2026-11-02T12:00:00Z', retorno_destino: 'outro' })]).linhas[0].bloco).toBe('outro_destino');
   });
   it('voltou para outro destino', () => {
     expect(secao([dev({ retorno_destino: 'outro' })]).linhas[0].bloco).toBe('outro_destino');
@@ -42,13 +45,21 @@ describe('montarSecaoDevolucoes — blocos', () => {
     const s = secao([dev({ ...sem, claim_id: 1, cobertura: 'true' }), dev({ ...sem, claim_id: 2, order_id: 2000002, cobertura: 'false' })]);
     expect(s.linhas.map((l) => l.bloco)).toEqual(['sem_retorno_ml_cobriu', 'sem_retorno_vendedor_arcou']);
   });
+  it('cobertura ausente → bloco "conferir quem arcou", nunca "vendedor arcou"', () => {
+    const sem = { return_id: null, return_shipment_id: null, recebida_em: null, recebida_detectada_em: null, retorno_destino: null };
+    expect(secao([dev({ ...sem, cobertura: null })]).linhas[0].bloco).toBe('sem_retorno_conferir');
+  });
+  it('envio de retorno cancelado (encerrado sem entrega) e reembolsado no mês → sem retorno', () => {
+    const l = secao([dev({ recebida_em: null, recebida_detectada_em: null, retorno_destino: null, retorno_checado_em: '2026-11-20T00:00:00Z', cobertura: 'true' })]).linhas;
+    expect(l.map((x) => x.bloco)).toEqual(['sem_retorno_ml_cobriu']);
+  });
   it('vendedor ganhou (respondent beneficiado, sem reembolso) → fora da seção', () => {
     expect(secao([dev({ return_id: null, return_shipment_id: null, recebida_em: null, return_status_money: null, cobertura: 'false', beneficiado: '["respondent"]' })]).linhas).toHaveLength(0);
   });
   it('a caminho: retorno sem chegada nem encerramento; encerrado sem entrega → fora', () => {
     const s = secao([dev({ recebida_em: null, recebida_detectada_em: null, retorno_destino: null, return_status: 'shipped' })]);
     expect(s.linhas[0].bloco).toBe('a_caminho');
-    expect(secao([dev({ recebida_em: null, retorno_checado_em: '2026-11-20T00:00:00Z' })]).linhas).toHaveLength(0);
+    expect(secao([dev({ recebida_em: null, retorno_checado_em: '2026-11-20T00:00:00Z', return_status_money: null, beneficiado: '["respondent"]' })]).linhas).toHaveLength(0);
   });
 });
 
@@ -58,14 +69,28 @@ describe('montarSecaoDevolucoes — conferência', () => {
     expect(s.linhas).toHaveLength(1);
     expect(s.linhas[0].claims).toEqual(['1', '2']);
   });
-  it('nota original cancelada / não encontrada / ainda não lida → conferir', () => {
-    expect(secao([dev({ nota_original: nota({ cancelada: true }) })]).linhas[0].conferir).toContain('nota original cancelada');
+  it('mesmo pedido: reclamação com envio + mediação sem envio → UMA linha (nota em dobro não)', () => {
+    const s = secao([dev({ claim_id: 1 }), dev({ claim_id: 2, type: 'mediations', return_id: null, return_shipment_id: null, recebida_em: null, cobertura: 'false' })]);
+    expect(s.linhas).toHaveLength(1);
+    expect(s.linhas[0]).toMatchObject({ bloco: 'voltou_no_mes', claims: ['1', '2'] });
+    // O retorno do pedido chegou em outro mês: a mediação sem envio também não vira "sem retorno" aqui.
+    expect(secao([dev({ claim_id: 1, recebida_em: '2026-10-10T12:00:00Z', recebida_detectada_em: '2026-10-10T13:00:00Z' }),
+      dev({ claim_id: 2, type: 'mediations', return_id: null, return_shipment_id: null, recebida_em: null, cobertura: 'false' })]).linhas).toHaveLength(0);
+  });
+  it('nota original cancelada → bloco próprio, sem a chave na coluna de cópia', () => {
+    const l = secao([dev({ nota_original: nota({ cancelada: true }) })]).linhas[0];
+    expect(l.bloco).toBe('nota_cancelada');
+    expect(l.chaveParaDevolucao).toBeNull();
+    expect(l.conferir.join(' ')).toContain('nota original cancelada');
+  });
+  it('nota não encontrada / ainda não lida → conferir', () => {
     expect(secao([dev({ nota_original: null })]).linhas[0].conferir).toContain('nota não encontrada no Mercado Livre');
     expect(secao([dev({ nota_original: null, nota_checada_em: null })]).linhas[0].conferir).toContain('nota original ainda não lida');
   });
   it('nota de devolução no zip referenciando a chave → jaTemDevolucao', () => {
     const s = secao([dev()], new Map([[CHAVE(106), CHAVE(900)]]));
     expect(s.linhas[0].jaTemDevolucao).toBe(CHAVE(900));
+    expect(s.linhas[0].chaveParaDevolucao).toBe(CHAVE(106));
   });
   it('dois itens sem quantidade por item → quantidade vazia e conferir', () => {
     const dois = nota({ itens: [...nota().itens, { ...nota().itens[0], sku: 'BER-G' }] });
@@ -73,8 +98,20 @@ describe('montarSecaoDevolucoes — conferência', () => {
     expect(l.itens.map((i) => i.quantidadeDevolvida)).toEqual([null, null]);
     expect(l.conferir).toContain('conferir quantidade devolvida por item');
   });
+  it('quantidade só de claimed_quantity: ausente → vazia; claims do mesmo envio com quantidades diferentes → vazia', () => {
+    expect(secao([dev({ qtd: null })]).linhas[0].itens[0].quantidadeDevolvida).toBeNull();
+    expect(secao([dev({ claim_id: 1, qtd: 1 }), dev({ claim_id: 2, qtd: 1 })]).linhas[0].itens[0].quantidadeDevolvida).toBe(1);
+    const l = secao([dev({ claim_id: 1, qtd: 1 }), dev({ claim_id: 2, qtd: 2 })]).linhas[0];
+    expect(l.itens[0].quantidadeDevolvida).toBeNull();
+    expect(l.conferir).toContain('conferir quantidade devolvida');
+  });
+  it('reembolso em centavos exatos pelo texto do decimal', () => {
+    expect(secao([dev({ valor_em_jogo: 0.29 })]).linhas[0].reembolsoC).toBe(29);
+    expect(secao([dev({ valor_em_jogo: 1005.1 })]).linhas[0].reembolsoC).toBe(100510);
+  });
   it('avisos fixos com a posição da geração', () => {
     expect(secao([]).avisos.join(' ')).toMatch(/sem reclamação/);
     expect(secao([]).avisos.join(' ')).toMatch(/A caminho: posição de 09\/12\/2026/);
+    expect(secao([]).avisos.join(' ')).toMatch(/fora deste pacote/);
   });
 });

@@ -26,13 +26,16 @@ export interface DevolucaoLida {
   qtd: number | string | null; // raw.claimed_quantity
 }
 
-export type BlocoDevolucao = 'voltou_no_mes' | 'chegou_antes' | 'outro_destino' | 'sem_retorno_ml_cobriu' | 'sem_retorno_vendedor_arcou' | 'a_caminho';
+export type BlocoDevolucao = 'voltou_no_mes' | 'chegou_antes' | 'outro_destino' | 'nota_cancelada'
+  | 'sem_retorno_ml_cobriu' | 'sem_retorno_vendedor_arcou' | 'sem_retorno_conferir' | 'a_caminho';
 export const BLOCOS: Array<[BlocoDevolucao, string]> = [
   ['voltou_no_mes', 'Voltou ao vendedor no mês'],
-  ['chegou_antes', 'Chegou em mês anterior, registrada depois'],
+  ['chegou_antes', 'Chegou ao vendedor em mês anterior, registrada depois'],
   ['outro_destino', 'Voltou para outro destino'],
+  ['nota_cancelada', 'Nota original cancelada — não emitir devolução'],
   ['sem_retorno_ml_cobriu', 'Reembolsado sem retorno — o ML cobriu'],
   ['sem_retorno_vendedor_arcou', 'Reembolsado sem retorno — o vendedor arcou'],
+  ['sem_retorno_conferir', 'Reembolsado sem retorno — conferir quem arcou'],
   ['a_caminho', 'A caminho (informativo)'],
 ];
 
@@ -40,13 +43,22 @@ export interface ItemDevolucao extends NotaOriginalItem { quantidadeDevolvida: n
 export interface LinhaDevolucao {
   bloco: BlocoDevolucao; pedidos: string[]; claims: string[]; nota: NotaOriginal | null; motivo: string | null;
   chegadaEm: string | null; reembolsoC: number | null; itens: ItemDevolucao[];
-  jaTemDevolucao: string | null;   // chave da NF-e de devolução do zip que referencia a nota original
+  chaveParaDevolucao: string | null;   // chave que o contador referencia; null em nota cancelada
+  jaTemDevolucao: string | null;       // chave da NF-e de devolução autorizada do zip que referencia a nota original
   conferir: string[];
 }
 export interface SecaoDevolucoes { mes: string; geradoEm: string; linhas: LinhaDevolucao[]; avisos: string[]; indisponivel?: string }
 
 const mesDe = (iso: string | null) => (iso ? competenciaSP(Date.parse(iso)) : null);
 const num = (v: unknown): number | null => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+/** Centavos exatos pelo texto do decimal (mesmo critério de ler.ts), sem float. */
+function centavos(v: unknown): number | null {
+  const n = num(v);
+  const m = n == null || n < 0 ? null : /^(\d+)(?:\.(\d{1,2}))?$/.exec(String(n));
+  return m ? Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0')) : null;
+}
+const temRetorno = (d: DevolucaoLida) => d.return_id != null || d.return_shipment_id != null;
+const chaveGrupo = (d: DevolucaoLida) => `${d.order_id ?? `c${d.claim_id}`}|${d.return_shipment_id ?? `c${d.claim_id}`}`;
 
 function reembolsado(d: DevolucaoLida): boolean {
   if (d.return_status_money === 'refunded') return true;
@@ -56,56 +68,61 @@ function reembolsado(d: DevolucaoLida): boolean {
 function blocoDe(d: DevolucaoLida, mes: string): BlocoDevolucao | null {
   if (d.recebida_em) {
     const m = mesDe(d.recebida_em)!;
-    if (m === mes) return d.retorno_destino === 'outro' ? 'outro_destino' : 'voltou_no_mes';
-    return m < mes && mesDe(d.recebida_detectada_em) === mes ? 'chegou_antes' : null;
+    const noMes = m === mes || (m < mes && mesDe(d.recebida_detectada_em) === mes);
+    if (!noMes) return null;
+    if (d.retorno_destino === 'outro') return 'outro_destino';
+    return m === mes ? 'voltou_no_mes' : 'chegou_antes';
   }
-  const temRetorno = d.return_id != null || d.return_shipment_id != null;
-  if (!temRetorno) {
-    if (!reembolsado(d) || mesDe(d.fechado_em) !== mes) return null;
-    return d.cobertura === 'true' ? 'sem_retorno_ml_cobriu' : 'sem_retorno_vendedor_arcou';
-  }
-  // Retorno ainda não chegou e não foi encerrado: informativo, se o claim já existia no mês.
-  return !d.retorno_checado_em && (mesDe(d.aberto_em) ?? '9999') <= mes ? 'a_caminho' : null;
+  // Retorno ainda aberto: informativo, se o claim já existia no mês.
+  if (temRetorno(d) && !d.retorno_checado_em) return (mesDe(d.aberto_em) ?? '9999') <= mes ? 'a_caminho' : null;
+  // Não chegou ao vendedor (sem envio, ou envio encerrado sem entrega): conta pelo mês em que o dinheiro fechou.
+  if (!reembolsado(d) || mesDe(d.fechado_em) !== mes) return null;
+  return d.cobertura === 'true' ? 'sem_retorno_ml_cobriu' : d.cobertura === 'false' ? 'sem_retorno_vendedor_arcou' : 'sem_retorno_conferir';
 }
 
-/** Monta a seção do mês. `refsDevolucao`: chave da nota original → chave da NF-e de devolução que a referencia (zip). */
+/** Monta a seção do mês. `refsDevolucao`: chave da nota original → chave da NF-e de devolução autorizada que a referencia (zip). */
 export function montarSecaoDevolucoes(mes: string, linhas: DevolucaoLida[], refsDevolucao: Map<string, string>, agora: Date): SecaoDevolucoes {
-  const grupos = new Map<string, { bloco: BlocoDevolucao; ds: DevolucaoLida[] }>();
+  // Pedido com envio de retorno: um claim sem envio do mesmo pedido (a mediação) é a MESMA devolução — junta, nunca 2ª linha.
+  const comEnvio = new Map<string, DevolucaoLida>();
+  for (const d of linhas) if (temRetorno(d) && d.order_id != null && !comEnvio.has(String(d.order_id))) comEnvio.set(String(d.order_id), d);
+  const grupos = new Map<string, { bloco: BlocoDevolucao | null; ds: DevolucaoLida[] }>();
   for (const d of linhas) {
-    const bloco = blocoDe(d, mes);
-    if (!bloco) continue;
-    // Claims do mesmo pedido e do mesmo envio de retorno são UMA devolução (uma nota).
-    const k = `${d.order_id ?? `c${d.claim_id}`}|${d.return_shipment_id ?? `c${d.claim_id}`}`;
-    const g = grupos.get(k);
-    if (g) g.ds.push(d); else grupos.set(k, { bloco, ds: [d] });
+    const dono = !temRetorno(d) && d.order_id != null ? comEnvio.get(String(d.order_id)) : undefined;
+    const k = chaveGrupo(dono ?? d);
+    const g = grupos.get(k) ?? { bloco: null, ds: [] };
+    g.ds.push(d);
+    if (!dono) g.bloco = g.bloco ?? blocoDe(d, mes);   // bloco vem de quem tem o envio
+    grupos.set(k, g);
   }
   const ordem = new Map(BLOCOS.map(([b], i) => [b, i]));
-  const saida: LinhaDevolucao[] = [...grupos.values()].map(({ bloco, ds }) => {
+  const saida: LinhaDevolucao[] = [];
+  for (const { bloco: b0, ds } of grupos.values()) {
+    if (!b0) continue;
     ds.sort((a, b) => Number(a.claim_id) - Number(b.claim_id));
-    const d = ds.find((x) => x.nota_original) ?? ds[0];
-    const nota = d.nota_original;
+    const d = ds.find((x) => temRetorno(x)) ?? ds[0];
+    const nota = ds.find((x) => x.nota_original)?.nota_original ?? null;
+    const bloco: BlocoDevolucao = nota?.cancelada && b0 !== 'a_caminho' ? 'nota_cancelada' : b0;
     const conferir: string[] = [];
     if (!nota) conferir.push(ds.some((x) => x.nota_checada_em) ? 'nota não encontrada no Mercado Livre' : 'nota original ainda não lida');
-    else {
-      if (nota.cancelada) conferir.push('nota original cancelada');
-      if (!nota.chave) conferir.push('chave da nota original ausente');
-    }
-    if (bloco === 'chegou_antes' && d.retorno_destino === 'outro') conferir.push('voltou para outro destino');
+    else if (nota.cancelada) conferir.push(`nota original cancelada${nota.chave ? ` (${nota.chave})` : ''}`);
+    else if (!nota.chave) conferir.push('chave da nota original ausente');
     const itensNota = nota?.itens ?? [];
-    const qtd = num(d.qtd);
+    const qtds = [...new Set(ds.map((x) => num(x.qtd)))];
+    const qtd = qtds.length === 1 ? qtds[0] : null;   // só de claimed_quantity; claims do mesmo envio divergentes → vazia
     if (itensNota.length > 1) conferir.push('conferir quantidade devolvida por item');
     else if (itensNota.length === 1 && qtd == null) conferir.push('conferir quantidade devolvida');
-    const valor = num(d.valor_em_jogo);
-    return {
+    const reembolsoC = ds.some(reembolsado) ? centavos(d.valor_em_jogo) : null;
+    saida.push({
       bloco, nota, motivo: d.reason_texto, chegadaEm: d.recebida_em,
       pedidos: [...new Set(ds.map((x) => x.order_id).filter((x) => x != null).map(String))],
       claims: ds.map((x) => String(x.claim_id)),
-      reembolsoC: valor != null && reembolsado(d) ? Math.round(valor * 100) : null,
+      reembolsoC,
       itens: itensNota.map((i) => ({ ...i, quantidadeDevolvida: itensNota.length === 1 ? qtd : null })),
+      chaveParaDevolucao: nota && !nota.cancelada ? nota.chave : null,
       jaTemDevolucao: nota?.chave ? refsDevolucao.get(nota.chave) ?? null : null,
       conferir,
-    };
-  });
+    });
+  }
   saida.sort((a, b) => ordem.get(a.bloco)! - ordem.get(b.bloco)!
     || (a.chegadaEm ?? '').localeCompare(b.chegadaEm ?? '') || a.pedidos.join().localeCompare(b.pedidos.join()));
   return {
@@ -114,6 +131,7 @@ export function montarSecaoDevolucoes(mes: string, linhas: DevolucaoLida[], refs
       'Envio não entregue que voltou sem reclamação e cancelamento após a nota emitida não aparecem aqui.',
       `A caminho: posição de ${dataHoraBR(agora.getTime())} — muda se o pacote for gerado de novo.`,
       'O CFOP mostrado é o da venda original; o CFOP da devolução é decisão do contador.',
+      '"Já tem nota de devolução" só enxerga as notas deste zip: devolução emitida fora deste pacote não é detectada e a linha se repete.',
     ],
   };
 }
@@ -137,7 +155,7 @@ export function linhasPlanilhaDevolucoes(s: SecaoDevolucoes): Array<Array<string
     const n = l.nota;
     const itens: Array<ItemDevolucao | null> = l.itens.length ? l.itens : [null];
     itens.forEach((i, k) => out.push([
-      rotulo.get(l.bloco)!, l.pedidos.join(', '), l.claims.join(', '), n?.chave ?? '', n?.numero ?? '', n?.serie ?? '', dataBR(n?.emissao ?? null),
+      rotulo.get(l.bloco)!, l.pedidos.join(', '), l.claims.join(', '), l.chaveParaDevolucao ?? '', n?.numero ?? '', n?.serie ?? '', dataBR(n?.emissao ?? null),
       n?.destinatario.nome ?? '', n?.destinatario.documento ?? '', n?.destinatario.uf ?? '',
       i?.sku ?? '', i?.descricao ?? '', i?.ncm ?? '', i?.cfop ?? '', i?.csosn ?? '',
       numOuVazio(i?.quantidade ?? null), numOuVazio(i?.quantidadeDevolvida ?? null), reaisOuVazio(i?.valorC ?? null), reaisOuVazio(i?.descontoC ?? null),

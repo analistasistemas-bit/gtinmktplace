@@ -150,22 +150,24 @@ describe('passoReconciliar', () => {
     expect(r2.proximo).toBe('retornos|');
   });
 
-  it('3a3. retornos: 12 devoluções pendentes → 10/2 paginadas pelo último claim_id, depois mensagens|', async () => {
-    expect(LOTE_RETORNOS).toBe(10);
+  it('3a3. retornos: 12 devoluções pendentes → 5/5/2 paginadas pelo último claim_id, depois mensagens|', async () => {
+    expect(LOTE_RETORNOS).toBe(5);
     const ids = Array.from({ length: 12 }, (_, i) => 301 + i);
     const deps = criarDeps({ retornos: vi.fn(async (_t, _cx, _o, depoisDe: number, limite: number) => {
       const lote = ids.filter((id) => id > depoisDe).slice(0, limite);
       return { n: lote.length, ultimo: lote.length ? lote[lote.length - 1] : null };
     }) });
     const r1 = await rodar(deps, 'retornos|');
-    expect(deps.retornos).toHaveBeenLastCalledWith('tok', CX, 'org-1', 0, 10);
-    expect(r1.proximo).toBe('retornos|310');
+    expect(deps.retornos).toHaveBeenLastCalledWith('tok', CX, 'org-1', 0, 5);
+    expect(r1.proximo).toBe('retornos|305');
     const r2 = await rodar(deps, r1.proximo, r1.acumulado);
-    expect(deps.retornos).toHaveBeenLastCalledWith('tok', CX, 'org-1', 310, 10);
-    expect(r2.proximo).toBe('retornos|312');
+    expect(deps.retornos).toHaveBeenLastCalledWith('tok', CX, 'org-1', 305, 5);
+    expect(r2.proximo).toBe('retornos|310');
     const r3 = await rodar(deps, r2.proximo, r2.acumulado);
-    expect(r3.proximo).toBe('mensagens|');
-    expect(r3.acumulado).toEqual({ retornos: 12 });
+    expect(r3.proximo).toBe('retornos|312');
+    const r4 = await rodar(deps, r3.proximo, r3.acumulado);
+    expect(r4.proximo).toBe('mensagens|');
+    expect(r4.acumulado).toEqual({ retornos: 12 });
   });
 
   it('3b. mensagens: 23 packs não lidos → 10/10/3 por id numérico com cursor, depois posvenda|', async () => {

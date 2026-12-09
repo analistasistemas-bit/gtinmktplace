@@ -8,21 +8,28 @@ const resp = (status: number, body: unknown) =>
   ({ ok: status >= 200 && status < 300, status, json: async () => body, body: { cancel: async () => {} } }) as never;
 
 type Linha = Record<string, unknown>;
+/** PostgREST em memória: aplica de verdade os filtros (eq/in/gte/gt/is/not is), para provar que cada fila = predicado do índice. */
 function fakeAdmin(linhas: Linha[]) {
   const updates: Array<{ patch: Record<string, unknown>; filtros: string[] }> = [];
-  const consulta: string[] = [];
-  const sel = {
-    eq: (c: string, v: unknown) => { consulta.push(`eq ${c}=${v}`); return sel; },
-    gt: (c: string, v: unknown) => { consulta.push(`gt ${c}=${v}`); return sel; },
-    in: (c: string, v: unknown) => { consulta.push(`in ${c}=${JSON.stringify(v)}`); return sel; },
-    gte: (c: string, v: unknown) => { consulta.push(`gte ${c}=${v}`); return sel; },
-    or: (f: string) => { consulta.push(`or ${f}`); return sel; },
-    order: () => sel,
-    limit: async () => ({ data: linhas, error: null }),
-  };
+  const consultas: string[][] = [];
   const admin = {
     from: () => ({
-      select: (cols: string) => { consulta.push(`select ${cols}`); return sel; },
+      select: (cols: string) => {
+        const f: string[] = [`select ${cols}`];
+        consultas.push(f);
+        const preds: Array<(l: Linha) => boolean> = [];
+        const sel = {
+          eq: (c: string, v: unknown) => { f.push(`eq ${c}=${v}`); preds.push((l) => l[c] === v); return sel; },
+          gt: (c: string, v: number) => { f.push(`gt ${c}=${v}`); preds.push((l) => Number(l[c]) > v); return sel; },
+          in: (c: string, v: unknown[]) => { f.push(`in ${c}=${JSON.stringify(v)}`); preds.push((l) => v.includes(l[c])); return sel; },
+          gte: (c: string, v: string) => { f.push(`gte ${c}=${v}`); preds.push((l) => Date.parse(String(l[c])) >= Date.parse(v)); return sel; },
+          is: (c: string, v: null) => { f.push(`is ${c}=${v}`); preds.push((l) => l[c] == null); return sel; },
+          not: (c: string, op: string, v: null) => { f.push(`not ${c} ${op} ${v}`); preds.push((l) => l[c] != null); return sel; },
+          order: () => sel,
+          limit: async (n: number) => ({ data: linhas.filter((l) => preds.every((p) => p(l))).slice(0, n), error: null }),
+        };
+        return sel;
+      },
       update: (patch: Record<string, unknown>) => {
         const u = { patch, filtros: [] as string[] };
         updates.push(u);
@@ -35,79 +42,95 @@ function fakeAdmin(linhas: Linha[]) {
       },
     }),
   };
-  return { admin: admin as never, updates, consulta };
+  return { admin: admin as never, updates, consultas };
 }
 
-const base = { claim_id: 501, order_id: 2000001, return_id: 9001, return_shipment_id: 777, return_status: 'shipped',
-  recebida_em: null, retorno_checado_em: null, nota_checada_em: null };
+const base = { org_id: 'org-1', type: 'returns', aberto_em: '2026-11-05T10:00:00Z', claim_id: 501, order_id: 2000001, return_id: 9001,
+  return_shipment_id: 777, return_status: 'shipped', recebida_em: null, retorno_checado_em: null, nota_checada_em: null };
 
-describe('varrerRetornos — Disk IO: só grava na transição', () => {
+describe('varrerRetornos — Disk IO: filas = índices parciais, grava só na transição', () => {
   beforeEach(() => { vi.stubGlobal('fetch', vi.fn()); });
   afterEach(() => { vi.unstubAllGlobals(); });
 
-  it('consulta só pendentes, desde 01/10/2026 (dentro de 90 dias), tipos returns/mediations, colunas explícitas', async () => {
-    const { admin, consulta } = fakeAdmin([]);
-    expect(await varrerRetornos(admin, 't', 'org-1', CONTA, 0, 10, AGORA)).toEqual({ n: 0, ultimo: null });
-    expect(consulta).toContain('eq org_id=org-1');
-    expect(consulta).toContain('in type=["returns","mediations"]');
-    expect(consulta).toContain('gte aberto_em=2026-10-01T03:00:00.000Z');
-    expect(consulta.find((c) => c.startsWith('or '))).toBe('or and(return_id.not.is.null,recebida_em.is.null,retorno_checado_em.is.null),and(nota_checada_em.is.null,order_id.not.is.null)');
-    expect(consulta.find((c) => c.startsWith('select '))).not.toContain('raw');
-    // Em março, o teto de 90 dias passa a valer.
-    const m = fakeAdmin([]);
-    await varrerRetornos(m.admin, 't', 'org-1', CONTA, 0, 10, new Date('2027-03-01T00:00:00Z'));
-    expect(m.consulta).toContain('gte aberto_em=2026-12-01T00:00:00.000Z');
+  it('duas consultas com o predicado exato dos índices parciais; sem teto móvel; sem raw', async () => {
+    const { admin, consultas } = fakeAdmin([]);
+    expect(await varrerRetornos(admin, 't', 'org-1', CONTA, 0, 5, AGORA)).toEqual({ n: 0, ultimo: null });
+    expect(consultas).toHaveLength(2);
+    const comum = ['eq org_id=org-1', 'in type=["returns","mediations"]', 'gte aberto_em=2026-10-01T03:00:00+00:00', 'gt claim_id=0'];
+    for (const c of consultas) { expect(c).toEqual(expect.arrayContaining(comum)); expect(c[0]).not.toContain('raw'); }
+    expect(consultas[0]).toEqual(expect.arrayContaining(['not return_id is null', 'is recebida_em=null', 'is retorno_checado_em=null']));
+    expect(consultas[1]).toEqual(expect.arrayContaining(['not recebida_em is null', 'is nota_checada_em=null', 'not order_id is null']));
+    // Mediação aberta em 02/10 continua na fila em 2027 (nada de janela de 90 dias).
+    const m = fakeAdmin([{ ...base, aberto_em: '2026-10-02T10:00:00Z' }]);
+    vi.mocked(fetch).mockResolvedValueOnce(resp(200, { status: 'shipped', status_history: {} }));
+    expect((await varrerRetornos(m.admin, 't', 'org-1', CONTA, 0, 5, new Date('2027-03-01T00:00:00Z'))).n).toBe(1);
   });
 
-  it('em trânsito e nota já checada → nenhuma escrita', async () => {
-    const { admin, updates } = fakeAdmin([{ ...base, nota_checada_em: '2026-12-01T00:00:00Z' }]);
-    vi.mocked(fetch).mockResolvedValueOnce(resp(200, { status: 'shipped', status_history: { date_delivered: null } }));
-    expect(await varrerRetornos(admin, 't', 'org-1', CONTA, 0, 10, AGORA)).toEqual({ n: 1, ultimo: 501 });
+  it('cancel_purchase, claim sem return e anterior ao corte ficam fora das filas', async () => {
+    const { admin } = fakeAdmin([{ ...base, type: 'cancel_purchase' }, { ...base, claim_id: 2, return_id: null },
+      { ...base, claim_id: 3, aberto_em: '2026-09-30T10:00:00Z' }]);
+    expect(await varrerRetornos(admin, 't', 'org-1', CONTA, 0, 5, AGORA)).toEqual({ n: 0, ultimo: null });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('em trânsito → nenhuma escrita e nenhum GET de nota (2ª hora igual à 1ª)', async () => {
+    const { admin, updates } = fakeAdmin([base]);
+    vi.mocked(fetch).mockResolvedValue(resp(200, { status: 'shipped', status_history: { date_delivered: null } }));
+    await varrerRetornos(admin, 't', 'org-1', CONTA, 0, 5, AGORA);
+    await varrerRetornos(admin, 't', 'org-1', CONTA, 0, 5, AGORA);
     expect(updates).toHaveLength(0);
+    expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toEqual(['https://api.mercadolibre.com/shipments/777', 'https://api.mercadolibre.com/shipments/777']);
   });
 
-  it('chegou ao vendedor + nota lida → UM update, com guardas de transição', async () => {
+  it('chegou ao vendedor → lê a nota na mesma rodada; UPDATE por grupo, cada um com a sua guarda', async () => {
     const { admin, updates } = fakeAdmin([base]);
     vi.mocked(fetch)
       .mockResolvedValueOnce(resp(200, { status: 'delivered', receiver_id: 123456, status_history: { date_delivered: '2026-11-23T14:57:00.000-04:00' } }))
       .mockResolvedValueOnce(resp(200, { invoice_number: 106, invoice_series: '1', attributes: { invoice_key: CHAVE }, items: [] }));
-    await varrerRetornos(admin, 't', 'org-1', CONTA, 0, 10, AGORA);
-    expect(updates).toHaveLength(1);
-    expect(updates[0].patch).toMatchObject({ recebida_em: '2026-11-23T14:57:00.000-04:00', retorno_destino: 'vendedor',
-      recebida_detectada_em: AGORA.toISOString(), nota_checada_em: AGORA.toISOString() });
-    expect((updates[0].patch.nota_original as { chave: string }).chave).toBe(CHAVE);
-    expect(updates[0].filtros).toEqual(['eq org_id=org-1', 'eq claim_id=501', 'is recebida_em=null', 'is retorno_checado_em=null', 'is nota_checada_em=null']);
-    expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toEqual([
-      'https://api.mercadolibre.com/shipments/777',
-      `https://api.mercadolibre.com/users/${CONTA}/invoices/orders/2000001`,
-    ]);
+    await varrerRetornos(admin, 't', 'org-1', CONTA, 0, 5, AGORA);
+    expect(updates).toHaveLength(2);
+    expect(updates[0].patch).toEqual({ recebida_em: '2026-11-23T14:57:00.000-04:00', retorno_destino: 'vendedor', recebida_detectada_em: AGORA.toISOString() });
+    expect(updates[0].filtros).toEqual(['eq org_id=org-1', 'eq claim_id=501', 'is recebida_em=null', 'is retorno_checado_em=null']);
+    expect((updates[1].patch.nota_original as { chave: string }).chave).toBe(CHAVE);
+    expect(updates[1].filtros).toEqual(['eq org_id=org-1', 'eq claim_id=501', 'is nota_checada_em=null']);
   });
 
-  it('sem shipment_id gravado: lê o return, grava o id; nota 404 marca checada uma vez só', async () => {
+  it('fila da nota: já chegou, nota pendente → só GET da invoice; 404 marca checada', async () => {
+    const { admin, updates } = fakeAdmin([{ ...base, recebida_em: '2026-11-23T18:57:00Z' }]);
+    vi.mocked(fetch).mockResolvedValueOnce(resp(404, {}));
+    await varrerRetornos(admin, 't', 'org-1', CONTA, 0, 5, AGORA);
+    expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]))).toEqual([`https://api.mercadolibre.com/users/${CONTA}/invoices/orders/2000001`]);
+    expect(updates.map((u) => u.patch)).toEqual([{ nota_checada_em: AGORA.toISOString() }]);
+  });
+
+  it('sem shipment_id: lê o return e grava o id com guarda própria; em trânsito não lê nota', async () => {
     const { admin, updates } = fakeAdmin([{ ...base, return_shipment_id: null }]);
     vi.mocked(fetch)
       .mockResolvedValueOnce(resp(200, { id: 9001, shipments: [{ type: 'return', shipment_id: 888 }] }))
-      .mockResolvedValueOnce(resp(200, { status: 'ready_to_ship', status_history: {} }))
-      .mockResolvedValueOnce(resp(404, {}));
-    await varrerRetornos(admin, 't', 'org-1', CONTA, 0, 10, AGORA);
-    expect(updates).toHaveLength(1);
-    expect(updates[0].patch).toEqual({ return_shipment_id: 888, nota_checada_em: AGORA.toISOString() });
+      .mockResolvedValueOnce(resp(200, { status: 'ready_to_ship', status_history: {} }));
+    await varrerRetornos(admin, 't', 'org-1', CONTA, 0, 5, AGORA);
+    expect(updates).toEqual([{ patch: { return_shipment_id: 888 }, filtros: ['eq org_id=org-1', 'eq claim_id=501', 'is return_shipment_id=null'] }]);
   });
 
-  it('return cancelado → encerra sem GET de envio; ML 429/500 na nota → não marca nada (relê depois)', async () => {
-    const { admin, updates } = fakeAdmin([{ ...base, return_status: 'cancelled' }]);
+  it('return cancelado → encerra sem GET; ML 500 na nota → não marca (relê depois)', async () => {
+    const c = fakeAdmin([{ ...base, return_status: 'cancelled' }]);
+    await varrerRetornos(c.admin, 't', 'org-1', CONTA, 0, 5, AGORA);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(c.updates.map((u) => u.patch)).toEqual([{ retorno_checado_em: AGORA.toISOString() }]);
+    const n = fakeAdmin([{ ...base, recebida_em: '2026-11-23T18:57:00Z' }]);
     vi.mocked(fetch).mockResolvedValue(resp(500, {}));
-    await varrerRetornos(admin, 't', 'org-1', CONTA, 0, 10, AGORA);
-    expect(updates).toHaveLength(1);
-    expect(updates[0].patch).toEqual({ retorno_checado_em: AGORA.toISOString() });
-    expect(vi.mocked(fetch).mock.calls.every((c) => String(c[0]).includes('/invoices/'))).toBe(true);
+    await varrerRetornos(n.admin, 't', 'org-1', CONTA, 0, 5, AGORA);
+    expect(n.updates).toHaveLength(0);
   });
 
-  it('falha de rede num claim não derruba os outros nem lança', async () => {
-    const { admin, updates } = fakeAdmin([{ ...base, claim_id: 1, nota_checada_em: 'x' }, { ...base, claim_id: 2, return_id: null }]);
+  it('união das filas ordenada e cortada no limite; falha de rede num claim não derruba os outros', async () => {
+    const { admin, updates } = fakeAdmin([{ ...base, claim_id: 1 }, { ...base, claim_id: 2, recebida_em: '2026-11-23T18:57:00Z' }]);
     vi.mocked(fetch).mockRejectedValueOnce(new Error('rede')).mockResolvedValueOnce(resp(404, {}));
-    const r = await varrerRetornos(admin, 't', 'org-1', CONTA, 0, 10, AGORA);
-    expect(r.ultimo).toBe(2);
+    const r = await varrerRetornos(admin, 't', 'org-1', CONTA, 0, 5, AGORA);
+    expect(r).toEqual({ n: 1, ultimo: 2 });
     expect(updates.map((u) => u.patch)).toEqual([{ nota_checada_em: AGORA.toISOString() }]);
+    const lim = fakeAdmin([{ ...base, claim_id: 3 }, { ...base, claim_id: 1, recebida_em: 'x' }, { ...base, claim_id: 2 }]);
+    vi.mocked(fetch).mockResolvedValue(resp(200, { status: 'shipped', status_history: {} }));
+    expect((await varrerRetornos(lim.admin, 't', 'org-1', CONTA, 0, 2, AGORA)).ultimo).toBe(2);
   });
 });

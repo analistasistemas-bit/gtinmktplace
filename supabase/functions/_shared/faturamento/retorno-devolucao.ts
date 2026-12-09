@@ -24,9 +24,12 @@ const numero = (v: unknown): number | null => {
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
 };
+/** Centavos exatos pelo TEXTO do decimal (mesmo critério de src/lib/pacote-contador/ler.ts), sem float. */
 const centavos = (v: unknown): number | null => {
   const n = numero(v);
-  return n == null ? null : Math.round(n * 100);
+  if (n == null || n < 0) return null;
+  const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(String(n));
+  return m ? Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0')) : null;
 };
 
 /** Recorte da nota de venda do Faturador do ML (GET /users/{conta}/invoices/orders/{pedido}). null = sem forma de nota. */

@@ -11,7 +11,7 @@ import { gravarCursor, lerCursor, type Acumulado, type Passo, type ResultadoPass
 export interface ParamsReconciliar extends Record<string, unknown> { desde: string; ate: string; hojeBRT: string }
 export const LOTE_CLAIMS = 10;     // cada claim custa ~8 requisições (return + devolução + pedido + venda inteira)
 export const LOTE_ENRIQUECER = 20; // 4 GETs por claim (claim, return, detail/reputação/revisões em paralelo)
-export const LOTE_RETORNOS = 10;   // até 3 GETs por claim (return, envio de retorno, nota); grava só na transição
+export const LOTE_RETORNOS = 5;    // até 3 GETs por claim (return, envio de retorno, nota); post-purchase dá 429 em ~1/3
 export const LOTE_MENSAGENS = 10; // cada pack custa 1 GET de mensagens (timeout 15 s)
 export const LOTE_PEDIDOS = 25;
 const PARALELAS = 5;               // mesmo grau do laço legado

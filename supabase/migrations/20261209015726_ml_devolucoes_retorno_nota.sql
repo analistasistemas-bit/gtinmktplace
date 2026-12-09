@@ -2,9 +2,6 @@
 -- Quando o retorno chegou (envio de retorno do ML) e a nota original da venda, para o contador emitir a
 -- NF-e de devolução. Preenchidas pela etapa `retornos` do reconciliar-faturamento SÓ na transição
 -- (null → valor): leitura sem mudança não grava nada (Disk IO Budget, 08/12/2026).
--- Índices parciais: a varredura horária só toca as linhas pendentes, nunca a tabela inteira.
--- `nota_original` guarda o destinatário (nome, CPF/CNPJ, UF): dado que a nota de devolução exige; a tabela
--- já tem RLS de leitura por org e nenhuma escrita fora do service_role.
 begin;
 set local lock_timeout = '3s';   -- falha rápido em vez de enfileirar atrás de gravação longa
 
@@ -17,10 +14,19 @@ alter table public.ml_devolucoes
   add column nota_original jsonb,
   add column nota_checada_em timestamptz;
 
-create index ml_devolucoes_retorno_pend_idx on public.ml_devolucoes (org_id, claim_id)
-  where return_id is not null and recebida_em is null and retorno_checado_em is null;
-create index ml_devolucoes_nota_pend_idx on public.ml_devolucoes (org_id, claim_id)
-  where nota_checada_em is null and order_id is not null;
-create index ml_devolucoes_org_aberto_idx on public.ml_devolucoes (org_id, aberto_em);
-
+comment on column public.ml_devolucoes.nota_original is
+  'Recorte da NF-e de venda (Faturador do ML) para a NF-e de devolução: chave, número, série, itens fiscais e destinatário '
+  '(nome, CPF/CNPJ, UF). Dado pessoal: leitura só pela org (RLS), escrita só pelo service_role; nunca logar o corpo.';
 commit;
+
+-- Fora da transição do lock_timeout (os 3 s limitam a espera do lock, não a leitura da heap). Tabela pequena.
+-- As filas da etapa `retornos`: o WHERE de cada consulta é IGUAL ao predicado do índice, então a varredura horária
+-- só toca as linhas pendentes; a linha sai da fila quando chega, quando o envio fecha ou quando a nota é lida.
+create index ml_devolucoes_fila_retorno_idx on public.ml_devolucoes (org_id, claim_id)
+  where type in ('returns', 'mediations') and aberto_em >= timestamptz '2026-10-01 03:00:00+00'
+    and return_id is not null and recebida_em is null and retorno_checado_em is null;
+create index ml_devolucoes_fila_nota_idx on public.ml_devolucoes (org_id, claim_id)
+  where type in ('returns', 'mediations') and aberto_em >= timestamptz '2026-10-01 03:00:00+00'
+    and recebida_em is not null and nota_checada_em is null and order_id is not null;
+-- Leitura do pacote (front): devoluções da org por abertura.
+create index ml_devolucoes_org_aberto_idx on public.ml_devolucoes (org_id, aberto_em);

@@ -332,45 +332,43 @@ export async function claimDoPedido(
   return { tipo: String(c.type), motivo: (c.reason_texto as string | null) ?? null, desfecho: titulo ?? null };
 }
 
-/** ADR-0181 (adendo): só claims abertos desde 01/10/2026 (meses que o contador ainda recebe) e até 90 dias atrás —
- *  depois disso o retorno que não chegou não chega mais, e a linha deixa de ser lida (sem escrita). */
-const CORTE_CARGA_MS = Date.parse('2026-10-01T00:00:00-03:00');
-const TETO_RETORNO_MS = 90 * 86_400_000;
-const PEND_RETORNO = 'and(return_id.not.is.null,recebida_em.is.null,retorno_checado_em.is.null)';
-const PEND_NOTA = 'and(nota_checada_em.is.null,order_id.not.is.null)';
+/** ADR-0181 (adendo): carga desde 01/10/2026 (BRT). As duas filas abaixo repetem, literalmente, o predicado dos
+ *  índices parciais da migration 20261209015726 — assim a varredura horária só toca linhas pendentes. */
+const CORTE_FILAS = '2026-10-01T03:00:00+00:00';
+const TIPOS_FILA = ['returns', 'mediations'];
+const COLS_FILA = 'claim_id, order_id, return_id, return_shipment_id, return_status, recebida_em, retorno_checado_em, nota_checada_em';
+type LinhaFila = LinhaRetorno & { claim_id: number; order_id: number | null; return_id: number | null; return_status: string | null };
 
 /**
- * Etapa `retornos` do reconciliar: para cada devolução pendente, descobre se o envio de retorno chegou (e para quem)
- * e guarda a nota original da venda. Disk IO (08/12/2026): grava SÓ na transição (null → valor), com guarda no WHERE;
- * leitura sem novidade não escreve nada, e a consulta usa os índices parciais da migration 20261209015726.
- * Nunca lança por claim: GET falho fica para a próxima hora. Devolve quantos leu e o último claim_id (cursor).
+ * Etapa `retornos` do reconciliar. Fila 1: retorno sem chegada nem encerramento → lê o envio de retorno. Fila 2: já
+ * chegou e a nota original não foi lida → lê a nota (uma vez, depois da chegada: cancelamento anterior já aparece).
+ * Disk IO (08/12/2026): grava SÓ na transição, um UPDATE por grupo de colunas, cada um com a sua guarda `is null`;
+ * leitura sem novidade não escreve nada. Nunca lança por claim. Devolve quantos leu e o último claim_id (cursor).
  */
 export async function varrerRetornos(
   admin: SupabaseClient, token: string, org: string, contaExternaId: string,
-  depoisDe = 0, limite = 10, agora: Date = new Date(),
+  depoisDe = 0, limite = 5, agora: Date = new Date(),
 ): Promise<{ n: number; ultimo: number | null }> {
-  const desde = new Date(Math.max(agora.getTime() - TETO_RETORNO_MS, CORTE_CARGA_MS)).toISOString();
-  const { data, error } = await admin.from('ml_devolucoes')
-    .select('claim_id, order_id, return_id, return_shipment_id, return_status, recebida_em, retorno_checado_em, nota_checada_em')
-    .eq('org_id', org).gt('claim_id', depoisDe).in('type', ['returns', 'mediations']).gte('aberto_em', desde)
-    .or(`${PEND_RETORNO},${PEND_NOTA}`)
-    .order('claim_id', { ascending: true }).limit(limite);
-  if (error) throw new Error(`varrerRetornos: ${error.message}`);
-  const linhas = (data ?? []) as Array<LinhaRetorno & { claim_id: number; order_id: number | null; return_id: number | null; return_status: string | null }>;
+  const fila = (q: (b: ReturnType<typeof base>) => unknown) => q(base()) as unknown as PromiseLike<{ data: LinhaFila[] | null; error: { message: string } | null }>;
+  const base = () => admin.from('ml_devolucoes').select(COLS_FILA)
+    .eq('org_id', org).in('type', TIPOS_FILA).gte('aberto_em', CORTE_FILAS).gt('claim_id', depoisDe);
+  const [ret, nota] = await Promise.all([
+    fila((b) => b.not('return_id', 'is', null).is('recebida_em', null).is('retorno_checado_em', null).order('claim_id', { ascending: true }).limit(limite)),
+    fila((b) => b.not('recebida_em', 'is', null).is('nota_checada_em', null).not('order_id', 'is', null).order('claim_id', { ascending: true }).limit(limite)),
+  ]);
+  if (ret.error || nota.error) throw new Error(`varrerRetornos: ${(ret.error ?? nota.error)!.message}`);
+  // União ordenada das duas filas, cortada em `limite`: o cursor (último claim_id) não pula nenhuma das duas.
+  const porId = new Map<number, LinhaFila>();
+  for (const l of [...(ret.data ?? []), ...(nota.data ?? [])]) porId.set(Number(l.claim_id), l);
+  const linhas = [...porId.values()].sort((a, b) => Number(a.claim_id) - Number(b.claim_id)).slice(0, limite);
   const agoraIso = agora.toISOString();
   let n = 0;
   for (const lote of chunk(linhas, 5)) {
     await Promise.all(lote.map(async (linha) => {
       try {
-        const l = await lerRetornoENota(token, contaExternaId, linha);
-        const patch = patchRetorno(linha, l, agoraIso);
+        const patch = patchRetorno(linha, await lerRetornoENota(token, contaExternaId, linha), agoraIso);
         n++;
-        if (Object.keys(patch).length === 0) return;   // nada mudou: nenhuma escrita
-        let q = admin.from('ml_devolucoes').update(patch).eq('org_id', org).eq('claim_id', linha.claim_id);
-        if ('recebida_em' in patch || 'retorno_checado_em' in patch) q = q.is('recebida_em', null).is('retorno_checado_em', null);
-        if ('nota_checada_em' in patch) q = q.is('nota_checada_em', null);
-        const { error: erroUp } = await q;
-        if (erroUp) console.warn(`retornos: claim ${linha.claim_id} da org ${org} não gravou: ${erroUp.message}`);
+        await gravarTransicoes(admin, org, Number(linha.claim_id), patch);
       } catch (e) {
         console.warn(`retornos: claim ${linha.claim_id} da org ${org} falhou: ${(e as Error).message}`);
       }
@@ -379,11 +377,25 @@ export async function varrerRetornos(
   return { n, ultimo: linhas.length ? Number(linhas[linhas.length - 1].claim_id) : null };
 }
 
-/** Até 3 GETs: return (só sem shipment_id), envio de retorno (só pendente e não encerrado) e nota (só não checada). */
-async function lerRetornoENota(
-  token: string, conta: string,
-  linha: LinhaRetorno & { claim_id: number; order_id: number | null; return_id: number | null; return_status: string | null },
-): Promise<LeiturasRetorno> {
+const COLS_ENVIO = ['return_shipment_id'];
+const COLS_RETORNO = ['recebida_em', 'retorno_destino', 'recebida_detectada_em', 'retorno_checado_em'];
+const COLS_NOTA = ['nota_original', 'nota_checada_em'];
+
+/** Um UPDATE por grupo, cada um só se a coluna-guarda ainda é nula: corrida com outro writer nunca descarta o grupo vizinho. */
+async function gravarTransicoes(admin: SupabaseClient, org: string, claimId: number, patch: Record<string, unknown>) {
+  const grupo = (cols: string[]) => Object.fromEntries(Object.entries(patch).filter(([k]) => cols.includes(k)));
+  const envio = grupo(COLS_ENVIO), retorno = grupo(COLS_RETORNO), nota = grupo(COLS_NOTA);
+  const alvo = (p: Record<string, unknown>) => admin.from('ml_devolucoes').update(p).eq('org_id', org).eq('claim_id', claimId);
+  const erros: string[] = [];
+  const conferir = (r: { error: { message: string } | null }) => { if (r.error) erros.push(r.error.message); };
+  if (Object.keys(envio).length) conferir(await alvo(envio).is('return_shipment_id', null));
+  if (Object.keys(retorno).length) conferir(await alvo(retorno).is('recebida_em', null).is('retorno_checado_em', null));
+  if (Object.keys(nota).length) conferir(await alvo(nota).is('nota_checada_em', null));
+  if (erros.length) console.warn(`retornos: claim ${claimId} da org ${org} não gravou: ${erros.join('; ')}`);
+}
+
+/** GETs só do que falta: /returns (só sem shipment_id), envio de retorno (só pendente) e nota (só depois da chegada). */
+async function lerRetornoENota(token: string, conta: string, linha: LinhaFila): Promise<LeiturasRetorno> {
   const l: LeiturasRetorno = {};
   if (linha.return_id != null && linha.recebida_em == null && linha.retorno_checado_em == null) {
     // Return cancelado/expirado: o produto não volta. Encerra sem GET e sem data inferida.
@@ -401,7 +413,8 @@ async function lerRetornoENota(
       }
     }
   }
-  if (linha.nota_checada_em == null && linha.order_id != null) {
+  const chegou = linha.recebida_em != null || l.estado?.tipo === 'recebida';
+  if (chegou && linha.nota_checada_em == null && linha.order_id != null) {
     const resp = await fetchML(`${API}/users/${conta}/invoices/orders/${linha.order_id}`, token);
     if (resp.status === 404) l.nota = { tipo: 'nao_existe' };
     else if (resp.ok) {
