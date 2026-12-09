@@ -14,6 +14,7 @@ function criarAdminFake(
   erroCusto: { message: string } | null = null,
 ) {
   let linha: Linha = null;
+  const gravacoesFp: string[] = [];
   const concorrente = { mudou: false };   // simula outro job gravando entre a leitura e a gravação
   // Simula outro job gravando ENTRE a leitura e a gravação, com o mesmo atualizado_em (mesmo ms).
   const gravarPorFora = (r: Record<string, unknown>) => { linha = { ...linha, ...r }; };
@@ -52,7 +53,14 @@ function criarAdminFake(
     }),
   };
   const atualizarMensagens = vi.fn(() => ({
-    eq: () => ({ or: async () => ({ error: errosSnapshot.shift() ?? null }) }),
+    eq: () => {
+      const q = {
+        or: () => q,
+        then: (res: (v: { error: { message: string } | null }) => unknown) =>
+          Promise.resolve({ error: errosSnapshot.shift() ?? null }).then(res),
+      };
+      return q;
+    },
   }));
   const upsertVendas = vi.fn((row: Record<string, unknown>) => {
     linha = row;
@@ -66,19 +74,24 @@ function criarAdminFake(
           select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: linha ? { id: 'venda-1', ...linha } : null }) }) }) }),
           upsert: upsertVendas,
           // Gravação condicional (preservação): só grava se a versão lida ainda é a atual.
-          update: (row: Record<string, unknown>) => ({
-            eq: () => ({
-              eq: (_c: string, versao: unknown) => ({
-                eq: (_c2: string, envio: unknown) => ({
-                  select: async () => {
-                    if (concorrente.mudou || linha?.atualizado_em !== versao || linha?.shipping_id !== envio) return { data: [], error: null };
-                    upsertVendas(row);
-                    return { data: [{ id: 'venda-1' }], error: null };
-                  },
-                }),
-              }),
-            }),
-          }),
+          update: (row: Record<string, unknown>) => {
+            const f: Record<string, unknown> = {};
+            const q = {
+              eq: (c: string, v: unknown) => { f[c] = v; return q; },
+              // Gravação condicional (preservação): só grava se a versão lida ainda é a atual.
+              select: async () => {
+                if (concorrente.mudou || linha?.atualizado_em !== f.atualizado_em || linha?.shipping_id !== f.shipping_id) return { data: [], error: null };
+                upsertVendas(row);
+                return { data: [{ id: 'venda-1' }], error: null };
+              },
+              // Gravação da impressão no fim: só na versão que este sync gravou.
+              then: (res: (v: { error: null }) => unknown) => {
+                if (linha && linha.atualizado_em === f.atualizado_em) { linha = { ...linha, ...row }; gravacoesFp.push(row.sync_fp as string); }
+                return Promise.resolve({ error: null }).then(res);
+              },
+            };
+            return q;
+          },
         }
       : tabela === 'ml_mensagens'
         ? { update: atualizarMensagens }
@@ -87,7 +100,7 @@ function criarAdminFake(
           : tabelaItens);
   return {
     admin: { from } as unknown as Parameters<typeof upsertVenda>[0],
-    upsertVendas, atualizarMensagens, upsertCustos, itens, falhas, concorrente, gravarPorFora,
+    upsertVendas, atualizarMensagens, upsertCustos, itens, falhas, concorrente, gravarPorFora, gravacoesFp, atual: () => linha,
   };
 }
 
@@ -140,7 +153,7 @@ describe('upsertVenda — compra da empresa', () => {
 
 describe('upsertVenda — cupom do vendedor (ADR-0180)', () => {
   it('reprocessar sem o MP mantém o cupom e o líquido descontado (não reinfla)', async () => {
-    const { admin, upsertVendas, itens } = criarAdminFake();
+    const { admin, upsertVendas, itens, atual } = criarAdminFake();
     const mp = new Map([['1', { estorno: 0, releaseDate: null, orderId: '555', cupom: 2.5 }]]);
 
     await upsertVenda(admin, 'user-1', 'org-1', pedido, { ...opts, liquidoPorPayment: mp });
@@ -149,7 +162,7 @@ describe('upsertVenda — cupom do vendedor (ADR-0180)', () => {
     expect(itens[0].cupom_vendedor).toBe(2.5);
 
     await upsertVenda(admin, 'user-1', 'org-1', pedido, { ...opts, liquidoPorPayment: undefined });
-    expect(upsertVendas.mock.calls[1][0]).toMatchObject({ cupom_vendedor: 2.5, liquido: 82.5 });
+    expect(atual()).toMatchObject({ cupom_vendedor: 2.5, liquido: 82.5 });
     expect(itens[0].cupom_vendedor).toBe(2.5);
   });
 });
@@ -159,7 +172,7 @@ describe('upsertVenda', () => {
   // do MP falhou (liquidoPorPayment undefined) apagaria estorno/liberação já corretos — o selo de
   // liberação sumiria e notificar-liberacao nunca dispararia, em silêncio.
   it('reprocessar sem dados do MP preserva estorno e money_release_date já gravados', async () => {
-    const { admin, upsertVendas } = criarAdminFake();
+    const { admin, upsertVendas, atual } = criarAdminFake();
 
     await upsertVenda(admin, 'user-1', 'org-1', pedido, {
       ...opts,
@@ -171,7 +184,7 @@ describe('upsertVenda', () => {
 
     // Segunda passada: o MP não respondeu, o worker chama com liquidoPorPayment undefined.
     await upsertVenda(admin, 'user-1', 'org-1', pedido, { ...opts, liquidoPorPayment: undefined });
-    expect(upsertVendas.mock.calls[1][0]).toMatchObject({
+    expect(atual()).toMatchObject({
       estorno: 12.5, money_release_date: '2026-07-30T00:00:00.000-04:00',
     });
   });
@@ -194,15 +207,16 @@ describe('upsertVenda', () => {
   // valor do frete (ou, só /shipments falhando, gravava a cotação crua de um envio cost_exceeded).
 
   it('frete não lido (custo ou envio falhou) no mesmo envio: preserva o frete e o líquido gravados', async () => {
-    const { admin, upsertVendas } = criarAdminFake();
+    const { admin, upsertVendas, atual } = criarAdminFake();
     await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, freteVendedor: 12, shipment: envioOk });
     expect(upsertVendas.mock.calls[0][0]).toMatchObject({ frete_vendedor: 12, liquido: 78 });
 
     await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, freteVendedor: null, shipment: envioOk });
-    expect(upsertVendas.mock.calls[1][0]).toMatchObject({ frete_vendedor: 12, liquido: 78 });
+    expect(atual()).toMatchObject({ frete_vendedor: 12, liquido: 78 });
 
     await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, freteVendedor: 30, shipment: null });
-    expect(upsertVendas.mock.calls[2][0]).toMatchObject({ frete_vendedor: 12, liquido: 78 });
+    expect(upsertVendas.mock.calls.at(-1)![0]).toMatchObject({ frete_vendedor: 12, liquido: 78 });
+    expect(atual()).toMatchObject({ frete_vendedor: 12, liquido: 78 });
   });
 
   it('preservando e outro job gravou no meio: não grava (misturaria envios) e lança para a fila repetir', async () => {
@@ -238,7 +252,7 @@ describe('upsertVenda', () => {
     await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, freteVendedor: null, shipment: envioOk });
     concorrente.mudou = true;
     await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, freteVendedor: null, shipment: envioOk });
-    expect(upsertVendas).toHaveBeenCalledTimes(2);
+    expect(upsertVendas).toHaveBeenCalledTimes(1);   // nada mudou: nem regrava (e não lança)
   });
 
   it('envio trocado ou removido: não preserva nada do envio antigo', async () => {
@@ -318,7 +332,7 @@ describe('upsertVenda — itens nunca somem no meio da troca', () => {
     await upsertVenda(admin, 'user-1', 'org-1', pedido, opts);
     expect(itens).toHaveLength(1);
     falhas.upsertItens = { message: 'processo morreu' };
-    await expect(upsertVenda(admin, 'user-1', 'org-1', pedido, opts)).rejects.toThrow('upsert ml_vendas_itens');
+    await expect(upsertVenda(admin, 'user-1', 'org-1', { ...pedido, total_amount: 101 }, opts)).rejects.toThrow('upsert ml_vendas_itens');
     expect(itens.map((i) => i.ml_item_id)).toEqual(['MLB1']);
   });
 
@@ -326,7 +340,7 @@ describe('upsertVenda — itens nunca somem no meio da troca', () => {
     const { admin, itens, falhas } = criarAdminFake();
     await upsertVenda(admin, 'user-1', 'org-1', pedido, opts);
     falhas.upsertVazio = true;
-    await expect(upsertVenda(admin, 'user-1', 'org-1', pedido, opts)).rejects.toThrow('sem linhas');
+    await expect(upsertVenda(admin, 'user-1', 'org-1', { ...pedido, total_amount: 101 }, opts)).rejects.toThrow('sem linhas');
     expect(itens).toHaveLength(1);
   });
 
@@ -371,5 +385,48 @@ describe('lerShipment — falha transitória', () => {
     expect(r.transitorio).toBe(false);
     expect(r.envio?.status).toBe('delivered');
     vi.unstubAllGlobals();
+  });
+});
+
+// Disk IO esgotado em 08/12/2026: toda sincronização regravava venda e itens mesmo sem mudança.
+describe('upsertVenda — não regrava o que não mudou', () => {
+  it('2ª sincronização idêntica: não grava venda nem itens, devolve o mesmo id e itens', async () => {
+    const { admin, upsertVendas, itens } = criarAdminFake();
+    await upsertVenda(admin, 'user-1', 'org-1', pedido, opts);
+    const idItem = itens[0].id;
+    const r = await upsertVenda(admin, 'user-1', 'org-1', pedido, opts);
+    expect(upsertVendas).toHaveBeenCalledTimes(1);
+    expect(r.vendaId).toBe('venda-1');
+    expect(r.itens).toHaveLength(1);
+    expect(itens.map((i) => i.id)).toEqual([idItem]);
+  });
+
+  it('mudou algo (status do envio): grava de novo', async () => {
+    const { admin, upsertVendas, atual } = criarAdminFake();
+    await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, shipment: { ...envioOk, status: 'shipped' } });
+    await upsertVenda(admin, 'user-1', 'org-1', comEnvio, { ...opts, shipment: envioOk });
+    expect(upsertVendas).toHaveBeenCalledTimes(2);
+    expect(atual()).toMatchObject({ shipping_status: 'delivered' });
+  });
+
+  it('falha no meio (itens) não deixa impressão: o retry idêntico refaz tudo', async () => {
+    const { admin, upsertVendas, falhas, gravacoesFp } = criarAdminFake();
+    falhas.upsertItens = { message: 'processo morreu' };
+    await expect(upsertVenda(admin, 'user-1', 'org-1', pedido, opts)).rejects.toThrow('upsert ml_vendas_itens');
+    expect(gravacoesFp).toHaveLength(0);
+    falhas.upsertItens = null;
+    await upsertVenda(admin, 'user-1', 'org-1', pedido, opts);
+    expect(upsertVendas).toHaveBeenCalledTimes(2);
+    expect(gravacoesFp).toHaveLength(1);
+  });
+
+  it('status das mensagens: só atualiza as linhas cujo status mudou', async () => {
+    const { admin, atualizarMensagens } = criarAdminFake();
+    const ors: string[] = [];
+    atualizarMensagens.mockImplementation(() => ({
+      eq: () => { const q = { or: (f: string) => { ors.push(f); return q; }, then: (res: (v: { error: null }) => unknown) => Promise.resolve({ error: null }).then(res) }; return q; },
+    }) as never);
+    await upsertVenda(admin, 'user-1', 'org-1', pedido, opts);
+    expect(ors).toContain('order_status.is.null,order_status.neq.paid');
   });
 });

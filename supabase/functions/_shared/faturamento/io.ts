@@ -480,7 +480,7 @@ export async function upsertVenda(
   // real já capturado — o ML é inconsistente e às vezes some com o buyer — e não apagar
   // estorno/liberação já gravados quando a leitura do MP falha ou não acha o pagamento).
   const { data: anterior, error: erroAnterior } = await admin.from('ml_vendas')
-    .select('id, status, comprador_nome, estorno, money_release_date, cupom_vendedor, shipping_id, frete_vendedor, atualizado_em').eq('user_id', userId).eq('order_id', venda.order_id).maybeSingle();
+    .select('id, status, comprador_nome, estorno, money_release_date, cupom_vendedor, shipping_id, frete_vendedor, atualizado_em, sync_fp').eq('user_id', userId).eq('order_id', venda.order_id).maybeSingle();
   // Sem o estado anterior a preservação do MP (estorno, liberação, cupom) não funciona: falha o sync
   // para o QStash re-tentar, em vez de regravar o líquido sem o cupom.
   if (erroAnterior) throw new Error(`ler ml_vendas anterior: ${erroAnterior.message}`);
@@ -521,9 +521,19 @@ export async function upsertVenda(
       uf: opts.shipment?.uf ?? null,
     } : {}),
     atualizado_em: new Date().toISOString(),
+    // Invalida a impressão até venda, itens e mensagens gravarem (gravada no fim). Falha no meio →
+    // o retry não acha impressão igual e refaz tudo (incidente 2026-09: pedido pago sem itens).
+    sync_fp: null as string | null,
   };
+  // Nada mudou desde a última sincronização completa: não regrava (Disk IO, 08/12/2026). O custo
+  // congelado segue abaixo — ele depende do catálogo de agora, não do pedido.
+  const { atualizado_em: _a, sync_fp: _f, ...conteudo } = row;
+  const fp = await impressao({ conteudo, itens });
+  const semMudanca = anterior?.sync_fp === fp;
   let vendaId: string;
-  if (preservando) {
+  if (semMudanca) {
+    vendaId = anterior.id as string;
+  } else if (preservando) {
     const { data: upd, error } = await admin.from('ml_vendas').update(row)
       // shipping_id também: barra a mistura de envios mesmo com 2 gravações no mesmo ms (atualizado_em vem
       // do relógio do cliente). Sugestão do GPT-6.2 Astra (08/12).
@@ -542,10 +552,12 @@ export async function upsertVenda(
   // O webhook de pedido pode chegar sem uma mensagem nova. Atualiza sempre o snapshot: se uma
   // tentativa anterior falhou depois do upsert da venda, o retry ainda precisa refazê-lo.
   const packId = pedido.pack_id ?? pedido.id;
+  // Só as linhas cujo status mudou: UPDATE com o mesmo valor também regrava a tupla.
   const { error: mensagensError } = await admin.from('ml_mensagens')
     .update({ order_status: venda.status })
     .eq('user_id', userId)
-    .or(`order_id.eq.${venda.order_id},pack_id.eq.${packId}`);
+    .or(`order_id.eq.${venda.order_id},pack_id.eq.${packId}`)
+    .or(`order_status.is.null,order_status.neq.${venda.status}`);
   if (mensagensError) throw new Error(`atualizar status das mensagens: ${mensagensError.message}`);
 
   // Substitui os itens. Idempotente: unique (venda_id, ml_item_id, variation_id) impede
@@ -553,7 +565,7 @@ export async function upsertVenda(
   // Grava ANTES de apagar as sobras: apagando primeiro, a função derrubada por "CPU Time exceeded"
   // entre os dois passos deixava o pedido pago sem nenhum item (incidente 2026-09, 5 pedidos).
   let manter: string[] = [];
-  if (itens.length > 0) {
+  if (!semMudanca && itens.length > 0) {
     const { data: gravados, error: itensErr } = await admin.from('ml_vendas_itens').upsert(
       itens.map((i: VendaItemRow) => ({ user_id: userId, org_id: orgId, venda_id: vendaId, ...i })),
       { onConflict: 'venda_id,ml_item_id,variation_id' },
@@ -563,10 +575,12 @@ export async function upsertVenda(
     // Sem ids, o delete abaixo viraria "apaga tudo" — o mesmo estrago do incidente.
     if (manter.length === 0) throw new Error('upsert ml_vendas_itens voltou sem linhas');
   }
-  let sobras = admin.from('ml_vendas_itens').delete().eq('venda_id', vendaId);
-  if (manter.length > 0) sobras = sobras.not('id', 'in', `(${manter.join(',')})`);
-  const { error: sobrasErr } = await sobras;
-  if (sobrasErr) throw new Error(`limpar itens antigos: ${sobrasErr.message}`);
+  if (!semMudanca) {
+    let sobras = admin.from('ml_vendas_itens').delete().eq('venda_id', vendaId);
+    if (manter.length > 0) sobras = sobras.not('id', 'in', `(${manter.join(',')})`);
+    const { error: sobrasErr } = await sobras;
+    if (sobrasErr) throw new Error(`limpar itens antigos: ${sobrasErr.message}`);
+  }
 
   // ADR-0109 — congela o custo do produto no instante da venda. Fica FORA do delete/upsert acima
   // de propósito: `venda_item_custo` é outra tabela justamente para o DELETE dos itens não a
@@ -594,9 +608,23 @@ export async function upsertVenda(
     if (custoErr) throw new Error(`congelar custo da venda: ${custoErr.message}`);
   }
 
+  // Tudo gravou: guarda a impressão. Condicionada à versão que ESTE sync gravou — se outro job
+  // regravou no meio, a impressão dele (ou nenhuma) fica, nunca a deste sobre os dados do outro.
+  if (!semMudanca) {
+    const { error: fpErr } = await admin.from('ml_vendas').update({ sync_fp: fp })
+      .eq('id', vendaId).eq('atualizado_em', row.atualizado_em);
+    if (fpErr) console.error('gravar_sync_fp_falhou', venda.order_id, fpErr.message);  // só perde a economia
+  }
+
   const eraPaga = anterior?.status === 'paid';
   const novaPaga = venda.status === 'paid' && !eraPaga;
   return { vendaId, novaPaga, itens, compradorNome: row.comprador_nome };
+}
+
+/** sha-256 (hex) do JSON do que seria gravado. Mesma entrada do ML → mesma impressão. */
+async function impressao(v: unknown): Promise<string> {
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(v)));
+  return Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 /**
