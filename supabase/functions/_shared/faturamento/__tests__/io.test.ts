@@ -24,6 +24,12 @@ function criarAdminFake(
   let seq = 0;
   const chave = (r: Record<string, unknown>) => `${r.venda_id}|${r.ml_item_id}|${r.variation_id}`;
   const tabelaItens = {
+    select: () => ({
+      eq: async (_c: string, vendaId: string) => ({
+        data: itens.filter((i) => i.venda_id === vendaId).map((i) => ({ sync_fp: (i.sync_fp as string | undefined) ?? null })),
+        error: null,
+      }),
+    }),
     upsert: (rows: Record<string, unknown>[]) => ({
       select: async () => {
         if (falhas.upsertItens) return { data: null, error: falhas.upsertItens };
@@ -101,6 +107,8 @@ function criarAdminFake(
   return {
     admin: { from } as unknown as Parameters<typeof upsertVenda>[0],
     upsertVendas, atualizarMensagens, upsertCustos, itens, falhas, concorrente, gravarPorFora, gravacoesFp, atual: () => linha,
+    // Outro writer de ml_vendas (cancelamento, devolução, liberação): o trigger do banco zera sync_fp.
+    outroWriter: (patch: Record<string, unknown>) => { linha = { ...linha, ...patch, sync_fp: null }; },
   };
 }
 
@@ -418,6 +426,46 @@ describe('upsertVenda — não regrava o que não mudou', () => {
     await upsertVenda(admin, 'user-1', 'org-1', pedido, opts);
     expect(upsertVendas).toHaveBeenCalledTimes(2);
     expect(gravacoesFp).toHaveLength(1);
+  });
+
+  // Revisão Astra 08/12 — caso 1: job A atrasado regrava os itens DEPOIS de B gravar a impressão.
+  it('itens de outro sync (corrida): impressão da venda igual mas itens não batem → regrava', async () => {
+    const { admin, upsertVendas, itens } = criarAdminFake();
+    await upsertVenda(admin, 'user-1', 'org-1', pedido, opts);          // B completo
+    itens[0].sync_fp = 'impressao-do-job-A';                              // A sobrescreveu os itens
+    itens[0].quantity = 1;
+    await upsertVenda(admin, 'user-1', 'org-1', pedido, opts);          // próximo sync idêntico a B
+    expect(upsertVendas).toHaveBeenCalledTimes(2);
+    expect(itens[0].sync_fp).not.toBe('impressao-do-job-A');
+  });
+
+  it('item a menos no banco (sobra apagada por outro job) → regrava', async () => {
+    const { admin, upsertVendas, itens } = criarAdminFake();
+    const dois = { ...pedido, order_items: [...pedido.order_items!, { item: { id: 'MLB2' }, quantity: 1, unit_price: 5, sale_fee: 1 }] };
+    await upsertVenda(admin, 'user-1', 'org-1', dois, opts);
+    itens.pop();
+    await upsertVenda(admin, 'user-1', 'org-1', dois, opts);
+    expect(upsertVendas).toHaveBeenCalledTimes(2);
+    expect(itens).toHaveLength(2);
+  });
+
+  // Caso 2: marcarConversaCancelada grava status cancelled fora do upsertVenda.
+  it('outro writer mudou a venda (status cancelled): o sync seguinte do pedido pago regrava', async () => {
+    const { admin, upsertVendas, atual, outroWriter } = criarAdminFake();
+    await upsertVenda(admin, 'user-1', 'org-1', pedido, opts);
+    outroWriter({ status: 'cancelled' });
+    const r = await upsertVenda(admin, 'user-1', 'org-1', pedido, opts);
+    expect(upsertVendas).toHaveBeenCalledTimes(2);
+    expect(atual()).toMatchObject({ status: 'paid' });
+    expect(r.novaPaga).toBe(true);   // como antes do hash: a transição volta a ser vista
+  });
+
+  it('ordem das chaves do pedido não muda a impressão', async () => {
+    const { admin, upsertVendas } = criarAdminFake();
+    await upsertVenda(admin, 'user-1', 'org-1', pedido, opts);
+    const invertido = Object.fromEntries(Object.entries(pedido).reverse()) as unknown as PedidoML;
+    await upsertVenda(admin, 'user-1', 'org-1', invertido, opts);
+    expect(upsertVendas).toHaveBeenCalledTimes(1);
   });
 
   it('status das mensagens: só atualiza as linhas cujo status mudou', async () => {

@@ -529,7 +529,17 @@ export async function upsertVenda(
   // congelado segue abaixo — ele depende do catálogo de agora, não do pedido.
   const { atualizado_em: _a, sync_fp: _f, ...conteudo } = row;
   const fp = await impressao({ conteudo, itens });
-  const semMudanca = anterior?.sync_fp === fp;
+  // Pula só se o BANCO está nessa versão: a venda E cada item com esta impressão. Itens de outro
+  // sync (corrida em que um job atrasado regrava os itens depois do outro gravar a impressão) não
+  // batem, e esta execução corrige. Outro writer da venda zera sync_fp (trigger no banco).
+  let semMudanca = false;
+  if (anterior?.sync_fp === fp) {
+    const { data: itensDb, error: itensDbErr } = await admin.from('ml_vendas_itens')
+      .select('sync_fp').eq('venda_id', anterior.id);
+    if (itensDbErr) throw new Error(`ler itens anteriores: ${itensDbErr.message}`);
+    semMudanca = (itensDb ?? []).length === itens.length
+      && (itensDb ?? []).every((i: { sync_fp: string | null }) => i.sync_fp === fp);
+  }
   let vendaId: string;
   if (semMudanca) {
     vendaId = anterior.id as string;
@@ -567,7 +577,7 @@ export async function upsertVenda(
   let manter: string[] = [];
   if (!semMudanca && itens.length > 0) {
     const { data: gravados, error: itensErr } = await admin.from('ml_vendas_itens').upsert(
-      itens.map((i: VendaItemRow) => ({ user_id: userId, org_id: orgId, venda_id: vendaId, ...i })),
+      itens.map((i: VendaItemRow) => ({ user_id: userId, org_id: orgId, venda_id: vendaId, ...i, sync_fp: fp })),
       { onConflict: 'venda_id,ml_item_id,variation_id' },
     ).select('id');
     if (itensErr) throw new Error(`upsert ml_vendas_itens: ${itensErr.message}`);
@@ -621,9 +631,10 @@ export async function upsertVenda(
   return { vendaId, novaPaga, itens, compradorNome: row.comprador_nome };
 }
 
-/** sha-256 (hex) do JSON do que seria gravado. Mesma entrada do ML → mesma impressão. */
+/** sha-256 (hex) do JSON canônico (chaves ordenadas) do que seria gravado: a ordem dos campos que
+ *  /orders/{id} e /orders/search devolvem não muda a impressão. */
 async function impressao(v: unknown): Promise<string> {
-  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(v)));
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(jsonCanonico(v)));
   return Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
@@ -689,4 +700,11 @@ export async function reconciliarLiberacoes(
   }
 
   return { corrigidas, marcadas };
+}
+
+export function jsonCanonico(v: unknown): string {
+  return JSON.stringify(v, (_k, x) =>
+    x && typeof x === 'object' && !Array.isArray(x)
+      ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, (x as Record<string, unknown>)[k]]))
+      : x);
 }
