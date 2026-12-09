@@ -117,3 +117,33 @@ export function montarSecaoDevolucoes(mes: string, linhas: DevolucaoLida[], refs
     ],
   };
 }
+
+export const CABECALHO_DEVOLUCOES = ['Bloco', 'Pedido(s)', 'Claim(s)', 'Chave da nota original', 'Número', 'Série', 'Emissão',
+  'Destinatário', 'CPF/CNPJ', 'UF', 'SKU', 'Descrição', 'NCM', 'CFOP original', 'CSOSN',
+  'Qtd vendida', 'Qtd devolvida', 'Valor do item', 'Desconto', 'Valor reembolsado',
+  'Motivo', 'Chegada', 'Já tem nota de devolução', 'Conferir'] as const;
+/** Colunas de dinheiro (reais, 2 casas) em CABECALHO_DEVOLUCOES. */
+export const COLUNAS_DINHEIRO_DEVOLUCOES = [17, 18, 19];
+
+const rotulo = new Map(BLOCOS);
+const dataBR = (iso: string | null) => (iso ? dataHoraBR(Date.parse(iso)) : '');
+const reaisOuVazio = (c: number | null): number | string => (c == null ? '' : c / 100);
+const numOuVazio = (n: number | null): number | string => (n == null ? '' : n);
+
+/** Uma linha por item da nota original (sem itens lidos: uma linha só). Texto onde zero à esquerda importa. */
+export function linhasPlanilhaDevolucoes(s: SecaoDevolucoes): Array<Array<string | number>> {
+  const out: Array<Array<string | number>> = [];
+  for (const l of s.linhas) {
+    const n = l.nota;
+    const itens: Array<ItemDevolucao | null> = l.itens.length ? l.itens : [null];
+    itens.forEach((i, k) => out.push([
+      rotulo.get(l.bloco)!, l.pedidos.join(', '), l.claims.join(', '), n?.chave ?? '', n?.numero ?? '', n?.serie ?? '', dataBR(n?.emissao ?? null),
+      n?.destinatario.nome ?? '', n?.destinatario.documento ?? '', n?.destinatario.uf ?? '',
+      i?.sku ?? '', i?.descricao ?? '', i?.ncm ?? '', i?.cfop ?? '', i?.csosn ?? '',
+      numOuVazio(i?.quantidade ?? null), numOuVazio(i?.quantidadeDevolvida ?? null), reaisOuVazio(i?.valorC ?? null), reaisOuVazio(i?.descontoC ?? null),
+      k === 0 ? reaisOuVazio(l.reembolsoC) : '',   // reembolso é do claim: só na 1ª linha, para não somar em dobro
+      l.motivo ?? '', dataBR(l.chegadaEm), l.jaTemDevolucao ?? '', l.conferir.join('; '),
+    ]));
+  }
+  return out;
+}

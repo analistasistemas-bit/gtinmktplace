@@ -3,6 +3,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { totaisPorGrupo, rotuloTipo, rotuloStatus, type LeituraPacote } from './tipos';
 import { dataHoraBR, linhasConferencia, reais, type Cabecalho } from './cabecalho';
+import { BLOCOS, type SecaoDevolucoes } from './devolucoes';
 
 const brl = (c: number) => reais(c).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -38,6 +39,7 @@ export function montarRelatorioPdf(l: LeituraPacote, cab: Cabecalho): jsPDF {
       styles: { fontSize: 8 },
     });
   }
+  if (l.devolucoes) paginaDevolucoes(doc, l.devolucoes, cab);
   doc.addPage();
   doc.setFontSize(12);
   doc.text('Conferência', 10, 12);
@@ -55,4 +57,40 @@ export function montarRelatorioPdf(l: LeituraPacote, cab: Cabecalho): jsPDF {
 
 export function gerarRelatorioPdf(l: LeituraPacote, cab: Cabecalho): Uint8Array {
   return new Uint8Array(montarRelatorioPdf(l, cab).output('arraybuffer'));
+}
+
+/** ADR-0181 (adendo): uma tabela por bloco, uma linha por item. A aba do xlsx tem todas as colunas. */
+function paginaDevolucoes(doc: jsPDF, s: SecaoDevolucoes, cab: Cabecalho): void {
+  doc.addPage();
+  doc.setFontSize(12);
+  doc.text(`Devoluções · ${cab.org} · ${s.mes}`, 10, 12);
+  doc.setFontSize(9);
+  let y = 18;
+  const msg = s.indisponivel ?? (s.linhas.length ? null : 'Nenhuma devolução no mês');
+  if (msg) { doc.text(msg, 10, y); y += 6; }
+  for (const [bloco, titulo] of BLOCOS) {
+    const ls = s.linhas.filter((l) => l.bloco === bloco);
+    if (!ls.length) continue;
+    autoTable(doc, {
+      startY: y,
+      head: [[{ content: `${titulo} (${ls.length})`, colSpan: 11, styles: { fillColor: [235, 235, 235], textColor: 20 } }],
+        ['Pedido(s)', 'Chave da nota original', 'Nº/Série', 'Destinatário (UF)', 'SKU / Descrição', 'NCM', 'CFOP', 'Qtd dev.', 'Reembolso', 'Chegada', 'Conferir']],
+      body: ls.flatMap((l) => (l.itens.length ? l.itens : [null]).map((i, k) => [
+        l.pedidos.join(', '), l.nota?.chave ?? '', l.nota ? `${l.nota.numero ?? ''}/${l.nota.serie ?? ''}` : '',
+        l.nota ? `${l.nota.destinatario.nome ?? ''} (${l.nota.destinatario.uf ?? ''})` : '',
+        i ? `${i.sku ?? ''} ${i.descricao ?? ''}`.trim() : '', i?.ncm ?? '', i?.cfop ?? '',
+        i?.quantidadeDevolvida == null ? '' : String(i.quantidadeDevolvida),
+        k === 0 && l.reembolsoC != null ? brl(l.reembolsoC) : '',
+        l.chegadaEm ? dataHoraBR(Date.parse(l.chegadaEm)) : '',
+        [l.jaTemDevolucao ? `já tem devolução (${l.jaTemDevolucao})` : '', ...l.conferir].filter(Boolean).join('; '),
+      ])),
+      styles: { fontSize: 6.5, cellPadding: 0.8 },
+      headStyles: { fillColor: [60, 60, 60] },
+      columnStyles: { 1: { fontSize: 5.5, cellWidth: 62 }, 8: { halign: 'right' } },
+      showHead: 'everyPage',
+    });
+    y = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y) + 6;
+  }
+  doc.setFontSize(8);
+  for (const a of s.avisos) { if (y > 195) { doc.addPage(); y = 12; } doc.text(a, 10, y, { maxWidth: 270 }); y += 5; }
 }

@@ -12,6 +12,8 @@ import { lerPacote, lerPacoteVazio, lerPacoteIndisponivel } from '@/lib/pacote-c
 import type { LeituraPacote } from '@/lib/pacote-contador/tipos';
 import { listarNotasCompraMes, baixarXmlsCompra } from '@/lib/pacote-contador/compras-fonte';
 import { montarCompras } from '@/lib/pacote-contador/compras-ler';
+import { listarDevolucoesMes } from '@/lib/pacote-contador/devolucoes-fonte';
+import { montarSecaoDevolucoes } from '@/lib/pacote-contador/devolucoes';
 import { gerarRelatorioXlsx } from '@/lib/pacote-contador/relatorio-xlsx';
 import { gerarRelatorioPdf } from '@/lib/pacote-contador/relatorio-pdf';
 import { gerarRelatorioComprasXlsx } from '@/lib/pacote-contador/relatorio-compras-xlsx';
@@ -112,6 +114,8 @@ export function CardPacoteContador() {
     setEtapa('baixando');
     // Vendas em paralelo, sem rejeição solta: o resultado é avaliado depois.
     const pVendas = baixarNotasMes(mes, org, ctl.signal).then((r) => ({ ok: true as const, r }), (e: unknown) => ({ ok: false as const, e }));
+    // ADR-0181 (adendo): devoluções do mês, também em paralelo. Falha isolada: a seção sai indisponível e o pacote PARCIAL.
+    const pDev = listarDevolucoesMes(mes, org).then((r) => ({ ok: true as const, r }), (e: unknown) => ({ ok: false as const, e }));
     const notas = await listarNotasCompraMes(mes, org);
     conferir();
     setEtapa('compras');
@@ -140,6 +144,20 @@ export function CardPacoteContador() {
       if (f && f.cabecalho.status !== 'falhou') inventario = { xlsx: gerarRelatorioInventarioXlsx(f), pdf: gerarRelatorioInventarioPdf(f) };
       else vendas = { ...vendas, conferencia: { ...vendas.conferencia, avisos: [f ? AVISO_FOTO_FALHOU : AVISO_SEM_FOTO] } };
     }
+    const dev = await pDev;
+    conferir();
+    // Chave da nota original → NF-e de devolução autorizada do zip que a referencia (evita nota em dobro).
+    const refs = new Map<string, string>();
+    for (const n of vendas.notas) if (n.tipo === 'devolucao' && n.status === 'autorizada') for (const k of n.refNFe ?? []) refs.set(k, n.chave);
+    const agoraDev = new Date();
+    vendas = dev.ok
+      ? { ...vendas, devolucoes: montarSecaoDevolucoes(mes, dev.r, refs, agoraDev) }
+      : {
+        ...vendas,
+        devolucoes: { mes, geradoEm: agoraDev.toISOString(), linhas: [], avisos: [],
+          indisponivel: `Devoluções indisponíveis: ${(dev.e as Error)?.message ?? 'erro ao ler'} — gere o pacote de novo depois.` },
+        conferencia: { ...vendas.conferencia, parcial: true, motivosParcial: [...vendas.conferencia.motivosParcial, 'devoluções indisponíveis'] },
+      };
     setEtapa('montando'); await respirar(); conferir();
     const motivos = [...vendas.conferencia.motivosParcial, ...compras.conferencia.motivosParcial];
     const vG = comSeloGlobal(vendas, motivos);
@@ -154,7 +172,8 @@ export function CardPacoteContador() {
     // Toast pelos estados LOCAIS (não pelos motivos globais) para não chamar falha de compra de "vendas com falha".
     const toastMot: string[] = [];
     if (vendas.conferencia.indisponivel) toastMot.push('vendas indisponíveis');
-    else if (vendas.conferencia.parcial) toastMot.push('vendas com falha');
+    else if (vendas.conferencia.motivosParcial.some((m) => m !== 'devoluções indisponíveis')) toastMot.push('vendas com falha');
+    if (vendas.devolucoes?.indisponivel) toastMot.push('devoluções indisponíveis');
     if (compras.conferencia.comFalha) toastMot.push(`${compras.conferencia.comFalha} compras com falha`);
     if (toastMot.length) toast.error(`Pacote de ${mes} gerado como PARCIAL — ${toastMot.join('; ')}`);
     else toast.success(`Pacote de ${mes} gerado.`);

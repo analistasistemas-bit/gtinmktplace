@@ -2,6 +2,7 @@
 import * as XLSX from 'xlsx';
 import { totaisPorGrupo, rotuloTipo, rotuloStatus, type LeituraPacote } from './tipos';
 import { dataHoraBR, linhasConferencia, reais, type Cabecalho } from './cabecalho';
+import { CABECALHO_DEVOLUCOES, COLUNAS_DINHEIRO_DEVOLUCOES, linhasPlanilhaDevolucoes, type SecaoDevolucoes } from './devolucoes';
 
 const CABECALHO = ['Data de emissão', 'Tipo', 'Status', 'Número', 'Série', 'Chave', 'Produtos', 'Frete', 'Desconto', 'Total', 'Carta de correção'];
 
@@ -35,11 +36,33 @@ export function gerarRelatorioXlsx(l: LeituraPacote, cab: Cabecalho): Uint8Array
   }
   vendas['!cols'] = [{ wch: 16 }, { wch: 13 }, { wch: 11 }, { wch: 10 }, { wch: 6 }, { wch: 46 }, { wch: 12 }, { wch: 10 }, { wch: 10 }, { wch: 12 }, { wch: 10 }];
 
+  const devolucoes = l.devolucoes ? abaDevolucoes(l.devolucoes, cab) : null;
   const conf = XLSX.utils.aoa_to_sheet(linhasConferencia(l, cab));
   conf['!cols'] = [{ wch: 60 }, { wch: 60 }];
 
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, vendas, 'Vendas');
+  if (devolucoes) XLSX.utils.book_append_sheet(wb, devolucoes, 'Devoluções');
   XLSX.utils.book_append_sheet(wb, conf, 'Conferência');
   return new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer);
+}
+
+/** ADR-0181 (adendo): lista de trabalho do contador para emitir as NF-e de devolução. */
+function abaDevolucoes(s: SecaoDevolucoes, cab: Cabecalho): XLSX.WorkSheet {
+  const aoa: Array<Array<string | number>> = [[`Devoluções · ${cab.org} · ${s.mes}`], []];
+  const corpo = s.indisponivel ? [] : linhasPlanilhaDevolucoes(s);
+  if (s.indisponivel) aoa.push([s.indisponivel]);
+  else if (!corpo.length) aoa.push(['Nenhuma devolução no mês']);
+  else aoa.push([...CABECALHO_DEVOLUCOES]);
+  const ini = aoa.length;
+  aoa.push(...corpo, [], ...s.avisos.map((a) => [a]));
+  const ws = XLSX.utils.aoa_to_sheet(aoa);   // strings ficam texto: chave, CPF/CNPJ, NCM e CFOP mantêm zeros à esquerda
+  for (let r = ini; r < ini + corpo.length; r++) {
+    for (const c of COLUNAS_DINHEIRO_DEVOLUCOES) {
+      const cel = ws[XLSX.utils.encode_cell({ r, c })] as XLSX.CellObject | undefined;
+      if (cel?.t === 'n') cel.z = '#,##0.00';
+    }
+  }
+  ws['!cols'] = CABECALHO_DEVOLUCOES.map((h) => ({ wch: h === 'Chave da nota original' || h === 'Já tem nota de devolução' ? 46 : Math.max(10, h.length + 2) }));
+  return ws;
 }
