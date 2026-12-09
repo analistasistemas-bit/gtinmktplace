@@ -30,6 +30,8 @@ vi.mock('@/lib/pacote-contador/inventario-fonte', () => ({
   buscarFoto: (...a: unknown[]) => buscarFoto(...a), buscarInventarioHoje: (...a: unknown[]) => buscarHoje(...a),
   salvarContagem: vi.fn(), confirmarInventario: vi.fn(),
 }));
+const listarDev = vi.fn();
+vi.mock('@/lib/pacote-contador/devolucoes-fonte', () => ({ listarDevolucoesMes: (...a: unknown[]) => listarDev(...a) }));
 vi.mock('@/hooks/useProfile', () => ({ useProfile: () => ({ isAdmin: true }) }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 import { toast } from 'sonner';
@@ -45,6 +47,7 @@ beforeEach(() => {
   baixar.mockReset(); salvar.mockReset();
   buscarFoto.mockReset().mockResolvedValue(null); buscarHoje.mockReset();
   listar.mockReset().mockResolvedValue([]); baixarXmls.mockReset().mockResolvedValue(new Map());
+  listarDev.mockReset().mockResolvedValue([]);
   vi.mocked(toast.error).mockReset(); vi.mocked(toast.success).mockReset();
 });
 afterEach(() => { vi.useRealTimers(); });
@@ -129,6 +132,18 @@ describe('CardPacoteContador', () => {
     render(<CardPacoteContador />); clicar();
     await waitFor(() => expect(salvar).toHaveBeenCalled());
     expect(toast.error).toHaveBeenCalledWith('Pacote de 2026-09 gerado como PARCIAL — vendas indisponíveis');
+  });
+  it('devoluções falham sozinhas: pacote sai PARCIAL, aba Devoluções com o motivo, vendas intactas', async () => {
+    baixar.mockResolvedValueOnce({ tipo: 'vazio', contaMl: '99' });
+    listarDev.mockRejectedValueOnce(new Error('timeout'));
+    render(<CardPacoteContador />); clicar();
+    await waitFor(() => expect(salvar).toHaveBeenCalled());
+    expect(listarDev).toHaveBeenCalledWith('2026-09', 'org-1');
+    expect(toast.error).toHaveBeenCalledWith('Pacote de 2026-09 gerado como PARCIAL — devoluções indisponíveis');
+    const zip = unzipSync(salvar.mock.calls[0][1] as Uint8Array);
+    const nome = Object.keys(zip).find((k) => k.endsWith('relatorio.xlsx') || k.endsWith('relatorio-vendas.xlsx'))!;
+    const wb = XLSX.read(zip[nome], { type: 'array' });
+    expect(XLSX.utils.sheet_to_csv(wb.Sheets['Devoluções'])).toContain('Devoluções indisponíveis: timeout');
   });
   it.each([
     ['auditoria', new ErroAuditoria('auditoria falhou')], ['401', new ErroPacote('Sessão expirada — entre de novo.', 401)],
