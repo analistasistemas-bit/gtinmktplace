@@ -362,16 +362,31 @@ describe('saga — falhas na ida, aborto e compensação', () => {
     ml.put.set('P', 'timeout_nada')
     await ticks(2)
     expect(itemDe('P').status).toBe('aplicando')
-    const putEm = itemDe('P').put_em
+    // Plano do PUT incerto diferente do que o refazer monta: o 429 tem de devolver o plano inteiro, não só a data.
+    Object.assign(itemDe('P'), { destino: { ...(itemDe('P').destino as Linha), marca: ['X'] } })
+    const { put_em, corpo_planejado, base_esperada, destino } = structuredClone(itemDe('P'))
     ml.put.set('P', '429')
     agora += 11 * 60_000
     await tick()
     expect(putsDe('P')).toHaveLength(2)
     // A data é a do PUT incerto: o 429 não escreveu, então não reinicia a espera de 10 min (estouraria o prazo).
-    expect(itemDe('P')).toMatchObject({ status: 'aplicando', put_em: putEm })
+    expect(itemDe('P')).toMatchObject({ status: 'aplicando', put_em, corpo_planejado, base_esperada, destino })
     ml.put.delete('P')
     await tick()
     expect(itemDe('P').status).toBe('aplicado')
+  })
+
+  it('outra cor muda entre os dois GETs do refazer → falha na hora (não fica girando até o prazo)', async () => {
+    montar(['P'])
+    ml.put.set('P', 'timeout_nada')
+    await ticks(2)
+    agora += 11 * 60_000
+    let n = 0
+    ml.aoLer = () => { if (++n === 2) ml.itens.get('P')!.variacoes[1].pictureIds = ['OUTRA'] }
+    await tick()
+    expect(itemDe('P').status).toBe('falhou')
+    expect(itemDe('P').erro).toMatch(/^mudou:/)
+    expect(putsDe('P')).toHaveLength(1)
   })
 
   it('PUT incerto que surte efeito entre os dois GETs do refazer → não falha: o tick seguinte confere e conclui', async () => {

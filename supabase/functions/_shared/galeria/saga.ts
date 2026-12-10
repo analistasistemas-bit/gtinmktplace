@@ -348,7 +348,7 @@ export async function executarItem(admin: SupabaseClient, msg: { id: string; fas
   });
   // mudou/limite/catálogo/migração/variação ausente → nenhum PUT; falhou aborta e compensa os já aplicados.
   // Refazendo: o PUT incerto pode ter surtido efeito entre os dois GETs; quem decide é a reconciliação do próximo tick.
-  if (!plano.ok && plano.motivo === 'mudou' && passo === 'conferir') return soltar('aplicando', true);
+  if (!plano.ok && passo === 'conferir' && mesmasFotos(fotosDaCorNoItem(lido, alvos), item.destino)) return soltar('aplicando', true);
   if (!plano.ok) return concluir('falhou', { erro: `${plano.motivo}:${plano.detalhe}` });
   const destino = destinoDoCorpo(plano.corpo, alvos);
   if (!(await gravar({ status: 'aplicando', corpo_planejado: { direcao: 'ida', corpo: plano.corpo },
@@ -364,13 +364,16 @@ export async function executarItem(admin: SupabaseClient, msg: { id: string; fas
   } catch (e) {
     const st = statusHttp(e);
     // 429 = limite de requisições do ML, barrado antes de escrever (ADR-0201 (n)): volta a `subindo` sem put_em e o PUT sai
-    // de novo no próximo tick, até o prazo da aplicação. Se era um refazer, o PUT incerto anterior manda: volta a data
-    // dele (sem reiniciar a janela de 10 min) e reconcilia.
+    // de novo no próximo tick, até o prazo da aplicação. Se era um refazer, o PUT incerto anterior manda: volta o plano
+    // e a data dele (sem reiniciar a janela de 10 min) e reconcilia.
     if (st === 429 && passo === 'put') {
       return (await gravar({ status: 'subindo', corpo_planejado: null, base_esperada: null, destino: null, put_em: null,
         fase: item.fase + 1 }, true)) ? 'esperar' : 'perdeu_posse';
     }
-    if (st === 429) return (await gravar({ put_em: item.put_em, fase: item.fase + 1 }, true)) ? 'aplicando' : 'perdeu_posse';
+    if (st === 429) {
+      return (await gravar({ corpo_planejado: item.corpo_planejado, base_esperada: item.base_esperada, destino: item.destino,
+        put_em: item.put_em, fase: item.fase + 1 }, true)) ? 'aplicando' : 'perdeu_posse';
+    }
     // Outro 4xx = recusa definitiva (nada mudou); 5xx, timeout ou rede = incerto → continua aplicando e reconcilia.
     if (st != null && st < 500) return concluir('falhou', { erro: `put_recusado_${st}` });
     return soltar('aplicando', true);
