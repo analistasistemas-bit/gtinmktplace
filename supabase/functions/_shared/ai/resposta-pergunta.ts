@@ -23,11 +23,13 @@ const SYSTEM = [
 
 /** Gera uma sugestão de resposta (texto puro). Lança em erro/timeout. */
 export async function sugerirResposta(input: InputSugestao, modelo: string = MODELO_COPY): Promise<string> {
+  const varios = (input.totalAnuncios ?? 1) > 1;
   const user = [
-    `Anúncio: ${input.itemTitulo ?? '(sem título)'}`,
+    // Com vários anúncios lidos, destacar o título de um só puxaria a resposta para ele.
+    varios && input.contexto ? '' : `Anúncio: ${input.itemTitulo ?? '(sem título)'}`,
     input.contexto ? `Conteúdo do anúncio:\n${input.contexto}` : '',
     input.contextoCompleto ? '' : 'Atenção: o anúncio não pôde ser lido por completo. Se a resposta não estiver acima, diga que vai verificar; nunca afirme que o anúncio não informa.',
-    (input.totalAnuncios ?? 1) > 1 ? `A mesma resposta será enviada em ${input.totalAnuncios} anúncios: se o dado pedido variar entre eles, informe o valor de cada produto pelo nome.` : '',
+    varios ? `A mesma resposta será enviada em ${input.totalAnuncios} anúncios: se o dado pedido variar entre eles, informe o valor de cada produto pelo nome, mesmo passando de 3 frases.` : '',
     `Pergunta do comprador: "${input.pergunta}"`,
     'Escreva apenas a resposta a enviar.',
   ].filter(Boolean).join('\n');

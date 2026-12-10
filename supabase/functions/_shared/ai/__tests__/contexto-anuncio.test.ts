@@ -59,6 +59,19 @@ describe('buscarContextoAnuncios', () => {
     expect(r).toEqual({ texto: '', completo: false });
   });
 
+  it('traz cor e tamanho das variações e marca a esgotada', async () => {
+    const cor = (value_name: string, available_quantity: number) => ({
+      available_quantity, attribute_combinations: [{ id: 'COLOR', name: 'Cor', value_name }],
+    });
+    simularML({
+      '/items/MLB1': () => json({ ...ITEM, variations: [cor('Náutico', 3), cor('Azul', 0)] }),
+      '/items/MLB1/description': () => json({}, 404),
+    });
+    const { texto } = await buscarContextoAnuncios('tok', ['MLB1']);
+    expect(texto).toMatch(/- Cor: Náutico\n/);
+    expect(texto).toContain('- Cor: Azul (esgotada)');
+  });
+
   it('lê todos os anúncios do grupo', async () => {
     simularML({
       '/items/MLB1': () => json(ITEM),
@@ -93,5 +106,6 @@ describe('sugerirResposta', () => {
     create.mockResolvedValue({ choices: [{ message: { content: 'ok' } }] });
     await sugerirResposta({ ...base, contexto: 'x', contextoCompleto: true, totalAnuncios: 2 });
     expect(prompt()).toContain('2 anúncios');
+    expect(prompt()).not.toContain('Anúncio: Tecido');
   });
 });

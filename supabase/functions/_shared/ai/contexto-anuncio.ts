@@ -4,13 +4,14 @@
 const API = 'https://api.mercadolibre.com';
 const TIMEOUT_MS = 8_000;
 const MAX_DESCRICAO = 8_000;
-/** Teto de anúncios por sugestão = tamanho da página de perguntas, onde o grupo é formado. */
-const MAX_ANUNCIOS = 20;
+/** Teto de anúncios por sugestão = maior página de perguntas, onde o grupo é formado. */
+const MAX_ANUNCIOS = 50;
 
 /** Dados internos que não respondem ao comprador. A medida da EMBALAGEM confundiria com a do produto. */
 const ATRIBUTO_INTERNO = /^(SELLER_PACKAGE_|PACKAGE_|SELLER_SKU$|GTIN$|EMPTY_GTIN_REASON$)/;
 
 interface AtributoItem { id?: string; name?: string; value_name?: string | null }
+interface VariacaoItem { attribute_combinations?: AtributoItem[]; available_quantity?: number }
 
 export interface ContextoAnuncios {
   texto: string;
@@ -29,16 +30,24 @@ async function lerJson(token: string, caminho: string): Promise<{ status: number
 
 async function lerAnuncio(token: string, itemId: string): Promise<ContextoAnuncios> {
   const [item, desc] = await Promise.all([
-    lerJson(token, `/items/${itemId}?attributes=title,attributes`),
+    lerJson(token, `/items/${itemId}?attributes=title,attributes,variations`),
     lerJson(token, `/items/${itemId}/description`),
   ]);
   const ficha = ((item.json?.attributes ?? []) as AtributoItem[])
     .filter((a) => a.name && a.value_name && !ATRIBUTO_INTERNO.test(a.id ?? ''))
     .map((a) => `- ${a.name}: ${a.value_name}`);
+  // Cor e tamanho de anúncio com variações não estão na ficha, só aqui.
+  const opcoes = ((item.json?.variations ?? []) as VariacaoItem[])
+    .map((v) => {
+      const nome = (v.attribute_combinations ?? []).filter((a) => a.value_name).map((a) => `${a.name}: ${a.value_name}`).join(', ');
+      return nome && `- ${nome}${v.available_quantity === 0 ? ' (esgotada)' : ''}`;
+    })
+    .filter(Boolean);
   const descricao = String(desc.json?.plain_text ?? '').trim();
   const texto = [
     item.json?.title ? `Título: ${item.json.title}` : '',
     ficha.length ? `Ficha técnica:\n${ficha.join('\n')}` : '',
+    opcoes.length ? `Opções do anúncio:\n${opcoes.join('\n')}` : '',
     descricao ? `Descrição:\n${descricao.slice(0, MAX_DESCRICAO)}` : '',
   ].filter(Boolean).join('\n');
   // 404 na descrição = anúncio sem descrição, não falha.
