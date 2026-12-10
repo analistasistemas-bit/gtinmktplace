@@ -8,6 +8,8 @@ const f = vi.hoisted(() => ({
   serve: vi.fn(), fake: null as unknown as { admin: unknown },
   auth: { userId: 'u1', orgId: 'org', isAdmin: true, support: null } as Record<string, unknown>,
   fatosHash: 'h',
+  /** Efeito no meio do cálculo da vigência (corrida com outra escrita). */
+  duranteVigencia: null as null | (() => void),
   batch: vi.fn(),
   garantir: vi.fn(async () => {}),
 }))
@@ -17,7 +19,7 @@ vi.mock('../../_shared/auth.ts', () => ({ requireUserOrg: vi.fn(async () => f.au
 vi.mock('../../_shared/supabase.ts', () => ({ adminClient: () => f.fake.admin }))
 vi.mock('../../_shared/canais/conexao.ts', () => ({ resolverConexaoEstrita: vi.fn(async () => ({ id: 'cx' })) }))
 vi.mock('../../_shared/ml/token.ts', () => ({ getValidAccessTokenConexao: vi.fn(async () => 'tok') }))
-vi.mock('../../_shared/galeria/referencias.ts', () => ({ calcularVigencia: vi.fn(async () => ({ fatos: [], referencias: {}, fatos_hash: f.fatosHash })) }))
+vi.mock('../../_shared/galeria/referencias.ts', () => ({ calcularVigencia: vi.fn(async () => { f.duranteVigencia?.(); return { fatos: [], referencias: {}, fatos_hash: f.fatosHash } }) }))
 vi.mock('../../_shared/queue.ts', () => ({ qstashClient: () => ({ batchJSON: f.batch }), garantirFilaSerial: f.garantir }))
 
 type Linha = Record<string, unknown>
@@ -45,6 +47,7 @@ const aprovada = (id: string, missao: number, extra: Linha = {}) => ({ id, org_i
 beforeEach(() => {
   f.auth = { userId: 'u1', orgId: 'org', isAdmin: true, support: null }
   f.fatosHash = 'h'
+  f.duranteVigencia = null
   db = {
     organizations: [{ id: 'org', modulos_habilitados: ['imagem_ia'] }, { id: 'org2', modulos_habilitados: ['imagem_ia'] }],
     anuncios_externos: [
@@ -476,6 +479,13 @@ describe('galeria-aplicar — confirmar_lote', () => {
     }
     expect((await lote([A, B])).body).toEqual({ resultados: [{ aplicacao_id: A, status: 'em_andamento' }, { aplicacao_id: B, erro: 'formato_sem_lote' }] })
     expect(confirmadas()).toEqual([A])
+  })
+
+  it('MLB retirado durante o cálculo da vigência da própria cor: ela não vai', async () => {
+    semear(A, ['MLB3P'])
+    f.duranteVigencia = () => { db.anuncios_externos_itens.find((x) => x.item_externo_id === 'MLB3P')!.retirado = true }
+    expect((await lote([A])).body).toEqual({ resultados: [{ aplicacao_id: A, erro: 'formato_sem_lote' }] })
+    expect(confirmadas()).toEqual([])
   })
 
   it('lote misto: só a cor sem variações é confirmada e publicada', async () => {

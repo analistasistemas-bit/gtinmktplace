@@ -65,13 +65,17 @@ async function publicarItens(admin: Admin, aplicacaoId: string, familiaId: strin
 
 /** Trabalho novo: família vigente, roteiro aprovado e fatos_hash lidos agora (a RPC compara e trava); no ok, publica os
  *  itens. Devolve 'ok' ou o código da recusa. */
-async function confirmarUma(admin: Admin, orgId: string, anuncioId: string, apl: { id: string; familia_id: string }): Promise<string> {
+async function confirmarUma(admin: Admin, orgId: string, anuncioId: string, apl: { id: string; familia_id: string },
+  /** Última conferência antes da RPC (o lote confere o formato aqui); devolve o código da recusa ou null. */
+  antesDaRpc?: () => Promise<string | null>): Promise<string> {
   const a = await carregarAnuncio(admin, orgId, anuncioId);
   if ('erro' in a) return a.erro;
   const { data: rot, error: eR } = await admin.from('galeria_roteiros').select('id')
     .eq('org_id', orgId).eq('anuncio_externo_id', anuncioId).eq('status', 'aprovado').maybeSingle();
   if (eR) throw new Error(eR.message);
   const v = await calcularVigencia(admin, orgId, a);
+  const recusa = await antesDaRpc?.();
+  if (recusa) return recusa;
   const { data: codigo, error } = await admin.rpc('galeria_confirmar_aplicacao', {
     p_org: orgId, p_familia: a.vigente.id, p_aplicacao: apl.id, p_roteiro_id: rot?.id ?? null, p_fatos_hash: v.fatos_hash,
   });
@@ -104,7 +108,7 @@ async function confirmarLote(admin: Admin, orgId: string, anuncioId: string, ids
   if (mlbs.size > TETO_MLB) return json({ error: 'teto_lote' }, 409);
 
   // Só User Products tem filhos na linha (mesma regra de `alvosDaCor`); Legacy, com ou sem variações, segue cor a cor.
-  // Lido antes de cada id: um MLB pode ser retirado enquanto o laço confirma as cores anteriores.
+  // Última leitura antes da RPC de cada id: um MLB pode ser retirado enquanto o laço confirma ou calcula a vigência.
   const cabeNoLote = async (id: string) => {
     const { data: filhos, error } = await admin.from('anuncios_externos_itens').select('item_externo_id')
       .eq('org_id', orgId).eq('anuncio_externo_id', anuncioId).eq('retirado', false);
@@ -119,7 +123,7 @@ async function confirmarLote(admin: Admin, orgId: string, anuncioId: string, ids
       const apl = apls.get(id)!;
       if (apl.status !== 'preparada') continue;
       try {
-        const codigo = await cabeNoLote(id) ? await confirmarUma(admin, orgId, anuncioId, apl) : 'formato_sem_lote';
+        const codigo = await confirmarUma(admin, orgId, anuncioId, apl, async () => (await cabeNoLote(id) ? null : 'formato_sem_lote'));
         if (codigo !== 'ok') recusas.set(id, codigo);
       } catch (e) {
         console.error('[galeria-aplicar] confirmar_lote', id, (e as Error).message);

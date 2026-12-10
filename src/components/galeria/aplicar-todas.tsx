@@ -18,6 +18,7 @@ type Fase = 'preparando' | 'previa' | 'enviando' | 'sem_resposta';
 /** Status que a edge devolve e contam como aplicação em curso ou feita; os demais já terminaram mal (a lista mostra o motivo). */
 const INICIADA = new Set(['em_andamento', 'aplicada']);
 const SEM_PREVIA = 'Não foi possível carregar a prévia desta cor.';
+const semPrevia = (cor: string): Linha => ({ cor, erro: SEM_PREVIA, repetir: true });
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 const totalMlbs = (linhas: Linha[]) => linhas.reduce((n, l) => n + (l.prep?.itens.length ?? 0), 0);
 
@@ -28,11 +29,11 @@ async function avaliar(cor: string, r: Res<AplicacaoPreparada>): Promise<Linha> 
   if (d.itens.length > TETO_MLB) {
     return { cor, erro: `Esta cor tem ${d.itens.length} anúncios e o lote aceita até ${TETO_MLB}. Aplique pelo botão Ver e aplicar.` };
   }
-  if (!previaUtilizavel(d)) return { cor, erro: SEM_PREVIA, repetir: true };
+  if (!previaUtilizavel(d)) return semPrevia(cor);
   // Foto que sai sem url não bloqueia: o ML pode não devolvê-la, e tentar de novo não resolveria.
   const urls = new Set(d.previa!.flatMap((p) => [...p.depois.filter((f) => f.nova), ...p.antes.filter((f) => f.sai)]).flatMap((f) => f.url ?? []));
   const carregadas = await Promise.all([...urls].map((u) => carregarImagem(u)));
-  return carregadas.every(Boolean) ? { cor, prep: d } : { cor, erro: SEM_PREVIA, repetir: true };
+  return carregadas.every(Boolean) ? { cor, prep: d } : semPrevia(cor);
 }
 /** Teto da rodada: a cor que não cabe com as outras fica para a próxima. */
 const encaixar = (outras: Linha[], l: Linha): Linha => (totalMlbs(outras) + totalMlbs([l]) > TETO_MLB ? { cor: l.cor } : l);
@@ -59,7 +60,7 @@ export function AplicarTodas({ mlItemId, cores, nomes, aoFechar, aoEnviar, aoFam
   const vivo = useRef(true);
   const emVoo = useRef(false);
   /** Conjunto do envio: "Tentar de novo" sem resposta repete exatamente este. */
-  const envio = useRef<Array<{ cor: string; id: string }>>([]);
+  const envio = useRef<Array<{ cor: string; id: string; itens: string[] }>>([]);
 
   const familiaMudou = useCallback((r: Res<unknown>) => {
     if (r.ok || r.erro !== 'familia_nao_vigente') return false;
@@ -108,13 +109,18 @@ export function AplicarTodas({ mlItemId, cores, nomes, aoFechar, aoEnviar, aoFam
 
   const enviar = async () => {
     if (emVoo.current) return;
-    // Miniatura que falha sai do envio pelo onErrorCapture; a que ainda carrega segura o clique.
-    if (fase === 'previa' && [...(secoes.current?.querySelectorAll('img') ?? [])].some((i) => !i.complete)) {
-      setErroEnvio('As fotos da prévia ainda estão carregando. Tente em alguns segundos.');
-      return;
+    if (fase === 'previa') {
+      // No clique, cada miniatura precisa ter carregado de fato (quebrada também é `complete`; a largura é 0).
+      const imgs = [...(secoes.current?.querySelectorAll<HTMLImageElement>('section[data-cor] img') ?? [])];
+      if (imgs.some((i) => !i.complete)) { setErroEnvio('As fotos da prévia ainda estão carregando. Tente em alguns segundos.'); return; }
+      const quebradas = new Set(imgs.filter((i) => i.naturalWidth === 0).map((i) => i.closest('section')!.dataset.cor!));
+      if (quebradas.size > 0) { mudar((ls) => ls.map((l) => (quebradas.has(l.cor) ? semPrevia(l.cor) : l))); return; }
+      // O pedido sai da lista atual (o que uma miniatura acabou de tirar já não entra).
+      const vao = atuais.current.flatMap((l) => (l.prep ? [{ cor: l.cor, id: l.prep.aplicacao_id, itens: l.prep.itens }] : []));
+      if (vao.length === 0 || mlbsRepetidos(vao.map((l) => l.itens)).length > 0) return;
+      envio.current = vao;
     }
     emVoo.current = true;
-    if (fase === 'previa') envio.current = prontas.map((l) => ({ cor: l.cor, id: l.prep.aplicacao_id }));
     setFase('enviando'); setErroEnvio(null);
     const r = await confirmarLote(mlItemId, envio.current.map((e) => e.id));
     emVoo.current = false;
@@ -156,10 +162,10 @@ export function AplicarTodas({ mlItemId, cores, nomes, aoFechar, aoEnviar, aoFam
 
         <div ref={secoes} className="-mx-4 min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-1">
           {linhas.map((l) => (
-            <section key={l.cor} aria-label={rotuloCor(l.cor)} className="space-y-3 rounded-lg bg-muted/40 p-3 ring-1 ring-foreground/5"
+            <section key={l.cor} aria-label={rotuloCor(l.cor)} data-cor={l.cor} className="space-y-3 rounded-lg bg-muted/40 p-3 ring-1 ring-foreground/5"
               onErrorCapture={() => {
                 // Miniatura que falhou depois do preparo (ex.: link vencido): sem ver a foto, a cor não vai.
-                if (l.prep && (fase === 'previa' || fase === 'preparando')) mudar((ls) => ls.map((x) => (x.cor === l.cor ? { cor: l.cor, erro: SEM_PREVIA, repetir: true } : x)));
+                if (l.prep && (fase === 'previa' || fase === 'preparando')) mudar((ls) => ls.map((x) => (x.cor === l.cor ? semPrevia(l.cor) : x)));
               }}>
               <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                 <p className="font-semibold">{rotuloCor(l.cor)}</p>
@@ -186,7 +192,16 @@ export function AplicarTodas({ mlItemId, cores, nomes, aoFechar, aoEnviar, aoFam
                   )}
                 </div>
               )}
-              {!l.prep && !l.erro && <p className="text-muted-foreground">Fica para a próxima rodada</p>}
+              {!l.prep && !l.erro && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-muted-foreground">Fica para a próxima rodada</p>
+                  {/* Se uma cor sair (ex.: prévia que não carregou), a vaga volta: o teto confere de novo. */}
+                  <Button variant="outline" className="h-11 px-4" aria-label={`Preparar a cor ${rotuloCor(l.cor)}`}
+                    disabled={fase !== 'previa' || refazendo !== null} onClick={() => void refazer(l.cor)}>
+                    {refazendo === l.cor && <Loader2 aria-hidden className="animate-spin" />}Preparar esta cor
+                  </Button>
+                </div>
+              )}
             </section>
           ))}
         </div>

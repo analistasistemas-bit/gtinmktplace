@@ -318,7 +318,7 @@ describe('GaleriaIA: seção "Colocar no anúncio"', () => {
       return screen.findByRole('region', { name: 'Colocar no anúncio, por cor' });
     };
     const botao = (el: HTMLElement) => within(el).queryByRole('button', { name: /^Aplicar todas/ });
-    beforeEach(() => { ctx.up = true; vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true); });
+    beforeEach(() => { ctx.up = true; vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true); vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(100); });
 
     it('conta só as cores com imagem para aplicar, prepara só essas e mostra o que não foi enviado', async () => {
       api.confirmarLote.mockResolvedValue(ok({ resultados: [{ aplicacao_id: 'APL-Preto', status: 'em_andamento' }, { aplicacao_id: 'APL-Azul', erro: 'item_ocupado' }] }));

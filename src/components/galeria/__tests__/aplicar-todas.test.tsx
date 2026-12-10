@@ -32,6 +32,7 @@ const botaoEnviar = () => screen.findByRole('button', { name: /^Aplicar n/ });
 const srcs = (el: HTMLElement) => [...el.querySelectorAll('img')].map((i) => i.getAttribute('src'));
 /** jsdom não carrega imagem: o teste diz se as miniaturas do diálogo já carregaram. */
 const completa = vi.spyOn(HTMLImageElement.prototype, 'complete', 'get');
+const largura = vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get');
 let respostas: Record<string, Res<AplicacaoPreparada>>;
 
 beforeEach(() => {
@@ -39,6 +40,7 @@ beforeEach(() => {
   respostas = {};
   carregarImagem.mockResolvedValue(true);
   completa.mockReturnValue(true);
+  largura.mockReturnValue(100);
   api.prepararAplicacao.mockImplementation(async (_ml: string, cor: string) => respostas[cor] ?? ok(prep(cor)));
   api.confirmarLote.mockResolvedValue(enviadas('Rosa', 'Azul'));
 });
@@ -121,6 +123,18 @@ describe('AplicarTodas: prévia', () => {
     expect(api.confirmarLote).toHaveBeenCalledTimes(1);
   });
 
+  it('miniatura quebrada que ainda não virou erro na tela: o clique tira a cor e não envia nada', async () => {
+    montar();
+    const botao = await botaoEnviar();
+    const quebrada = (await secao('Azul')).querySelector('img[src="nova-Azul"]')!;
+    largura.mockImplementation(function (this: HTMLImageElement) { return this === quebrada ? 0 : 100; });
+    await userEvent.click(botao);
+    expect(api.confirmarLote).not.toHaveBeenCalled();
+    expect(within(await secao('Azul')).getByRole('alert')).toHaveTextContent(/carregar a prévia/);
+    await userEvent.click(await botaoEnviar());
+    expect(api.confirmarLote.mock.calls).toEqual([['MLB1', ['APL-Rosa']]]);
+  });
+
   it('Tentar de novo prepara só a cor recusada', async () => {
     respostas.Azul = falha(503, 'ml_indisponivel');
     montar();
@@ -177,6 +191,18 @@ describe('AplicarTodas: teto de 12 MLBs', () => {
     const img = await waitFor(() => { const i = document.querySelector('img[src="nova-Rosa"]'); expect(i).not.toBeNull(); return i!; });
     fireEvent.error(img);
     soltar(ok(prep('Azul', mlbs('A', 6))));
+    await userEvent.click(await botaoEnviar());
+    expect(api.confirmarLote).toHaveBeenCalledWith('MLB1', ['APL-Azul']);
+  });
+
+  it('cor que ficou para a próxima rodada pode ser preparada quando abre vaga', async () => {
+    respostas.Rosa = ok(prep('Rosa', mlbs('R', 8)));
+    respostas.Azul = ok(prep('Azul', mlbs('A', 6)));
+    montar();
+    const azul = await secao('Azul');
+    await within(azul).findByText('Fica para a próxima rodada');
+    fireEvent.error((await secao('Rosa')).querySelector('img[src="nova-Rosa"]')!);
+    await userEvent.click(within(azul).getByRole('button', { name: /Preparar a cor Azul/ }));
     await userEvent.click(await botaoEnviar());
     expect(api.confirmarLote).toHaveBeenCalledWith('MLB1', ['APL-Azul']);
   });
