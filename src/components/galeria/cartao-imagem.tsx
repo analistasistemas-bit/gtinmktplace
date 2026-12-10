@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { GeradaComCorrecao } from '@/components/kit/campo-correcao-ia';
 import { StatusPill } from '@/components/ui/status-pill';
-import { emAndamento, imagemValida } from '@/lib/galeria/exibicao';
+import { emAndamento, idCartao, imagemValida } from '@/lib/galeria/exibicao';
 import { mensagemErro, rotuloCor, type AlertaImagem, type ImagemGaleria } from '@/lib/galeria/api';
 
 type EstadoCartao = 'vazio' | 'indisponivel' | 'gerando' | 'pronta' | 'aprovada' | 'falhou';
@@ -99,8 +99,8 @@ export function CartaoImagem({ nome, cor, preco, imagem, indisponivel, antiga = 
   const podeRefazer = !!onGerar && !teto && (antiga || !!imagem?.pode_gerar_de_novo);
   const gerarOutra = podeRefazer;
   return (
-    <div data-estado={estado} data-posicao={imagem?.missao}
-      className="flex min-w-0 flex-col gap-2 overflow-hidden rounded-xl bg-card p-2.5 text-sm text-card-foreground shadow-sm ring-1 ring-foreground/5">
+    <div id={imagem && idCartao(imagem.id)} tabIndex={-1} data-estado={estado} data-posicao={imagem?.missao}
+      className="flex min-w-0 flex-col gap-2 overflow-hidden rounded-xl bg-card p-2.5 text-sm text-card-foreground shadow-sm ring-1 ring-foreground/5 outline-none focus:ring-2 focus:ring-primary">
       <div className="flex min-h-6 items-center justify-between gap-2">
         <span className="truncate font-semibold" title={nome}>{nome}</span>
         {estado === 'aprovada' && <StatusPill tone="success"><Check aria-hidden className="size-3" />Aprovada</StatusPill>}

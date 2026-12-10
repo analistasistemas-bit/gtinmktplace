@@ -17,7 +17,7 @@ const avancar = (min: number) => { agora += min * 60_000 }
 const iso = (t = agora) => new Date(t).toISOString()
 
 // ── ML fake ────────────────────────────────────────────────────────────────────────────────────────────────────
-type ComportamentoPut = 'ok' | '400' | '502_aplicado' | 'timeout_aplicado' | 'timeout_nada' | 'atrasado' | 'ignorado'
+type ComportamentoPut = 'ok' | '400' | '429' | '502_aplicado' | 'timeout_aplicado' | 'timeout_nada' | 'atrasado' | 'ignorado'
 class MLFake implements PortasML {
   itens = new Map<string, ItemElegibilidade>()
   uploads: string[] = []
@@ -68,6 +68,7 @@ class MLFake implements PortasML {
     this.puts.push({ itemId, corpo: structuredClone(corpo) })
     const c = this.put.get(itemId) ?? 'ok'
     if (c === '400') throw Object.assign(new Error('recusado'), { status: 400 })
+    if (c === '429') throw Object.assign(new Error('local_rate_limited'), { status: 429 })
     if (c === 'timeout_nada') throw new DOMException('timeout', 'TimeoutError')
     if (c === 'ignorado') return
     if (c === 'atrasado') { this.pendentes.push({ itemId, corpo, em: agora + 12 * 60_000 }); return }
@@ -324,6 +325,53 @@ describe('saga — falhas na ida, aborto e compensação', () => {
     expect(volta.pictures.map((p) => p.id)).toEqual(['R0-P', 'A0-P'])
     expect(aplicacao().status).toBe('revertida')
     expect(db.ml_item_travas).toEqual([])
+  })
+
+  it('PUT com 429 (limite do ML) → nada falha nem compensa: volta à fila sem put_em e o tick seguinte troca, sem novo upload', async () => {
+    montar(['P', 'M'])
+    ml.put.set('M', '429')
+    await ticks(2)
+    expect(itemDe('P').status).toBe('aplicado')
+    expect(itemDe('M')).toMatchObject({ status: 'subindo', put_em: null, corpo_planejado: null, base_esperada: null, destino: null,
+      posse: null, lease_ate: null, publicado_em: null, erro: null })
+    expect(aplicacao().status).toBe('em_andamento')
+    const uploads = ml.uploads.length
+    ml.put.delete('M')
+    await tick()
+    expect(itemDe('M').status).toBe('aplicado')
+    expect(putsDe('M')).toHaveLength(2)
+    expect(ml.uploads).toHaveLength(uploads)
+    expect(aplicacao().status).toBe('aplicada')
+  })
+
+  it('PUT com 429 que não passa → o prazo da aplicação encerra: M pulado com as fotos originais, P compensado', async () => {
+    montar(['P', 'M'])
+    ml.put.set('M', '429')
+    await ticks(3)
+    expect(itemDe('M').status).toBe('subindo')
+    agora = Date.parse(aplicacao().prazo_ate as string) + 1000
+    await ticks(3)
+    expect(itemDe('M')).toMatchObject({ status: 'pulado', erro: 'prazo_vencido' })
+    expect(corRosa('M')).toEqual(['R0-M'])
+    expect(itemDe('P').status).toBe('compensado')
+    expect(db.ml_item_travas).toEqual([])
+  })
+
+  it('429 ao refazer um PUT incerto → segue aplicando (o PUT anterior ainda pode chegar) e a reconciliação decide', async () => {
+    montar(['P'])
+    ml.put.set('P', 'timeout_nada')
+    await ticks(2)
+    expect(itemDe('P').status).toBe('aplicando')
+    ml.put.set('P', '429')
+    agora += 11 * 60_000
+    await tick()
+    expect(putsDe('P')).toHaveLength(2)
+    expect(itemDe('P').status).toBe('aplicando')
+    expect(itemDe('P').put_em).not.toBeNull()
+    ml.put.delete('P')
+    agora += 11 * 60_000
+    await tick()
+    expect(itemDe('P').status).toBe('aplicado')
   })
 
   it('P aplicado, M com PUT incerto e fotos divergentes na reconciliação → M reversao_incompleta (divergência preservada), G pulado, P compensado, final reversao_incompleta', async () => {

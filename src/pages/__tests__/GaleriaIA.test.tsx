@@ -250,6 +250,44 @@ describe('GaleriaIA: seção "Colocar no anúncio"', () => {
     await waitFor(() => expect(secao()).toBeNull());
   });
 
+  it('"Todas as cores": lista as cores com aprovadas e o que falta aplicar; o botão abre a seção da cor', async () => {
+    const aplicacao = (id: string, cor: string, status: string, imagemId: string) =>
+      ({ id, cor, modo: 'substituir', status, itens: [], manifesto: [{ imagem_id: imagemId, missao: 1 }] });
+    api.listarImagens.mockResolvedValue(ok(lista([
+      aprovada({ id: 'p1' }), aprovada({ id: 'p2', missao: 2 }), aprovada({ id: 'r1', cor: 'Rosa' }), aprovada({ id: 'a1', cor: 'Azul' }),
+      aprovada({ id: 'v1', cor: 'Verde', roteiro_id: 'P0' }),
+    ], { cores: ['Preto', 'Rosa', 'Azul', 'Verde'] })));
+    api.estadoAplicacoes.mockResolvedValue(ok({ aplicacoes: [
+      aplicacao('x1', 'Preto', 'aplicada', 'p1'), aplicacao('x2', 'Rosa', 'aplicada', 'r1'), aplicacao('x3', 'Azul', 'em_andamento', 'a1'),
+    ] }));
+    abrir();
+    await screen.findByRole('combobox', { name: 'Cor das imagens' });
+    const user = userEvent.setup();
+    await escolherNoSelect(user, 'Cor das imagens', 'Todas as cores');
+    const cores = await screen.findByRole('region', { name: 'Colocar no anúncio, por cor' });
+    await within(cores).findByText('1 para aplicar');
+    expect(within(cores).getAllByRole('listitem').map((l) => l.textContent)).toEqual([
+      'Preto1 para aplicarVer e aplicar', 'RosaJá no anúncioVer e aplicar', 'AzulAplicando…Ver e aplicar',
+    ]);
+    await user.click(within(cores).getByRole('button', { name: 'Ver e aplicar a cor Rosa' }));
+    expect(await screen.findByRole('heading', { name: 'Colocar no anúncio' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Cor das imagens' })).toHaveTextContent('Rosa');
+    expect(screen.queryByRole('region', { name: 'Colocar no anúncio, por cor' })).toBeNull();
+    expect(api.prepararAplicacao).not.toHaveBeenCalled();
+  });
+
+  it('"Todas as cores" sem ler as aplicações (não admin): mostra só as aprovadas', async () => {
+    ctx.admin = false;
+    api.listarImagens.mockResolvedValue(ok(lista([aprovada({ cor: 'Rosa' })])));
+    abrir();
+    await screen.findByRole('combobox', { name: 'Cor das imagens' });
+    await escolherNoSelect(userEvent.setup(), 'Cor das imagens', 'Todas as cores');
+    const cores = await screen.findByRole('region', { name: 'Colocar no anúncio, por cor' });
+    expect(within(cores).getByText('1 aprovada')).toBeInTheDocument();
+    expect(cores).toHaveTextContent('Somente administradores aplicam');
+    expect(api.estadoAplicacoes).not.toHaveBeenCalled();
+  });
+
   it('familia_nao_vigente no aplicar: mostra o aviso uma vez e recomeça a leitura das imagens', async () => {
     api.listarImagens.mockResolvedValue(ok(lista([aprovada()])));
     api.prepararAplicacao.mockResolvedValue(falha(409, 'familia_nao_vigente', { familia_id_vigente: 'F2' }));

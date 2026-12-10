@@ -20,3 +20,11 @@ export function imagemValida(img: HTMLImageElement): boolean {
 const ABERTOS = new Set(['pendente', 'submetendo', 'gerando']);
 /** Imagem que ainda não terminou: geração aberta ou texto ainda sendo conferido (`alertas` nulo). */
 export const emAndamento = (i: { status: string; alertas: unknown[] | null }) => ABERTOS.has(i.status) || (i.status === 'gerada' && i.alertas === null);
+
+/** Âncora do cartão: o aviso de pendentes rola até ele e o destaca. */
+export const idCartao = (imagemId: string) => `galeria-imagem-${imagemId}`;
+export function irParaCartao(imagemId: string) {
+  const el = document.getElementById(idCartao(imagemId));
+  el?.scrollIntoView?.({ block: 'center' });
+  el?.focus({ preventScroll: true });
+}

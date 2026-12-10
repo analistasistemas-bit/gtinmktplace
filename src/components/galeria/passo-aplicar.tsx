@@ -62,6 +62,7 @@ function motivoItem(i: ItemAplicacao): string | null {
   if (e === 'final_indisponivel' || e === 'sha_divergente') return 'O arquivo aprovado não confere. Aprove a imagem de novo.';
   if (e.startsWith('mudou')) return 'As fotos do anúncio mudaram no Mercado Livre. Veja a prévia de novo.';
   if (e.startsWith('limite')) return 'Passaria do limite de fotos da cor. Use Substituir.';
+  if (e === 'put_recusado_429' || e === 'upload_429') return 'O Mercado Livre limitou as requisições. As fotos da cor não mudaram e as imagens aprovadas continuam salvas. Tente de novo em alguns minutos.';
   if (/^(put|upload)_recusado/.test(e)) return 'O Mercado Livre recusou a troca. As fotos da cor não mudaram.';
   return i.status === 'pulado' ? 'A aplicação parou antes deste anúncio. As fotos da cor não mudaram.'
     : 'O Mercado Livre não aceitou a troca. As fotos da cor não mudaram.';

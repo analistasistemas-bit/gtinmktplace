@@ -361,7 +361,14 @@ export async function executarItem(admin: SupabaseClient, msg: { id: string; fas
     await ml.putFotos(token, item.item_id, plano.corpo);
   } catch (e) {
     const st = statusHttp(e);
-    // 4xx = recusa definitiva (nada mudou); 5xx, timeout ou rede = incerto → continua aplicando e reconcilia.
+    // 429 = limite de requisições do ML, barrado antes de escrever (ADR-0201 (n)): volta a `subindo` sem put_em e o PUT sai
+    // de novo no próximo tick, até o prazo da aplicação. Se era um refazer, o PUT incerto anterior manda: reconcilia.
+    if (st === 429 && passo === 'put') {
+      return (await gravar({ status: 'subindo', corpo_planejado: null, base_esperada: null, destino: null, put_em: null,
+        fase: item.fase + 1 }, true)) ? 'esperar' : 'perdeu_posse';
+    }
+    if (st === 429) return soltar('aplicando', true);
+    // Outro 4xx = recusa definitiva (nada mudou); 5xx, timeout ou rede = incerto → continua aplicando e reconcilia.
     if (st != null && st < 500) return concluir('falhou', { erro: `put_recusado_${st}` });
     return soltar('aplicando', true);
   }

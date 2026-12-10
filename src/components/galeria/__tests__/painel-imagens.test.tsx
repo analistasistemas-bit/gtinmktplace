@@ -585,6 +585,43 @@ describe('PainelImagens: aprovar', () => {
   });
 });
 
+describe('PainelImagens: aviso do que falta aprovar', () => {
+  const AVISO = [{ tipo: 'texto_extra' as const, nota: '"Oferta"' }];
+  const aviso = () => screen.queryByRole('region', { name: 'Aguardando aprovação' });
+
+  it('"Todas as cores": diz quantas e quais faltam, inclusive as com aviso de texto; clicar leva ao cartão', async () => {
+    api.listarImagens.mockResolvedValue(ok(lista([
+      imagem({ id: 'a', status: 'aprovada', exibida: true }),
+      imagem({ id: 'b', missao: 7, exibida: true, alertas: AVISO }),
+      imagem({ id: 'c', cor: 'Rosa', missao: 2, exibida: true }),
+      imagem({ id: 'd', cor: 'Rosa', missao: 3, alertas: null }),
+      imagem({ id: 'e', cor: 'Rosa', missao: 4, roteiro_id: 'P0' }),
+    ], { cores: ['Preto', 'Rosa'] })));
+    painel(null);
+    await screen.findByRole('heading', { name: 'Rosa' });
+    expect(aviso()).toHaveTextContent('2 imagens aguardam sua aprovação');
+    expect(within(aviso()!).getAllByRole('button').map((b) => b.textContent)).toEqual(['Detalhes · Preto', 'Em uso · Rosa']);
+    await userEvent.click(within(aviso()!).getByRole('button', { name: 'Em uso · Rosa' }));
+    expect(cartao('Em uso', 1)).toHaveFocus();
+  });
+
+  it('muitas pendentes: mostra 8 e conta o resto', async () => {
+    api.listarImagens.mockResolvedValue(ok(lista(
+      ['Preto', 'Rosa'].flatMap((cor) => [1, 2, 3, 4, 5, 6, 7].map((n) => imagem({ id: `${cor}${n}`, cor, missao: n, exibida: true }))), { cores: ['Preto', 'Rosa'] })));
+    painel(null);
+    await screen.findByRole('heading', { name: 'Rosa' });
+    expect(within(aviso()!).getAllByRole('button')).toHaveLength(8);
+    expect(aviso()).toHaveTextContent('e mais 6');
+  });
+
+  it('tudo aprovado: sem aviso', async () => {
+    api.listarImagens.mockResolvedValue(ok(lista([imagem({ status: 'aprovada', exibida: true })])));
+    painel();
+    await screen.findByText('Aprovada');
+    expect(aviso()).toBeNull();
+  });
+});
+
 describe('PainelImagens: aprovar todas', () => {
   const pronta = (n: number, extra: Partial<ImagemGaleria> = {}) =>
     imagem({ id: `g${n}`, missao: n, exibida: true, url: `https://signed/g${n}.png`, ...extra });

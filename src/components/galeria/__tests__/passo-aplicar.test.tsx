@@ -387,6 +387,12 @@ describe('PassoAplicar: prévia e acompanhamento (Fase C2)', () => {
     expect(screen.getByText('MLB3G').closest('li')).toHaveTextContent('A aplicação parou antes deste anúncio');
   });
 
+  it('429 do ML: diz que é passageiro e que as imagens continuam salvas', async () => {
+    api.estadoAplicacoes.mockResolvedValue(ok({ aplicacoes: [aplicacao({ status: 'falhou', itens: [{ item_id: 'MLB3P', status: 'falhou', erro: 'put_recusado_429' }] })] }));
+    montar();
+    expect((await screen.findByText('MLB3P')).closest('li')).toHaveTextContent('as imagens aprovadas continuam salvas. Tente de novo em alguns minutos.');
+  });
+
   it('sem imagem aprovada: estado vazio que volta às imagens, sem chamar Preparar', async () => {
     const { aoIrParaGerar } = montar(true, 'MLB3M', {});
     expect(await screen.findByText('Aprove ao menos 1 imagem', { selector: 'p.font-medium' })).toBeInTheDocument();

@@ -2,7 +2,7 @@
 // 7 imagens uma a uma ou todas, aprova e coloca no anúncio.
 // Identidade = `ml_item_id` da rota (linhas split dividem a família). Guarda própria (link direto): módulo `imagem_ia`;
 // anúncio da org (a edge recusa o resto). Aprovar: qualquer membro com o módulo; aplicar no anúncio: só admin.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, ExternalLink, Images, X } from 'lucide-react';
@@ -16,6 +16,7 @@ import { fmtBRL } from '@/lib/formato';
 import { COR_PRODUTO_UNICO, mensagemErro, rotuloCor, type RespostaListar } from '@/lib/galeria/api';
 import { caminhoDeVolta } from '@/lib/galeria/retorno';
 import { linkMlDaCor, variacaoIdDaCor } from '@/lib/galeria/link-ml';
+import { CoresParaAplicar } from '@/components/galeria/cores-para-aplicar';
 import { PainelImagens } from '@/components/galeria/painel-imagens';
 import { PassoAplicar } from '@/components/galeria/passo-aplicar';
 
@@ -53,6 +54,14 @@ export default function GaleriaIA() {
   const [erro, setErro] = useState<string | null>(null);
   // Muda quando o painel precisa recomeçar do zero (cadastro do anúncio mudou durante a aplicação).
   const [recarga, setRecarga] = useState(0);
+  // "Ver e aplicar" de uma cor: depois da troca, rola até a seção "Colocar no anúncio".
+  const [irAplicar, setIrAplicar] = useState(false);
+  const secaoAplicar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!irAplicar) return;
+    secaoAplicar.current?.scrollIntoView?.({ block: 'start' });
+    setIrAplicar(false);
+  }, [irAplicar]);
 
   useEffect(() => { setLista(null); setEscolha(null); setParada(null); setErro(null); }, [mlItemId]);
 
@@ -75,7 +84,9 @@ export default function GaleriaIA() {
       texto={parada === 'modulo_desligado' ? mensagemErro(parada) : 'Este anúncio não existe ou não é desta organização.'} />;
   }
 
-  const aprovadas = lista && cor ? lista.imagens.filter((i) => i.status === 'aprovada' && i.cor === cor && i.roteiro_id === lista.plano_id).length : 0;
+  const idsAprovadas = (c: string) => (lista?.imagens ?? []).filter((i) => i.status === 'aprovada' && i.cor === c && i.roteiro_id === lista?.plano_id).map((i) => i.id);
+  const aprovadas = cor ? idsAprovadas(cor).length : 0;
+  const coresAprovadas = cor === null ? cores.map((c) => ({ cor: c, ids: idsAprovadas(c) })).filter((x) => x.ids.length > 0) : [];
 
   return (
     <div className="flex min-h-full flex-col">
@@ -123,11 +134,15 @@ export default function GaleriaIA() {
             <Button variant="ghost" size="icon" className="size-10 -my-2 -mr-2" aria-label="Fechar aviso" onClick={() => setErro(null)}><X aria-hidden /></Button>
           </div>
         )}
+        {coresAprovadas.length > 0 && (
+          <CoresParaAplicar mlItemId={mlItemId} aprovadas={coresAprovadas} isAdmin={isAdmin} aoEscolher={(c) => { setEscolha(c); setIrAplicar(true); }} />
+        )}
         {modulosProntos
           ? <PainelImagens key={`${mlItemId}:${recarga}`} mlItemId={mlItemId} cor={cor} aoLista={setLista} aoFalha={aoFalha} />
           : <div className="flex justify-center py-16"><CarregandoMarca rotulo="Carregando" mensagem="Abrindo a galeria…" /></div>}
       </div>
 
+      <div ref={secaoAplicar} className="scroll-mt-16" />
       {lista && cor && aprovadas > 0 && (
         <PassoAplicar key={cor} mlItemId={mlItemId} cores={[cor]} isAdmin={isAdmin} nomes={Object.fromEntries(lista.posicoes.map((x) => [x.posicao, x.nome]))}
           aprovadasPorCor={{ [cor]: aprovadas }} corFixa={cor} formato={formato}

@@ -20,13 +20,15 @@ import {
   type ImagemGaleria, type RespostaListar,
 } from '@/lib/galeria/api';
 import { montarArquivoFinal } from '@/lib/galeria/final';
-import { emAndamento } from '@/lib/galeria/exibicao';
+import { emAndamento, irParaCartao } from '@/lib/galeria/exibicao';
 import { apagarPedidoIncerto, apagarPedidosListados, guardarPedidoIncerto, lerPedidosIncertos } from '@/lib/galeria/pendencias';
 import { adicionar, ouvir, pendentes, remover, retomarPausados } from '@/lib/galeria/fila-exibicao';
 import { CartaoImagem } from './cartao-imagem';
 
 const POLLING_MS = 5000;
 const POR_PEDIDO = 5;
+/** Atalhos no aviso de pendentes (o resto vira "e mais N"). */
+const MAX_ATALHOS = 8;
 const ERRO_ARQUIVO: Record<string, string> = {
   formato: 'formato de arquivo inválido', dimensoes: 'tamanho fora do padrão', peso: 'arquivo pesado demais', branca: 'imagem em branco',
 };
@@ -395,6 +397,8 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
   }));
   const aprovaveis = prontas.filter((i) => i.alertas !== null && i.alertas.length === 0 && i.exibida);
   const nComAviso = prontas.filter((i) => (i.alertas?.length ?? 0) > 0).length;
+  // Tudo que só espera o operador, com ou sem aviso de texto (o "Aprovar todas" pula as com aviso).
+  const aguardando = prontas.filter((i) => i.alertas !== null);
   const trabalhando = ocupado || progresso !== null;
 
   return (
@@ -419,6 +423,20 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
         </div>
       </section>
 
+      {aguardando.length > 0 && (
+        <section aria-label="Aguardando aprovação" className="space-y-2 rounded-lg bg-warning/10 p-3 text-sm ring-1 ring-warning/25">
+          <p>
+            <span className="font-semibold">{`${imagens(aguardando.length)} ${aguardando.length === 1 ? 'aguarda' : 'aguardam'} sua aprovação.`}</span>
+            {' '}Só as aprovadas vão para o anúncio.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            {aguardando.slice(0, MAX_ATALHOS).map((i) => (
+              <Button key={i.id} variant="outline" size="sm" onClick={() => irParaCartao(i.id)}>{`${nomeDe(i.missao)} · ${rotuloCor(i.cor)}`}</Button>
+            ))}
+            {aguardando.length > MAX_ATALHOS && <span className="text-muted-foreground">{`e mais ${aguardando.length - MAX_ATALHOS}`}</span>}
+          </div>
+        </section>
+      )}
       {banner && <p role="alert" className="rounded-lg bg-warning/10 p-3 text-sm ring-1 ring-warning/25">{banner}</p>}
       {falhas.length > 0 && (
         <div role="alert" className="flex items-start justify-between gap-3 rounded-lg bg-destructive/10 p-3 text-sm ring-1 ring-destructive/25">
