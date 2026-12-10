@@ -99,6 +99,7 @@ export function AplicarTodas({ mlItemId, cores, nomes, aoFechar, aoEnviar, aoFam
 
   const prontas = linhas.flatMap((l) => (l.prep ? [{ cor: l.cor, prep: l.prep }] : []));
   const repetidos = mlbsRepetidos(prontas.map((l) => l.prep.itens));
+  const recusadas = linhas.filter((l) => l.erro).map((l) => rotuloCor(l.cor));
   const semVaga = linhas.some((l) => !l.prep && !l.erro);
 
   const enviar = async () => {
@@ -186,6 +187,7 @@ export function AplicarTodas({ mlItemId, cores, nomes, aoFechar, aoEnviar, aoFam
             {fase === 'sem_resposta' && (
               <p role="alert" className="text-destructive">Sem resposta do servidor. O que já foi enviado continua. Tente de novo para confirmar o restante.</p>
             )}
+            {recusadas.length > 0 && <p className="font-medium text-destructive">{recusadas.length === 1 ? 'Ficou de fora' : 'Ficaram de fora'}: {recusadas.join(', ')}. O motivo está na lista acima.</p>}
             {semVaga && <p>Limite de {TETO_MLB} anúncios por vez. Clique em Aplicar todas de novo quando esta rodada terminar.</p>}
             {repetidos.length === 0 && prontas.length > 0 && (
               <p className="text-muted-foreground">

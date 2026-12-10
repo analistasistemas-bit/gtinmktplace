@@ -75,6 +75,7 @@ describe('AplicarTodas: prévia', () => {
     montar();
     const azul = await secao('Azul');
     expect(within(azul).getByRole('alert')).toHaveTextContent(frase);
+    expect(await screen.findByText(/^Ficou de fora: Azul\./)).toBeInTheDocument();   // junto do botão, mesmo com a cor fora da vista
     await userEvent.click(await botaoEnviar());
     expect(api.confirmarLote.mock.calls).toEqual([['MLB1', ['APL-Rosa']]]);
   });
