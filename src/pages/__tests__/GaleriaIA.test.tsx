@@ -276,6 +276,16 @@ describe('GaleriaIA: seção "Colocar no anúncio"', () => {
     expect(api.prepararAplicacao).not.toHaveBeenCalled();
   });
 
+  it('"Todas as cores": leitura das aplicações falhou → tenta de novo sozinha', async () => {
+    api.listarImagens.mockResolvedValue(ok(lista([aprovada({ cor: 'Rosa' })])));
+    abrir();
+    await screen.findByRole('combobox', { name: 'Cor das imagens' });
+    api.estadoAplicacoes.mockResolvedValueOnce(falha(503, 'falha_interna'));
+    await escolherNoSelect(userEvent.setup(), 'Cor das imagens', 'Todas as cores');
+    expect(await screen.findByText('1 aprovada')).toBeInTheDocument();
+    expect(await screen.findByText('1 para aplicar', {}, { timeout: 8000 })).toBeInTheDocument();
+  }, 12000);
+
   it('"Todas as cores" sem ler as aplicações (não admin): mostra só as aprovadas', async () => {
     ctx.admin = false;
     api.listarImagens.mockResolvedValue(ok(lista([aprovada({ cor: 'Rosa' })])));

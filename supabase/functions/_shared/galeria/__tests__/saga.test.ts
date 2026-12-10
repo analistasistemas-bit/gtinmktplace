@@ -362,16 +362,32 @@ describe('saga — falhas na ida, aborto e compensação', () => {
     ml.put.set('P', 'timeout_nada')
     await ticks(2)
     expect(itemDe('P').status).toBe('aplicando')
+    const putEm = itemDe('P').put_em
     ml.put.set('P', '429')
     agora += 11 * 60_000
     await tick()
     expect(putsDe('P')).toHaveLength(2)
-    expect(itemDe('P').status).toBe('aplicando')
-    expect(itemDe('P').put_em).not.toBeNull()
+    // A data é a do PUT incerto: o 429 não escreveu, então não reinicia a espera de 10 min (estouraria o prazo).
+    expect(itemDe('P')).toMatchObject({ status: 'aplicando', put_em: putEm })
     ml.put.delete('P')
-    agora += 11 * 60_000
     await tick()
     expect(itemDe('P').status).toBe('aplicado')
+  })
+
+  it('PUT incerto que surte efeito entre os dois GETs do refazer → não falha: o tick seguinte confere e conclui', async () => {
+    montar(['P'])
+    ml.put.set('P', 'timeout_nada')
+    await ticks(2)
+    const { corpo } = putsDe('P')[0]
+    agora += 11 * 60_000
+    let n = 0
+    ml.aoLer = () => { if (++n === 2) ml.aplicar('P', corpo) }
+    await tick()
+    expect(itemDe('P').status).toBe('aplicando')
+    ml.aoLer = null
+    await tick()
+    expect(itemDe('P').status).toBe('aplicado')
+    expect(putsDe('P')).toHaveLength(1)
   })
 
   it('P aplicado, M com PUT incerto e fotos divergentes na reconciliação → M reversao_incompleta (divergência preservada), G pulado, P compensado, final reversao_incompleta', async () => {

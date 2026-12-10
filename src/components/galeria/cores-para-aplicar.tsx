@@ -31,7 +31,7 @@ export function CoresParaAplicar({ mlItemId, aprovadas, isAdmin, aoEscolher }: {
       if (!r.ok) throw new Error(r.erro);
       return r.dados.aplicacoes;
     },
-    refetchInterval: (q) => (q.state.data?.some((a) => APLICACAO_EM_ANDAMENTO.has(a.status)) ? 5000 : false),
+    refetchInterval: (q) => (q.state.status === 'error' || q.state.data?.some((a) => APLICACAO_EM_ANDAMENTO.has(a.status)) ? 5000 : false),
   });
   return (
     <section aria-label="Colocar no anúncio, por cor" className="space-y-3 rounded-xl bg-card p-3 text-sm text-card-foreground shadow-sm ring-1 ring-foreground/5">
