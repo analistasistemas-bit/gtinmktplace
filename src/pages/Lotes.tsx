@@ -7,9 +7,10 @@ import { Progress } from '@/components/ui/progress';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Pagination } from '@/components/ui/pagination';
 import { Dropzone } from '@/components/dropzone';
+import { EscolherPastasDialog } from '@/components/escolher-pastas-dialog';
 import { LoteCard } from '@/components/lote-card';
 import { LotesEmAndamento } from '@/components/dashboard-lotes-andamento';
-import { acumularImagens, filtrarImagens } from '@/lib/acumular-imagens';
+import { acumularImagens, agruparPorSubpasta, filtrarImagens, type GrupoPasta } from '@/lib/acumular-imagens';
 import { colunasFaltando, lerCabecalhoXlsx, COLUNAS_OBRIGATORIAS_PLANILHA } from '@/lib/validar-planilha';
 import { useUploadLote } from '@/hooks/useUploadLote';
 import { useLotes } from '@/hooks/useLotes';
@@ -27,6 +28,7 @@ export default function Lotes() {
   const [planilha, setPlanilha] = useState<File[]>([]);
   const [validacao, setValidacao] = useState<ValidacaoPlanilha | null>(null);
   const [imagens, setImagens] = useState<File[]>([]);
+  const [pastas, setPastas] = useState<GrupoPasta[] | null>(null);
   const pastaInputRef = useRef<HTMLInputElement>(null);
   const { status, progresso, erro, iniciar } = useUploadLote();
 
@@ -61,7 +63,9 @@ export default function Lotes() {
 
   function handlePasta(e: React.ChangeEvent<HTMLInputElement>) {
     const selecionadas = filtrarImagens(Array.from(e.target.files ?? []));
-    if (selecionadas.length > 0) adicionarImagens(selecionadas);
+    const grupos = agruparPorSubpasta(selecionadas);
+    if (grupos.length > 1) setPastas(grupos);
+    else if (selecionadas.length > 0) adicionarImagens(selecionadas);
     e.target.value = '';
   }
 
@@ -126,7 +130,7 @@ export default function Lotes() {
             multiple={true}
             onFiles={adicionarImagens}
             files={imagens}
-            hint="Opcional. Em reposição de estoque, pode deixar vazio. Cores novas e lotes novos pedem fotos — você completa na Revisão. As fotos acumulam."
+            hint="Opcional. Em reposição de estoque, pode deixar vazio. Cores novas e lotes novos pedem fotos — você completa na Revisão. As fotos acumulam. Para usar várias pastas, arraste todas juntas para cá."
           />
           <input
             ref={pastaInputRef}
@@ -146,7 +150,7 @@ export default function Lotes() {
               onClick={() => pastaInputRef.current?.click()}
             >
               <FolderPlus className="mr-2 h-4 w-4" />
-              Selecionar pasta (inclui subpastas)
+              Selecionar pastas
             </Button>
             {imagens.length > 0 && (
               <button
@@ -158,6 +162,19 @@ export default function Lotes() {
               </button>
             )}
           </div>
+          <p className="text-xs text-muted-foreground">
+            O navegador abre uma pasta por vez: escolha a pasta que contém as outras e marque quais quer usar.
+          </p>
+          {pastas && (
+            <EscolherPastasDialog
+              grupos={pastas}
+              onConfirmar={(arquivos) => {
+                adicionarImagens(arquivos);
+                setPastas(null);
+              }}
+              onCancelar={() => setPastas(null)}
+            />
+          )}
         </div>
 
         {(enviando || status === 'concluido') && (
