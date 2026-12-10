@@ -13,7 +13,7 @@ const REGRAS: { tipo: TipoAviamento; termos: string[] }[] = [
 
 // Kit de costura (tesoura, agulhas, linhas…) não é linha nem fita: fora do override, o preditor do ML
 // decide. O override mandava para Fios e Cadarços e o ML finalizou o anúncio (lote #78, 2026-12-10).
-const KIT_COSTURA = /(?<![a-z0-9])(?<!(?<![a-z0-9])(?:para|p)[^a-z0-9]+)kits?[^a-z0-9]+(?:(?:de|para|p)[^a-z0-9]+)?costura(?![a-z0-9])/;
+const KIT_COSTURA = /(?<![a-z0-9])(?<!(?<![a-z0-9])(?:para\s+|p\/\s*))kits?[^a-z0-9]+(?:(?:de|para|p)[^a-z0-9]+)?costura(?![a-z0-9])/;
 
 function normalizar(s: string): string {
   return s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
