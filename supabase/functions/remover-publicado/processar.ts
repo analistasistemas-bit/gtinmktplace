@@ -386,7 +386,10 @@ async function removerPublicadoTravado(
       const portas: PortasRemocao = {
         async jaFinalizado(itemExternoId) {
           const item = await buscarItemML(await ctx.getToken(), itemExternoId);
-          if (item.sellerId == null || item.sellerId !== (conexao.contaExternaId ?? '')) return false;
+          // Lança (vira pendente) em vez de devolver false: nenhum PUT em item de outra conta.
+          if (item.sellerId == null || item.sellerId !== (conexao.contaExternaId ?? '')) {
+            throw new Error(`item ${itemExternoId} não é da conta conectada`);
+          }
           return item.status === 'closed' || (item.status !== 'active' && itemJaExcluidoML(item));
         },
         pausar: (itemExternoId) => ctx.getToken().then((token) => atualizarStatusML(token, itemExternoId, 'paused')),

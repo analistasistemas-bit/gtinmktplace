@@ -24,7 +24,8 @@ export type { FilhoComp, ConfirmacaoComp };
 
 export interface PortasRemocao {
   /** Leitura ao vivo: o ML já finalizou o item (closed, proibido ou excluído)? O PUT de pausa nele é
-   *  recusado e prendia o republicar em `remocao_pendente` (lote #78). Lança em erro de leitura. */
+   *  recusado e prendia o republicar em `remocao_pendente` (lote #78). Lança em erro de leitura
+   *  ou item de outra conta: o filho fica pendente, sem PUT. */
   jaFinalizado(itemExternoId: string): Promise<boolean>;
   pausar(itemExternoId: string): Promise<void>;
   /** Confirmação SIMPLIFICADA (sem checagem de family_id — ao contrário do `confirmar` da

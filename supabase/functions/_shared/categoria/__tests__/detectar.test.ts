@@ -57,6 +57,8 @@ describe('detectarTipoAviamento (ADR-0009)', () => {
     expect(detectarTipoAviamento('KIT COSTURA C/15 ITENS').tipo).toBe('outro');
     expect(detectarTipoAviamento('Kit de Costura com Fita Métrica e Botões').tipo).toBe('outro');
     expect(detectarTipoAviamento('KITS P/ COSTURA').tipo).toBe('outro');
+    expect(detectarTipoAviamento('KIT-COSTURA 15 ITENS').tipo).toBe('outro');
+    expect(detectarTipoAviamento('Kit (Costura) 15 peças').tipo).toBe('outro');
   });
 
   it('kit de LINHAS de costura continua linha', () => {

@@ -1018,10 +1018,16 @@ describe('removerPublicado — republicar família UP com item já finalizado pe
 
   it.each([
     ['em análise sem infração confirmada', { status: 'under_review', sub_status: [] }],
-    ['finalizado, mas de OUTRO vendedor', { status: 'closed', seller_id: 'outro-seller' }],
   ])('%s → continua remocao_pendente', async (_nome, item) => {
     const { r, rpcs } = await cenario({ MLB1: { ...item } });
     expect(r).toEqual({ tipo: 'remocao_pendente', pendentes: ['SKU-MLB1'] });
+    expect(rpcs).toEqual([]);
+  });
+
+  it.each(['closed', 'active'])('item %s de OUTRO vendedor → remocao_pendente sem nenhum PUT', async (status) => {
+    const { r, puts, rpcs } = await cenario({ MLB1: { status, seller_id: 'outro-seller' } });
+    expect(r).toEqual({ tipo: 'remocao_pendente', pendentes: ['SKU-MLB1'] });
+    expect(puts).toEqual([]);
     expect(rpcs).toEqual([]);
   });
 });
