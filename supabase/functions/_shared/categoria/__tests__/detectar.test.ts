@@ -65,6 +65,11 @@ describe('detectarTipoAviamento (ADR-0009)', () => {
     expect(detectarTipoAviamento('KIT LINHA DE COSTURA 12 CORES').tipo).toBe('linha');
   });
 
+  it('insumo vendido PARA kit de costura mantém o tipo do insumo', () => {
+    expect(detectarTipoAviamento('REFIL DE LINHAS PARA KIT DE COSTURA').tipo).toBe('linha');
+    expect(detectarTipoAviamento('BOTOES P/KIT COSTURA').tipo).toBe('botao');
+  });
+
   it('ignora caixa e acentos parciais', () => {
     expect(detectarTipoAviamento('linha').tipo).toBe('linha');
     expect(detectarTipoAviamento('BOTAO').tipo).toBe('botao');
