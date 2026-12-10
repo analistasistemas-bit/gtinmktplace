@@ -2,6 +2,7 @@
 // A venda é sagrada — nada aqui pode derrubar o sync-venda; o chamador envolve em try/catch.
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { resolverOrigemEstoque } from './kit.ts';
+import { resumirErro } from './infra-transitoria.ts';
 import { classificarItensKit, gravarIdentidades } from '../kit-variacao/venda.ts';
 
 export interface ItemVendaBaixa {
@@ -191,7 +192,7 @@ export async function registrarBaixaVenda(
     const { data, error } = await rpcEstoque(admin, 'baixar_estoque', args);
     if (error) {
       console.error('baixar_estoque_falhou', { orderId: p.orderId, codigo: b.codigo, erro: error.message });
-      falhas.push({ codigo: b.codigo, mensagem: error.message });
+      falhas.push({ codigo: b.codigo, mensagem: resumirErro(error.message) });
       continue;
     }
     const r = data as {
@@ -371,7 +372,7 @@ export async function estornarVendaCancelada(
     });
     if (error) {
       console.error('estornar_estoque_falhou', { orderId: p.orderId, codigo: b.codigo, erro: error.message });
-      falhas.push({ codigo: b.codigo, mensagem: error.message });
+      falhas.push({ codigo: b.codigo, mensagem: resumirErro(error.message) });
     } else if ((data as { aplicado?: boolean } | null)?.aplicado) {
       aplicados.push(b.codigo);
     }

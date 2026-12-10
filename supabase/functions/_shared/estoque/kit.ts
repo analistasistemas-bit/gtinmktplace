@@ -6,6 +6,7 @@
 // acharia a linha do próprio kit (saldo 0) e aplicaria delta 0 em silêncio — a base nunca
 // seria debitada.
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
+import { comRetryInfra, resumirErro } from './infra-transitoria.ts';
 
 export interface OrigemEstoque {
   /** SKU cujo saldo é a verdade. Para kit, é o `codigo` da única variação da família base. */
@@ -40,18 +41,22 @@ export async function resolverOrigemEstoque(
   admin: SupabaseClient, orgId: string, codigo: string,
 ): Promise<OrigemEstoque> {
   const neutro: OrigemEstoque = { codigoCanonico: codigo, multiplicador: 1, kitCodigoPai: null };
-  const { data, error } = await admin
+  // Leitura pura: repetir é seguro. Falha de infra (DNS/Cloudflare/gateway) é repetida até 3x com
+  // backoff antes de virar erro — incidente de 2026-12-10, erro 1001 do Cloudflare.
+  const { data, error } = await comRetryInfra(() => admin
     .from('variacoes')
     .select('familias!inner(codigo_pai, kit_base_codigo_pai, kit_multiplicador, criado_em)')
     .eq('org_id', orgId).eq('codigo', codigo)
     .order('criado_em', { referencedTable: 'familias', ascending: false })
     .limit(1)
-    .maybeSingle();
+    .maybeSingle());
   if (error) {
-    console.error('resolver_origem_estoque_falhou', { orgId, codigo, erro: error.message });
+    const motivo = resumirErro(error.message);
+    console.error('resolver_origem_estoque_falhou', { orgId, codigo, erro: motivo });
     // Sem esta consulta não dá para saber se `codigo` é kit. Degradar para neutro aqui baixaria
     // no SKU do kit (saldo 0) se for kit — o mesmo modo de falha que este fix existe para evitar.
-    return { ...neutro, erro: `falha ao resolver origem de estoque: ${error.message}` };
+    // `motivo` já vem resumido: o alerta do operador nunca carrega a página HTML do Cloudflare.
+    return { ...neutro, erro: `falha ao resolver origem de estoque: ${motivo}` };
   }
   // deno-lint-ignore no-explicit-any
   const f = (data as any)?.familias;
@@ -59,20 +64,23 @@ export async function resolverOrigemEstoque(
   if (!fam || fam.kit_multiplicador == null || !fam.kit_base_codigo_pai) return neutro;
 
   const base = fam.kit_base_codigo_pai as string;
-  const { data: famBase, error: errFamBase } = await admin
+  const { data: famBase, error: errFamBase } = await comRetryInfra(() => admin
     .from('familias')
     .select('id').eq('org_id', orgId).eq('codigo_pai', base)
-    .order('criado_em', { ascending: false }).limit(1).maybeSingle();
+    .order('criado_em', { ascending: false }).limit(1).maybeSingle());
   if (errFamBase || !famBase) {
-    console.error('kit_sem_familia_base', { orgId, base });
+    console.error('kit_sem_familia_base', { orgId, base, erro: resumirErro(errFamBase?.message) });
     return { ...neutro, erro: `kit ${codigo}: família base ${base} não encontrada` };
   }
 
-  const { data: varsBase, error: errVarsBase } = await admin
+  const { data: varsBase, error: errVarsBase } = await comRetryInfra(() => admin
     .from('variacoes')
-    .select('codigo').eq('familia_id', famBase.id);
+    .select('codigo').eq('familia_id', famBase.id));
   if (errVarsBase) {
-    return { ...neutro, erro: `kit ${codigo}: falha ao ler variações da base ${base}: ${errVarsBase.message}` };
+    return {
+      ...neutro,
+      erro: `kit ${codigo}: falha ao ler variações da base ${base}: ${resumirErro(errVarsBase.message)}`,
+    };
   }
   const skus = varsBase ?? [];
   if (skus.length !== 1) {
