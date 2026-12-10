@@ -4,7 +4,7 @@
 
 **Ultima atualizacao:** 2026-12-10
 
-## Galeria IA: "Aplicar todas" (ADR-0201 (p)): pronto na branch `worktree-galeria-aplicar-todas`, ainda não está no ar
+## Galeria IA: "Aplicar todas" (ADR-0201 (p)): no ar desde 2026-12-10, aceite real pendente (1ª rodada real mede o teto)
 
 - **O que faz:** em "Todas as cores", um botão prepara as cores que faltam, mostra uma prévia única e envia um pedido só (`confirmar_lote` na edge `galeria-aplicar`). O servidor confirma cor a cor; falha de uma não para as outras e a lista mostra o motivo por cor. Fechar a aba depois do envio não interrompe.
 - **Limites:** só Substituir; só anúncio User Products sem variações (Legacy segue cor a cor); até 12 anúncios (MLBs) por rodada, número a medir na 1ª rodada real.
