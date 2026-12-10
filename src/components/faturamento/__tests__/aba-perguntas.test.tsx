@@ -10,6 +10,7 @@ const exportarMock = vi.fn();
 const montarReportSpy = vi.fn();
 const responderMock = vi.fn();
 const dispensarMock = vi.fn();
+const sugerirMock = vi.fn();
 
 vi.mock('@/lib/perguntas', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/perguntas')>();
@@ -19,6 +20,7 @@ vi.mock('@/lib/perguntas', async (importOriginal) => {
     buscarPerguntas: () => exportarMock(),
     responderPergunta: (...args: Parameters<typeof actual.responderPergunta>) => responderMock(...args),
     dispensarPerguntas: (...args: Parameters<typeof actual.dispensarPerguntas>) => dispensarMock(...args),
+    sugerirResposta: (...args: Parameters<typeof actual.sugerirResposta>) => sugerirMock(...args),
   };
 });
 
@@ -210,6 +212,11 @@ describe('AbaPerguntas', () => {
     expect(await screen.findAllByText('Possui a cor 2931 Nautico?')).toHaveLength(1);
     expect(screen.getByText('3 perguntas · 3 anúncios')).toBeInTheDocument();
     expect(screen.getByText('· Fio Camafeu')).toBeInTheDocument();
+
+    // A IA precisa ler os 3 anúncios: a sugestão é enviada em todos.
+    sugerirMock.mockResolvedValue({ ok: true, sugestao: '' });
+    await userEvent.click(screen.getByRole('button', { name: /Sugerir resposta/ }));
+    expect(sugerirMock).toHaveBeenCalledWith('Possui a cor 2931 Nautico?', 'Fio Porcelana', ['MLB1', 'MLB2', 'MLB3']);
 
     await userEvent.type(screen.getByRole('textbox'), 'Temos sim.');
     await userEvent.click(screen.getByRole('button', { name: /Responder as 3/ }));

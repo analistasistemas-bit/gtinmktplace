@@ -44,7 +44,7 @@ function CardPergunta({ grupo }: { grupo: GrupoPerguntas }) {
   async function sugerir() {
     setSugerindo(true);
     try {
-      const r = await sugerirResposta(p.texto, p.item_titulo);
+      const r = await sugerirResposta(p.texto, p.item_titulo, anuncios.map((a) => a.item_id));
       setTexto(r.sugestao);
     } catch (e) {
       toast.error(`Falha ao sugerir: ${(e as Error).message}`);

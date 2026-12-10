@@ -178,6 +178,9 @@ export async function dispensarPerguntas(question_ids: number[]): Promise<number
   return data ?? 0;
 }
 
-export function sugerirResposta(pergunta: string, item_titulo: string | null): Promise<{ ok: true; sugestao: string }> {
-  return postEdge('sugerir-resposta-pergunta', { pergunta, item_titulo });
+/** `item_ids`: todos os anúncios que vão receber a resposta; a edge lê ficha e descrição de cada um. */
+export function sugerirResposta(
+  pergunta: string, item_titulo: string | null, item_ids: Array<string | null>,
+): Promise<{ ok: true; sugestao: string }> {
+  return postEdge('sugerir-resposta-pergunta', { pergunta, item_titulo, item_ids });
 }

@@ -17,7 +17,7 @@ IA aplicada ao pipeline via **OpenRouter** (gateway compatível com SDK OpenAI).
 | Categoria (desempate) | `_shared/ai/categoria-llm*.ts` | LLM só desempata quando preditor/override não resolvem |
 | Atributos obrigatórios (closed-set + numérico + texto-livre) | `_shared/ai/atributos-llm*.ts` | closed-set: escolhe `value_id` da lista; numérico e texto-livre: só aceitos se o valor (número ou palavras) constar no nome/descrição da fonte (ADR-0052 + adendo 2026-07-09 do ADR-0049, nunca inventa) |
 | Título/metragem/cor no título | `_shared/ai/titulo.ts` | Ajuda a montar título dentro do limite do ML |
-| Sugestão de resposta a pergunta | `sugerir-resposta-pergunta` | Sugere, **não envia** ao ML — resposta final é do operador |
+| Sugestão de resposta a pergunta | `sugerir-resposta-pergunta` | Lê ficha técnica e descrição do anúncio ao vivo e sugere; **não envia** ao ML — resposta final é do operador |
 
 ## Fallback de atributos (Camada 2B, ADR-0052)
 

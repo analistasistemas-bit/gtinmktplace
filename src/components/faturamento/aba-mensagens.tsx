@@ -119,7 +119,7 @@ function CardConversa({ c, marcados, aberto, onAberto }: {
     if (!ultimaRecebida) return;
     setSugerindo(true);
     try {
-      const r = await sugerirRespostaMensagem(ultimaRecebida.texto, c.item_titulo);
+      const r = await sugerirRespostaMensagem(ultimaRecebida.texto, c.item_titulo, c.item_id);
       setTexto(r.sugestao.slice(0, 350));
     } catch (e) {
       toast.error(`Falha ao sugerir: ${(e as Error).message}`);

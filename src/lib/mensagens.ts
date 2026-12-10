@@ -275,9 +275,11 @@ async function baixarAnexo(corpo: { pack_id: string; filename: string } | { clai
   return resp.blob();
 }
 
-/** Sugestão de IA — reusa a mesma função de perguntas (texto do comprador + título do item). */
-export function sugerirRespostaMensagem(texto: string, item_titulo: string | null): Promise<{ ok: true; sugestao: string }> {
-  return postEdge('sugerir-resposta-pergunta', { pergunta: texto, item_titulo });
+/** Sugestão de IA — reusa a mesma função de perguntas (texto do comprador + anúncio). */
+export function sugerirRespostaMensagem(
+  texto: string, item_titulo: string | null, item_id: string | null,
+): Promise<{ ok: true; sugestao: string }> {
+  return postEdge('sugerir-resposta-pergunta', { pergunta: texto, item_titulo, item_ids: [item_id] });
 }
 
 /** Dispensa a conversa: marca as recebidas como lidas, tirando-a de "Aguardando". Reabre sozinha

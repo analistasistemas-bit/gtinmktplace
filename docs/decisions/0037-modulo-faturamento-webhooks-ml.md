@@ -86,3 +86,14 @@ Pendentes e no badge, sem saída na tela.
   tráfego e pode estar defasado ou ausente.
 - Card que agrupa a mesma pergunta em vários anúncios: se parte está inativa, dispensa só essa parte.
 - Sem reabertura automática quando o anúncio é reativado.
+
+## Emenda 2026-12-10 — sugestão de IA lê o anúncio
+
+A sugestão recebia só a pergunta e o título: perguntada sobre a largura, dizia que o anúncio não informava,
+com a medida na ficha e na descrição.
+
+- `sugerir-resposta-pergunta` recebe `item_ids` e lê do ML, no clique, a ficha técnica e a descrição de cada
+  anúncio. Ao vivo, e não de `familias`: é o que o comprador vê e cobre anúncio não criado pelo PubliAI.
+- Card que agrupa a mesma pergunta em vários anúncios manda todos, porque a resposta vai para todos.
+- Medida da embalagem, SKU e GTIN ficam fora do contexto.
+- Leitura parcial ou sem conexão não bloqueia a sugestão, mas a IA não pode afirmar que o anúncio não informa.

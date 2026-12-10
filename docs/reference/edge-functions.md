@@ -1871,6 +1871,9 @@ Lógica em `supabase/functions/_shared/galeria/`. Nenhuma edge desta família es
   `{estado, operacao_id, pendenteConfirmacao}`. `verificar: true` relê o ML sem POST; `liberar: true` grava
   `inconclusiva` (decisão humana). Recusa do ML = HTTP 422, cancelamento = 409.
 - **sugerir-resposta-pergunta** — IA sugere resposta (não envia ao ML). Usada por Perguntas e Mensagens.
+  Recebe `item_ids` e lê ao vivo a ficha técnica e a descrição de cada anúncio
+  (`_shared/ai/contexto-anuncio.ts`, só leitura). Se a leitura falhar, sugere com o que houver e o prompt
+  proíbe afirmar que o anúncio não informa o dado.
 - **backfill-faturamento** — sincroniza um período retroativo. Dois modos: usuário logado (JWT)
   ou todos os usuários (QStash). Não busca shipment (frete fica nulo). **ADR-0173:** desde 28/09,
   o schedule QStash roda no 3º modo, fan-out por org atrás de `FANOUT_BACKFILL` (ligada em

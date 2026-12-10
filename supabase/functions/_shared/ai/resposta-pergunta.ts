@@ -5,8 +5,12 @@ import { MODELO_COPY } from './modelos.ts';
 export interface InputSugestao {
   pergunta: string;
   itemTitulo: string | null;
-  /** Contexto extra do anúncio (atributos, descrição), opcional. */
+  /** Ficha técnica e descrição do(s) anúncio(s) — ver contexto-anuncio.ts. */
   contexto?: string | null;
+  /** false/ausente = o anúncio não foi lido por inteiro; a IA não pode dizer que ele não informa algo. */
+  contextoCompleto?: boolean;
+  /** A mesma resposta vai para todos os anúncios do grupo (aba Perguntas). */
+  totalAnuncios?: number;
 }
 
 const SYSTEM = [
@@ -21,7 +25,9 @@ const SYSTEM = [
 export async function sugerirResposta(input: InputSugestao, modelo: string = MODELO_COPY): Promise<string> {
   const user = [
     `Anúncio: ${input.itemTitulo ?? '(sem título)'}`,
-    input.contexto ? `Contexto: ${input.contexto}` : '',
+    input.contexto ? `Conteúdo do anúncio:\n${input.contexto}` : '',
+    input.contextoCompleto ? '' : 'Atenção: o anúncio não pôde ser lido por completo. Se a resposta não estiver acima, diga que vai verificar; nunca afirme que o anúncio não informa.',
+    (input.totalAnuncios ?? 1) > 1 ? `A mesma resposta será enviada em ${input.totalAnuncios} anúncios: se o dado pedido variar entre eles, informe o valor de cada produto pelo nome.` : '',
     `Pergunta do comprador: "${input.pergunta}"`,
     'Escreva apenas a resposta a enviar.',
   ].filter(Boolean).join('\n');
