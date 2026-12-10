@@ -488,6 +488,13 @@ describe('galeria-aplicar — confirmar_lote', () => {
     expect(confirmadas()).toEqual([])
   })
 
+  it('família publicada durante o cálculo da vigência: desatualizada, sem RPC', async () => {
+    semear(A, ['MLB3P'])
+    f.duranteVigencia = () => { db.familias.push({ ...db.familias.find((x) => x.id === 'famU')!, id: 'famU2', publicado_em: '2026-12-01T10:00:00Z' }) }
+    expect((await lote([A])).body).toEqual({ resultados: [{ aplicacao_id: A, erro: 'desatualizada' }] })
+    expect(confirmadas()).toEqual([])
+  })
+
   it('lote misto: só a cor sem variações é confirmada e publicada', async () => {
     semear(A, ['MLB3P'], {}, 11); semear(B, ['MLB3M'])
     expect((await lote([A, B])).body).toEqual({ resultados: [{ aplicacao_id: A, erro: 'formato_sem_lote' }, { aplicacao_id: B, status: 'em_andamento' }] })

@@ -104,7 +104,8 @@ export function CoresParaAplicar({ mlItemId, aprovadas, isAdmin, legacy, nomes, 
           aoEnviar={(r) => {
             setLote(null); setNaoEnviadas(r.naoEnviadas); void refetch();
             if (r.enviadas > 0) toast.success(`Aplicação iniciada em ${r.enviadas} ${r.enviadas === 1 ? 'cor' : 'cores'}`);
-            else toast.error('Nenhuma cor foi aplicada. Veja a situação de cada cor na lista.');
+            if (r.desfazendo > 0) toast.warning(`Desfazendo alterações em ${r.desfazendo} ${r.desfazendo === 1 ? 'cor' : 'cores'}. Acompanhe na lista.`);
+            if (r.enviadas === 0 && r.desfazendo === 0) toast.error('Nenhuma cor foi aplicada. Veja a situação de cada cor na lista.');
           }} />
       )}
     </section>

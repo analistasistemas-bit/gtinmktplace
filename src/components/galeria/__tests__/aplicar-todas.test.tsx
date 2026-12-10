@@ -222,7 +222,7 @@ describe('AplicarTodas: envio', () => {
   it('dois cliques seguidos: um pedido só, com os ids exibidos', async () => {
     const p = montar();
     await userEvent.dblClick(await botaoEnviar());
-    await waitFor(() => expect(p.aoEnviar).toHaveBeenCalledWith({ enviadas: 2, naoEnviadas: {} }));
+    await waitFor(() => expect(p.aoEnviar).toHaveBeenCalledWith({ enviadas: 2, desfazendo: 0, naoEnviadas: {} }));
     expect(api.confirmarLote.mock.calls).toEqual([['MLB1', ['APL-Rosa', 'APL-Azul']]]);
   });
 
@@ -231,7 +231,7 @@ describe('AplicarTodas: envio', () => {
       { aplicacao_id: 'APL-Rosa', erro: 'formato_sem_lote' }, { aplicacao_id: 'APL-Azul', status: 'em_andamento' }] }));
     const p = montar();
     await userEvent.click(await botaoEnviar());
-    await waitFor(() => expect(p.aoEnviar).toHaveBeenCalledWith({ enviadas: 1, naoEnviadas: { Rosa: expect.stringMatching(/não entra no lote/) } }));
+    await waitFor(() => expect(p.aoEnviar).toHaveBeenCalledWith({ enviadas: 1, desfazendo: 0, naoEnviadas: { Rosa: expect.stringMatching(/não entra no lote/) } }));
   });
 
   it('resposta com aplicação que já terminou em falha não conta como iniciada', async () => {
@@ -239,7 +239,14 @@ describe('AplicarTodas: envio', () => {
       { aplicacao_id: 'APL-Rosa', status: 'reversao_incompleta' }, { aplicacao_id: 'APL-Azul', status: 'aplicada' }] }));
     const p = montar();
     await userEvent.click(await botaoEnviar());
-    await waitFor(() => expect(p.aoEnviar).toHaveBeenCalledWith({ enviadas: 1, naoEnviadas: {} }));
+    await waitFor(() => expect(p.aoEnviar).toHaveBeenCalledWith({ enviadas: 1, desfazendo: 0, naoEnviadas: {} }));
+  });
+
+  it('aplicação abortando volta como desfazendo, não como falha', async () => {
+    api.confirmarLote.mockResolvedValue(ok({ resultados: [{ aplicacao_id: 'APL-Rosa', status: 'abortando' }, { aplicacao_id: 'APL-Azul', status: 'revertendo' }] }));
+    const p = montar();
+    await userEvent.click(await botaoEnviar());
+    await waitFor(() => expect(p.aoEnviar).toHaveBeenCalledWith({ enviadas: 0, desfazendo: 2, naoEnviadas: {} }));
   });
 
   it.each([[0, 'rede'], [500, 'falha_interna']])('sem resposta (%s): fica aberto e Tentar de novo repete os mesmos ids', async (status, erro) => {
@@ -249,7 +256,7 @@ describe('AplicarTodas: envio', () => {
     expect(await screen.findByText(/Sem resposta do servidor/)).toBeInTheDocument();
     expect(p.aoEnviar).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }));
-    await waitFor(() => expect(p.aoEnviar).toHaveBeenCalledWith({ enviadas: 2, naoEnviadas: {} }));
+    await waitFor(() => expect(p.aoEnviar).toHaveBeenCalledWith({ enviadas: 2, desfazendo: 0, naoEnviadas: {} }));
     expect(api.confirmarLote.mock.calls[1]).toEqual(api.confirmarLote.mock.calls[0]);
   });
 

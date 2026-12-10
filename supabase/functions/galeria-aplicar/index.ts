@@ -66,15 +66,15 @@ async function publicarItens(admin: Admin, aplicacaoId: string, familiaId: strin
 /** Trabalho novo: família vigente, roteiro aprovado e fatos_hash lidos agora (a RPC compara e trava); no ok, publica os
  *  itens. Devolve 'ok' ou o código da recusa. */
 async function confirmarUma(admin: Admin, orgId: string, anuncioId: string, apl: { id: string; familia_id: string },
-  /** Última conferência antes da RPC (o lote confere o formato aqui); devolve o código da recusa ou null. */
-  antesDaRpc?: () => Promise<string | null>): Promise<string> {
+  /** Última conferência antes da RPC (o lote confere o formato e a família vigente aqui); devolve o código da recusa ou null. */
+  antesDaRpc?: (familiaVigente: string) => Promise<string | null>): Promise<string> {
   const a = await carregarAnuncio(admin, orgId, anuncioId);
   if ('erro' in a) return a.erro;
   const { data: rot, error: eR } = await admin.from('galeria_roteiros').select('id')
     .eq('org_id', orgId).eq('anuncio_externo_id', anuncioId).eq('status', 'aprovado').maybeSingle();
   if (eR) throw new Error(eR.message);
   const v = await calcularVigencia(admin, orgId, a);
-  const recusa = await antesDaRpc?.();
+  const recusa = await antesDaRpc?.(a.vigente.id);
   if (recusa) return recusa;
   const { data: codigo, error } = await admin.rpc('galeria_confirmar_aplicacao', {
     p_org: orgId, p_familia: a.vigente.id, p_aplicacao: apl.id, p_roteiro_id: rot?.id ?? null, p_fatos_hash: v.fatos_hash,
@@ -123,7 +123,12 @@ async function confirmarLote(admin: Admin, orgId: string, anuncioId: string, ids
       const apl = apls.get(id)!;
       if (apl.status !== 'preparada') continue;
       try {
-        const codigo = await confirmarUma(admin, orgId, anuncioId, apl, async () => (await cabeNoLote(id) ? null : 'formato_sem_lote'));
+        const codigo = await confirmarUma(admin, orgId, anuncioId, apl, async (familiaVigente) => {
+          // Última leitura, junta: vínculo vivo e a mesma família vigente (uma importação no meio não pode passar).
+          const [cabe, agora] = await Promise.all([cabeNoLote(id), carregarAnuncio(admin, orgId, anuncioId)]);
+          if (!cabe) return 'formato_sem_lote';
+          return 'erro' in agora ? agora.erro : agora.vigente.id !== familiaVigente ? 'desatualizada' : null;
+        });
         if (codigo !== 'ok') recusas.set(id, codigo);
       } catch (e) {
         console.error('[galeria-aplicar] confirmar_lote', id, (e as Error).message);

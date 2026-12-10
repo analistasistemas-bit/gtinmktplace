@@ -17,6 +17,8 @@ type Fase = 'preparando' | 'previa' | 'enviando' | 'sem_resposta';
 
 /** Status que a edge devolve e contam como aplicação em curso ou feita; os demais já terminaram mal (a lista mostra o motivo). */
 const INICIADA = new Set(['em_andamento', 'aplicada']);
+/** Terminaram mal e o servidor está voltando as fotos que já tinha trocado. */
+const DESFAZENDO = new Set(['abortando', 'revertendo']);
 const SEM_PREVIA = 'Não foi possível carregar a prévia desta cor.';
 const semPrevia = (cor: string): Linha => ({ cor, erro: SEM_PREVIA, repetir: true });
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
@@ -45,7 +47,7 @@ export function AplicarTodas({ mlItemId, cores, nomes, aoFechar, aoEnviar, aoFam
   nomes: Record<number, string>;
   aoFechar: () => void;
   /** O servidor respondeu: quantas cores estão andando ou aplicadas e a frase de cada uma não enviada. */
-  aoEnviar: (r: { enviadas: number; naoEnviadas: Record<string, string> }) => void;
+  aoEnviar: (r: { enviadas: number; desfazendo: number; naoEnviadas: Record<string, string> }) => void;
   aoFamiliaMudou: (mensagem: string) => void;
 }) {
   const [fase, setFase] = useState<Fase>('preparando');
@@ -128,12 +130,14 @@ export function AplicarTodas({ mlItemId, cores, nomes, aoFechar, aoEnviar, aoFam
     if (r.ok) {
       const naoEnviadas: Record<string, string> = {};
       let enviadas = 0;
+      let desfazendo = 0;
       for (const x of r.dados.resultados) {
         const cor = envio.current.find((e) => e.id === x.aplicacao_id)?.cor;
         if (cor && 'erro' in x) naoEnviadas[cor] = fraseDoCodigo(x.erro);
         if ('status' in x && INICIADA.has(x.status)) enviadas += 1;
+        if ('status' in x && DESFAZENDO.has(x.status)) desfazendo += 1;
       }
-      aoEnviar({ enviadas, naoEnviadas });
+      aoEnviar({ enviadas, desfazendo, naoEnviadas });
     } else if (r.status === 0 || r.status >= 500) {
       setFase('sem_resposta');   // pode ter sido enviado: nunca dizer "não enviada"
     } else {
