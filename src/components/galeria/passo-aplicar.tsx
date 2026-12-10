@@ -22,6 +22,7 @@ import {
   reverterAplicacao, rotuloCor, type AplicacaoPreparada, type EstadoAplicacao, type ItemAplicacao, type ModoAplicar,
   type PreviaItem, type Res,
 } from '@/lib/galeria/api';
+import { fraseDaFalha, motivoItem, PROBLEMA, type Falha } from '@/lib/galeria/aplicacao';
 import { cn } from '@/lib/utils';
 import { MioloPasso, Rodape } from './rodape';
 
@@ -40,35 +41,9 @@ const SELO: Record<string, { rotulo: string; tom: StatusTone; gira?: boolean }> 
   pulado: { rotulo: 'Não aplicado', tom: 'danger' }, falhou: { rotulo: 'Não aplicado', tom: 'danger' },
   reversao_incompleta: { rotulo: 'Desfazer incompleto', tom: 'danger' },
 };
-// Itens que pedem atenção do operador: vermelho, com o MLB.
-const PROBLEMA = new Set(['reversao_incompleta', 'pulado', 'falhou']);
-// Mensagens próprias deste passo (as de `api.ts` falam da aprovação de imagem).
-const MENSAGENS: Record<string, string> = {
-  desatualizada: 'Os textos ou os dados mudaram desde a prévia. Veja a prévia de novo.',
-  mudou: 'As fotos do anúncio mudaram no Mercado Livre desde a prévia. Veja a prévia de novo.',
-  nao_encontrada: 'Aplicação não encontrada neste anúncio.',
-  sem_conexao_ml: 'Conecte a conta do Mercado Livre antes de aplicar as fotos.',
-};
 const FALHAS_PARA_AVISAR = 3;
 const NOVA_PREPARACAO = new Set(['mudou', 'desatualizada']);
 
-/** Motivo de um MLB que não foi aplicado (código da saga → frase). O código cru fica no `title`. */
-function motivoItem(i: ItemAplicacao): string | null {
-  const e = i.erro ?? '';
-  if (i.status === 'reversao_incompleta') return 'Confira as fotos da cor no Mercado Livre.';
-  if (!PROBLEMA.has(i.status)) return null;
-  if (e === 'upload_incerto') return 'O envio da foto ficou sem resposta. As fotos da cor não mudaram.';
-  if (e === 'put_incerto_sem_efeito') return 'O Mercado Livre não confirmou a troca. As fotos da cor não mudaram.';
-  if (e === 'final_indisponivel' || e === 'sha_divergente') return 'O arquivo aprovado não confere. Aprove a imagem de novo.';
-  if (e.startsWith('mudou')) return 'As fotos do anúncio mudaram no Mercado Livre. Veja a prévia de novo.';
-  if (e.startsWith('limite')) return 'Passaria do limite de fotos da cor. Use Substituir.';
-  if (e === 'put_recusado_429' || e === 'upload_429') return 'O Mercado Livre limitou as requisições. As fotos da cor não mudaram e as imagens aprovadas continuam salvas. Tente de novo em alguns minutos.';
-  if (/^(put|upload)_recusado/.test(e)) return 'O Mercado Livre recusou a troca. As fotos da cor não mudaram.';
-  return i.status === 'pulado' ? 'A aplicação parou antes deste anúncio. As fotos da cor não mudaram.'
-    : 'O Mercado Livre não aceitou a troca. As fotos da cor não mudaram.';
-}
-
-type Falha = Extract<Res<unknown>, { ok: false }>;
 /** Pedido preparado com a cor e o modo do clique (a edge não os devolve). `confirmada` = a saga já foi disparada. */
 type Preparada = AplicacaoPreparada & { cor: string; modo: ModoAplicar; confirmada: boolean };
 
@@ -92,7 +67,7 @@ function Mini({ url, rotulo, sai = false, nova = false }: { url: string | null; 
 }
 
 /** "Hoje no anúncio" × "Depois" de um MLB. */
-function Comparacao({ p, nomes }: { p: PreviaItem; nomes: Record<number, string> }) {
+export function Comparacao({ p, nomes }: { p: PreviaItem; nomes: Record<number, string> }) {
   return (
     <div className="space-y-3">
     {(p.variacoes ?? 0) > 1 && <p className="text-xs text-muted-foreground">A prévia mostra uma variação. Vale para as <span className="tabular-nums">{p.variacoes}</span> variações desta cor.</p>}
@@ -258,11 +233,8 @@ export function PassoAplicar({ mlItemId, cores: coresDoAnuncio, isAdmin, nomes =
   }, [mlItemId, rodada]);
 
   const falhou = useCallback((f: Falha) => {
-    const base = MENSAGENS[f.erro] ?? mensagemErro(f.erro);
-    // Só o MLB do anúncio ajuda o operador; o detalhe da edge é técnico (fica fora da tela).
-    const onde = typeof f.corpo.item_id === 'string' && /^ML[A-Z][0-9A-Z]+$/.test(f.corpo.item_id) ? f.corpo.item_id : '';
     // Família vigente mudou: a página mostra a mensagem (uma só); aqui não repete.
-    if (f.erro !== 'familia_nao_vigente') setErro(onde ? `${base} (${onde})` : base);
+    if (f.erro !== 'familia_nao_vigente') setErro(fraseDaFalha(f));
     if (NOVA_PREPARACAO.has(f.erro)) setAtual(null);
     if (f.erro === 'limite') setModo('substituir');
     if (f.erro === 'familia_nao_vigente') {

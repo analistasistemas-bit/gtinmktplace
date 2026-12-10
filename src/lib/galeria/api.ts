@@ -110,6 +110,10 @@ export const prepararAplicacao = (mlItemId: string, cor: string, modo: ModoAplic
   aplicar<AplicacaoPreparada>('preparar', mlItemId, { cor, modo });
 export const confirmarAplicacao = (mlItemId: string, aplicacaoId: string) =>
   aplicar<{ status: 'em_andamento' }>('confirmar', mlItemId, { aplicacao_id: aplicacaoId });
+export type ResultadoLote = { aplicacao_id: string; status: string } | { aplicacao_id: string; erro: string };
+/** "Aplicar todas": um pedido com as prévias exibidas; repetir com os mesmos ids é seguro. */
+export const confirmarLote = (mlItemId: string, aplicacaoIds: string[]) =>
+  aplicar<{ resultados: ResultadoLote[] }>('confirmar_lote', mlItemId, { aplicacao_ids: aplicacaoIds });
 export const reverterAplicacao = (mlItemId: string, aplicacaoId: string) =>
   aplicar<{ status: 'revertendo' }>('reverter', mlItemId, { aplicacao_id: aplicacaoId });
 export const estadoAplicacoes = (mlItemId: string) =>
@@ -166,6 +170,9 @@ const MENSAGENS: Record<string, string> = {
   limite: 'Passaria do limite de fotos do Mercado Livre. Use Substituir.',
   variacao_ausente: 'Uma variação desta cor não foi encontrada no anúncio.',
   item_ocupado: 'Outra operação está mexendo neste anúncio. Tente em alguns minutos.',
+  mlb_repetido: 'As cores dividem o mesmo anúncio no Mercado Livre. Aplique uma cor por vez pelo botão Ver e aplicar.',
+  teto_lote: 'O lote aceita até 12 anúncios por vez.',
+  formato_sem_lote: 'O formato do anúncio desta cor não entra no lote. Aplique pelo botão Ver e aplicar.',
   escrita_pendente: 'Há uma atualização do anúncio aguardando. Tente em alguns minutos.',
   reversao_incompleta: 'A reversão deste anúncio ficou incompleta. Confira as fotos no Mercado Livre.',
   correcao_invalida: 'A correção deve ter até 300 caracteres.',

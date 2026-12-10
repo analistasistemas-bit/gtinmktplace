@@ -65,6 +65,7 @@ export default function GaleriaIA() {
 
   useEffect(() => { setLista(null); setEscolha(null); setParada(null); setErro(null); }, [mlItemId]);
 
+  const aoFamiliaMudou = useCallback((m: string) => { setErro(m); setLista(null); setRecarga((n) => n + 1); }, []);
   const aoFalha = useCallback((e: string) => { if (SEM_ACESSO.has(e)) setParada(e); }, []);
 
   const cores = lista?.cores ?? [];
@@ -85,6 +86,7 @@ export default function GaleriaIA() {
   }
 
   const idsAprovadas = (c: string) => (lista?.imagens ?? []).filter((i) => i.status === 'aprovada' && i.cor === c && i.roteiro_id === lista?.plano_id).map((i) => i.id);
+  const nomes = Object.fromEntries((lista?.posicoes ?? []).map((x) => [x.posicao, x.nome]));
   const aprovadas = cor ? idsAprovadas(cor).length : 0;
   const coresAprovadas = cor === null ? cores.map((c) => ({ cor: c, ids: idsAprovadas(c) })).filter((x) => x.ids.length > 0) : [];
 
@@ -135,7 +137,8 @@ export default function GaleriaIA() {
           </div>
         )}
         {coresAprovadas.length > 0 && (
-          <CoresParaAplicar mlItemId={mlItemId} aprovadas={coresAprovadas} isAdmin={isAdmin} aoEscolher={(c) => { setEscolha(c); setIrAplicar(true); }} />
+          <CoresParaAplicar key={mlItemId} mlItemId={mlItemId} aprovadas={coresAprovadas} isAdmin={isAdmin} legacy={!!anuncio && !anuncio.userProducts} nomes={nomes}
+            aoFamiliaMudou={aoFamiliaMudou} aoEscolher={(c) => { setEscolha(c); setIrAplicar(true); }} />
         )}
         {modulosProntos
           ? <PainelImagens key={`${mlItemId}:${recarga}`} mlItemId={mlItemId} cor={cor} aoLista={setLista} aoFalha={aoFalha} />
@@ -144,9 +147,9 @@ export default function GaleriaIA() {
 
       <div ref={secaoAplicar} className="scroll-mt-16" />
       {lista && cor && aprovadas > 0 && (
-        <PassoAplicar key={cor} mlItemId={mlItemId} cores={[cor]} isAdmin={isAdmin} nomes={Object.fromEntries(lista.posicoes.map((x) => [x.posicao, x.nome]))}
+        <PassoAplicar key={cor} mlItemId={mlItemId} cores={[cor]} isAdmin={isAdmin} nomes={nomes}
           aprovadasPorCor={{ [cor]: aprovadas }} corFixa={cor} formato={formato}
-          aoFamiliaMudou={(m) => { setErro(m); setLista(null); setRecarga((n) => n + 1); }}
+          aoFamiliaMudou={aoFamiliaMudou}
           aoIrParaGerar={() => document.querySelector('main')?.scrollTo({ top: 0 })} aoVoltar={() => navigate(caminhoDeVolta())} />
       )}
     </div>

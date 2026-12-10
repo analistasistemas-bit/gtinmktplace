@@ -372,7 +372,142 @@ describe('galeria-aplicar — estado (somente leitura)', () => {
     semear('an1', APL)
     semear('an1', B)
     expect(((await chamar({ acao: 'estado', ml_item_id: 'MLB1', aplicacao_id: APL })).body.aplicacoes as Linha[]).map((a) => a.id)).toEqual([APL])
+    db.galeria_aplicacoes[0].status = 'preparada'
+    expect(((await chamar({ acao: 'estado', ml_item_id: 'MLB1', aplicacao_id: APL })).body.aplicacoes as Linha[]).map((a) => a.id)).toEqual([APL])
     db.galeria_aplicacoes.forEach((a) => { a.org_id = 'outra' })
     expect((await chamar({ acao: 'estado', ml_item_id: 'MLB1' })).body).toEqual({ aplicacoes: [] })
+  })
+
+  it('sem aplicacao_id não lista as preparadas: 25 prévias mais novas não escondem a aplicada antiga', async () => {
+    semear('an1', APL, '2026-11-10T10:00:00Z')
+    for (let k = 0; k < 25; k++) semear('an1', `prev-${k}`, '2026-11-12T10:00:00Z')
+    db.galeria_aplicacoes.slice(1).forEach((a) => { a.status = 'preparada' })
+    expect(((await chamar({ acao: 'estado', ml_item_id: 'MLB1' })).body.aplicacoes as Linha[]).map((a) => a.id)).toEqual([APL])
+  })
+})
+
+describe('galeria-aplicar — confirmar_lote', () => {
+  const [A, B, C] = ['a', 'b', 'c'].map((x) => `${x.repeat(8)}-1111-4111-8111-111111111111`)
+  /** Aplicação preparada da linha UP (an3), um item por MLB, sem variações. */
+  const semear = (id: string, mlbs: string[], extra: Linha = {}, variationId: number | null = null) => {
+    db.galeria_aplicacoes.push({ id, org_id: 'org', anuncio_externo_id: 'an3', familia_id: 'famU', modo: 'substituir', status: 'preparada', ...extra })
+    mlbs.forEach((m) => db.galeria_aplicacao_itens.push({ id: `it-${m}-${id[0]}`, org_id: 'org', aplicacao_id: id, item_id: m, status: 'pendente',
+      fase: 0, despacho_seq: 0, variacoes_alvo: [{ sku: 'x', variationId }] }))
+  }
+  const lote = (ids: unknown, ml = 'MLB3M') => chamar({ acao: 'confirmar_lote', ml_item_id: ml, aplicacao_ids: ids })
+  const confirmadas = () => fake.rpcs.filter((x) => x.nome === 'galeria_confirmar_aplicacao').map((x) => x.args.p_aplicacao)
+  const publicados = () => f.batch.mock.calls.flatMap((c) => (c[0] as Array<{ body: { id: string } }>).map((m) => m.body.id))
+  const marcar = (id: unknown) => { db.galeria_aplicacoes.find((a) => a.id === id)!.status = 'em_andamento'; return 'ok' }
+  const nadaEnviado = () => { expect(fake.rpcs).toEqual([]); expect(f.batch).not.toHaveBeenCalled() }
+  beforeEach(() => { fake.respostasRpc.galeria_confirmar_aplicacao = (a) => marcar(a.p_aplicacao) })
+
+  it('pedido só com aplicacao_ids: confirma e publica cada uma, sem falar com o ML', async () => {
+    semear(A, ['MLB3P']); semear(B, ['MLB3M', 'MLB3G'])
+    expect(await lote([A, B])).toEqual({ status: 200, body: { resultados: [{ aplicacao_id: A, status: 'em_andamento' }, { aplicacao_id: B, status: 'em_andamento' }] } })
+    expect(confirmadas()).toEqual([A, B])
+    expect(publicados()).toEqual(['it-MLB3P-a', 'it-MLB3M-b', 'it-MLB3G-b'])
+    expect(metodos).toEqual([])
+  })
+
+  it.each([['ausente', undefined], ['vazio', []], ['não UUID', ['x']], ['repetido', [APL, APL.toUpperCase()]],
+    ['mais de 12', Array.from({ length: 13 }, (_, k) => `${String(k).padStart(8, '0')}-1111-4111-8111-111111111111`)],
+  ])('aplicacao_ids %s → 400', async (_n, ids) => {
+    expect(await lote(ids)).toEqual({ status: 400, body: { error: 'pedido_invalido' } })
+    nadaEnviado()
+  })
+
+  it('não admin → 403; módulo desligado → 403', async () => {
+    semear(A, ['MLB3P'])
+    db.organizations[0].modulos_habilitados = []
+    expect(await lote([A])).toEqual({ status: 403, body: { error: 'modulo_desligado' } })
+    f.auth = { ...f.auth, isAdmin: false }
+    expect(await lote([A])).toEqual({ status: 403, body: { error: 'somente_admin' } })
+    nadaEnviado()
+  })
+
+  it.each([['outra org', { org_id: 'org2' }], ['outro anúncio', { anuncio_externo_id: 'an1' }]])('id de %s → 404 e nada é enviado', async (_n, extra) => {
+    semear(A, ['MLB3P']); semear(B, ['MLB3M'], extra)
+    expect((await lote([A, B])).status).toBe(404)
+    nadaEnviado()
+  })
+
+  it('aplicação em adicionar → 400 e nada é enviado', async () => {
+    semear(A, ['MLB3P']); semear(B, ['MLB3M'], { modo: 'adicionar' })
+    expect((await lote([A, B])).status).toBe(400)
+    nadaEnviado()
+  })
+
+  it('MLB em duas aplicações do lote → 409 mlb_repetido e nada é enviado', async () => {
+    semear(A, ['MLB3P']); semear(B, ['MLB3M', 'MLB3P'])
+    expect(await lote([A, B])).toEqual({ status: 409, body: { error: 'mlb_repetido', item_id: 'MLB3P' } })
+    nadaEnviado()
+  })
+
+  it('13 MLBs somados → 409 teto_lote e nada é enviado', async () => {
+    semear(A, Array.from({ length: 7 }, (_, k) => `MLBA${k}`)); semear(B, Array.from({ length: 6 }, (_, k) => `MLBB${k}`))
+    expect(await lote([A, B])).toEqual({ status: 409, body: { error: 'teto_lote' } })
+    nadaEnviado()
+  })
+
+  it('Legacy com variação-alvo, lote de um id só → formato_sem_lote e nada é enviado', async () => {
+    semear(A, ['MLB1'], { anuncio_externo_id: 'an1', familia_id: 'famB' }, 11)
+    expect(await lote([A], 'MLB1')).toEqual({ status: 200, body: { resultados: [{ aplicacao_id: A, erro: 'formato_sem_lote' }] } })
+    nadaEnviado()
+  })
+
+  it('Legacy plano (sem variação, mas sem filho UP na linha) → formato_sem_lote e nada é enviado', async () => {
+    semear(A, ['MLB1'], { anuncio_externo_id: 'an1', familia_id: 'famB' })
+    expect((await lote([A], 'MLB1')).body).toEqual({ resultados: [{ aplicacao_id: A, erro: 'formato_sem_lote' }] })
+    nadaEnviado()
+  })
+
+  it('filho retirado da linha não vale como filho UP', async () => {
+    semear(A, ['MLB3P'])
+    db.anuncios_externos_itens[0].retirado = true
+    expect((await lote([A])).body).toEqual({ resultados: [{ aplicacao_id: A, erro: 'formato_sem_lote' }] })
+    nadaEnviado()
+  })
+
+  it('lote misto: só a cor sem variações é confirmada e publicada', async () => {
+    semear(A, ['MLB3P'], {}, 11); semear(B, ['MLB3M'])
+    expect((await lote([A, B])).body).toEqual({ resultados: [{ aplicacao_id: A, erro: 'formato_sem_lote' }, { aplicacao_id: B, status: 'em_andamento' }] })
+    expect(confirmadas()).toEqual([B])
+    expect(publicados()).toEqual(['it-MLB3M-b'])
+  })
+
+  it('um id recusado e outro com exceção da RPC não param o terceiro', async () => {
+    semear(A, ['MLB3P']); semear(B, ['MLB3M']); semear(C, ['MLB3G'])
+    fake.respostasRpc.galeria_confirmar_aplicacao = (a) => {
+      if (a.p_aplicacao === A) return 'item_ocupado'
+      if (a.p_aplicacao === B) throw new Error('banco caiu')
+      return marcar(a.p_aplicacao)
+    }
+    expect((await lote([A, B, C])).body).toEqual({ resultados: [
+      { aplicacao_id: A, erro: 'item_ocupado' }, { aplicacao_id: B, erro: 'falha_interna' }, { aplicacao_id: C, status: 'em_andamento' }] })
+    expect(publicados()).toEqual(['it-MLB3G-c'])
+  })
+
+  it('publicação falha depois do ok → o id continua enviado (o despachante retoma)', async () => {
+    semear(A, ['MLB3P'])
+    f.batch.mockRejectedValue(new Error('qstash fora'))
+    expect((await lote([A])).body).toEqual({ resultados: [{ aplicacao_id: A, status: 'em_andamento' }] })
+  })
+
+  it('repetir o pedido: quem já saiu de preparada volta com o status atual, sem erro e sem RPC', async () => {
+    semear(A, ['MLB3P'], { status: 'em_andamento' }); semear(B, ['MLB3M'], { status: 'aplicada' }); semear(C, ['MLB3G'])
+    expect((await lote([A, B, C])).body).toEqual({ resultados: [
+      { aplicacao_id: A, status: 'em_andamento' }, { aplicacao_id: B, status: 'aplicada' }, { aplicacao_id: C, status: 'em_andamento' }] })
+    expect(confirmadas()).toEqual([C])
+  })
+
+  it('família vigente muda entre o 1º e o 2º id: o 2º vai à RPC com a família nova', async () => {
+    semear(A, ['MLB3P']); semear(B, ['MLB3M'])
+    fake.respostasRpc.galeria_confirmar_aplicacao = (a) => {
+      if (a.p_aplicacao === B) return a.p_familia === 'famU' ? marcar(B) : 'desatualizada'
+      db.familias.push({ ...db.familias.find((x) => x.id === 'famU')!, id: 'famU2', publicado_em: '2026-12-01T10:00:00Z' })
+      return marcar(A)
+    }
+    expect((await lote([A, B])).body).toEqual({ resultados: [{ aplicacao_id: A, status: 'em_andamento' }, { aplicacao_id: B, erro: 'desatualizada' }] })
+    expect(fake.rpcs.map((x) => x.args.p_familia)).toEqual(['famU', 'famU2'])
   })
 })

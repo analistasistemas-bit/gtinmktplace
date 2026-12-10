@@ -8,10 +8,13 @@
 //   URL assinada do final aprovado); a prévia é só resposta, nada dela é gravado.
 // - confirmar {ml_item_id, aplicacao_id}: `galeria_confirmar_aplicacao` (vigência, manifesto, escrita pendente, trava,
 //   em_andamento — tudo ou nada numa transação), depois publica um job por item na fila do dono (otimização).
+// - confirmar_lote {ml_item_id, aplicacao_ids}: "Aplicar todas" (emenda (p)). O mesmo confirmar, id a id, para as prévias
+//   de várias cores; só Substituir e só MLB User Products sem variações. Falha de um id não para os outros; repetir é seguro.
 // - reverter {ml_item_id, aplicacao_id}: operação histórica (qualquer família do mesmo anúncio):
 //   `galeria_iniciar_reversao` (trava, revertendo, aplicado → compensando, numa transação); o despachante executa.
 // - estado {ml_item_id, aplicacao_id?}: somente leitura para a tela acompanhar a saga (aplicações do anúncio da linha,
-//   mais novas primeiro, com o status e o erro de cada MLB). Não escreve nem chama o ML.
+//   mais novas primeiro, com o status e o erro de cada MLB; sem aplicacao_id, as `preparada` ficam fora). Não escreve nem
+//   chama o ML.
 // Queda da edge depois de qualquer RPC deixa o estado coerente e retomável pelo despachante; antes dela, nada mudou.
 import { corsHeaders, handleOptions } from '../_shared/cors.ts';
 import { adminClient } from '../_shared/supabase.ts';
@@ -30,6 +33,8 @@ import { buscarItemBackfill } from '../_shared/ml/buscar-item.ts';
 import { garantirFilaSerial, qstashClient } from '../_shared/queue.ts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** MLBs por lote: prazo de 30 min por aplicação e fila serial (emenda (p); a tela usa o mesmo número). */
+const TETO_MLB = 12;
 type Admin = ReturnType<typeof adminClient>;
 
 const json = (body: unknown, status = 200) =>
@@ -58,6 +63,80 @@ async function publicarItens(admin: Admin, aplicacaoId: string, familiaId: strin
   }
 }
 
+/** Trabalho novo: família vigente, roteiro aprovado e fatos_hash lidos agora (a RPC compara e trava); no ok, publica os
+ *  itens. Devolve 'ok' ou o código da recusa. */
+async function confirmarUma(admin: Admin, orgId: string, anuncioId: string, apl: { id: string; familia_id: string }): Promise<string> {
+  const a = await carregarAnuncio(admin, orgId, anuncioId);
+  if ('erro' in a) return a.erro;
+  const { data: rot, error: eR } = await admin.from('galeria_roteiros').select('id')
+    .eq('org_id', orgId).eq('anuncio_externo_id', anuncioId).eq('status', 'aprovado').maybeSingle();
+  if (eR) throw new Error(eR.message);
+  const v = await calcularVigencia(admin, orgId, a);
+  const { data: codigo, error } = await admin.rpc('galeria_confirmar_aplicacao', {
+    p_org: orgId, p_familia: a.vigente.id, p_aplicacao: apl.id, p_roteiro_id: rot?.id ?? null, p_fatos_hash: v.fatos_hash,
+  });
+  if (error) throw new Error(error.message);
+  if (codigo === 'ok') await publicarItens(admin, apl.id, apl.familia_id, 'pendente');
+  return codigo as string;
+}
+
+async function confirmarLote(admin: Admin, orgId: string, anuncioId: string, ids: string[]): Promise<Response> {
+  const lerAplicacoes = async () => {
+    const { data, error } = await admin.from('galeria_aplicacoes').select('id, familia_id, status, modo')
+      .eq('org_id', orgId).eq('anuncio_externo_id', anuncioId).in('id', ids);
+    if (error) throw new Error(error.message);
+    return new Map((data ?? []).map((a: { id: string; familia_id: string; status: string; modo: string }) => [a.id, a]));
+  };
+  const apls = await lerAplicacoes();
+  if (apls.size !== ids.length) return json({ error: 'nao_encontrada' }, 404);
+  if ([...apls.values()].some((a) => a.modo !== 'substituir')) return json({ error: 'pedido_invalido' }, 400);
+
+  const [{ data: its, error: eI }, { data: filhos, error: eF }] = await Promise.all([
+    admin.from('galeria_aplicacao_itens').select('aplicacao_id, item_id, variacoes_alvo').eq('org_id', orgId).in('aplicacao_id', ids),
+    admin.from('anuncios_externos_itens').select('item_externo_id').eq('org_id', orgId).eq('anuncio_externo_id', anuncioId).eq('retirado', false),
+  ]);
+  if (eI || eF) throw new Error((eI ?? eF)!.message);
+  const itens = (its ?? []) as Array<{ aplicacao_id: string; item_id: string; variacoes_alvo: Array<{ variationId: number | null }> | null }>;
+  // Duas cores no mesmo MLB: a 1ª troca muda o retrato e a quarentena prende a 2ª. Nada é enviado.
+  const mlbs = new Set<string>();
+  for (const i of itens) {
+    if (mlbs.has(i.item_id)) return json({ error: 'mlb_repetido', item_id: i.item_id }, 409);
+    mlbs.add(i.item_id);
+  }
+  if (mlbs.size > TETO_MLB) return json({ error: 'teto_lote' }, 409);
+
+  // Só User Products tem filhos na linha (mesma regra de `alvosDaCor`); Legacy, com ou sem variações, segue cor a cor.
+  const filhosUP = new Set((filhos ?? []).map((x: { item_externo_id: string | null }) => x.item_externo_id));
+  const cabeNoLote = (id: string) => {
+    const meus = itens.filter((i) => i.aplicacao_id === id);
+    return meus.length > 0 && meus.every((i) => filhosUP.has(i.item_id) && !!i.variacoes_alvo?.length && i.variacoes_alvo.every((v) => v.variationId === null));
+  };
+  const recusas = new Map<string, string>();
+  const trabalho = (async () => {
+    for (const id of ids) {
+      const apl = apls.get(id)!;
+      if (apl.status !== 'preparada') continue;
+      if (!cabeNoLote(id)) { recusas.set(id, 'formato_sem_lote'); continue; }
+      try {
+        const codigo = await confirmarUma(admin, orgId, anuncioId, apl);
+        if (codigo !== 'ok') recusas.set(id, codigo);
+      } catch (e) {
+        console.error('[galeria-aplicar] confirmar_lote', id, (e as Error).message);
+        recusas.set(id, 'falha_interna');
+      }
+    }
+  })();
+  // Fechar a aba depois do envio não interrompe o laço.
+  (globalThis as { EdgeRuntime?: { waitUntil(p: Promise<unknown>): void } }).EdgeRuntime?.waitUntil(trabalho);
+  await trabalho;
+  // O banco decide o que foi enviado: pedido repetido, ou exceção depois do commit, não vira erro falso.
+  const depois = await lerAplicacoes();
+  return json({ resultados: ids.map((id) => {
+    const status = depois.get(id)?.status;
+    return status && status !== 'preparada' ? { aplicacao_id: id, status } : { aplicacao_id: id, erro: recusas.get(id) ?? 'falha_interna' };
+  }) });
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return handleOptions();
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405, headers: corsHeaders });
@@ -75,13 +154,17 @@ Deno.serve(async (req) => {
   const aplicacaoId = typeof body.aplicacao_id === 'string' && UUID.test(body.aplicacao_id) ? body.aplicacao_id.toLowerCase() : null;
   const cor = typeof body.cor === 'string' && body.cor.trim() !== '' ? body.cor : null;
   const modo = body.modo === 'substituir' || body.modo === 'adicionar' ? body.modo : null;
-  if (!mlItemId || !['preparar', 'confirmar', 'reverter', 'estado'].includes(acao as string)) return json({ error: 'pedido_invalido' }, 400);
+  const ids = Array.isArray(body.aplicacao_ids) && body.aplicacao_ids.every((x) => typeof x === 'string' && UUID.test(x))
+    ? (body.aplicacao_ids as string[]).map((x) => x.toLowerCase()) : [];
+  if (!mlItemId || !['preparar', 'confirmar', 'confirmar_lote', 'reverter', 'estado'].includes(acao as string)) return json({ error: 'pedido_invalido' }, 400);
   // ADR-0201 §8 (revisão geral): aplicar foto nova exige o módulo imagem_ia (fail-closed). Reverter e estado ficam fora:
   // desligar o módulo é o plano de volta e não pode prender no ML as fotos já aplicadas.
-  if ((acao === 'preparar' || acao === 'confirmar') && !(await exigirModulo(admin, orgId, 'imagem_ia'))) {
+  if ((acao === 'preparar' || acao === 'confirmar' || acao === 'confirmar_lote') && !(await exigirModulo(admin, orgId, 'imagem_ia'))) {
     return json({ error: 'modulo_desligado' }, 403);
   }
-  if (acao === 'preparar' ? !cor || !modo : acao !== 'estado' && !aplicacaoId) return json({ error: 'pedido_invalido' }, 400);
+  if (acao === 'confirmar_lote') {
+    if (ids.length === 0 || ids.length > TETO_MLB || new Set(ids).size !== ids.length) return json({ error: 'pedido_invalido' }, 400);
+  } else if (acao === 'preparar' ? !cor || !modo : acao !== 'estado' && !aplicacaoId) return json({ error: 'pedido_invalido' }, 400);
 
   try {
     const r = await resolverAnuncio(admin, orgId, mlItemId);
@@ -90,8 +173,9 @@ Deno.serve(async (req) => {
     if (acao === 'estado') {
       let q = admin.from('galeria_aplicacoes').select('id, cor, modo, status, manifesto')
         .eq('org_id', orgId).eq('anuncio_externo_id', r.anuncioId);
-      if (aplicacaoId) q = q.eq('id', aplicacaoId);
-      const { data: apls, error: eL } = await q.order('criado_em', { ascending: false }).limit(20);
+      // `preparada` nunca executou e cada prévia grava uma: listá-las empurraria as aplicadas para fora do limite.
+      q = aplicacaoId ? q.eq('id', aplicacaoId) : q.neq('status', 'preparada');
+      const { data: apls, error: eL } = await q.order('criado_em', { ascending: false }).limit(100);
       if (eL) throw new Error(eL.message);
       const ids = (apls ?? []).map((a: { id: string }) => a.id);
       const { data: its, error: eIt } = ids.length === 0 ? { data: [], error: null }
@@ -112,6 +196,8 @@ Deno.serve(async (req) => {
           }) })) });
     }
 
+    if (acao === 'confirmar_lote') return await confirmarLote(admin, orgId, r.anuncioId, ids);
+
     if (acao !== 'preparar') {
       const { data: apl, error: eA } = await admin.from('galeria_aplicacoes').select('id, familia_id, status')
         .eq('org_id', orgId).eq('anuncio_externo_id', r.anuncioId).eq('id', aplicacaoId!).maybeSingle();
@@ -125,19 +211,8 @@ Deno.serve(async (req) => {
         await publicarItens(admin, apl.id, apl.familia_id, 'compensando');
         return json({ status: 'revertendo' });
       }
-      // confirmar: trabalho novo → família vigente, roteiro aprovado e fatos_hash atuais (a RPC compara e trava).
-      const a = await carregarAnuncio(admin, orgId, r.anuncioId);
-      if ('erro' in a) return json({ error: a.erro }, 409);
-      const { data: rot, error: eR } = await admin.from('galeria_roteiros').select('id')
-        .eq('org_id', orgId).eq('anuncio_externo_id', r.anuncioId).eq('status', 'aprovado').maybeSingle();
-      if (eR) throw new Error(eR.message);
-      const v = await calcularVigencia(admin, orgId, a);
-      const { data: codigo, error } = await admin.rpc('galeria_confirmar_aplicacao', {
-        p_org: orgId, p_familia: a.vigente.id, p_aplicacao: apl.id, p_roteiro_id: rot?.id ?? null, p_fatos_hash: v.fatos_hash,
-      });
-      if (error) throw new Error(error.message);
+      const codigo = await confirmarUma(admin, orgId, r.anuncioId, apl);
       if (codigo !== 'ok') return json({ error: codigo }, 409);
-      await publicarItens(admin, apl.id, apl.familia_id, 'pendente');
       return json({ status: 'em_andamento' });
     }
 

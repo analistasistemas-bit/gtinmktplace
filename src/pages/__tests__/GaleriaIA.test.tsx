@@ -6,6 +6,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
 import { escolherNoSelect } from '@/test/select';
 import GaleriaIA from '../GaleriaIA';
 import { BotaoGaleria } from '@/components/galeria/botao-galeria';
@@ -16,7 +17,7 @@ import type { ImagemGaleria, RespostaListar, Res } from '@/lib/galeria/api';
 const api = vi.hoisted(() => ({
   montarFicha: vi.fn(), lerRoteiro: vi.fn(), listarImagens: vi.fn(), gerarImagens: vi.fn(), confirmarExibicao: vi.fn(),
   reportarInvalida: vi.fn(), prepararUploadFinal: vi.fn(), enviarFinal: vi.fn(), aprovarFinal: vi.fn(),
-  estadoAplicacoes: vi.fn(), prepararAplicacao: vi.fn(),
+  estadoAplicacoes: vi.fn(), prepararAplicacao: vi.fn(), confirmarLote: vi.fn(),
 }));
 vi.mock('@/lib/galeria/api', async (orig) => ({ ...(await orig<typeof import('@/lib/galeria/api')>()), ...api }));
 vi.mock('@/lib/galeria/final', () => ({ montarArquivoFinal: vi.fn(async () => new Blob(['x'], { type: 'image/jpeg' })) }));
@@ -24,11 +25,12 @@ vi.mock('@/lib/galeria/exibicao', async (orig) => ({ ...(await orig<typeof impor
 const variacaoId = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/galeria/link-ml', async (orig) => ({ ...(await orig<typeof import('@/lib/galeria/link-ml')>()), variacaoIdDaCor: variacaoId }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-const ctx = vi.hoisted(() => ({ modulos: ['imagem_ia'] as string[] | undefined, admin: true }));
+vi.mock('@/lib/galeria/carregar-imagem', () => ({ carregarImagem: async () => true }));
+const ctx = vi.hoisted(() => ({ modulos: ['imagem_ia'] as string[] | undefined, admin: true, up: false }));
 vi.mock('@/hooks/useModulosHabilitados', () => ({ useModulosHabilitados: () => ({ data: ctx.modulos }) }));
 vi.mock('@/hooks/useOperacoes', () => ({ usePodeExecutarOperacao: () => ctx.admin }));
 vi.mock('@/hooks/usePublicados', () => ({
-  usePublicados: () => ({ data: [{ familiaId: 'F1', mlItemId: 'MLB1', titulo: 'FITAS VELUDO 16MM 25M', precoPublicacao: 28.4, codigoPai: '0001', userProducts: false, mlPermalink: 'https://produto.mercadolivre.com.br/MLB-1' }] }),
+  usePublicados: () => ({ data: [{ familiaId: 'F1', mlItemId: 'MLB1', titulo: 'FITAS VELUDO 16MM 25M', precoPublicacao: 28.4, codigoPai: '0001', userProducts: ctx.up, mlPermalink: 'https://produto.mercadolivre.com.br/MLB-1' }] }),
 }));
 
 const ok = <T,>(dados: T): Res<T> => ({ ok: true, dados });
@@ -69,7 +71,7 @@ function abrir(ml = 'MLB1') {
 beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
-  ctx.modulos = ['imagem_ia']; ctx.admin = true;
+  ctx.modulos = ['imagem_ia']; ctx.admin = true; ctx.up = false;
   variacaoId.mockResolvedValue('777');
   api.listarImagens.mockResolvedValue(ok(lista()));
   api.estadoAplicacoes.mockResolvedValue(ok({ aplicacoes: [] }));
@@ -296,6 +298,93 @@ describe('GaleriaIA: seção "Colocar no anúncio"', () => {
     expect(within(cores).getByText('1 aprovada')).toBeInTheDocument();
     expect(cores).toHaveTextContent('Somente administradores aplicam');
     expect(api.estadoAplicacoes).not.toHaveBeenCalled();
+  });
+
+  describe('"Aplicar todas" (ADR-0201, emenda (p))', () => {
+    const apl = (cor: string, status: string, imagemId: string, itens: unknown[] = []) =>
+      ({ id: `x-${cor}-${status}`, cor, modo: 'substituir', status, itens, manifesto: [{ imagem_id: imagemId, missao: 1 }] });
+    const prep = (cor: string) => ok({ aplicacao_id: `APL-${cor}`, status: 'preparada', itens: [`MLB-${cor}`], manifesto: [{ imagem_id: 'i', missao: 1 }],
+      previa: [{ item_id: `MLB-${cor}`, antes: [], depois: [{ id: 'novo-1', url: 'u', nova: true, missao: 1 }] }] });
+    /** Anúncio User Products: Preto e Azul para aplicar, Rosa já no anúncio. */
+    const todas = async (aplicacoes: unknown[] = [apl('Rosa', 'aplicada', 'r1')]) => {
+      api.listarImagens.mockResolvedValue(ok(lista([
+        aprovada({ id: 'p1' }), aprovada({ id: 'r1', cor: 'Rosa' }), aprovada({ id: 'a1', cor: 'Azul' }),
+      ], { cores: ['Preto', 'Rosa', 'Azul'] })));
+      api.estadoAplicacoes.mockResolvedValue(ok({ aplicacoes }));
+      api.prepararAplicacao.mockImplementation(async (_ml: string, cor: string) => prep(cor));
+      abrir();
+      await screen.findByRole('combobox', { name: 'Cor das imagens' });
+      await escolherNoSelect(userEvent.setup(), 'Cor das imagens', 'Todas as cores');
+      return screen.findByRole('region', { name: 'Colocar no anúncio, por cor' });
+    };
+    const botao = (el: HTMLElement) => within(el).queryByRole('button', { name: /^Aplicar todas/ });
+    beforeEach(() => { ctx.up = true; });
+
+    it('conta só as cores com imagem para aplicar, prepara só essas e mostra o que não foi enviado', async () => {
+      api.confirmarLote.mockResolvedValue(ok({ resultados: [{ aplicacao_id: 'APL-Preto', status: 'em_andamento' }, { aplicacao_id: 'APL-Azul', erro: 'item_ocupado' }] }));
+      const cores = await todas();
+      await userEvent.click(await within(cores).findByRole('button', { name: 'Aplicar todas (2 cores)' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Aplicar nas 2 cores' }));
+      expect(await within(cores).findByText(/^Não enviada: Outra operação/)).toBeInTheDocument();
+      expect(api.prepararAplicacao.mock.calls.map((c) => c[1])).toEqual(['Preto', 'Azul']);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('não admin não vê o botão (mesmas cores)', async () => {
+      ctx.admin = false;
+      const cores = await todas();
+      expect(within(cores).getAllByRole('listitem')).toHaveLength(3);
+      expect(botao(cores)).toBeNull();
+    });
+
+    it('com aplicação em andamento o botão fica desabilitado', async () => {
+      const cores = await todas([apl('Rosa', 'em_andamento', 'r1')]);
+      await within(cores).findByText('Aplicando…');
+      expect(botao(cores)).toBeDisabled();
+    });
+
+    it('uma cor só para aplicar: sem o botão', async () => {
+      const cores = await todas([apl('Rosa', 'aplicada', 'r1'), apl('Azul', 'aplicada', 'a1')]);
+      await within(cores).findByText('1 para aplicar');
+      expect(botao(cores)).toBeNull();
+    });
+
+    it('anúncio Legacy: sem o botão, com a explicação', async () => {
+      ctx.up = false;
+      const cores = await todas();
+      await within(cores).findAllByText('1 para aplicar');
+      expect(botao(cores)).toBeNull();
+      expect(cores).toHaveTextContent(/dividem o mesmo anúncio/);
+    });
+
+    it('a leitura feita no clique vale: cor aplicada em outra aba não entra', async () => {
+      const cores = await todas([]);
+      const b = await within(cores).findByRole('button', { name: 'Aplicar todas (3 cores)' });
+      api.estadoAplicacoes.mockResolvedValue(ok({ aplicacoes: [apl('Preto', 'aplicada', 'p1')] }));
+      await userEvent.click(b);
+      await screen.findByRole('button', { name: 'Aplicar nas 2 cores' });
+      expect(api.prepararAplicacao.mock.calls.map((c) => c[1])).toEqual(['Rosa', 'Azul']);
+    });
+
+    it('leitura falhou no clique: não abre a prévia', async () => {
+      const cores = await todas();
+      const b = await within(cores).findByRole('button', { name: 'Aplicar todas (2 cores)' });
+      api.estadoAplicacoes.mockResolvedValue(falha(503, 'falha_interna'));
+      await userEvent.click(b);
+      await waitFor(() => expect(toast.error).toHaveBeenCalled());
+      expect(api.prepararAplicacao).not.toHaveBeenCalled();
+    });
+
+    it('a linha da cor mostra o motivo da última falha; desfazer incompleto continua visível junto do "Não enviada"', async () => {
+      api.confirmarLote.mockResolvedValue(ok({ resultados: [{ aplicacao_id: 'APL-Preto', erro: 'item_ocupado' }, { aplicacao_id: 'APL-Azul', erro: 'item_ocupado' }] }));
+      const cores = await todas([apl('Rosa', 'aplicada', 'r1'), apl('Preto', 'reversao_incompleta', 'p1', [{ item_id: 'MLB7', status: 'reversao_incompleta', erro: null }]),
+        apl('Azul', 'falhou', 'a1', [{ item_id: 'MLB8', status: 'falhou', erro: 'put_recusado_429' }])]);
+      expect(await within(cores).findByText(/^Não aplicada: MLB8: O Mercado Livre limitou/)).toBeInTheDocument();
+      await userEvent.click(within(cores).getByRole('button', { name: 'Aplicar todas (2 cores)' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Aplicar nas 2 cores' }));
+      expect(await within(cores).findAllByText(/^Não enviada/)).toHaveLength(2);
+      expect(within(cores).getByText(/MLB7: Confira as fotos/)).toBeInTheDocument();
+    });
   });
 
   it('familia_nao_vigente no aplicar: mostra o aviso uma vez e recomeça a leitura das imagens', async () => {
