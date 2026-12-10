@@ -2,7 +2,13 @@
 
 > Documento vivo. Este e o retrato curto do estado atual do projeto. Historico detalhado fica em `project-history.md`.
 
-**Ultima atualizacao:** 2026-12-06
+**Ultima atualizacao:** 2026-12-10
+
+## Galeria IA: limite do ML na troca e visão de "Todas as cores" (ADR-0201 (n) e (o)): no ar desde 2026-12-10, aceite real pendente
+
+- **Troca de fotos:** 429 do Mercado Livre no PUT não encerra mais a aplicação; tenta de novo a cada minuto até o prazo (30 min), sem reenviar fotos.
+- **Tela:** aviso das imagens que esperam aprovação; em "Todas as cores", lista do que falta aplicar por cor, com botão para a cor.
+- **Pendência conhecida (antiga, rara):** troca sem resposta cujo prazo vence, ou que recebe 400, ao ser refeita encerra sem reconciliar.
 
 ## Tamanho único e grades de meia (ADR-0220): no ar desde 2026-12-06, aceite real pendente
 
