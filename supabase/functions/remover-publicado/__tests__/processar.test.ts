@@ -967,6 +967,65 @@ describe('removerPublicado — republicar integração das portas reais de pausa
   });
 });
 
+// Lote #78 (2026-12-10): o ML finalizou as 3 cores por categoria incorreta. PUT de pausa em item
+// finalizado é recusado, e o Corrigir e republicar ficava preso em `remocao_pendente`.
+describe('removerPublicado — republicar família UP com item já finalizado pelo ML', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  const cenario = async (itens: Record<string, Record<string, unknown>>) => {
+    const puts: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const id = url.match(/items\/(MLB\d+)/)![1];
+      const item = itens[id];
+      if (init?.method === 'PUT') {
+        puts.push(id);
+        if (item.status !== 'active' && item.status !== 'paused') {
+          return new Response(JSON.stringify({ message: 'item.status.not_modifiable' }), { status: 400 });
+        }
+        item.status = 'paused';
+      }
+      return new Response(JSON.stringify({ id, seller_id: 'seller-1', ...item }), { status: 200 });
+    }));
+    const { admin, rpcs } = fakeAdmin({
+      familias: [{ id: 'fam-1', lote_id: 'l1', codigo_pai: '03188183', ml_item_id: 'MLB1', org_id: ORG }, []],
+      anuncios_externos: [[{ id: 'ext-1' }], [{ mudando_composicao: false }]],
+      anuncios_externos_itens: [Object.keys(itens).map((id) => (
+        { sku: `SKU-${id}`, item_externo_id: id, retirado: false, status: 'ativo' }))],
+    });
+    const r = await removerPublicado(
+      { admin, ctx: CTX, conexao: CONEXAO },
+      { familiaId: 'fam-1', orgId: ORG, canal: CANAL, preservarFamilia: true },
+    );
+    return { r, puts, rpcs: rpcs.map((c) => c.nome) };
+  };
+
+  it.each([
+    ['closed', { status: 'closed', sub_status: [] }],
+    ['under_review + forbidden', { status: 'under_review', sub_status: ['forbidden'] }],
+    ['inactive + forbidden/deleted', { status: 'inactive', sub_status: ['forbidden', 'deleted'] }],
+  ])('%s → volta à Revisão sem nenhum PUT', async (_nome, item) => {
+    const { r, puts, rpcs } = await cenario({ MLB1: { ...item }, MLB2: { ...item } });
+    expect(r.tipo).toBe('preservada');
+    expect(puts).toEqual([]);
+    expect(rpcs).toEqual(['preparar_republicacao']);
+  });
+
+  it('cor ainda ativa junto de cor finalizada → pausa só a ativa', async () => {
+    const { r, puts } = await cenario({ MLB1: { status: 'closed' }, MLB2: { status: 'active' } });
+    expect(r.tipo).toBe('preservada');
+    expect(puts).toEqual(['MLB2']);
+  });
+
+  it.each([
+    ['em análise sem infração confirmada', { status: 'under_review', sub_status: [] }],
+    ['finalizado, mas de OUTRO vendedor', { status: 'closed', seller_id: 'outro-seller' }],
+  ])('%s → continua remocao_pendente', async (_nome, item) => {
+    const { r, rpcs } = await cenario({ MLB1: { ...item } });
+    expect(r).toEqual({ tipo: 'remocao_pendente', pendentes: ['SKU-MLB1'] });
+    expect(rpcs).toEqual([]);
+  });
+});
+
 // Incidente 2026-09-10 (kit do Ninho): em UP `familias.ml_item_id` só é gravado quando a saga chega
 // a `ativo`; uma saga interrompida deixa filhos VIVOS no ML sem esse campo. Desde o guard do mesmo
 // dia, essa família também não pode ser EXCLUÍDA (o item remoto recusa) — se aqui ela continuasse

@@ -11,6 +11,10 @@ const REGRAS: { tipo: TipoAviamento; termos: string[] }[] = [
   { tipo: 'cursor', termos: ['cursor', 'cursores'] }, // deslizador de zíper (ADR-0083)
 ];
 
+// Kit de costura (tesoura, agulhas, linhas…) não é linha nem fita: fora do override, o preditor do ML
+// decide. O override mandava para Fios e Cadarços e o ML finalizou o anúncio (lote #78, 2026-12-10).
+const KIT_COSTURA = /(?<![a-z0-9])kits?\s+(?:(?:de|para|p\/)\s*)?costura(?![a-z0-9])/;
+
 function normalizar(s: string): string {
   return s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 }
@@ -22,6 +26,7 @@ function temTermo(texto: string, termo: string): boolean {
 /** Detecta o tipo de aviamento pelo nome (camada regex do ADR-0009). */
 export function detectarTipoAviamento(nome: string): { tipo: TipoAviamento; origem: TipoOrigem } {
   const texto = normalizar(nome ?? '');
+  if (KIT_COSTURA.test(texto)) return { tipo: 'outro', origem: 'regex' };
   for (const regra of REGRAS) {
     if (regra.termos.some((t) => temTermo(texto, t))) {
       return { tipo: regra.tipo, origem: 'regex' };

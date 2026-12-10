@@ -8,6 +8,7 @@ function fakePortas(over: Partial<PortasRemocao> = {}): PortasRemocao & { pausad
   return {
     pausados,
     statusSalvo,
+    jaFinalizado: async () => false,
     pausar: async (itemExternoId: string) => { pausados.push(itemExternoId); },
     confirmar: async (): Promise<ConfirmacaoComp> => ({ ok: true, status: 'paused' }),
     salvarStatus: async (sku: string, status: string) => { statusSalvo[sku] = status; },

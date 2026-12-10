@@ -13,8 +13,8 @@
 // retirado=true (tombstone). Um crash no readd da composição (entre ativar() remoto ter sucesso e
 // marcarAtivo() local, que só então limpa retirado) pode deixar retirado=true genuinamente ATIVO no
 // ML (revisão adversarial round 2); reconfirma TODO filho com itemExternoId, retirado ou não. Só
-// retorna `pronto_para_deletar` quando TODOS confirmam pausado (ou o item já sumiu no ML, 404/410 —
-// seguro); se algum falhar, marca `remocao_pendente` (exceto `criacao_incerta` sem id, que fica
+// retorna `pronto_para_deletar` quando TODOS confirmam pausado (ou o item já sumiu, 404/410, ou já foi
+// finalizado pelo ML — seguro); se algum falhar, marca `remocao_pendente` (exceto `criacao_incerta` sem id, que fica
 // pendente SEM sobrescrever o status, pra não bloquear a adoção de órfão da própria composição) e
 // retorna `incompleto` com a lista de pendentes — preserva todas as linhas, nunca deleta parcial.
 
@@ -23,6 +23,9 @@ import type { FilhoComp, ConfirmacaoComp } from './atualizar-composicao.ts';
 export type { FilhoComp, ConfirmacaoComp };
 
 export interface PortasRemocao {
+  /** Leitura ao vivo: o ML já finalizou o item (closed, proibido ou excluído)? O PUT de pausa nele é
+   *  recusado e prendia o republicar em `remocao_pendente` (lote #78). Lança em erro de leitura. */
+  jaFinalizado(itemExternoId: string): Promise<boolean>;
   pausar(itemExternoId: string): Promise<void>;
   /** Confirmação SIMPLIFICADA (sem checagem de family_id — ao contrário do `confirmar` da
    *  composição): um item genuinamente pausado pode ter family_id ausente/lagado no ML e isso
@@ -65,6 +68,7 @@ export async function removerComposicaoUP(
     // de mudando_composicao sozinho não cobre essa janela. Reconfirma TODO filho com itemExternoId,
     // retirado ou não: a remoção verifica a REALIDADE do ML, nunca confia num flag local.
     try {
+      if (await portas.jaFinalizado(f.itemExternoId)) continue;
       await portas.pausar(f.itemExternoId);
       const conf = await portas.confirmar(f.itemExternoId);
       if (conf.inesperado || !conf.ok || conf.status !== 'paused') {

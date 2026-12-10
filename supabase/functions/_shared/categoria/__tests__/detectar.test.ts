@@ -52,6 +52,17 @@ describe('detectarTipoAviamento (ADR-0009)', () => {
     expect(detectarTipoAviamento('xyz').origem).toBe('regex');
   });
 
+  it('kit de costura não é linha nem fita: quem decide é o preditor (lote #78, ML finalizou por categoria incorreta)', () => {
+    expect(detectarTipoAviamento('KIT COSTURA DIVERSOS').tipo).toBe('outro');
+    expect(detectarTipoAviamento('KIT COSTURA C/15 ITENS').tipo).toBe('outro');
+    expect(detectarTipoAviamento('Kit de Costura com Fita Métrica e Botões').tipo).toBe('outro');
+    expect(detectarTipoAviamento('KITS P/ COSTURA').tipo).toBe('outro');
+  });
+
+  it('kit de LINHAS de costura continua linha', () => {
+    expect(detectarTipoAviamento('KIT LINHA DE COSTURA 12 CORES').tipo).toBe('linha');
+  });
+
   it('ignora caixa e acentos parciais', () => {
     expect(detectarTipoAviamento('linha').tipo).toBe('linha');
     expect(detectarTipoAviamento('BOTAO').tipo).toBe('botao');

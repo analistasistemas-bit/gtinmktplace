@@ -384,6 +384,11 @@ async function removerPublicadoTravado(
       const { ctx, conexao } = deps;
       const fetchLike = deps.fetchLike ?? fetch;
       const portas: PortasRemocao = {
+        async jaFinalizado(itemExternoId) {
+          const item = await buscarItemML(await ctx.getToken(), itemExternoId);
+          if (item.sellerId == null || item.sellerId !== (conexao.contaExternaId ?? '')) return false;
+          return item.status === 'closed' || (item.status !== 'active' && itemJaExcluidoML(item));
+        },
         pausar: (itemExternoId) => ctx.getToken().then((token) => atualizarStatusML(token, itemExternoId, 'paused')),
         async confirmar(itemExternoId) {
           const item = await buscarItemUP(fetchLike, { accessToken: await ctx.getToken() }, itemExternoId);

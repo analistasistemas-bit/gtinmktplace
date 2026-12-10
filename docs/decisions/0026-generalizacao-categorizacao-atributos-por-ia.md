@@ -133,3 +133,7 @@ As fichas achadas por texto **não** contam como concorrência (ADR-0014).
 os dois filtros, o caso real ia para creme de bebê em 5 de 5 e o nome sem sentido para Kits de Ferramentas.
 Em 24 famílias reais: 17 iguais à categoria final, 3 diferentes e 4 sem candidato. O resgate só roda em
 famílias que ficariam sem categoria, e a Revisão continua sendo o portão final.
+
+## Emenda 2026-12-10: kit de costura fora do override de aviamentos
+
+"KIT COSTURA …" casava o termo `costura` e ia para Fios e Cadarços (`MLB270273`); o ML finalizou um anúncio por categoria incorreta. "Kit (de/para) costura" no nome agora não casa override nenhum, e o preditor decide (nos dois nomes reais, o topo é Kits de Costura, `MLB277581`). "Kit linha de costura" continua linha. Anúncios já publicados não mudam de categoria.

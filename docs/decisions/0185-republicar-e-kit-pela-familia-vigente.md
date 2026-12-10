@@ -87,3 +87,7 @@ Edge volta a fazer os updates separados só na família pedida; dropar a RPC; te
 ## Emenda 2026-11-04: custo vigente no painel de Publicados
 
 A linha de Publicados segue representada pela família mais antiga, mas o painel "Você recebe por venda" e a exportação mostravam o custo dela (Avil: 1.340 de 3.295 SKUs diferentes do lote mais novo, média 4,6%). `fetchFamiliaComCustoRecente` sobrepõe só o custo, com o mais recente de cada SKU no mesmo anúncio, critério da Central de Promoções. A prévia de Criar kit continua no custo da família, que é o que a edge grava. Trocar a família inteira foi descartado (revisão Codex): UPDATE parcial tiraria cores do painel e mudaria piso, medidas e origem. Pendente: em produto dividido e User Products, o preço exibido é do anúncio e a variação representativa é a de menor preço local, então preço e custo podem ser de SKUs diferentes.
+
+## Emenda 2026-12-10: User Products com item já finalizado pelo ML
+
+Em família User Products, republicar mandava pausar todo item. O ML recusa a pausa de item que ele mesmo finalizou, e o produto ficava preso em `remocao_pendente`, justo no caso em que é preciso corrigir. Agora a saga lê o item antes: `closed`, ou não ativo com `forbidden`/`deleted`, e da conta conectada, segue sem PUT. O Legacy já pulava item não ativo. Em análise sem infração confirmada, erro de leitura e item de outro vendedor continuam bloqueando.
