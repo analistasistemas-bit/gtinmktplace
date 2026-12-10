@@ -47,7 +47,7 @@ export function AplicarTodas({ mlItemId, cores, nomes, aoFechar, aoEnviar, aoFam
   nomes: Record<number, string>;
   aoFechar: () => void;
   /** O servidor respondeu: quantas cores estão andando ou aplicadas e a frase de cada uma não enviada. */
-  aoEnviar: (r: { enviadas: number; desfazendo: number; naoEnviadas: Record<string, string> }) => void;
+  aoEnviar: (r: { enviadas: number; desfazendo: number; falharam: number; naoEnviadas: Record<string, string> }) => void;
   aoFamiliaMudou: (mensagem: string) => void;
 }) {
   const [fase, setFase] = useState<Fase>('preparando');
@@ -131,13 +131,15 @@ export function AplicarTodas({ mlItemId, cores, nomes, aoFechar, aoEnviar, aoFam
       const naoEnviadas: Record<string, string> = {};
       let enviadas = 0;
       let desfazendo = 0;
+      let falharam = 0;
       for (const x of r.dados.resultados) {
         const cor = envio.current.find((e) => e.id === x.aplicacao_id)?.cor;
         if (cor && 'erro' in x) naoEnviadas[cor] = fraseDoCodigo(x.erro);
         if ('status' in x && INICIADA.has(x.status)) enviadas += 1;
         if ('status' in x && DESFAZENDO.has(x.status)) desfazendo += 1;
+        else if ('status' in x && !INICIADA.has(x.status)) falharam += 1;   // já terminou sem aplicar (ex.: reenvio)
       }
-      aoEnviar({ enviadas, desfazendo, naoEnviadas });
+      aoEnviar({ enviadas, desfazendo, falharam, naoEnviadas });
     } else if (r.status === 0 || r.status >= 500) {
       setFase('sem_resposta');   // pode ter sido enviado: nunca dizer "não enviada"
     } else {

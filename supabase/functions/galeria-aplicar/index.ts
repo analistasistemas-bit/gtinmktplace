@@ -185,7 +185,7 @@ Deno.serve(async (req) => {
         .eq('org_id', orgId).eq('anuncio_externo_id', r.anuncioId);
       // `preparada` nunca executou e cada prévia grava uma: listá-las empurraria as aplicadas para fora do limite.
       q = aplicacaoId ? q.eq('id', aplicacaoId) : q.neq('status', 'preparada');
-      const { data: apls, error: eL } = await q.order('criado_em', { ascending: false }).limit(100);
+      const { data: apls, error: eL } = await q.order('criado_em', { ascending: false }).limit(100);   // ponytail: itens sem paginação; acima de ~1000 linhas o PostgREST corta o detalhe por MLB (só tela)
       if (eL) throw new Error(eL.message);
       const ids = (apls ?? []).map((a: { id: string }) => a.id);
       const { data: its, error: eIt } = ids.length === 0 ? { data: [], error: null }
