@@ -1,6 +1,6 @@
 ---
 tags: [bugs, resolvidos]
-atualizado: 2026-09-15
+atualizado: 2026-12-10
 ---
 
 # Problemas Resolvidos
@@ -9,6 +9,10 @@ Bugs corrigidos e fechados. Fonte: histórico de commits e `docs/project-history
 [[Incidentes]] (com contexto completo de ADR), [[Bugs Conhecidos]] (o que falta).
 
 ## Correções recentes (commits mais recentes na `main`)
+
+- **IA dizia que o anúncio não informava a largura (2026-12-10)** — o dado estava na ficha e na descrição. **Raiz:** a
+  função aceitava `contexto`, mas nenhuma tela o enviava; a IA só via a pergunta e o título. **Correção:** a função lê
+  o anúncio ao vivo no ML (`main` `52b8194e`, emenda ADR-0037). Ver [[Faturamento]], [[IA]].
 
 - **Convite de campanha aparecia no ML e não na Central de Promoções (2026-11-22)** — proposta "Black Friday com aporte
   do Mercado Livre" visível no Seller Center e ausente no app. **Raiz:** `/seller-promotions/users/{id}` não devolve

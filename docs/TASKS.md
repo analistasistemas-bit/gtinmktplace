@@ -1,5 +1,10 @@
 # PubliAI — Tasks
 
+## Sugestão de resposta por IA lê o anúncio (emenda ADR-0037) — 2026-12-10
+
+- [x] `sugerir-resposta-pergunta` lê ao vivo ficha técnica, variações e descrição de cada anúncio que recebe a resposta (Perguntas e Mensagens). Antes a IA só via o título e dizia que o dado não estava no anúncio. No ar 10/12 (main `52b8194e`, função v36); revisão Grok 4.7 medium, 3 achados corrigidos; testada em produção com a pergunta real.
+- [ ] Aceite pela tela em Perguntas e em uma conversa real de Mensagens.
+
 ## Pacote do contador: seção Devoluções (adendo ADR-0181) — 2026-12-09
 
 - [x] Etapa `retornos` no reconciliar: chegada do envio de retorno (data, destino) e nota original da venda; filas = índices parciais, grava só na transição.

@@ -1,6 +1,6 @@
 ---
 tags: [logs, changelog]
-atualizado: 2026-12-05
+atualizado: 2026-12-10
 ---
 
 # Changelog
@@ -8,6 +8,11 @@ atualizado: 2026-12-05
 Linha do tempo real, não redigida. Fonte: `docs/project-history.md` (curado até 2026-06-15) +
 `docs/project-status.md` (snapshot mais recente) + histórico de commits na `main`. Ver
 [[Sprint Atual]], [[Problemas Resolvidos]].
+
+## 2026-12-10
+
+- **Sugestão de resposta por IA lê o anúncio** (emenda ADR-0037; `main` `52b8194e`, `sugerir-resposta-pergunta` v36, sem
+  migration). Perguntas e Mensagens: a IA recebe ficha técnica, variações e descrição ao vivo do ML, não só o título.
 
 ## 2026-12-06
 
