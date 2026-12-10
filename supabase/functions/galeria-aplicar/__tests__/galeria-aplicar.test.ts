@@ -468,6 +468,16 @@ describe('galeria-aplicar — confirmar_lote', () => {
     nadaEnviado()
   })
 
+  it('MLB retirado enquanto a 1ª cor é confirmada: a 2ª não vai', async () => {
+    semear(A, ['MLB3P']); semear(B, ['MLB3M'])
+    fake.respostasRpc.galeria_confirmar_aplicacao = (a) => {
+      db.anuncios_externos_itens.find((x) => x.item_externo_id === 'MLB3M')!.retirado = true
+      return marcar(a.p_aplicacao)
+    }
+    expect((await lote([A, B])).body).toEqual({ resultados: [{ aplicacao_id: A, status: 'em_andamento' }, { aplicacao_id: B, erro: 'formato_sem_lote' }] })
+    expect(confirmadas()).toEqual([A])
+  })
+
   it('lote misto: só a cor sem variações é confirmada e publicada', async () => {
     semear(A, ['MLB3P'], {}, 11); semear(B, ['MLB3M'])
     expect((await lote([A, B])).body).toEqual({ resultados: [{ aplicacao_id: A, erro: 'formato_sem_lote' }, { aplicacao_id: B, status: 'em_andamento' }] })

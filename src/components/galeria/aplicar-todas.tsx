@@ -15,6 +15,8 @@ import { Comparacao } from './passo-aplicar';
 interface Linha { cor: string; prep?: AplicacaoPreparada; erro?: string; repetir?: boolean }
 type Fase = 'preparando' | 'previa' | 'enviando' | 'sem_resposta';
 
+/** Status que a edge devolve e contam como aplicação em curso ou feita; os demais já terminaram mal (a lista mostra o motivo). */
+const INICIADA = new Set(['em_andamento', 'aplicada']);
 const SEM_PREVIA = 'Não foi possível carregar a prévia desta cor.';
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 const totalMlbs = (linhas: Linha[]) => linhas.reduce((n, l) => n + (l.prep?.itens.length ?? 0), 0);
@@ -41,12 +43,16 @@ export function AplicarTodas({ mlItemId, cores, nomes, aoFechar, aoEnviar, aoFam
   cores: string[];
   nomes: Record<number, string>;
   aoFechar: () => void;
-  /** O servidor respondeu: quantas cores foram enviadas e a frase de cada uma que não foi. */
+  /** O servidor respondeu: quantas cores estão andando ou aplicadas e a frase de cada uma não enviada. */
   aoEnviar: (r: { enviadas: number; naoEnviadas: Record<string, string> }) => void;
   aoFamiliaMudou: (mensagem: string) => void;
 }) {
   const [fase, setFase] = useState<Fase>('preparando');
   const [linhas, setLinhas] = useState<Linha[]>([]);
+  // Mesma lista para a tela, o teto e o envio: o laço lê daqui o que uma miniatura quebrada já tirou.
+  const atuais = useRef<Linha[]>([]);
+  const mudar = useCallback((f: (ls: Linha[]) => Linha[]) => { atuais.current = f(atuais.current); setLinhas(atuais.current); }, []);
+  const secoes = useRef<HTMLDivElement>(null);
   const [refazendo, setRefazendo] = useState<string | null>(null);
   const [erroEnvio, setErroEnvio] = useState<string | null>(null);
   const iniciado = useRef(false);
@@ -64,19 +70,17 @@ export function AplicarTodas({ mlItemId, cores, nomes, aoFechar, aoEnviar, aoFam
   useEffect(() => {
     vivo.current = true;
     const rodar = async () => {
-      const feitas: Linha[] = [];
-      for (const cor of cores) {
+      for (const [k, cor] of cores.entries()) {
         const r = await prepararAplicacao(mlItemId, cor, 'substituir');
         if (!vivo.current || familiaMudou(r)) return;
-        const linha = encaixar(feitas, await avaliar(cor, r));
+        const avaliada = await avaliar(cor, r);
         if (!vivo.current) return;
-        feitas.push(linha);
-        setLinhas((ls) => [...ls, linha]);   // pela lista da tela: miniatura que falhou no meio segue fora
+        const linha = encaixar(atuais.current, avaliada);
+        mudar((ls) => [...ls, linha]);
         const semPermissao = !r.ok && r.status === 403;
         if (semPermissao || (!linha.prep && !linha.erro)) {
           // Sem permissão vale para todas; teto cheio deixa as seguintes para a próxima rodada, sem ler o ML à toa.
-          const resto = cores.slice(feitas.length).map((c) => ({ cor: c, erro: linha.erro }));
-          setLinhas((ls) => [...ls, ...resto]);
+          mudar((ls) => [...ls, ...cores.slice(k + 1).map((c) => ({ cor: c, erro: linha.erro }))]);
           break;
         }
       }
@@ -85,7 +89,7 @@ export function AplicarTodas({ mlItemId, cores, nomes, aoFechar, aoEnviar, aoFam
     // O preparo grava no banco e lê o ML: o efeito repetido do StrictMode não começa outro.
     if (!iniciado.current) { iniciado.current = true; void rodar(); }
     return () => { vivo.current = false; };
-  }, [mlItemId, cores, familiaMudou]);
+  }, [mlItemId, cores, familiaMudou, mudar]);
 
   const refazer = async (cor: string) => {
     setRefazendo(cor); setErroEnvio(null);
@@ -93,7 +97,7 @@ export function AplicarTodas({ mlItemId, cores, nomes, aoFechar, aoEnviar, aoFam
     if (!vivo.current || familiaMudou(r)) return;
     const nova = await avaliar(cor, r);
     if (!vivo.current) return;
-    setLinhas((ls) => ls.map((l) => (l.cor === cor ? encaixar(ls.filter((x) => x.cor !== cor), nova) : l)));
+    mudar((ls) => ls.map((l) => (l.cor === cor ? encaixar(ls.filter((x) => x.cor !== cor), nova) : l)));
     setRefazendo(null);
   };
 
@@ -104,6 +108,11 @@ export function AplicarTodas({ mlItemId, cores, nomes, aoFechar, aoEnviar, aoFam
 
   const enviar = async () => {
     if (emVoo.current) return;
+    // Miniatura que falha sai do envio pelo onErrorCapture; a que ainda carrega segura o clique.
+    if (fase === 'previa' && [...(secoes.current?.querySelectorAll('img') ?? [])].some((i) => !i.complete)) {
+      setErroEnvio('As fotos da prévia ainda estão carregando. Tente em alguns segundos.');
+      return;
+    }
     emVoo.current = true;
     if (fase === 'previa') envio.current = prontas.map((l) => ({ cor: l.cor, id: l.prep.aplicacao_id }));
     setFase('enviando'); setErroEnvio(null);
@@ -112,11 +121,13 @@ export function AplicarTodas({ mlItemId, cores, nomes, aoFechar, aoEnviar, aoFam
     if (!vivo.current) return;
     if (r.ok) {
       const naoEnviadas: Record<string, string> = {};
+      let enviadas = 0;
       for (const x of r.dados.resultados) {
         const cor = envio.current.find((e) => e.id === x.aplicacao_id)?.cor;
         if (cor && 'erro' in x) naoEnviadas[cor] = fraseDoCodigo(x.erro);
+        if ('status' in x && INICIADA.has(x.status)) enviadas += 1;
       }
-      aoEnviar({ enviadas: envio.current.length - Object.keys(naoEnviadas).length, naoEnviadas });
+      aoEnviar({ enviadas, naoEnviadas });
     } else if (r.status === 0 || r.status >= 500) {
       setFase('sem_resposta');   // pode ter sido enviado: nunca dizer "não enviada"
     } else {
@@ -143,12 +154,12 @@ export function AplicarTodas({ mlItemId, cores, nomes, aoFechar, aoEnviar, aoFam
           </div>
         )}
 
-        <div className="-mx-4 min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-1">
+        <div ref={secoes} className="-mx-4 min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-1">
           {linhas.map((l) => (
             <section key={l.cor} aria-label={rotuloCor(l.cor)} className="space-y-3 rounded-lg bg-muted/40 p-3 ring-1 ring-foreground/5"
               onErrorCapture={() => {
                 // Miniatura que falhou depois do preparo (ex.: link vencido): sem ver a foto, a cor não vai.
-                if (l.prep && (fase === 'previa' || fase === 'preparando')) setLinhas((ls) => ls.map((x) => (x.cor === l.cor ? { cor: l.cor, erro: SEM_PREVIA, repetir: true } : x)));
+                if (l.prep && (fase === 'previa' || fase === 'preparando')) mudar((ls) => ls.map((x) => (x.cor === l.cor ? { cor: l.cor, erro: SEM_PREVIA, repetir: true } : x)));
               }}>
               <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                 <p className="font-semibold">{rotuloCor(l.cor)}</p>
@@ -161,7 +172,7 @@ export function AplicarTodas({ mlItemId, cores, nomes, aoFechar, aoEnviar, aoFam
               {l.prep?.previa?.map((p) => (
                 <div key={p.item_id} className="space-y-2">
                   <p className="text-xs tabular-nums text-muted-foreground">{p.item_id}</p>
-                  <Comparacao p={p} nomes={nomes} />
+                  <Comparacao p={p} nomes={nomes} imediata />
                 </div>
               ))}
               {l.erro && (

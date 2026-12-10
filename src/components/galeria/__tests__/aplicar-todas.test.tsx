@@ -30,12 +30,15 @@ function montar(cores = ['Rosa', 'Azul']) {
 const secao = (cor: string) => screen.findByRole('region', { name: cor });
 const botaoEnviar = () => screen.findByRole('button', { name: /^Aplicar n/ });
 const srcs = (el: HTMLElement) => [...el.querySelectorAll('img')].map((i) => i.getAttribute('src'));
+/** jsdom não carrega imagem: o teste diz se as miniaturas do diálogo já carregaram. */
+const completa = vi.spyOn(HTMLImageElement.prototype, 'complete', 'get');
 let respostas: Record<string, Res<AplicacaoPreparada>>;
 
 beforeEach(() => {
   vi.clearAllMocks();
   respostas = {};
   carregarImagem.mockResolvedValue(true);
+  completa.mockReturnValue(true);
   api.prepararAplicacao.mockImplementation(async (_ml: string, cor: string) => respostas[cor] ?? ok(prep(cor)));
   api.confirmarLote.mockResolvedValue(enviadas('Rosa', 'Azul'));
 });
@@ -105,6 +108,19 @@ describe('AplicarTodas: prévia', () => {
     expect(api.confirmarLote.mock.calls).toEqual([['MLB1', ['APL-Azul']]]);
   });
 
+  it('miniaturas do diálogo carregam de imediato e o envio espera todas', async () => {
+    completa.mockReturnValue(false);
+    montar();
+    const botao = await botaoEnviar();
+    expect([...(await secao('Azul')).querySelectorAll('img')].every((i) => i.getAttribute('loading') === 'eager')).toBe(true);
+    await userEvent.click(botao);
+    expect(await screen.findByText(/fotos da prévia ainda estão carregando/)).toBeInTheDocument();
+    expect(api.confirmarLote).not.toHaveBeenCalled();
+    completa.mockReturnValue(true);
+    await userEvent.click(botao);
+    expect(api.confirmarLote).toHaveBeenCalledTimes(1);
+  });
+
   it('Tentar de novo prepara só a cor recusada', async () => {
     respostas.Azul = falha(503, 'ml_indisponivel');
     montar();
@@ -154,6 +170,17 @@ describe('AplicarTodas: teto de 12 MLBs', () => {
     expect(api.confirmarLote).toHaveBeenCalledWith('MLB1', ['APL-Rosa']);
   });
 
+  it('cor que perdeu a prévia durante o preparo libera a vaga para a seguinte', async () => {
+    let soltar!: (r: Res<AplicacaoPreparada>) => void;
+    api.prepararAplicacao.mockImplementation((_ml: string, cor: string) => (cor === 'Azul' ? new Promise((r) => { soltar = r; }) : Promise.resolve(ok(prep('Rosa', mlbs('R', 8))))));
+    montar();
+    const img = await waitFor(() => { const i = document.querySelector('img[src="nova-Rosa"]'); expect(i).not.toBeNull(); return i!; });
+    fireEvent.error(img);
+    soltar(ok(prep('Azul', mlbs('A', 6))));
+    await userEvent.click(await botaoEnviar());
+    expect(api.confirmarLote).toHaveBeenCalledWith('MLB1', ['APL-Azul']);
+  });
+
   it('Tentar de novo respeita o teto', async () => {
     respostas.Rosa = falha(503, 'ml_indisponivel');
     respostas.Azul = ok(prep('Azul', mlbs('A', 8)));
@@ -179,6 +206,14 @@ describe('AplicarTodas: envio', () => {
     const p = montar();
     await userEvent.click(await botaoEnviar());
     await waitFor(() => expect(p.aoEnviar).toHaveBeenCalledWith({ enviadas: 1, naoEnviadas: { Rosa: expect.stringMatching(/não entra no lote/) } }));
+  });
+
+  it('resposta com aplicação que já terminou em falha não conta como iniciada', async () => {
+    api.confirmarLote.mockResolvedValue(ok({ resultados: [
+      { aplicacao_id: 'APL-Rosa', status: 'reversao_incompleta' }, { aplicacao_id: 'APL-Azul', status: 'aplicada' }] }));
+    const p = montar();
+    await userEvent.click(await botaoEnviar());
+    await waitFor(() => expect(p.aoEnviar).toHaveBeenCalledWith({ enviadas: 1, naoEnviadas: {} }));
   });
 
   it.each([[0, 'rede'], [500, 'falha_interna']])('sem resposta (%s): fica aberto e Tentar de novo repete os mesmos ids', async (status, erro) => {

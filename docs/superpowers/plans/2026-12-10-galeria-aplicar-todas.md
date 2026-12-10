@@ -139,7 +139,7 @@ async function confirmarUma(admin: Admin, orgId: string, anuncioId: string, apl:
 3. Ler `galeria_aplicacao_itens` (`aplicacao_id, item_id, variacoes_alvo`) dos ids. MLB em duas aplicações → 409 `{ error: 'mlb_repetido', item_id }`.
 4. Mais de `TETO_MLB` MLBs distintos (todos os ids contam) → 409 `teto_lote`.
 5. `const trabalho = (async () => { … })()`: para cada id, na ordem do pedido, só se a aplicação lida está `preparada`:
-   - algum item dela cujo `variacoes_alvo` não seja lista não vazia só de `variationId === null`, ou cujo `item_id` não está entre os filhos não retirados da linha (`anuncios_externos_itens`, lidos uma vez antes do laço) → guarda `formato_sem_lote`, sem RPC;
+   - algum item dela cujo `variacoes_alvo` não seja lista não vazia só de `variationId === null`, ou cujo `item_id` não está entre os filhos não retirados da linha (`anuncios_externos_itens`, relidos antes de cada id) → guarda `formato_sem_lote`, sem RPC;
    - senão `try { c = await confirmarUma(…); se não 'ok', guarda c } catch { guarda 'falha_interna' }`.
 
    Id fora de `preparada` não chama nada. Nada dentro do laço lança para fora.

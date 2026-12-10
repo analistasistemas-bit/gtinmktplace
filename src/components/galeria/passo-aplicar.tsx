@@ -53,21 +53,21 @@ const naCor = (c: string) => (c === COR_PRODUTO_UNICO ? 'no produto único' : `n
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 const lista = (ids: string[]) => (ids.length <= 1 ? ids.join('') : `${ids.slice(0, -1).join(', ')} e ${ids.at(-1)}`);
 
-function Mini({ url, rotulo, sai = false, nova = false }: { url: string | null; rotulo: string; sai?: boolean; nova?: boolean }) {
+function Mini({ url, rotulo, sai = false, nova = false, imediata }: { url: string | null; rotulo: string; sai?: boolean; nova?: boolean; imediata?: boolean }) {
   return (
     <div role="img" aria-label={rotulo} title={rotulo} data-sai={sai || undefined} data-nova={nova || undefined}
       className={cn('relative size-18 shrink-0 overflow-hidden rounded-md border bg-muted',
         nova && 'outline-2 outline-offset-1 outline-primary',
         sai && 'opacity-40 after:absolute after:inset-0 after:bg-[linear-gradient(to_top_right,transparent_48%,var(--destructive)_49%,var(--destructive)_51%,transparent_52%)]')}>
-      {url ? <img src={url} alt="" className="size-full object-cover" loading="lazy" />
+      {url ? <img src={url} alt="" className="size-full object-cover" loading={imediata ? 'eager' : 'lazy'} />
         : <ImageOff aria-hidden className="m-auto mt-6 size-5 text-muted-foreground" />}
       {nova && <span className="absolute bottom-1 left-1 rounded bg-primary px-1 text-[10px] font-semibold leading-4 text-primary-foreground">Nova</span>}
     </div>
   );
 }
 
-/** "Hoje no anúncio" × "Depois" de um MLB. */
-export function Comparacao({ p, nomes }: { p: PreviaItem; nomes: Record<number, string> }) {
+/** "Hoje no anúncio" × "Depois" de um MLB. `imediata`: carrega também as fotos fora da vista (o lote só envia com todas). */
+export function Comparacao({ p, nomes, imediata }: { p: PreviaItem; nomes: Record<number, string>; imediata?: boolean }) {
   return (
     <div className="space-y-3">
     {(p.variacoes ?? 0) > 1 && <p className="text-xs text-muted-foreground">A prévia mostra uma variação. Vale para as <span className="tabular-nums">{p.variacoes}</span> variações desta cor.</p>}
@@ -76,7 +76,7 @@ export function Comparacao({ p, nomes }: { p: PreviaItem; nomes: Record<number, 
         <p className="text-xs text-muted-foreground">Hoje no anúncio · <span className="tabular-nums">{plural(p.antes.length, 'foto', 'fotos')}</span></p>
         <div className="flex flex-wrap gap-2">
           {p.antes.length === 0 && <p className="text-xs text-muted-foreground">A cor ainda não tem fotos.</p>}
-          {p.antes.map((f, i) => <Mini key={f.id} url={f.url} sai={f.sai} rotulo={`Foto atual ${i + 1}${f.sai ? ', será removida' : ''}`} />)}
+          {p.antes.map((f, i) => <Mini key={f.id} url={f.url} imediata={imediata} sai={f.sai} rotulo={`Foto atual ${i + 1}${f.sai ? ', será removida' : ''}`} />)}
         </div>
       </div>
       <ArrowRight aria-hidden className="size-4 text-muted-foreground max-sm:rotate-90 sm:mt-14" />
@@ -84,7 +84,7 @@ export function Comparacao({ p, nomes }: { p: PreviaItem; nomes: Record<number, 
         <p className="text-xs text-muted-foreground">Depois · <span className="tabular-nums">{plural(p.depois.length, 'foto', 'fotos')}</span></p>
         <div className="flex flex-wrap gap-2">
           {p.depois.map((f, i) => (
-            <Mini key={f.id} url={f.url} nova={f.nova}
+            <Mini key={f.id} url={f.url} imediata={imediata} nova={f.nova}
               rotulo={f.nova ? `Nova: ${nomes[f.missao ?? 0] ?? `Imagem ${f.missao ?? 0}`}` : `Foto atual ${p.antes.findIndex((a) => a.id === f.id) + 1 || i + 1}, continua`} />
           ))}
         </div>

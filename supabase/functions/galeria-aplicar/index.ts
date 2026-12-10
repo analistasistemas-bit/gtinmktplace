@@ -91,11 +91,9 @@ async function confirmarLote(admin: Admin, orgId: string, anuncioId: string, ids
   if (apls.size !== ids.length) return json({ error: 'nao_encontrada' }, 404);
   if ([...apls.values()].some((a) => a.modo !== 'substituir')) return json({ error: 'pedido_invalido' }, 400);
 
-  const [{ data: its, error: eI }, { data: filhos, error: eF }] = await Promise.all([
-    admin.from('galeria_aplicacao_itens').select('aplicacao_id, item_id, variacoes_alvo').eq('org_id', orgId).in('aplicacao_id', ids),
-    admin.from('anuncios_externos_itens').select('item_externo_id').eq('org_id', orgId).eq('anuncio_externo_id', anuncioId).eq('retirado', false),
-  ]);
-  if (eI || eF) throw new Error((eI ?? eF)!.message);
+  const { data: its, error: eI } = await admin.from('galeria_aplicacao_itens').select('aplicacao_id, item_id, variacoes_alvo')
+    .eq('org_id', orgId).in('aplicacao_id', ids);
+  if (eI) throw new Error(eI.message);
   const itens = (its ?? []) as Array<{ aplicacao_id: string; item_id: string; variacoes_alvo: Array<{ variationId: number | null }> | null }>;
   // Duas cores no mesmo MLB: a 1ª troca muda o retrato e a quarentena prende a 2ª. Nada é enviado.
   const mlbs = new Set<string>();
@@ -106,8 +104,12 @@ async function confirmarLote(admin: Admin, orgId: string, anuncioId: string, ids
   if (mlbs.size > TETO_MLB) return json({ error: 'teto_lote' }, 409);
 
   // Só User Products tem filhos na linha (mesma regra de `alvosDaCor`); Legacy, com ou sem variações, segue cor a cor.
-  const filhosUP = new Set((filhos ?? []).map((x: { item_externo_id: string | null }) => x.item_externo_id));
-  const cabeNoLote = (id: string) => {
+  // Lido antes de cada id: um MLB pode ser retirado enquanto o laço confirma as cores anteriores.
+  const cabeNoLote = async (id: string) => {
+    const { data: filhos, error } = await admin.from('anuncios_externos_itens').select('item_externo_id')
+      .eq('org_id', orgId).eq('anuncio_externo_id', anuncioId).eq('retirado', false);
+    if (error) throw new Error(error.message);
+    const filhosUP = new Set((filhos ?? []).map((x: { item_externo_id: string | null }) => x.item_externo_id));
     const meus = itens.filter((i) => i.aplicacao_id === id);
     return meus.length > 0 && meus.every((i) => filhosUP.has(i.item_id) && !!i.variacoes_alvo?.length && i.variacoes_alvo.every((v) => v.variationId === null));
   };
@@ -116,9 +118,8 @@ async function confirmarLote(admin: Admin, orgId: string, anuncioId: string, ids
     for (const id of ids) {
       const apl = apls.get(id)!;
       if (apl.status !== 'preparada') continue;
-      if (!cabeNoLote(id)) { recusas.set(id, 'formato_sem_lote'); continue; }
       try {
-        const codigo = await confirmarUma(admin, orgId, anuncioId, apl);
+        const codigo = await cabeNoLote(id) ? await confirmarUma(admin, orgId, anuncioId, apl) : 'formato_sem_lote';
         if (codigo !== 'ok') recusas.set(id, codigo);
       } catch (e) {
         console.error('[galeria-aplicar] confirmar_lote', id, (e as Error).message);
