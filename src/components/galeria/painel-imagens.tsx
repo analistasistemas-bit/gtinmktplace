@@ -186,7 +186,16 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `aoLista`/`aoFalha` só informam a página; não reiniciam o polling
   }, [mlItemId, rodada]);
 
-  const exibida = useCallback((id: string) => { validadas.current.add(id); adicionar(mlItemId, id); }, [mlItemId]);
+  // Re-render ao validar: o "Baixar todas" conta a imagem validada na tela antes de o servidor confirmar a cobrança.
+  const [, setNValidadas] = useState(0);
+  const exibida = useCallback((id: string) => { validadas.current.add(id); adicionar(mlItemId, id); setNValidadas((n) => n + 1); }, [mlItemId]);
+  /** URL assinada vigente no clique: a da tela vence em 10 min (fica congelada para o <img> não piscar). */
+  const urlsVigentes = useCallback(async (ids: string[]) => {
+    const l = await listarImagens(mlItemId);
+    if (!l.ok) throw new Error(l.erro);
+    return new Map(l.dados.imagens.filter((i) => ids.includes(i.id) && i.url).map((i) => [i.id, i.url as string]));
+  }, [mlItemId]);
+  const urlVigente = useCallback(async (id: string) => (await urlsVigentes([id])).get(id) ?? null, [urlsVigentes]);
 
   const invalida = useCallback((id: string) => {
     if (reportadas.current.has(id)) return;
@@ -402,16 +411,19 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
   // Tudo que só espera o operador, com ou sem aviso de texto (o "Aprovar todas" pula as com aviso).
   const aguardando = prontas.filter((i) => i.alertas !== null);
   const trabalhando = ocupado || progresso !== null;
-  // Baixar todas: a imagem à mostra de cada cartão, pronta ou aprovada, já exibida (cobrada).
+  // Baixar todas: a imagem à mostra de cada cartão, pronta ou aprovada, já exibida (cobrada ou validada nesta tela).
   const paraBaixar = coresEscopo.flatMap((c) => lista.posicoes.flatMap((p) => {
     const atual = maisRecente(lista.imagens.filter((i) => i.cor === c && i.missao === p.posicao), lista.plano_id);
-    return atual?.url && atual.exibida && (atual.status === 'aprovada' || (atual.status === 'gerada' && atual.alertas !== null))
-      ? [{ url: atual.url, nome: nomeArquivo(lista.titulo, c, p.nome) }] : [];
+    return atual?.url && (atual.exibida || validadas.current.has(atual.id)) && (atual.status === 'aprovada' || (atual.status === 'gerada' && atual.alertas !== null))
+      ? [{ id: atual.id, nome: nomeArquivo(lista.titulo, c, p.nome) }] : [];
   }));
   const baixarTodas = async () => {
     setBaixandoTodas(true);
     try {
-      const r = await baixarZip(paraBaixar, nomeZip(lista.titulo, cor));
+      const vigentes = await urlsVigentes(paraBaixar.map((x) => x.id));
+      const itens = paraBaixar.flatMap((x) => (vigentes.has(x.id) ? [{ url: vigentes.get(x.id)!, nome: x.nome }] : []));
+      const r = await baixarZip(itens, nomeZip(lista.titulo, cor));
+      r.falharam += paraBaixar.length - itens.length;
       if (r.falharam > 0) toast.error(`${r.falharam} ${r.falharam === 1 ? 'imagem não baixou' : 'imagens não baixaram'}. As outras ${r.salvas} estão no arquivo.`);
     } catch { toast.error('Não foi possível baixar as imagens. Tente de novo.'); } finally { setBaixandoTodas(false); }
   };
@@ -480,7 +492,7 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
                   antiga={!!atual && atual.roteiro_id !== lista.plano_id}
                   temAprovada={!!atual && gs.some((i) => i.status === 'aprovada' && i.id !== atual.id)}
                   travado={trabalhando} onGerar={p.indisponivel && !atual ? undefined : (origem) => gerarUma(c, p.posicao, origem)}
-                  arquivo={nomeArquivo(lista.titulo, c, p.nome)} onAprovar={aprovar} onExibida={exibida} onInvalida={invalida} onFalhaCarga={falhaCarga} />
+                  arquivo={nomeArquivo(lista.titulo, c, p.nome)} urlVigente={urlVigente} onAprovar={aprovar} onExibida={exibida} onInvalida={invalida} onFalhaCarga={falhaCarga} />
               );
             })}
           </div>

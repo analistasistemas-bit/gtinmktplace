@@ -46,7 +46,7 @@ function Alertas({ alertas }: { alertas: AlertaImagem[] }) {
 const MOLDURA = 'aspect-[1200/1540] w-full rounded-lg bg-muted';
 
 export function CartaoImagem({ nome, cor, preco, imagem, indisponivel, antiga = false, temAprovada = false, travado = false,
-  arquivo, onGerar, onAprovar, onExibida, onInvalida, onFalhaCarga }: {
+  arquivo, urlVigente, onGerar, onAprovar, onExibida, onInvalida, onFalhaCarga }: {
   /** Nome da imagem para o operador ("Capa", "Ficha técnica"). */
   nome: string;
   cor: string;
@@ -62,6 +62,8 @@ export function CartaoImagem({ nome, cor, preco, imagem, indisponivel, antiga = 
   temAprovada?: boolean;
   /** Nome do arquivo ao baixar (sem extensão); ausente = sem botão Baixar. */
   arquivo?: string;
+  /** URL assinada vigente no clique (a da tela vence em 10 min e fica congelada para o <img> não piscar). */
+  urlVigente?: (id: string) => Promise<string | null>;
   /** Um pedido está em voo: nenhum botão de gerar vale. */
   travado?: boolean;
   /** "Gerar" (sem argumento), "Gerar outra" e "Tentar de novo" (com a imagem de origem, ADR-0215). */
@@ -104,7 +106,11 @@ export function CartaoImagem({ nome, cor, preco, imagem, indisponivel, antiga = 
     && (imagem.exibida || urlCarregada === imagem.url);
   async function baixar() {
     setBaixando(true);
-    try { await baixarImagem(imagem!.url!, arquivo!); } catch { toast.error('Não foi possível baixar a imagem. Tente de novo.'); } finally { setBaixando(false); }
+    try {
+      const url = urlVigente ? await urlVigente(imagem!.id) : imagem!.url;
+      if (!url) throw new Error('sem url');
+      await baixarImagem(url, arquivo!);
+    } catch { toast.error('Não foi possível baixar a imagem. Tente de novo.'); } finally { setBaixando(false); }
   }
 
   // Imagem de plano anterior sempre pode ser refeita (é o único jeito de ela valer de novo).
@@ -135,7 +141,7 @@ export function CartaoImagem({ nome, cor, preco, imagem, indisponivel, antiga = 
           {/* Sobre a imagem: no celular o cabeçalho não tem espaço para mais um botão ao lado do nome. */}
           {podeBaixar && (
             <Button variant="secondary" size="icon" className="absolute top-2 right-2 size-9 bg-background/85 shadow-sm backdrop-blur-sm"
-              aria-label={`Baixar ${nome}`} title="Baixar no computador" disabled={baixando} onClick={() => void baixar()}>
+              aria-label={`Baixar ${nome} · ${rotuloCor(cor)}`} title="Baixar no computador" disabled={baixando} onClick={() => void baixar()}>
               {baixando ? <Loader2 aria-hidden className="motion-safe:animate-spin" /> : <Download aria-hidden />}
             </Button>
           )}

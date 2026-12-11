@@ -22,6 +22,8 @@ function capturarDownload() {
     revokeObjectURL: vi.fn(),
   }));
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    // Safari/Firefox só baixam por âncora que está no documento.
+    expect(document.body.contains(this)).toBe(true);
     salvos.push({ nome: this.download, blob: blobs.get(this.getAttribute('href')!)! });
   });
   return salvos;

@@ -29,7 +29,10 @@ function salvar(blob: Blob, nome: string) {
   const a = document.createElement('a');
   a.href = href;
   a.download = nome;
+  // Safari e Firefox só baixam por âncora que está no documento.
+  document.body.appendChild(a);
   a.click();
+  a.remove();
   setTimeout(() => URL.revokeObjectURL(href), 60_000);
 }
 

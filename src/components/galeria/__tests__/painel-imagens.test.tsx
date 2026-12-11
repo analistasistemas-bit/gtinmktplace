@@ -1412,11 +1412,21 @@ describe('PainelImagens: baixar no computador', () => {
     expect(within(capa).queryByRole('button', { name: 'Baixar Capa' })).toBeNull();
   });
 
-  it('Baixar do cartão salva o original com nome produto_cor_posição', async () => {
+  it('Baixar do cartão busca a URL vigente no clique (a da tela pode ter vencido) e salva produto_cor_posição', async () => {
     api.listarImagens.mockResolvedValue(ok(lista([imagem({ exibida: true, status: 'aprovada' })])));
     painel();
-    await userEvent.click(within(await esperaCartao('Capa')).getByRole('button', { name: 'Baixar Capa' }));
-    expect(baixar.imagem).toHaveBeenCalledWith('https://signed/i1.png', 'fita_preto_capa');
+    const capa = await esperaCartao('Capa');
+    api.listarImagens.mockResolvedValue(ok(lista([imagem({ exibida: true, status: 'aprovada', url: 'https://signed/i1-nova.png' })])));
+    await userEvent.click(within(capa).getByRole('button', { name: 'Baixar Capa · Preto' }));
+    await waitFor(() => expect(baixar.imagem).toHaveBeenCalledWith('https://signed/i1-nova.png', 'fita_preto_capa'));
+  });
+
+  it('imagem validada na tela com a cobrança ainda a caminho entra no Baixar todas', async () => {
+    api.confirmarExibicao.mockReturnValue(new Promise(() => {}));
+    api.listarImagens.mockResolvedValue(ok(lista([imagem({ exibida: false })])));
+    painel();
+    fireEvent.load(await screen.findByAltText('Capa · Preto'));
+    expect(await screen.findByRole('button', { name: 'Baixar todas (1)' })).toBeInTheDocument();
   });
 
   it('Baixar todas leva só as imagens à mostra já exibidas, num zip por cor', async () => {
