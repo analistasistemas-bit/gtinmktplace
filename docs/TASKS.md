@@ -1,5 +1,16 @@
 # PubliAI — Tasks
 
+## Cor com REF, títulos sem código e tipo preferido (ADR-0004, 0099, 0048, 0198) — 2026-12-11
+
+- [x] Cor após `REF` leva o código: "RENDA REF.0384-0234 OURO" → "Ouro 0384-0234" (adendo ADR-0004). No ar 11/12 (main `2bd8f609`).
+- [x] Aviso na Revisão quando a metragem diverge entre nome, variações e descrição (adendo ADR-0198).
+- [x] Código REF nunca no título do ML (decisão do Diego): fica só na variação; mono-cor leva só a cor. Numeração (`N.10`, `4/6`, `10x15`) só sai com `REF` antes.
+- [x] Dicionário de tipo preferido: nome RENDA + descrição abrindo com PASSAMANARIA → "Passamanaria … Renda" (emenda ADR-0099).
+- [x] Título por faixa de preço = título da família + palavra de busca por faixa, sem IA (emenda ADR-0048).
+- [x] Caixa alta de código no título revogada ("Omega-3" voltou ao normal).
+- [x] No ar 11/12 (main `88e65eb1`): process-familia v255, regenerar-copy-familia v92, gerar-texto-kit v15, publicar-split-ml v161. Revisões: Codex gpt-6.2-sol high (3 rodadas) + Fable (1), achados corrigidos com teste.
+- [ ] Melhoria futura (decisão do Diego, 11/12): selo "Título repetido" na linha fechada da Revisão + contador no topo; hoje o aviso só aparece com a família expandida e só compara CREATE do mesmo lote (não compara com anúncios já publicados).
+
 ## Sugestão de resposta por IA lê o anúncio (emenda ADR-0037) — 2026-12-10
 
 - [x] `sugerir-resposta-pergunta` lê ao vivo ficha técnica, variações e descrição de cada anúncio que recebe a resposta (Perguntas e Mensagens). Antes a IA só via o título e dizia que o dado não estava no anúncio. No ar 10/12 (main `52b8194e`, função v36); revisão Grok 4.7 medium, 3 achados corrigidos; testada em produção com a pergunta real.

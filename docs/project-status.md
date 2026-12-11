@@ -4,6 +4,14 @@
 
 **Ultima atualizacao:** 2026-12-11
 
+## Títulos: código REF fora, tipo preferido e título por faixa: no ar desde 2026-12-11
+
+- **Cor com REF (ADR-0004, adendo):** "REF.0384-0234 OURO" vira cor "Ouro 0384-0234" na variação.
+- **Título (ADR-0099, emenda):** código do fornecedor nunca entra no título; mono-cor leva só a cor. Nome RENDA + descrição PASSAMANARIA → "Passamanaria … Renda".
+- **Faixa de preço (ADR-0048, emenda):** título da família + palavra por faixa (Artesanato, Costura, Decoração, Acabamento, depois "Opção N"); sem IA.
+- **Revisão:** aviso de metragem divergente (ADR-0198). Limite conhecido: aviso de título repetido só aparece com a família expandida e só dentro do lote (melhoria futura em TASKS).
+- **Deploy:** process-familia, regenerar-copy-familia, gerar-texto-kit, publicar-split-ml; sem migration.
+
 ## Galeria IA: baixar as imagens no computador: no ar desde 2026-12-11
 
 - **O que faz:** ícone de download em cada imagem e "Baixar todas (N)" em `.zip`; em "Todas as cores", uma pasta por cor. Arquivo original do gerador (`.jpg`), nome `produto_cor_posicao`. Para usar fora do anúncio (redes sociais).
