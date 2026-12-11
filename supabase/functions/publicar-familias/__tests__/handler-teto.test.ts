@@ -30,7 +30,7 @@ function builder(tabela: string) {
     return { data: [], error: null };
   };
   const q: Record<string, unknown> = {
-    select: () => q, eq: () => q, in: () => q, update: () => q,
+    select: () => q, eq: () => q, in: () => q, update: () => q, abortSignal: () => q,
     maybeSingle: async () => resolver(),
     then: (ok: (v: unknown) => unknown, ko?: (e: unknown) => unknown) => Promise.resolve(resolver()).then(ok, ko),
   };

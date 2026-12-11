@@ -16,6 +16,7 @@ import { LIMITE_ESTOQUE_ML } from '../_shared/split/capar-estoque.ts';
 import { precoCentavos } from '../_shared/preco/grupos.ts';
 import { reservarFamilias, mensagemTudoRecusado, type FamiliaRecusada } from './reservar.ts';
 import { recusasDoLote } from '../_shared/publicacao/trava-oferta.ts';
+import { recusasCategoriaDoLote } from '../_shared/publicacao/trava-categoria.ts';
 import { EMBED_MODULOS, kitLigado, versoesKit } from '../_shared/kit-variacao/politica.ts';
 
 Deno.serve(async (req) => {
@@ -58,8 +59,17 @@ try { ({ userId, orgId } = context = await requireUserOrg(req, { access: 'write'
       await auditarOperacaoSuporte(admin, context, target, 'failed');
       return new Response(`Erro ao conferir ofertas: ${(e as Error).message}`, { status: 500, headers: corsHeaders });
     }
-    recusadas.push(...recusasOferta);
-    const reprovadas = new Set(recusasOferta.map((r) => r.familia_id));
+    // Trava de categoria no CREATE (ADR-0026, emenda 2026-12-11): categoria fora das sugestões do ML é finalizada.
+    let recusasCategoria: FamiliaRecusada[];
+    try {
+      const ofertaRecusou = new Set(recusasOferta.map((r) => r.familia_id));
+      recusasCategoria = await recusasCategoriaDoLote(admin, orgId, familia_ids.filter((id: string) => !ofertaRecusou.has(id)));
+    } catch (e) {
+      await auditarOperacaoSuporte(admin, context, target, 'failed');
+      return new Response(`Erro ao conferir categorias: ${(e as Error).message}`, { status: 500, headers: corsHeaders });
+    }
+    recusadas.push(...recusasOferta, ...recusasCategoria);
+    const reprovadas = new Set([...recusasOferta, ...recusasCategoria].map((r) => r.familia_id));
     const liberadas = (familia_ids as string[]).filter((id) => !reprovadas.has(id));
 
     // Claim CREATE: 'pronto'/'erro', ainda não publicado. Escopo da operação (sem filtro por
