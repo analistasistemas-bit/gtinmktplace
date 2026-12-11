@@ -116,7 +116,8 @@ const ehCodigo = (t: string | undefined) => !!t && TOKEN_CODIGO.test(t) && /\d/.
  */
 const tokensAposRef = (nome: string): string[] | null => {
   const m = REF.exec(nome);
-  return m ? nome.slice(m.index + m[0].length).trim().split(/\s+/).filter(Boolean) : null;
+  // Vírgula/ponto-e-vírgula colados no fim do token são delimitador ('REF JC-004, OURO').
+  return m ? nome.slice(m.index + m[0].length).trim().split(/\s+/).map((t) => t.replace(/[,;]+$/, '')).filter(Boolean) : null;
 };
 
 /** Código logo após REF ("REF.0384-1555B" → "0384-1555B", "REF JC 008" → "JC 008"), sem olhar a cor. */

@@ -4,7 +4,7 @@ import {
 import { LOJA_NUNCA_MARCA, marcaDoFornecedor } from './titulo-marcas.ts';
 import { ORDEM_LEITURA, ORDEM_LEITURA_GRADE, TODOS_SLOTS, type SlotTitulo, type TituloSlots } from './titulo-slots.ts';
 import { COR_NAO_IDENTIFICADA, COR_VISION_INDEFINIDA, ehCorIndefinida } from '../cor/indefinida.ts';
-import { codigoAposRef, extrairCorDoTexto } from '../cor/extrair.ts';
+import { codigoAposRef, extrairCorDoTexto, extrairCorECodigo } from '../cor/extrair.ts';
 
 export interface DadosFonteTitulo {
   nomePai: string;
@@ -331,6 +331,7 @@ function variacaoSobVeto(v: string, vetadas: string[], nomePai: string): string 
  */
 export function aplicarGuardsTitulo(slots: TituloSlots, fonte: DadosFonteTitulo): TituloSlots {
   const out = { ...slots };
+  semCodigosRef(out, fonte.nomesVariacoes);
   const textoFonte = `${fonte.nomePai}\n${fonte.descricaoPai}`;
 
   // Tipo de produto (ADR-0054): nome só de marca+especificação não diz o que o produto É.
@@ -653,19 +654,36 @@ function aplicarTipoPreferido(out: TituloSlots, fonte: DadosFonteTitulo): void {
   const par = TIPOS_PREFERIDOS.find((t) => t.nome === primeira && new RegExp(`^(?:(?:O|A|OS|AS)\\s+)?${t.descricao}(?![A-Z])`).test(descricao));
   if (!par) return;
   const termos = new Set([normalizar(par.preferido), normalizar(par.alternativo)]);
-  const sem = (s: string) => s.split(/[\s/]+/).filter((w) => w && !termos.has(normalizar(w)));
+  const sem = (s: string) => s.split(/[\s/,;]+/).filter((w) => w && !termos.has(normalizar(w)));
   out.produto = [par.preferido, ...sem(out.produto)].join(' ');
   // Sinônimo que a IA já pôs ("Galão") fica sozinho: colar "Renda" nele quebra a ancoragem do slot.
   const sinonimo = sem(out.sinonimo);
   out.sinonimo = sinonimo.length ? sinonimo.join(' ') : par.alternativo;
 }
 
-/** Tira da cor o código após REF de cada variação: "Ouro JC-004" → "Ouro". Sem código → igual. */
+const juntar = (s: string) => normalizar(s).replace(/\s+/g, ' ').trim();
+
+/**
+ * Cor do título sem o código REF (decisão do Diego, 11/12): "Ouro JC-004" → "Ouro". Só tira quando
+ * a MESMA linha da planilha dá essa cor com esse código — número de cor legítimo ("Verde Bandeira
+ * 19") fica, mesmo que outra linha tenha "REF.19".
+ */
 function corSemCodigoRef(cor: string, nomesVariacoes: string[] | undefined): string {
-  let out = cor;
   for (const nome of nomesVariacoes ?? []) {
-    const codigo = codigoAposRef(nome);
-    if (codigo && normalizar(out).endsWith(` ${normalizar(codigo)}`)) out = out.slice(0, out.length - codigo.length).trim();
+    const r = extrairCorECodigo(nome);
+    if (r?.codigo && codigoAposRef(nome) && juntar(`${r.cor} ${r.codigo}`) === juntar(cor)) return r.cor;
   }
-  return out || cor;
+  return cor;
+}
+
+/** Tira dos slots os códigos REF das variações (e o marcador "Ref"): código não é termo de busca. */
+function semCodigosRef(out: TituloSlots, nomesVariacoes: string[] | undefined): void {
+  const codigos = [...new Set((nomesVariacoes ?? []).map(codigoAposRef).filter((c): c is string => !!c))];
+  if (!codigos.length) return;
+  const esc = (c: string) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+  const re = new RegExp(`(?<![\\p{L}\\d])(?:REF[.:]?\\s*)?(?:${codigos.map(esc).join('|')})(?![\\p{L}\\d])`, 'giu');
+  for (const slot of Object.keys(out) as (keyof TituloSlots)[]) {
+    if (slot === 'variacao') continue; // cor: tratada por corSemCodigoRef, ligada à própria linha
+    out[slot] = (out[slot] ?? '').replace(re, ' ').replace(/\s+/g, ' ').trim();
+  }
 }

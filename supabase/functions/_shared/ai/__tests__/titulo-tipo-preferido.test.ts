@@ -57,3 +57,22 @@ describe('código REF nunca no título (decisão do Diego, 11/12)', () => {
       .toBe('Passamanaria Búfalo 20m 1,5cm Poliéster Renda');
   });
 });
+
+describe('revisão Codex rodada 2', () => {
+  const V = { cores: ['Ouro JC-004'], nomesVariacoes: ['RENDA REF JC-004 OURO'] };
+  it('1. código que a IA pôs em produto ou modelo sai', () => {
+    expect(diag({ ...BASE, produto: 'Renda JC-004' }, V).titulo).toBe('Passamanaria Búfalo 20m 1,5cm Poliéster Ouro Renda');
+    expect(diag({ ...BASE, produto: 'Renda', modelo: 'Ref JC-004' }, V).titulo).toBe('Passamanaria Búfalo 20m 1,5cm Poliéster Ouro Renda');
+  });
+  it('3. REF de outra linha não apaga número legítimo da cor', () => {
+    expect(diag({ produto: 'Fita de Cetim', medida: '10m' }, { nomePai: 'FITA CETIM N.5', descricaoPai: 'FITA', tipoProdutoBusca: 'fita', cores: ['Verde Bandeira 19'],
+      nomesVariacoes: ['FITA CETIM N.5 19 VERDE BANDEIRA 10MT', 'FITA CETIM N.5 REF.19'] }).titulo).toContain('Verde Bandeira 19');
+  });
+  it('4. vírgula e espaço duplo', () => {
+    expect(diag({ ...BASE, produto: 'Passamanaria' }, { cores: ['Ouro JC-004'], nomesVariacoes: ['RENDA REF JC-004, OURO'] }).titulo).toBe('Passamanaria Búfalo 20m 1,5cm Poliéster Ouro Renda');
+    expect(diag({ ...BASE, produto: 'Passamanaria' }, { cores: ['Ouro JC  008'], nomesVariacoes: ['RENDA REF JC 008 OURO'] }).titulo).toBe('Passamanaria Búfalo 20m 1,5cm Poliéster Ouro Renda');
+  });
+  it('5. "Renda, Passamanaria com Elástico" sem duplicar', () => {
+    expect(diag({ ...BASE, material: '', produto: 'Renda, Passamanaria com Elástico' }).titulo).toBe('Passamanaria com Elástico Búfalo 20m 1,5cm Renda');
+  });
+});
