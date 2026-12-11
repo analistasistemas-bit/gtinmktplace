@@ -381,6 +381,34 @@ describe('montarPayloadItem — COLOR com value_id do dicionário (item plano)',
   });
 });
 
+// ADR-0221: categoria sem COLOR — o valor da variação vai também no eixo da categoria (por SKU).
+describe('montarPayloadItem — eixo da categoria sem COLOR (item plano)', () => {
+  const kit = { ...familia, categoria_ml_id: 'MLB277581', atributos_ml: [
+    { id: 'MODEL', value_name: 'Agulhas' }, { id: 'THREADS_COLOR', value_name: 'Branco' },
+  ] };
+  const plano = (cor: string | null, eixoId?: string | null) => montarPayloadItem(
+    kit, [{ ...variacoes[0], cor, eixoId }], capaPictureId, null, null, undefined, null, undefined, 'plano',
+  );
+  const ids = (p: { attributes: { id?: string; value_name?: string }[] }, id: string) =>
+    p.attributes.filter((a) => a.id === id);
+
+  it('manda COLOR e o eixo com o valor da variação; tira o eixo da ficha da família', () => {
+    const p = plano('Coração', 'THREADS_COLOR');
+    expect(ids(p, 'COLOR')).toEqual([{ id: 'COLOR', value_name: 'Coração' }]);
+    expect(ids(p, 'THREADS_COLOR')).toEqual([{ id: 'THREADS_COLOR', value_name: 'Coração' }]);
+  });
+
+  it('sem eixo: igual a antes (ficha da família intacta)', () => {
+    const p = plano('Coração', null);
+    expect(ids(p, 'THREADS_COLOR')).toEqual([{ id: 'THREADS_COLOR', value_name: 'Branco' }]);
+  });
+
+  it('variação sem cor: não inventa valor no eixo e mantém o da ficha', () => {
+    const p = plano(null, 'THREADS_COLOR');
+    expect(ids(p, 'THREADS_COLOR')).toEqual([{ id: 'THREADS_COLOR', value_name: 'Branco' }]);
+  });
+});
+
 // ADR-0204: regressão byte-idêntica. Sem `galeriaExtra`, o payload de TODAS as famílias tem que sair
 // exatamente como antes da galeria do kit vinculado (snapshots tirados no código intocado).
 describe('montarPayloadItem — regressão byte-idêntica sem galeria (ADR-0204)', () => {

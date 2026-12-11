@@ -802,6 +802,16 @@ describe('publicarFamiliaUP — COLOR com value_id do dicionário da categoria',
     expect(cor(montar('s-marinho'))).toEqual({ id: 'COLOR', value_name: 'Azul Marinho' });
     expect(cor(montar('s-royal'))).toEqual({ id: 'COLOR', value_name: 'Azul Royal' });
   });
+
+  // ADR-0221 (Kits de Costura, MLB277581): sem COLOR na categoria, o seletor sai de THREADS_COLOR.
+  it('categoria sem COLOR: o valor da variação vai também no eixo allow_variations', async () => {
+    const montar = await publicar(vi.fn().mockResolvedValue([
+      { ...SCHEMA_COM_CORES[0], id: 'THREADS_COLOR', nome: 'Cor das linhas', valores: [], tags: ['allow_variations', 'defines_picture'] },
+    ]));
+    const p = montar('s-royal');
+    expect(cor(p)).toEqual({ id: 'COLOR', value_name: 'Azul Royal' });
+    expect(p.attributes.filter((a) => a.id === 'THREADS_COLOR')).toEqual([{ id: 'THREADS_COLOR', value_name: 'Azul Royal' }]);
+  });
 });
 
 // ADR-0204: o payload plano por SKU leva `anuncio.galeriaFotoIds` (só preenchido pelo publish-familia-ml para kit

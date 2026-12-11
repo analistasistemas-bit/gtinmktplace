@@ -15,6 +15,17 @@ vi.mock('../../ml/criar-item.ts', () => ({
   atualizarSecaoCores: vi.fn(),
 }));
 
+// ADR-0221: schema da categoria simulado só nos testes que o definem (null = módulo real).
+const schemaFake = vi.hoisted(() => ({ valor: null as unknown[] | null }));
+vi.mock('../../categoria/schema.ts', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../categoria/schema.ts')>();
+  return {
+    ...real,
+    lerSchemaAtributos: (...a: Parameters<typeof real.lerSchemaAtributos>) =>
+      schemaFake.valor ? Promise.resolve(schemaFake.valor as never) : real.lerSchemaAtributos(...a),
+  };
+});
+
 import { atualizarFamiliaUP, type AtualizarFamiliaUPArgs } from '../atualizar-familia-up';
 import type { PortasComposicao, ResultadoComposicao } from '../atualizar-composicao';
 import { decidirRetryTransitorio } from '../../publicacao/retry';
@@ -96,6 +107,7 @@ function atributosEnviados(): Array<{ id: string; value_id?: string; value_name?
 }
 
 beforeEach(() => {
+  schemaFake.valor = null;
   enfileirarSpy.mockReset(); notificarSpy.mockReset(); criarItemSpy.mockReset();
   globalThis.fetch = (async () => new Response(JSON.stringify({ attributes: ATRIBUTOS_DO_IRMAO }), { status: 200 })) as typeof fetch;
 });
@@ -481,5 +493,36 @@ describe('atualizarFamiliaUP — cor nova usa o family_name vivo do irmão', () 
     globalThis.fetch = (async () => new Response('erro', { status: 500 })) as typeof fetch;
     await atualizarFamiliaUP(args());
     expect((criarItemSpy.mock.calls[0]![1] as { family_name?: string }).family_name).toBe('T');
+  });
+});
+
+// ADR-0221: categoria sem COLOR (Kits de Costura) — o eixo THREADS_COLOR é por SKU.
+describe('atualizarFamiliaUP — eixo da categoria sem COLOR (ADR-0221)', () => {
+  const EIXO = { id: 'THREADS_COLOR', nome: 'Cor das linhas', required: false, conditionalRequired: false,
+    valueType: 'string', valores: [], allowedUnits: [], tags: ['allow_variations', 'defines_picture'] };
+  const familiaKit = (over: Record<string, unknown> = {}) => args({
+    familia: {
+      ...(args().familia as Record<string, unknown>), categoria_ml_id: 'MLB277581',
+      atributos_ml: [{ id: 'BRAND', value_name: 'BUFALO' }, { id: 'THREADS_COLOR', value_name: 'Branco' }],
+    } as never,
+    ...over,
+  });
+
+  it('cor nova: eixo com o valor dela, nunca o do irmão nem o da família', async () => {
+    schemaFake.valor = [EIXO];
+    globalThis.fetch = (async () => new Response(JSON.stringify({ attributes: [
+      ...ATRIBUTOS_DO_IRMAO, { id: 'THREADS_COLOR', value_name: 'Coração' },
+    ] }), { status: 200 })) as typeof fetch;
+    await atualizarFamiliaUP(familiaKit());
+    expect(atributosEnviados().filter((a) => a.id === 'THREADS_COLOR')).toEqual([{ id: 'THREADS_COLOR', value_name: 'Preto' }]);
+  });
+
+  it('reposição: o eixo não entra no delta de atributos da família', async () => {
+    schemaFake.valor = [EIXO];
+    let recebidos: unknown;
+    await atualizarFamiliaUP(familiaKit({
+      executarSaga: async (_p: unknown, entrada: { atributosFamilia?: unknown }) => { recebidos = entrada.atributosFamilia; return { tipo: 'sem_mudanca' }; },
+    }));
+    expect(recebidos).toEqual([{ id: 'BRAND', value_name: 'BUFALO' }]);
   });
 });

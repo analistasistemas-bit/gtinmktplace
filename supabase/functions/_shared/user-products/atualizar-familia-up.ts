@@ -20,6 +20,7 @@ import { enfileirarVinculacaoCatalogo } from '../queue.ts';
 import { decidirRetryTransitorio } from '../publicacao/retry.ts';
 import { ehCorIndefinida } from '../cor/indefinida.ts';
 import { resolverCorValueId } from '../cor/value-id.ts';
+import { eixoVariacaoSemColor } from '../categoria/eixo-variacao.ts';
 import { atributosDeFicha, mesclarAtributos } from './atributos-irmao.ts';
 import { forcarMarcaDoProduto } from '../categoria/marca-org.ts';
 import { notificarCategoria } from '../notificacoes/config.ts';
@@ -197,11 +198,13 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
   // reescrito pelo ML e fora dos filtros de cor.
   let aceitaEmptyGtin: boolean | undefined;
   let valoresCor: { id: string; nome: string }[] = [];
+  let eixoId: string | null = null; // ADR-0221
   if (familia.categoria_ml_id) {
     try {
       const schema = await lerSchemaAtributos(await ctx.getToken(), familia.categoria_ml_id);
       if (schema.length) aceitaEmptyGtin = schema.some((s) => s.id === 'EMPTY_GTIN_REASON');
       valoresCor = schema.find((s) => s.id === 'COLOR')?.valores ?? [];
+      eixoId = eixoVariacaoSemColor(schema);
     } catch { /* fallback hard-coded do montarPayloadItem */ }
   }
 
@@ -344,7 +347,7 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
       { ...familiaInput, titulo_ml: await familyNameDaCorNova(), atributos_ml: atributos } as never,
       [{
         codigo: v.codigo, cor: v.cor, estoque: v.estoque, preco_publicacao: num(v.preco_publicacao),
-        gtin: v.gtin, ml_picture_id: picId, corValueId: resolverCorValueId(v.cor, valoresCor),
+        gtin: v.gtin, ml_picture_id: picId, corValueId: resolverCorValueId(v.cor, valoresCor), eixoId,
         // Tamanho sem linha no chart → o guard de montarPayloadItem lança "sem guia de tamanhos".
         tamanho: v.tamanho ?? null, sizeLabel: linha?.sizeLabel ?? null,
         sizeGridId: grid?.chartId ?? null, sizeGridRowId: linha?.rowId ?? null,
@@ -667,11 +670,13 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
       // promessa — o fluxo diz que só a cor nova é tocada.
       // ADR-0182: com grade, o delta da reposição segue a mesma regra do CREATE (comGeneroDaFamilia)
       // — senão o GENDER da IA e o SIZE* família-level iriam a TODOS os filhos (achado pré-merge).
-      atributosFamilia: args.preservarPublicadas
+      // ADR-0221: o eixo da categoria sem COLOR é por SKU — um valor de família nele, no delta,
+      // iria a TODOS os filhos, apagaria o seletor e desagruparia a família.
+      atributosFamilia: semEixo(args.preservarPublicadas
         ? undefined
         : temTamanho && Array.isArray(atributosFamiliaMl)
           ? comGeneroDaFamilia(atributosFamiliaMl as Array<{ id?: string }>)
-          : atributosFamiliaMl,
+          : atributosFamiliaMl, eixoId),
     });
   } catch (e) {
     // Fix 1: exceção não tratada com a composição já iniciada — limpa a flag (best-effort, nunca
@@ -745,4 +750,11 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
         : `UPDATE bloqueado: a cor ${resultado.sku} está em estado '${resultado.status}', que exige intervenção manual (erro/compensação pendente/remoção pendente/pausada administrativamente) antes de adicionar/repor. Resolva essa cor no ML e tente de novo.`;
   await admin.from('familias').update({ status: 'erro', erro_mensagem: msg }).eq('id', familia.id);
   return { estado: 'erro', mensagem: msg };
+}
+
+/** ADR-0221: tira o eixo de variação (por SKU) da ficha da família que entra no delta do UPDATE. */
+function semEixo(atributos: unknown, eixoId: string | null): unknown {
+  return eixoId && Array.isArray(atributos)
+    ? (atributos as Array<{ id?: string }>).filter((a) => a?.id !== eixoId)
+    : atributos;
 }

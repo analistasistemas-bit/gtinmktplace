@@ -61,6 +61,9 @@ interface VariacaoInput {
   /** `value_id` da cor no dicionário da categoria, resolvido pelo caller com o schema
    *  (`_shared/cor/value-id.ts`). Ausente/null = cor fora do dicionário: vai só pelo nome. */
   corValueId?: string | null;
+  /** ADR-0221: eixo `allow_variations` da categoria sem COLOR (`eixoVariacaoSemColor`). Com cor na
+   *  variação, o valor vai nele também (por SKU), e o valor da ficha nesse atributo é descartado. */
+  eixoId?: string | null;
 }
 
 /** Ordena as variações com a principal primeiro; o resto por código ascendente.
@@ -183,9 +186,11 @@ export function montarPayloadItem(
     }
     const v = variacoes[0];
     const cor = v.cor?.trim() || COR_UNITARIA;
+    const eixo = v.eixoId && v.cor?.trim() && !/^TAM(?:ANHO)?(?:\s|$)/i.test(cor) ? v.eixoId : null;
     const atributosFlat: AtributoItem[] = [
-      ...(familia.atributos_ml ?? []),
+      ...(familia.atributos_ml ?? []).filter((a) => !eixo || a.id !== eixo),
       atributoVariacaoPlano(cor, v.corValueId),
+      ...(eixo ? [{ id: eixo, value_name: cor }] : []),
     ];
     if (gtinAusente(v.gtin)) {
       if (aceitaEmptyGtin) atributosFlat.push({ id: 'EMPTY_GTIN_REASON', value_id: EMPTY_GTIN_REASON_SEM_CODIGO });

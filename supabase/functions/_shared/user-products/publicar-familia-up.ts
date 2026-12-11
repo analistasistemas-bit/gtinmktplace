@@ -15,6 +15,7 @@ import { enfileirarVinculacaoCatalogo } from '../queue.ts';
 import { garantirChart, GENDER_VALUE, type ChartResolvido, type ChartSemGuia, type Genero } from '../ml/size-chart.ts';
 import { lerSchemaAtributos } from '../categoria/schema.ts';
 import { resolverCorValueId } from '../cor/value-id.ts';
+import { eixoVariacaoSemColor } from '../categoria/eixo-variacao.ts';
 import { gradeDaFamilia } from '../produto/tipos-produto-valores.ts';
 import {
   adquirirExclusao, kitLigado, lerPoliticas, podeReativar, skusParticipantes, soltarExclusao,
@@ -164,9 +165,15 @@ export async function prepararPayloadUP(args: {
   // com `anuncios_externos` já em `publicando`. Sem dicionário publicamos como antes (só o nome),
   // mas nunca em silêncio: é exatamente o estado que gerou o incidente.
   let valoresCor: { id: string; nome: string }[] = [];
+  let eixoId: string | null = null;
   try {
-    valoresCor = (await lerSchemaAtributosFn(await ctx.getToken(), categoriaId))
-      .find((a) => a.id === 'COLOR')?.valores ?? [];
+    const schema = await lerSchemaAtributosFn(await ctx.getToken(), categoriaId);
+    valoresCor = schema.find((a) => a.id === 'COLOR')?.valores ?? [];
+    // ADR-0221: categoria sem COLOR — o seletor da página UP sai do eixo allow_variations dela.
+    eixoId = eixoVariacaoSemColor(schema);
+    if (schema.length && !valoresCor.length && !eixoId) {
+      console.warn(`[publicar-familia-up] categoria ${categoriaId} sem COLOR e sem eixo único de variação`);
+    }
   } catch (e) {
     valoresCor = [];
     console.warn(`[publicar-familia-up] schema de ${categoriaId} indisponível: ${e instanceof Error ? e.message : e}`);
@@ -203,6 +210,7 @@ export async function prepararPayloadUP(args: {
         sizeGridId: grid?.chartId ?? null, sizeGridRowId: linha?.rowId ?? null,
         tamanhoSemGuia: v.tamanho && chart && 'semGuia' in chart ? chart.semGuia : null,
         corValueId: resolverCorValueId(v.cor, valoresCor),
+        eixoId,
       }],
       anuncio.capaFotoId, anuncio.capa2FotoId, anuncio.capa3FotoId,
       anuncio.listingTypeId, anuncio.dimensoes, args.aceitaEmptyGtin, 'plano', anuncio.galeriaFotoIds,
