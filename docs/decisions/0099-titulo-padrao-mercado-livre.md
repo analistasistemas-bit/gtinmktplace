@@ -201,3 +201,23 @@ testes, então o `\b` que falha entre dígito e letra de unidade nunca foi exerc
 lição da migração original se aplica de novo, um nível acima: testar uma função do pipeline
 isolada de suas vizinhas de composição é o mesmo ponto cego que testar o guard isolado do
 código que ele substituiu.
+
+## Emenda (2026-12-11) — Tipo preferido e código do desenho
+
+Lote #79 (rendas Búfalo): 20 famílias quase iguais saíram com tipos alternados ("Renda",
+"Passamanaria", "Renda Passamanaria", "... Passamanaria" no fim). O nome da planilha diz RENDA e a
+descrição do fornecedor diz PASSAMANARIA; cada família é gerada isolada e a IA escolhe uma das duas.
+A primeira palavra da descrição NÃO serve de regra geral: em produção ela é "Oportunidade", "Fecho",
+"Bastão", "Composição", "Cone"… (medido em 11/12).
+
+**Decisão:**
+1. **Dicionário fechado de tipo preferido** (`TIPOS_PREFERIDOS`, `titulo-guards.ts`): quando a 1ª
+   palavra do nome do PAI e um termo da descrição casam com uma entrada, `produto` passa a abrir com o
+   tipo preferido (qualificadores da IA preservados: "Passamanaria de Paetê com Elástico") e o termo
+   alternativo vai para `sinonimo` (primeiro a cair no corte de 60). Entrada inicial:
+   nome `RENDA` + descrição `PASSAMANARIA` → "Passamanaria", sinônimo "Renda". Cresce caso a caso.
+2. **Código do desenho no `modelo`:** família com mais de uma cor cujas variações têm TODAS o mesmo
+   código após `REF` (ADR-0004, adendo de 11/12) recebe o código em `modelo` ("Passamanaria Búfalo
+   0384-1555B 20m 1,5cm Poliéster"). Exceção explícita à T5: é o código que o comprador vê na
+   embalagem e o que distingue desenhos de mesma largura. Família mono-cor já leva o código na cor
+   ("Ouro JC-004"); desenhos diferentes na mesma família não levam código.

@@ -1,4 +1,4 @@
-import { aplicarGuardsTitulo, normalizarSlots, removerSlotsRedundantes, validarSlotsAncorados, type DadosFonteTitulo } from './titulo-guards.ts';
+import { aplicarGuardsTitulo, codigoDesenhoUnico, normalizarSlots, removerSlotsRedundantes, validarSlotsAncorados, type DadosFonteTitulo } from './titulo-guards.ts';
 import { montarTituloDetalhado } from './titulo-montar.ts';
 import { TODOS_SLOTS, type SlotTitulo, type TituloSlots } from './titulo-slots.ts';
 import { aplicarRegrasGrade } from './titulo-grade.ts';
@@ -80,6 +80,10 @@ export function diagnosticarTitulo(slotsIa: TituloSlots, fonte: DadosFonteTitulo
   const ancorados = validarSlotsAncorados(garantidos, fonte);
   // Na grade, aplicarRegrasGrade substitui removerSlotsRedundantes (dedupe por palavra, ordem própria).
   const validados = grade ? aplicarRegrasGrade(ancorados, fonte) : removerSlotsRedundantes(ancorados);
+  // ADR-0099 (emenda 11/12): várias cores, um só desenho → código no `modelo`. Depois da ancoragem
+  // de propósito: o código está no nome da VARIAÇÃO, não no do PAI. Mono-cor já o leva na cor.
+  const codigoDesenho = !grade && fonte.cores.length > 1 && !validados.modelo.trim() ? codigoDesenhoUnico(fonte.nomesVariacoes) : null;
+  if (codigoDesenho) validados.modelo = codigoDesenho;
   const descartes = [
     ...diff(slotsIa, slots, 'normalizacao'),
     ...diff(slots, garantidos, 'guards'),

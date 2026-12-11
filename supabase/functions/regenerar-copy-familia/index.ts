@@ -138,6 +138,8 @@ Deno.serve(async (req) => {
         cores: coresUnicas,
         coresVetadas: decisao.coresVetadas,
         fornecedor: (familia.fornecedor as string | null) ?? null,
+        // ADR-0099 (emenda 11/12): código do desenho comum a todas as variações → `modelo`.
+        nomesVariacoes: variacoes.map((v) => v.nome ?? '').filter(Boolean),
         grade,
         genero: (familia.genero as string | null) ?? null,
       });

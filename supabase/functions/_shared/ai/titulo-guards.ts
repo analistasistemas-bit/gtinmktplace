@@ -4,7 +4,7 @@ import {
 import { LOJA_NUNCA_MARCA, marcaDoFornecedor } from './titulo-marcas.ts';
 import { ORDEM_LEITURA, ORDEM_LEITURA_GRADE, TODOS_SLOTS, type SlotTitulo, type TituloSlots } from './titulo-slots.ts';
 import { COR_NAO_IDENTIFICADA, COR_VISION_INDEFINIDA, ehCorIndefinida } from '../cor/indefinida.ts';
-import { extrairCorDoTexto } from '../cor/extrair.ts';
+import { extrairCorDoTexto, extrairCorECodigo } from '../cor/extrair.ts';
 
 export interface DadosFonteTitulo {
   nomePai: string;
@@ -23,6 +23,8 @@ export interface DadosFonteTitulo {
    * de cor). Ausente ou vazio = pipeline de sempre. Prevalece sobre a injeção de `cores`.
    */
   coresVetadas?: string[];
+  /** NOME de cada variação (planilha). Só para o código do desenho no `modelo` (ADR-0099, 11/12). */
+  nomesVariacoes?: string[];
 }
 
 function normalizar(s: string): string {
@@ -368,6 +370,9 @@ export function aplicarGuardsTitulo(slots: TituloSlots, fonte: DadosFonteTitulo)
   // Tipo de fio (ADR-0070): roda DEPOIS do bloco acima de propósito — o bloco de tipo de
   // produto pode ter acabado de prefixar um sinônimo (ex.: "FIO DE CROCHÊ"), e é esse prefixo
   // que precisa ser corrigido também, não só o que a IA escreveu originalmente.
+  // ADR-0099 (emenda 11/12): roda depois do prefixo de tipo, que pode ter posto o termo alternativo.
+  aplicarTipoPreferido(out, fonte);
+
   out.produto = corrigirTipoFio(out.produto, fonte.nomePai);
 
   // Tema comemorativo (ADR-0115). Roda depois dos dois blocos acima porque opera sobre o
@@ -627,4 +632,30 @@ export function removerSlotsRedundantes(slots: TituloSlots): TituloSlots {
     else anteriores += ` ${v}`;
   }
   return out;
+}
+
+// ADR-0099 (emenda 11/12): dicionário FECHADO. Nome e descrição do fornecedor usam tipos
+// diferentes para o mesmo produto e a IA alterna entre eles família a família. A 1ª palavra da
+// descrição não serve de regra geral ("Oportunidade", "Bastão"…), por isso só pares cadastrados.
+const TIPOS_PREFERIDOS = [
+  { nome: 'RENDA', descricao: 'PASSAMANARIA', preferido: 'Passamanaria', alternativo: 'Renda' },
+];
+
+function aplicarTipoPreferido(out: TituloSlots, fonte: DadosFonteTitulo): void {
+  const primeira = normalizar(fonte.nomePai).trim().split(/\s+/)[0];
+  const descricao = normalizar(fonte.descricaoPai);
+  const par = TIPOS_PREFERIDOS.find((t) => t.nome === primeira && new RegExp(`(?<![A-Z])${t.descricao}(?![A-Z])`).test(descricao));
+  if (!par) return;
+  const termos = new Set([normalizar(par.preferido), normalizar(par.alternativo)]);
+  const sem = (s: string) => s.split(/\s+/).filter((w) => w && !termos.has(normalizar(w)));
+  out.produto = [par.preferido, ...sem(out.produto)].join(' ');
+  out.sinonimo = [...sem(out.sinonimo), par.alternativo].join(' ');
+}
+
+/** Código após REF comum a TODAS as variações (ADR-0004 adendo 11/12); desenhos diferentes → null. */
+export function codigoDesenhoUnico(nomes: string[] | undefined): string | null {
+  if (!nomes?.length) return null;
+  const codigos = new Set(nomes.map((n) => (/(?<![\p{L}])REF(?![\p{L}])/iu.test(n) ? extrairCorECodigo(n)?.codigo ?? '' : '')));
+  const [unico] = codigos;
+  return codigos.size === 1 && unico ? unico : null;
 }

@@ -672,6 +672,8 @@ Deno.serve(async (req) => {
         cores: coresUnicas,
         coresVetadas: decisao.coresVetadas,
         fornecedor: claimed.fornecedor ?? null,
+        // ADR-0099 (emenda 11/12): código do desenho comum a todas as variações → `modelo`.
+        nomesVariacoes: variacoesFinais.map((v) => v.nome ?? '').filter(Boolean),
         // ADR-0184: grade → título de roupa (Peça + Público + Marca + Característica + Material).
         grade,
         genero: (claimed.genero as string | null) ?? null,
