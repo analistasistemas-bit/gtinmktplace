@@ -1,6 +1,6 @@
 ---
 tags: [logs, changelog]
-atualizado: 2026-12-10
+atualizado: 2026-12-11
 ---
 
 # Changelog
@@ -9,7 +9,18 @@ Linha do tempo real, não redigida. Fonte: `docs/project-history.md` (curado at�
 `docs/project-status.md` (snapshot mais recente) + histórico de commits na `main`. Ver
 [[Sprint Atual]], [[Problemas Resolvidos]].
 
+## 2026-12-11
+
+- **Galeria IA: baixar imagens no computador** (`main` `95a6ba609`, só front). Ícone por imagem e "Baixar todas" em
+  `.zip` (uma pasta por cor em "Todas as cores"); original do gerador, só imagem já exibida (cobrada); URL assinada
+  renovada no clique. Revisão Grok (2 rodadas, aprovada).
+
 ## 2026-12-10
+
+- **Galeria IA: "Aplicar todas"** (ADR-0201 emenda (p); `main` `18b82da2e`, `galeria-aplicar` v32, sem migration). Uma
+  prévia única e um envio só (`confirmar_lote`); o servidor confirma cor a cor. Só User Products sem variações, só
+  Substituir, até 12 MLBs por rodada. Revisão Codex (3 rodadas no plano e 3 no código) + Fable 5.2 (aprovada). Aceite
+  real pendente.
 
 - **Sugestão de resposta por IA lê o anúncio** (emenda ADR-0037; `main` `52b8194e`, `sugerir-resposta-pergunta` v36, sem
   migration). Perguntas e Mensagens: a IA recebe ficha técnica, variações e descrição ao vivo do ML, não só o título.

@@ -2,7 +2,12 @@
 
 > Documento vivo. Este e o retrato curto do estado atual do projeto. Historico detalhado fica em `project-history.md`.
 
-**Ultima atualizacao:** 2026-12-10
+**Ultima atualizacao:** 2026-12-11
+
+## Galeria IA: baixar as imagens no computador: no ar desde 2026-12-11
+
+- **O que faz:** ícone de download em cada imagem e "Baixar todas (N)" em `.zip`; em "Todas as cores", uma pasta por cor. Arquivo original do gerador (`.jpg`), nome `produto_cor_posicao`. Para usar fora do anúncio (redes sociais).
+- **Regra:** só baixa imagem já exibida (cobrada) ou validada na tela; a URL assinada é renovada no clique (a da tela vence em 10 min). Só front, sem edge nem migration.
 
 ## Galeria IA: "Aplicar todas" (ADR-0201 (p)): no ar desde 2026-12-10, aceite real pendente (1ª rodada real mede o teto)
 
