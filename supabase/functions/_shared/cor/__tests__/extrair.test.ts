@@ -284,6 +284,10 @@ describe('extrairCorECodigo — código após REF (lote #79)', () => {
   it.each([
     ['BORDADO REF T-005 5 CM VERMELHO C/13MT', 'Vermelho', 'T-005'],
     ['BORDADO EM PECA REF.T-005 5CM VERDE BEBE C/13,71MT', 'Verde Bebê', 'T-005'],
+    ['BORDADO EM PECA REF TC 002 2,5 CM BCO C/13,71MT', 'Branco', 'TC 002'],
+    ['RENDA REF. 20 MT OURO', 'Ouro', '20'],
+    ['ESMALTE REF 123 8ML VERMELHO', 'Vermelho', '123'],
+    ['BORDADO EM PECA REF.T-005 5X5CM VERMELHO', 'Vermelho', 'T-005'],
     ['RENDA REF.0384-0234 - OURO', 'Ouro', '0384-0234'],
     ['RENDA REF: 0384-0234 OURO.', 'Ouro', '0384-0234'],
     ['RENDA REF.: 0384/0234 OURO', 'Ouro', '0384/0234'],
@@ -295,7 +299,7 @@ describe('extrairCorECodigo — código após REF (lote #79)', () => {
     'CADERNO REF.AB-123 CAPA DURA 96FLS',
     'REF.AB-1020 CADERNO 96FLS',
     'RENDA REF.0384-0234 LARGA C/20MT',
-    'ESMALTE REF 123 8ML VERMELHO',
+    'ESMALTE REF 8ML VERMELHO',
   ])('REF sem cor conhecida logo após o código não vira cor: %s', (nome) => {
     expect(extrairCorECodigo(nome)).toBeNull();
   });
@@ -306,6 +310,13 @@ describe('extrairCorECodigo — código após REF (lote #79)', () => {
   it('REF com regra antiga no mesmo nome: código curto do REF não engole o número da cor', () => {
     expect(extrairCorECodigo('FITA CETIM REF.123 1354 VERMELHO TOMATE 10MT'))
       .toEqual({ cor: 'Vermelho Tomate', codigo: '1354' });
+  });
+  it('cor tem de abrir na primeira palavra após o código', () => {
+    // O ramo REF recusa; o resultado é o mesmo da regra antiga sem o REF.
+    expect(extrairCorECodigo('CADERNO REF. 96 FOLHAS AZUL')).toEqual(extrairCorECodigo('CADERNO 96 FOLHAS AZUL'));
+  });
+  it('REF com número antes da cor abreviada: vale a regra antiga', () => {
+    expect(extrairCorECodigo('LINHA P/COST.XIK REF 120 10 BCA')).toEqual({ cor: 'Branco', codigo: '10' });
   });
   it('REF sem cor depois não vira cor', () => {
     expect(extrairCorECodigo('RENDA REF.0384-0234 C/20MT')).toBeNull();

@@ -105,7 +105,7 @@ const REF = /(?<![\p{L}])REF(?![\p{L}])[.:\s]*/iu;
 const TOKEN_CODIGO = /^[\p{L}\d][\p{L}\d/.-]*$/u;
 const PREFIXO_CODIGO = /^\p{L}{1,3}$/u; // "JC 008", "T 035", "TC 002"
 // "5CM", "2,5CM", "10MT": medida colada, não parte do código nem da cor.
-const MEDIDA = /^\d+(?:[.,]\d+)?(?:cm|mm|mts?|m|g|kg|und?)\.?$/iu;
+const MEDIDA = /^\d+(?:[.,]\d+)?(?:x\d+(?:[.,]\d+)?)*(?:cm|mm|mts?|m|ml|l|g|kg|und?|unid)\.?$/iu;
 const NUMERO = /^\d+(?:[.,]\d+)?$/;
 const ehCodigo = (t: string | undefined) => !!t && TOKEN_CODIGO.test(t) && /\d/.test(t) && !MEDIDA.test(t);
 
@@ -135,11 +135,14 @@ function extrairCorAposRef(nome: string): { cor: string; codigo: string } | null
     palavras.push(palavra);
     if (palavra !== tokens[i]) break; // pontuação final encerra a cor
   }
+  if (palavras.length > 0 && UNIDADES_METRAGEM.has(palavras[0].toLowerCase())) palavras.shift(); // "20 MT OURO"
   if (palavras.length > 0 && UNIDADES_METRAGEM.has(palavras[palavras.length - 1].toLowerCase())) palavras.pop();
   if (palavras.length === 0 || palavras.length > MAX_PALAVRAS_COR) return null;
-  const conhecida = extrairCorDoTexto([palavras.join(' ')]) !== null
-    || MATIZ.test(palavras[0])
-    || palavras.some((p) => ['BCA', 'BCO', 'PTO', 'AZ', 'VD', 'AMA'].includes(p.toUpperCase()));
+  // A cor abre na primeira palavra: "96 FOLHAS AZUL" não é a cor "Folhas Azul".
+  const [primeira] = palavras;
+  const conhecida = extrairCorDoTexto([primeira]) !== null
+    || MATIZ.test(primeira)
+    || ['BCA', 'BCO', 'PTO', 'AZ', 'VD', 'AMA'].includes(primeira.toUpperCase());
   if (!conhecida) return null;
   return { cor: palavras.map(palavraDeCor).join(' '), codigo };
 }
