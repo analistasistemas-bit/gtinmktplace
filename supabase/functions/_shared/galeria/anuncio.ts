@@ -97,6 +97,11 @@ export async function carregarAnuncio(
   const vivo = new Set(skus);
   const vigente = familias.find((f) => (f.variacoes ?? []).some((v) => vivo.has(v.codigo)));
   if (!vigente) return { erro: 'sem_familia_vigente' };
+  // ADR-0201 (q): "Corrigir e republicar" recria o anúncio da mesma família; a galeria órfã dessa família volta.
+  // Idempotente. Falha derruba a carga (a próxima tenta de novo): seguir deixaria "Gerar" criar roteiro novo e
+  // o anúncio perderia a galeria órfã para sempre.
+  const { error: eAd } = await admin.rpc('galeria_adotar_orfas', { p_org: orgId, p_anuncio: anuncioId, p_familia: vigente.id });
+  if (eAd) throw new Error(`galeria_adotar_orfas: ${eAd.message}`);
 
   const porSku: AnuncioGaleria['porSku'] = {};
   for (const sku of skus) {

@@ -104,6 +104,18 @@ const semIdNovo = (refs: Record<string, Record<string, Linha>>) => JSON.stringif
 )))
 
 describe('calcularVigencia', () => {
+  it('carregarAnuncio pede a adoção da galeria órfã do anúncio, uma vez (ADR-0201 (q))', async () => {
+    preparar()
+    await carregarAnuncio(fake.admin as never, 'org', 'an1')
+    expect(fake.adocoes).toEqual([{ p_org: 'org', p_anuncio: 'an1', p_familia: 'famA' }])
+  })
+
+  it('falha na adoção derruba a carga: "Gerar" não cria roteiro por cima da galeria órfã', async () => {
+    preparar()
+    fake.respostasRpc.galeria_adotar_orfas = () => { throw { message: 'timeout' } }
+    await expect(carregarAnuncio(fake.admin as never, 'org', 'an1')).rejects.toThrow(/galeria_adotar_orfas: timeout/)
+  })
+
   it('6 cores: hash, referências (com a ordem das chaves) e fatos idênticos ao sequencial de referência', async () => {
     preparar()
     const sha5 = (await import('../referencias')).sha256Hex(JPEG('c5'))

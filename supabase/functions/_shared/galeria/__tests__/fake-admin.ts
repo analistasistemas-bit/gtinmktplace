@@ -127,13 +127,22 @@ export function fakeAdmin(db: Record<string, Linha[]>, arquivos: Map<string, Uin
     }),
   };
 
+  // A adoção de galeria órfã (ADR-0201 (q)) roda em todo carregarAnuncio: fica em lista própria.
+  const adocoes: Array<Record<string, unknown>> = [];
   const rpc = async (nome: string, args: Record<string, unknown>) => {
+    if (nome === 'galeria_adotar_orfas') {
+      adocoes.push(args);
+      if (respostasRpc[nome]) {
+        try { return { data: respostasRpc[nome](args), error: null }; } catch (e) { return { data: null, error: e as { message: string } }; }
+      }
+      return { data: 0, error: null };
+    }
     rpcs.push({ nome, args });
     try { return { data: respostasRpc[nome]?.(args) ?? null, error: null }; }
     catch (e) { return { data: null, error: e as { message: string; code?: string } }; }
   };
 
-  return { admin: { from, storage, rpc }, escritas, uploads, removidos, uploadsAssinados, arquivos, rpcs, respostasRpc };
+  return { admin: { from, storage, rpc }, escritas, uploads, removidos, uploadsAssinados, arquivos, rpcs, respostasRpc, adocoes };
 }
 
 export const JPEG = (marca: string) => new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...new TextEncoder().encode(marca)]);
