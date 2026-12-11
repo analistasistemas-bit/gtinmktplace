@@ -13,6 +13,7 @@
 --    adotado: o roteiro de uma família que não existe nunca vale. Aplicações e vínculos imagem↔MLB ficam como
 --    histórico (apontam MLBs que não existem mais): no anúncio novo as imagens aprovadas aparecem "para aplicar".
 
+begin;
 set local lock_timeout = '5s';   -- DDL nas tabelas da galeria em produção: falha rápido em vez de esperar (deploy repete)
 -- Mesma ordem dos caminhos de produção (reserva/reenvio leem pedidos antes de imagens e roteiros): sem deadlock.
 lock table public.galeria_pedidos, public.galeria_imagens, public.galeria_roteiros, public.galeria_referencias,
@@ -135,3 +136,5 @@ end;
 $$;
 revoke all on function public.galeria_adotar_orfas(uuid, uuid, uuid) from public, anon, authenticated;
 grant execute on function public.galeria_adotar_orfas(uuid, uuid, uuid) to service_role;
+
+commit;
