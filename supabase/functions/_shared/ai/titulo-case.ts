@@ -23,6 +23,13 @@ const RE_UNIDADE = /^(\d+(?:[.,]\d+)?)(m|mm|cm|g|kg|l|ml|un|pc)$/i;
 const RE_PERCENTUAL = /^\d+%$/;
 // Numeração da fonte, preservada como está: N.3, N.02, 4/6, 8/4.
 const RE_NUMERACAO = /^(?:[A-Za-z]+\.\d+|\d+\/\d+)$/;
+// Código do desenho/modelo com hífen e dígito: JC-004, 0384-1555B, T-005. Fica em CAIXA ALTA.
+const RE_CODIGO = /^[A-Za-z\d]+(?:-[A-Za-z\d]+)+$/;
+// Não é código: "2-em-1" (conector), "Tex-29" (numeração de linha), "10mm-20mm" (faixa de medida).
+const RE_CONECTOR = /^\d+-([A-Za-z]+)-\d+$/;
+const ehCodigo = (p: string) =>
+  RE_CODIGO.test(p) && /\d/.test(p) && !ATONAS.has(p.match(RE_CONECTOR)?.[1]?.toLowerCase() ?? '')
+  && !p.split('-').some((s) => s.toLowerCase() === 'tex' || RE_UNIDADE.test(s));
 
 function capitalizar(p: string): string {
   return p.charAt(0).toUpperCase() + p.slice(1).toLowerCase();
@@ -37,6 +44,7 @@ function palavraCase(bruta: string, ehPrimeira: boolean, grade = false): string 
 
   if (RE_PERCENTUAL.test(p)) return p;
   if (RE_NUMERACAO.test(p)) return p;
+  if (ehCodigo(p)) return p.toUpperCase();
   if (SIGLAS.has(p.toUpperCase()) || (grade && SIGLAS_GRADE.has(p.toUpperCase()))) return p.toUpperCase();
 
   const minuscula = p.toLowerCase();

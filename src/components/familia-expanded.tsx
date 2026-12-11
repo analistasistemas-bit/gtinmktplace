@@ -36,7 +36,7 @@ import {
 import { subirCapaFamilia, removerCapaFamilia, subirCapa2Familia, removerCapa2Familia, subirCapa3Familia, removerCapa3Familia } from '@/lib/upload-imagens';
 import { setVariacaoExcluida } from '@/lib/publicar';
 import { casadaNoMl, criticasVariacao, familiaExigeCor, familiaExigeFotoPorVariacao, familiaProdutoSimples } from '@/lib/publicavel';
-import { palavrasForaDoTitulo } from '@/lib/conferencia-titulo';
+import { metragemDivergente, palavrasForaDoTitulo } from '@/lib/conferencia-titulo';
 import { variacoesParaRevisao, agruparRevisaoUpdate } from '@/lib/revisao-variacoes';
 import { alvosAplicarPreco, exigeDivisaoUpdate, familiaEhUP } from '@/lib/grupos-preco';
 import { cn } from '@/lib/utils';
@@ -208,6 +208,7 @@ export function FamiliaExpanded({ familia, focoCodigo, onFocoConcluido, ocultarS
   // Só produto simples: em família de cores o nome do pai traz código e "CORES", e o aviso viraria ruído.
   const foraDoTitulo = familiaProdutoSimples(familia) ? palavrasForaDoTitulo(familia.nomePai, titulo) : [];
   const tituloExcedeLimite = titulo.length > TITULO_MAX_ML;
+  const avisoMetragem = familia.operacao === 'CREATE' ? metragemDivergente(familia) : null;
   const exigeFoto = familiaExigeFotoPorVariacao(familia);
   // Imposto por origem (ADR-0055): mesma alíquota do card "Análise para publicação"
   // (painel-analise.tsx), para o semáforo por variação não divergir do badge do topo.
@@ -901,6 +902,7 @@ export function FamiliaExpanded({ familia, focoCodigo, onFocoConcluido, ocultarS
           {tituloRepetido && (
             <p className="mt-1 text-xs text-warning">Outra família deste lote tem o mesmo título: o ML pode derrubar por duplicado.</p>
           )}
+          {avisoMetragem && <p className="mt-1 text-xs text-warning">{avisoMetragem}</p>}
 
           {/* ADR-0216: só família com Modelo como termos de busca (CREATE pós-ADR, categoria com MODEL livre). */}
           {familia.modeloBusca && <CampoModelo familia={familia} titulo={titulo} />}
