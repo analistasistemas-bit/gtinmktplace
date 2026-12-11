@@ -36,3 +36,9 @@ describe('título por partição (ADR-0048, emenda 11/12)', () => {
       .toBe(`${base} Artesanato`);
   });
 });
+
+it('corte não deixa conectivo pendurado', () => {
+  const t = tituloParticaoDeterministico('Passamanaria Búfalo Dourada Bordada para Vestido de Festa', 2);
+  expect(t).not.toMatch(/ (de|para|e) Costura$/);
+  expect(t.endsWith('Costura')).toBe(true);
+});

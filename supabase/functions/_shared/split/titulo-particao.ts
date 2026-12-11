@@ -41,6 +41,8 @@ export function tituloParticaoDeterministico(tituloBase: string, particao: numbe
   // ponytail: com mais partições que palavras, ordinal ("Opção 6") — distinto, ainda que pobre.
   const discriminador = livres[particao - 1] ?? `Opção ${particao + 1}`;
   while (palavras.length > 1 && `${palavras.join(' ')} ${discriminador}`.length > TITULO_MAX) palavras.pop();
+  // Corte não deixa conectivo pendurado ("…Vestido de Costura").
+  while (palavras.length > 1 && /^(de|da|do|das|dos|e|para|com|em|a|o)$/i.test(palavras[palavras.length - 1])) palavras.pop();
   const titulo = `${palavras.join(' ')} ${discriminador}`.trim();
   return titulo.length > TITULO_MAX ? titulo.slice(0, TITULO_MAX).trim() : titulo;
 }

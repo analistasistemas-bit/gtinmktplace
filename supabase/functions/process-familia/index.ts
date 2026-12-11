@@ -673,7 +673,7 @@ Deno.serve(async (req) => {
         coresVetadas: decisao.coresVetadas,
         fornecedor: claimed.fornecedor ?? null,
         // ADR-0099 (emenda 11/12): o código REF fica na variação, nunca no título.
-        // Só publicáveis; nome vazio fica como '' (sem evidência quebra a unanimidade).
+        // Só publicáveis: o REF de linha excluída não limpa a cor do título.
         nomesVariacoes: variacoesFinais.filter((v) => !v.excluida_da_publicacao).map((v) => v.nome ?? ''),
         // ADR-0184: grade → título de roupa (Peça + Público + Marca + Característica + Material).
         grade,

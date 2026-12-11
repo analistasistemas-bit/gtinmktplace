@@ -105,3 +105,18 @@ describe('revisão Codex rodada 3', () => {
     expect(diag({ ...BASE, produto: 'Renda' }, { nomePai: 'RENDA, BUFALO C/20MT' }).titulo.startsWith('Passamanaria')).toBe(true);
   });
 });
+
+describe('revisão Fable', () => {
+  const FITA = { nomePai: 'X', descricaoPai: 'X', tipoProdutoBusca: '', cores: [] };
+  it('2. numeração sem marcador fica (N.10, 4/6, 10x15)', () => {
+    expect(diag({ produto: 'Zíper', modelo: 'N.10', medida: '20cm' }, { ...FITA, nomePai: 'ZIPER REF N.10 20CM', nomesVariacoes: ['ZIPER REF N.10 20CM'] }).titulo).toContain('N.10');
+    expect(diag({ produto: 'Barbante', modelo: '4/6' }, { ...FITA, nomePai: 'BARBANTE REF 4/6', nomesVariacoes: ['BARBANTE REF 4/6'] }).titulo).toContain('4/6');
+  });
+  it('3. cor editada pelo operador ainda perde o código', () => {
+    expect(diag({ ...BASE, produto: 'Passamanaria' }, { cores: ['Dourado JC-004'], nomesVariacoes: ['RENDA REF JC-004 OURO'] }).titulo).toBe('Passamanaria Búfalo 20m 1,5cm Poliéster Dourado Renda');
+  });
+  it('4. "1/2" fica inteiro e descrição no plural casa', () => {
+    expect(diag({ produto: 'Renda de Paetê 1/2 Polegada' }).titulo).toContain('1/2');
+    expect(diag({ ...BASE, produto: 'Renda' }, { descricaoPai: 'PASSAMANARIAS BÚFALO PARA ACABAMENTO' }).titulo.startsWith('Passamanaria')).toBe(true);
+  });
+});

@@ -651,10 +651,11 @@ function aplicarTipoPreferido(out: TituloSlots, fonte: DadosFonteTitulo): void {
   const descricao = normalizar(fonte.descricaoPai).trim();
   // A descrição tem de ABRIR dizendo o que a peça é ("A PASSAMANARIA BÚFALO…"); citação de
   // passagem ("use com passamanaria") não troca o tipo.
-  const par = TIPOS_PREFERIDOS.find((t) => t.nome === primeira && new RegExp(`^(?:(?:O|A|OS|AS)\\s+)?${t.descricao}(?![A-Z])`).test(descricao));
+  const par = TIPOS_PREFERIDOS.find((t) => t.nome === primeira && new RegExp(`^(?:(?:O|A|OS|AS)\\s+)?${t.descricao}S?(?![A-Z])`).test(descricao));
   if (!par) return;
   const termos = new Set([normalizar(par.preferido), normalizar(par.alternativo)]);
-  const sem = (s: string) => s.split(/[\s/,;]+/).filter((w) => w && !termos.has(normalizar(w)));
+  // Barra só separa palavras ('Renda/Passamanaria'); '1/2' fica inteiro.
+  const sem = (s: string) => s.split(/[\s,;]+|(?<=\p{L})\/(?=\p{L})/u).filter((w) => w && !termos.has(normalizar(w)));
   out.produto = [par.preferido, ...sem(out.produto)].join(' ');
   // Sinônimo que a IA já pôs ("Galão") fica sozinho: colar "Renda" nele quebra a ancoragem do slot.
   const sinonimo = sem(out.sinonimo);
@@ -675,6 +676,13 @@ function corSemCodigoRef(cor: string, nomesVariacoes: string[] | undefined): str
     // O código da cor tem de ser o capturado logo após REF, não outro número da linha.
     if (r?.codigo && ref && juntar(r.codigo) === juntar(ref) && juntar(`${r.cor} ${r.codigo}`) === juntar(cor)) return r.cor;
   }
+  // Cor editada pelo operador ("Dourado JC-004"): tira o sufixo se for código FORTE de alguma linha.
+  for (const nome of nomesVariacoes ?? []) {
+    const ref = codigoAposRef(nome);
+    if (ref && /^\p{L}{1,4}[- ]?\d|^\d{3,}-\d/u.test(ref) && juntar(cor).endsWith(` ${juntar(ref)}`)) {
+      return cor.trim().split(/\s+/).slice(0, -ref.split(/\s+/).length).join(' ') || cor;
+    }
+  }
   return cor;
 }
 
@@ -689,8 +697,11 @@ function semCodigosRef(out: TituloSlots, fonte: DadosFonteTitulo): void {
   if (!codigos.length) return;
   const esc = (c: string) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
   const alt = (lista: string[]) => lista.map(esc).join('|');
-  const soDigitos = codigos.filter((c) => /^\d+$/.test(c));
-  const outros = codigos.filter((c) => !/^\d+$/.test(c));
+  // Código forte (JC-004, JC 008, AS004, 0384-1555B) sai até sem marcador; numeração (10, N.10,
+  // 4/6, 2.5, 10X15) só com REF antes — sem ele é medida/modelo legítimo do produto.
+  const forte = (c: string) => /^\p{L}{1,4}[- ]?\d|^\d{3,}-\d/u.test(c);
+  const soDigitos = codigos.filter((c) => !forte(c));
+  const outros = codigos.filter(forte);
   const ref = String.raw`REF[.:]?\s*`;
   const partes = [
     ...(outros.length ? [`(?:${ref})?(?:${alt(outros)})`] : []),
