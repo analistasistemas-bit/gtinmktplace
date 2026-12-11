@@ -32,15 +32,30 @@ describe('resolverCategoria', () => {
     expect(r.categoriaId).toBe('MLB108791');
   });
 
-  it('(a) override casa → regex, sem chamar o preditor', async () => {
-    let chamou = false;
+  it('(a) override confirmado pelo preditor → categoria do override, origem preditor', async () => {
     const r = await resolverCategoria({ nome: 'FITA CETIM PROGRESSO N.3 10MT' }, {
-      preditor: async () => { chamou = true; return []; },
+      preditor: async () => [{ domainId: 'MLB-X', domainName: 'X', categoriaId: 'MLB255054', categoriaNome: 'Fitas de Cetim' }],
     });
-    expect(r.origem).toBe('regex');
-    expect(r.categoriaId).toBe('MLB255054');
-    expect(r.tipo).toBe('fita');
-    expect(chamou).toBe(false);
+    expect(r).toMatchObject({ origem: 'preditor', categoriaId: 'MLB255054', tipo: 'fita' });
+  });
+
+  it('(a2) preditor sem resposta → override (resiliência)', async () => {
+    const r = await resolverCategoria({ nome: 'FITA CETIM PROGRESSO N.3 10MT' }, { preditor: async () => [] });
+    expect(r).toMatchObject({ origem: 'regex', categoriaId: 'MLB255054' });
+  });
+
+  it('(a3) override que o preditor não sugere perde: "FITA ADESIVA" não vai para Fitas de Cetim', async () => {
+    const r = await resolverCategoria({ nome: 'FITA ADESIVA 4,50CMX40MTS UND POLIPROP' }, {
+      preditor: async () => [{ domainId: 'MLB-X', domainName: 'X', categoriaId: 'MLB405117', categoriaNome: 'Fitas para Embalagem' }],
+    });
+    expect(r).toMatchObject({ origem: 'preditor', categoriaId: 'MLB405117' });
+  });
+
+  it('(a4) override confirmado só pela busca limpa também vale', async () => {
+    const r = await resolverCategoria({ nome: 'FITA CETIM PROGRESSO N.3 10MT', tipoProdutoBusca: 'fita de cetim' }, {
+      preditor: async (q) => q === 'fita de cetim' ? [{ domainId: 'MLB-X', domainName: 'X', categoriaId: 'MLB255054', categoriaNome: 'Fitas de Cetim' }] : [],
+    });
+    expect(r).toMatchObject({ origem: 'preditor', categoriaId: 'MLB255054' });
   });
 
   it('(b) sem override, preditor 1 domain → preditor (topo)', async () => {

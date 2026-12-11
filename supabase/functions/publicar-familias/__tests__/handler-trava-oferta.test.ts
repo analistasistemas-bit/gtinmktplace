@@ -35,7 +35,7 @@ function builder(tabela: string) {
     return { data: dados(), error: null };
   };
   const q: Record<string, unknown> = {
-    select: () => q, in: () => q, update: () => q, order: () => q, range: () => q, or: () => q, gt: () => q,
+    select: () => q, in: () => q, update: () => q, order: () => q, range: () => q, or: () => q, gt: () => q, abortSignal: () => q,
     eq: (c: string, v: unknown) => { if (c === 'id') id = v; return q; },
     maybeSingle: async () => resolver(),
     then: (ok: (v: unknown) => unknown, ko?: (e: unknown) => unknown) => Promise.resolve(resolver()).then(ok, ko),

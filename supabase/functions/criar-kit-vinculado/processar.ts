@@ -711,6 +711,7 @@ export async function criarKitsVinculados(
       if (input.categoriaOverride) {
         familiaObj.categoria_ml_id = input.categoriaOverride.categoriaMlId;
         familiaObj.categoria_nome = input.categoriaOverride.categoriaNome;
+        familiaObj.tipo_origem = 'manual'; // escolha do operador: confirma a categoria na trava (ADR-0026, 2026-12-11)
         // Gate de publicação (publish-familia-ml/processar.ts:147-151) lê estes dois campos pra
         // decidir se pode publicar — sem sobrescrever aqui, o kit herdaria os da BASE (categoria
         // antiga, atributos_faltantes=[] porque a base já publicou) e o gate passaria assim mesmo,

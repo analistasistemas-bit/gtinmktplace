@@ -59,6 +59,16 @@ export async function buscarCategoriaDireta(
   }
 }
 
+/** domain_discovery direto no ML, sem cache (a trava de categoria não pode recusar com lista velha). Lança em erro de rede/abort. */
+export async function consultarDomainDiscovery(token: string, q: string, signal?: AbortSignal): Promise<CategoriaCandidata[]> {
+  const r = await fetch(
+    `https://api.mercadolibre.com/sites/MLB/domain_discovery/search?limit=8&q=${encodeURIComponent(q)}`,
+    { headers: { Authorization: `Bearer ${token}` }, signal },
+  );
+  if (!r.ok) return [];
+  return parseDomainDiscovery(await r.json().catch(() => null));
+}
+
 /** Busca a categoria prevista pelo ML. Resiliente: rede/4xx → []. Cacheado no Redis. */
 export async function buscarCategoriaPreditor(token: string, query: string): Promise<CategoriaCandidata[]> {
   const q = (query ?? '').trim();
@@ -67,15 +77,14 @@ export async function buscarCategoriaPreditor(token: string, query: string): Pro
   if (direta !== null) return direta;
   const key = chaveCache(q);
   const cached = await redisGet(key).catch(() => null);
-  if (cached) return JSON.parse(cached) as CategoriaCandidata[];
+  // [] nunca vem do cache: resposta vazia pode ser falha do ML e calaria a trava de categoria por 30 dias.
+  if (cached) {
+    const lista = JSON.parse(cached) as CategoriaCandidata[];
+    if (lista.length > 0) return lista;
+  }
 
-  const r = await fetch(
-    `https://api.mercadolibre.com/sites/MLB/domain_discovery/search?limit=8&q=${encodeURIComponent(q)}`,
-    { headers: { Authorization: `Bearer ${token}` } },
-  );
-  if (!r.ok) return [];
-  const candidatos = parseDomainDiscovery(await r.json().catch(() => null));
-  await redisSet(key, JSON.stringify(candidatos), TTL_S).catch(() => {});
+  const candidatos = await consultarDomainDiscovery(token, q).catch(() => [] as CategoriaCandidata[]);
+  if (candidatos.length > 0) await redisSet(key, JSON.stringify(candidatos), TTL_S).catch(() => {});
   return candidatos;
 }
 

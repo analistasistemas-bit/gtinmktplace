@@ -105,11 +105,14 @@ function avaliarPistaForte(input: InputCategoria, candidatos: CategoriaCandidata
 export async function resolverCategoria(input: InputCategoria, deps: DepsResolver): Promise<ResultadoCategoria> {
   // 1. Override determinístico por vertical (zero regressão nos aviamentos). Família em grade
   // nunca é aviamento (ADR-0220: "meia de fio de algodão" caía em Fios e Cadarços).
+  // Emenda 2026-12-11: o override só vale se o preditor também sugerir a categoria dele, ou se o preditor não
+  // responder (resiliência de sempre). Termo genérico ("costura", "fita") mandava "kit de costura" para Fios e
+  // Cadarços e "fita adesiva" para Fitas de Cetim, e o ML finaliza anúncio em categoria errada.
   const { tipo } = detectarTipoAviamento(input.nome);
   const catOverride = input.grade ? null : categoriaParaTipo(tipo);
-  if (catOverride) {
-    return { categoriaId: catOverride, categoriaNome: rotuloParaTipo(tipo), tipo, origem: 'regex' };
-  }
+  const override: ResultadoCategoria | null = catOverride
+    ? { categoriaId: catOverride, categoriaNome: rotuloParaTipo(tipo), tipo, origem: 'regex' }
+    : null;
 
   // 2. Preditor nativo do ML — busca pelo nome bruto SEMPRE; busca pela query limpa
   // (tipo_produto_busca, ADR-0054) só quando ela existe, em paralelo. Nomes tipo SKU
@@ -121,7 +124,11 @@ export async function resolverCategoria(input: InputCategoria, deps: DepsResolve
     deps.preditor(input.nome).catch(() => [] as CategoriaCandidata[]),
     buscaLimpa ? deps.preditor(buscaLimpa).catch(() => [] as CategoriaCandidata[]) : Promise.resolve([] as CategoriaCandidata[]),
   ]);
-  return escolherEntreCandidatos(input, mesclarCandidatos(brutos, limpos), deps.llm);
+  const candidatos = mesclarCandidatos(brutos, limpos);
+  // Confirmado pelo preditor → origem 'preditor' (a trava de categoria só confere o que não teve esse aval).
+  if (override && candidatos.some((c) => c.categoriaId === override.categoriaId)) return { ...override, origem: 'preditor' };
+  if (override && candidatos.length === 0) return override;
+  return escolherEntreCandidatos(input, candidatos, deps.llm);
 }
 
 /**
