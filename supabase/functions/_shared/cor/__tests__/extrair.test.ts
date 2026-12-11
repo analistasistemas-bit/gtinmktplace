@@ -263,3 +263,31 @@ describe('extrairCorDoTexto — regressão lote #30', () => {
     expect(extrairCorDoTexto(['Tecido Helanca Light Roxo Médio Lycra Tensionada 3,00 X 1,80 Metros'])).toBe('Roxo Médio');
   });
 });
+
+describe('extrairCorECodigo — código após REF (lote #79)', () => {
+  it.each([
+    ['RENDA REF.0384-0234 OURO C/20MT', 'Ouro', '0384-0234'],
+    ['RENDA REF.0384-0335A PRATA C/20MT', 'Prata', '0384-0335A'],
+    ['RENDA REF JC-009S PRATA C/20MT', 'Prata', 'JC-009S'],
+    ['RENDA REF JC 008 OURO C/20MT', 'Ouro', 'JC 008'],
+    ['RENDA REF JC-004 OURO C/10MT', 'Ouro', 'JC-004'],
+  ])('%s → %s %s', (nome, cor, codigo) => {
+    expect(extrairCorECodigo(nome)).toEqual({ cor, codigo });
+  });
+  it.each([
+    ['BORDADO EM PECA REF.T-005 5CM VERMELHO C/13,71MT', 'Vermelho', 'T-005'],
+    ['BORDADO EM PECA REF T 035 10CM BCO C/13,71MT', 'Branco', 'T 035'],
+    ['BORDADO EM PECA REF TC 002 2,5CM BCO C/13,71MT', 'Branco', 'TC 002'],
+  ])('medida depois do código não entra nele: %s', (nome, cor, codigo) => {
+    expect(extrairCorECodigo(nome)).toEqual({ cor, codigo });
+  });
+  it('REF sem cor depois não vira cor', () => {
+    expect(extrairCorECodigo('RENDA REF.0384-0234 C/20MT')).toBeNull();
+  });
+  it('REF sem dígito não é código', () => {
+    expect(extrairCorECodigo('RENDA REF OURO C/20MT')).toBeNull();
+  });
+  it('"referência" não é REF', () => {
+    expect(extrairCorECodigo('FITA REFERENCIA OURO')).toBeNull();
+  });
+});

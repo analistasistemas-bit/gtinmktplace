@@ -61,7 +61,7 @@ export function extrairCorDeVariacao(
 // Mapa de abreviações comuns de cor (chave em MAIÚSCULAS) → forma por extenso.
 const ABREVIACOES_COR: Record<string, string> = {
   AZ: 'Azul', VD: 'Verde', AMA: 'Amarelo', CL: 'Claro',
-  ESC: 'Escuro', BCA: 'Branco', PTO: 'Preto',
+  ESC: 'Escuro', BCA: 'Branco', BCO: 'Branco', PTO: 'Preto',
 };
 
 // Léxico de acentos (chave em MAIÚSCULAS sem acento) → forma acentuada. A planilha
@@ -98,12 +98,47 @@ function palavraDeCor(palavra: string): string {
   return ABREVIACOES_COR[up] ?? ACENTOS_COR[up] ?? titleCase(palavra);
 }
 
+// "REF.0384-0234", "REF JC-009S", "REF JC 008": REF isolado, com ponto/espaço opcional antes do código.
+const REF = /(?<![\p{L}])REF(?:\.|\s)\s*/iu;
+const TOKEN_CODIGO = /^[\p{L}\d-]+$/u;
+// "5CM", "2,5CM", "10MT": medida colada, não parte do código nem da cor.
+const MEDIDA = /^\d+(?:[.,]\d+)?(?:cm|mm|mts?|m|g|kg|und?)\.?$/iu;
+
+/**
+ * "RENDA REF.0384-0234 OURO C/20MT" → { cor: 'Ouro', codigo: '0384-0234' }. O código vai até o
+ * último token com dígito antes da cor ("JC 008" fica inteiro); a cor são 1-2 palavras só-letras.
+ */
+function extrairCorAposRef(nome: string): { cor: string; codigo: string } | null {
+  const m = REF.exec(nome);
+  if (!m) return null;
+  const tokens = nome.slice(m.index + m[0].length).trim().split(/\s+/).filter(Boolean);
+  let i = 0;
+  let temDigito = false;
+  while (i < tokens.length && TOKEN_CODIGO.test(tokens[i]) && !MEDIDA.test(tokens[i])) {
+    const digito = /\d/.test(tokens[i]);
+    if (!digito && temDigito) break; // primeira palavra só-letras depois do código = cor
+    temDigito ||= digito;
+    i++;
+  }
+  if (!temDigito) return null;
+  const codigo = tokens.slice(0, i).join(' ');
+  while (i < tokens.length && MEDIDA.test(tokens[i])) i++;
+  const palavras: string[] = [];
+  for (; i < tokens.length && SO_LETRAS.test(tokens[i]); i++) palavras.push(tokens[i]);
+  if (palavras.length > 0 && UNIDADES_METRAGEM.has(palavras[palavras.length - 1].toLowerCase())) palavras.pop();
+  if (palavras.length === 0 || palavras.length > MAX_PALAVRAS_COR) return null;
+  if (CONECTORES.has(palavras[0].toLowerCase())) return null;
+  return { cor: palavras.map(palavraDeCor).join(' '), codigo };
+}
+
 /**
  * Produtos cujo NOME traz "{código} {cor}" (ex.: "... 1354 VERMELHO TOMATE 10MT"):
  * devolve o código e o nome literal da cor (abreviações expandidas + title-case).
  * Sem esse padrão (nenhum dígito-puro seguido de palavra só-letras) → null (usa o dicionário).
  */
 export function extrairCorECodigo(nome: string): { cor: string; codigo: string } | null {
+  const ref = extrairCorAposRef(nome ?? '');
+  if (ref) return ref;
   const tokens = (nome ?? '').trim().split(/\s+/).filter(Boolean);
   // Último dígito-puro seguido de token só-letras (a cor fica perto do fim, antes do tamanho).
   let idx = -1;
