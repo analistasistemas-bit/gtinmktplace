@@ -281,6 +281,32 @@ describe('extrairCorECodigo — código após REF (lote #79)', () => {
   ])('medida depois do código não entra nele: %s', (nome, cor, codigo) => {
     expect(extrairCorECodigo(nome)).toEqual({ cor, codigo });
   });
+  it.each([
+    ['BORDADO REF T-005 5 CM VERMELHO C/13MT', 'Vermelho', 'T-005'],
+    ['BORDADO EM PECA REF.T-005 5CM VERDE BEBE C/13,71MT', 'Verde Bebê', 'T-005'],
+    ['RENDA REF.0384-0234 - OURO', 'Ouro', '0384-0234'],
+    ['RENDA REF: 0384-0234 OURO.', 'Ouro', '0384-0234'],
+    ['RENDA REF.: 0384/0234 OURO', 'Ouro', '0384/0234'],
+    ['BORDADO EM PECA REF T-003 BCO PASS 2,20CM C/13,7M', 'Branco Pass', 'T-003'],
+  ])('formatos de REF: %s', (nome, cor, codigo) => {
+    expect(extrairCorECodigo(nome)).toEqual({ cor, codigo });
+  });
+  it.each([
+    'CADERNO REF.AB-123 CAPA DURA 96FLS',
+    'REF.AB-1020 CADERNO 96FLS',
+    'RENDA REF.0384-0234 LARGA C/20MT',
+    'ESMALTE REF 123 8ML VERMELHO',
+  ])('REF sem cor conhecida logo após o código não vira cor: %s', (nome) => {
+    expect(extrairCorECodigo(nome)).toBeNull();
+  });
+  it('prefixo do código é curto: "REF POLO AZUL TAM 42" não vira código', () => {
+    // Cai na regra antiga ("42 PRETO"), como antes da regra do REF.
+    expect(extrairCorECodigo('CAMISA REF POLO AZUL TAM 42 PRETO')).toEqual({ cor: 'Preto', codigo: '42' });
+  });
+  it('REF com regra antiga no mesmo nome: código curto do REF não engole o número da cor', () => {
+    expect(extrairCorECodigo('FITA CETIM REF.123 1354 VERMELHO TOMATE 10MT'))
+      .toEqual({ cor: 'Vermelho Tomate', codigo: '1354' });
+  });
   it('REF sem cor depois não vira cor', () => {
     expect(extrairCorECodigo('RENDA REF.0384-0234 C/20MT')).toBeNull();
   });

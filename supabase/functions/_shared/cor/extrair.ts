@@ -23,8 +23,10 @@ function escapeRegex(str: string): string {
 // Matiz seguido de 1-2 tons ("Marrom Dourado", "Castanho Claro Dourado"). Sem isto, o maior
 // sinônimo vence sozinho e a composta perde uma palavra: "Marrom Dourado" virava "Dourado".
 const TONS = 'clar[oa]|escur[oa]|m[eé]dio|intens[oa]|azulad[oa]|acinzentad[oa]|acobread[oa]|dourad[oa]|turquesa|petr[oó]leo|chocolate';
+const MATIZES = 'azul|verde|marrom|castanh[oa]|lour[oa]|loir[oa]|chocolate|rosa|rox[oa]|vermelh[oa]|amarel[oa]|laranja|cinza|bege|pret[oa]';
+const MATIZ = new RegExp(`^(?:${MATIZES})$`, 'iu');
 const COR_COMPOSTA = new RegExp(
-  `(?<![\\p{L}])(?:azul|verde|marrom|castanh[oa]|lour[oa]|loir[oa]|chocolate|rosa|rox[oa]|vermelh[oa]|amarel[oa]|laranja|cinza|bege|pret[oa])` +
+  `(?<![\\p{L}])(?:${MATIZES})` +
     `(?:[\\s-]+(?:${TONS})){1,2}(?![\\p{L}])`,
   'iu',
 );
@@ -98,36 +100,47 @@ function palavraDeCor(palavra: string): string {
   return ABREVIACOES_COR[up] ?? ACENTOS_COR[up] ?? titleCase(palavra);
 }
 
-// "REF.0384-0234", "REF JC-009S", "REF JC 008": REF isolado, com ponto/espaço opcional antes do código.
-const REF = /(?<![\p{L}])REF(?:\.|\s)\s*/iu;
-const TOKEN_CODIGO = /^[\p{L}\d-]+$/u;
+// "REF.0384-0234", "REF JC-009S", "REF: JC 008": REF isolado ("REFERENCIA"/"REFIL" não), pontuação opcional.
+const REF = /(?<![\p{L}])REF(?![\p{L}])[.:\s]*/iu;
+const TOKEN_CODIGO = /^[\p{L}\d][\p{L}\d/.-]*$/u;
+const PREFIXO_CODIGO = /^\p{L}{1,3}$/u; // "JC 008", "T 035", "TC 002"
 // "5CM", "2,5CM", "10MT": medida colada, não parte do código nem da cor.
 const MEDIDA = /^\d+(?:[.,]\d+)?(?:cm|mm|mts?|m|g|kg|und?)\.?$/iu;
+const NUMERO = /^\d+(?:[.,]\d+)?$/;
+const ehCodigo = (t: string | undefined) => !!t && TOKEN_CODIGO.test(t) && /\d/.test(t) && !MEDIDA.test(t);
 
 /**
- * "RENDA REF.0384-0234 OURO C/20MT" → { cor: 'Ouro', codigo: '0384-0234' }. O código vai até o
- * último token com dígito antes da cor ("JC 008" fica inteiro); a cor são 1-2 palavras só-letras.
+ * "RENDA REF.0384-0234 OURO C/20MT" → { cor: 'Ouro', codigo: '0384-0234' }. O código é um token com
+ * dígito, com no máximo um prefixo curto só-letras ("JC 008"). Depois dele, medida (5CM, "5 CM") é
+ * pulada e a cor são 1-2 palavras só-letras com ao menos uma cor conhecida ("CADERNO" não é cor).
  */
 function extrairCorAposRef(nome: string): { cor: string; codigo: string } | null {
   const m = REF.exec(nome);
   if (!m) return null;
   const tokens = nome.slice(m.index + m[0].length).trim().split(/\s+/).filter(Boolean);
-  let i = 0;
-  let temDigito = false;
-  while (i < tokens.length && TOKEN_CODIGO.test(tokens[i]) && !MEDIDA.test(tokens[i])) {
-    const digito = /\d/.test(tokens[i]);
-    if (!digito && temDigito) break; // primeira palavra só-letras depois do código = cor
-    temDigito ||= digito;
-    i++;
-  }
-  if (!temDigito) return null;
+  let i: number;
+  if (ehCodigo(tokens[0])) i = 1;
+  else if (PREFIXO_CODIGO.test(tokens[0] ?? '') && ehCodigo(tokens[1])) i = 2;
+  else return null;
   const codigo = tokens.slice(0, i).join(' ');
-  while (i < tokens.length && MEDIDA.test(tokens[i])) i++;
+  for (;;) {
+    if (MEDIDA.test(tokens[i] ?? '') || tokens[i] === '-') i++;
+    else if (NUMERO.test(tokens[i] ?? '') && UNIDADES_METRAGEM.has((tokens[i + 1] ?? '').toLowerCase())) i += 2;
+    else break;
+  }
   const palavras: string[] = [];
-  for (; i < tokens.length && SO_LETRAS.test(tokens[i]); i++) palavras.push(tokens[i]);
+  for (; i < tokens.length; i++) {
+    const palavra = tokens[i].replace(/[.,;]+$/, '');
+    if (!SO_LETRAS.test(palavra)) break;
+    palavras.push(palavra);
+    if (palavra !== tokens[i]) break; // pontuação final encerra a cor
+  }
   if (palavras.length > 0 && UNIDADES_METRAGEM.has(palavras[palavras.length - 1].toLowerCase())) palavras.pop();
   if (palavras.length === 0 || palavras.length > MAX_PALAVRAS_COR) return null;
-  if (CONECTORES.has(palavras[0].toLowerCase())) return null;
+  const conhecida = extrairCorDoTexto([palavras.join(' ')]) !== null
+    || MATIZ.test(palavras[0])
+    || palavras.some((p) => ['BCA', 'BCO', 'PTO', 'AZ', 'VD', 'AMA'].includes(p.toUpperCase()));
+  if (!conhecida) return null;
   return { cor: palavras.map(palavraDeCor).join(' '), codigo };
 }
 
