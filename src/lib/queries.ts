@@ -473,6 +473,7 @@ export function variacaoFromRow(r: VariacaoRow, skusAtivosUP?: Set<string>): Var
   return {
     id: r.id,
     codigo: r.codigo,
+    nome: r.nome ?? '',
     // ADR-0088: sinal "casada no ML" para família User Products. undefined quando o set não é passado
     // (fetchFamiliaPublicada sem itens, caminho Legacy) → checagem cai em mlVariationId, como antes.
     jaCasadaUP: skusAtivosUP?.has(r.codigo),
@@ -715,6 +716,7 @@ export function familiaFromRow(
     codigoPai: r.codigo_pai,
     titulo: r.titulo_ml ?? r.nome_pai,
     nomePai: r.nome_pai,
+    descricaoPai: r.descricao_pai ?? '',
     descricao: r.descricao_ml ?? r.descricao_pai ?? '',
     operacao: r.operacao as OperacaoML,
     estrategiaPreco: mapEstrategiaPreco(r.estrategia_preco),

@@ -34,3 +34,24 @@ export function titulosRepetidos(familias: Familia[]): Set<string> {
 export function corExibida(cor: string | null | undefined, exigeCor: boolean): string {
   return !exigeCor && cor === 'Outra' ? '' : cor ?? '';
 }
+
+// "C/20MT", "20 METROS", "(9,14 M)". Unidade isolada: "MM"/"CM" não casam (letra depois/antes).
+const RE_METRAGEM = /(?<![\p{L}\d.,])(\d+(?:[.,]\d+)?)\s*(?:MTS|MT|METROS|METRO|M)(?![\p{L}])/giu;
+const metragens = (s: string | null | undefined) =>
+  [...(s ?? '').matchAll(RE_METRAGEM)].map((m) => Number(m[1].replace(',', '.')));
+
+/**
+ * Metragem que diverge entre nome do PAI, nomes das variações e descrição do fornecedor. O título
+ * tira a metragem do nome do PAI: com "10 metros" na descrição e "C/20MT" no nome, publica 20m sem
+ * ninguém ver. Avisa, não bloqueia — quem confere é o operador, no rolo.
+ */
+export function metragemDivergente(familia: Familia): string | null {
+  const valores = new Set([
+    ...metragens(familia.nomePai),
+    ...(familia.variacoes ?? []).flatMap((v) => metragens(v.nome)),
+    ...metragens(familia.descricaoPai),
+  ]);
+  if (valores.size < 2) return null;
+  const lista = [...valores].sort((a, b) => a - b).map((n) => `${String(n).replace('.', ',')}m`).join(', ');
+  return `Metragem diverge entre nome, variações e descrição: ${lista}. Confira no rolo antes de publicar.`;
+}

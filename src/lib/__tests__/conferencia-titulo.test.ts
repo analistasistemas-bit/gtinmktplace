@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { corExibida, palavrasForaDoTitulo, titulosRepetidos } from '../conferencia-titulo';
+import { corExibida, metragemDivergente, palavrasForaDoTitulo, titulosRepetidos } from '../conferencia-titulo';
 import type { Familia } from '../tipos-dominio';
 
 const familia = (id: string, titulo: string, extra: Partial<Familia> = {}) =>
@@ -47,5 +47,31 @@ describe('corExibida', () => {
     expect(corExibida('Outra', false)).toBe('');
     expect(corExibida('Outra', true)).toBe('Outra');
     expect(corExibida('Azul', false)).toBe('Azul');
+  });
+});
+
+describe('metragemDivergente (lote #79)', () => {
+  const fam = (nomePai: string, descricaoPai: string, nomes: string[]) =>
+    familia('f', 't', { nomePai, descricaoPai, variacoes: nomes.map((nome) => ({ nome })) } as Partial<Familia>);
+
+  it('descrição diz 10 m e nome/variações dizem 20 m', () => {
+    expect(metragemDivergente(fam('RENDA REF JC- CORES C/20MT', 'ROLO COM 10 METROS DE COMPRIMENTO', ['RENDA REF JC-014 OURO C/20MT'])))
+      .toBe('Metragem diverge entre nome, variações e descrição: 10m, 20m. Confira no rolo antes de publicar.');
+  });
+  it('variações com metragens diferentes', () => {
+    expect(metragemDivergente(fam('RENDA REF.CORES C/20MT', 'ROLO COM 20 METROS DE COMPRIMENTO', ['RENDA REF JC-015 OURO C/10MT.', 'RENDA REF JC-017 OURO  C/20MT'])))
+      .toContain('10m, 20m');
+  });
+  it('tudo igual não avisa', () => {
+    expect(metragemDivergente(fam('RENDA REF.0384-REF OURO C/20MT', 'COM 2,0 CM DE LARGURA E ROLO COM 20 METROS', ['RENDA REF.0384-0415 OURO C/20MT']))).toBeNull();
+  });
+  it('largura em cm e espessura em mm não contam como metragem', () => {
+    expect(metragemDivergente(fam('FITA 1,8MM C/20MT', 'COM 5,5 CM DE LARGURA E ROLO COM 20 METROS', ['FITA 1,8MM VERMELHO C/20MT']))).toBeNull();
+  });
+  it('jardas convertidas: "(9,14 M)" no nome bate com "9,14 METROS" na descrição', () => {
+    expect(metragemDivergente(fam('RENDA AV REF CORES C/10 JARDAS (9,14 M)', 'ESTE ROLO TRAZ 9,14 METROS', ['RENDA AV 001 OURO C/10 JARDAS (9,14 M)']))).toBeNull();
+  });
+  it('sem metragem em lugar nenhum não avisa', () => {
+    expect(metragemDivergente(fam('BOTAO 4 FUROS', 'BOTAO DE MASSA', ['BOTAO PRETO']))).toBeNull();
   });
 });

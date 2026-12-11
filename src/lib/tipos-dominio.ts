@@ -100,6 +100,8 @@ export type CorOrigem = 'descricao' | 'vision' | 'manual';
 export interface Variacao {
   id?: string;
   codigo: string;
+  /** NOME da linha na planilha. */
+  nome?: string;
   cor: string;
   /** ADR-0166: eixo tamanho da grade (P/M/G, numeração calçado). null = produto sem eixo. */
   tamanho: string | null;
@@ -157,6 +159,8 @@ export interface Familia {
   titulo: string;
   /** Nome da planilha: a Revisão confere o título contra ele (ADR-0198). */
   nomePai?: string;
+  /** DESCRICAO_DETALHADO da planilha (fonte, não a copy). */
+  descricaoPai?: string;
   descricao: string;
   operacao: OperacaoML;
   estrategiaPreco: EstrategiaPreco;
