@@ -7,7 +7,7 @@
 // "Todas as cores": pedidos de até 5 cores, um depois do outro; a primeira recusa para a fila (os anteriores seguem).
 // Aprovar: recorta o arquivo final no navegador com URL fresca (sem compor texto), sobe pela URL assinada e aprova.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Download, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { BorderTrail } from '@/components/ui/border-trail';
 import { Button } from '@/components/ui/button';
@@ -24,6 +24,7 @@ import { emAndamento, irParaCartao } from '@/lib/galeria/exibicao';
 import { apagarPedidoIncerto, apagarPedidosListados, guardarPedidoIncerto, lerPedidosIncertos } from '@/lib/galeria/pendencias';
 import { adicionar, ouvir, pendentes, remover, retomarPausados } from '@/lib/galeria/fila-exibicao';
 import { CartaoImagem } from './cartao-imagem';
+import { baixarZip, nomeArquivo, nomeZip } from '@/lib/galeria/baixar';
 
 const POLLING_MS = 5000;
 const POR_PEDIDO = 5;
@@ -103,6 +104,7 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
   const [banner, setBanner] = useState<string | null>(null);
   const [erroLista, setErroLista] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  const [baixandoTodas, setBaixandoTodas] = useState(false);
   const [rodada, setRodada] = useState(0);
   // "Aprovar todas": confirmação aberta, andamento da fila e falhas (a fila nunca para numa falha).
   const [confirmaTodas, setConfirmaTodas] = useState<{ itens: ImagemGaleria[]; comAviso: number } | null>(null);
@@ -400,6 +402,19 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
   // Tudo que só espera o operador, com ou sem aviso de texto (o "Aprovar todas" pula as com aviso).
   const aguardando = prontas.filter((i) => i.alertas !== null);
   const trabalhando = ocupado || progresso !== null;
+  // Baixar todas: a imagem à mostra de cada cartão, pronta ou aprovada, já exibida (cobrada).
+  const paraBaixar = coresEscopo.flatMap((c) => lista.posicoes.flatMap((p) => {
+    const atual = maisRecente(lista.imagens.filter((i) => i.cor === c && i.missao === p.posicao), lista.plano_id);
+    return atual?.url && atual.exibida && (atual.status === 'aprovada' || (atual.status === 'gerada' && atual.alertas !== null))
+      ? [{ url: atual.url, nome: nomeArquivo(lista.titulo, c, p.nome) }] : [];
+  }));
+  const baixarTodas = async () => {
+    setBaixandoTodas(true);
+    try {
+      const r = await baixarZip(paraBaixar, nomeZip(lista.titulo, cor));
+      if (r.falharam > 0) toast.error(`${r.falharam} ${r.falharam === 1 ? 'imagem não baixou' : 'imagens não baixaram'}. As outras ${r.salvas} estão no arquivo.`);
+    } catch { toast.error('Não foi possível baixar as imagens. Tente de novo.'); } finally { setBaixandoTodas(false); }
+  };
 
   return (
     <div className="space-y-4">
@@ -416,6 +431,11 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
                 {progresso ? <><Loader2 aria-hidden className="motion-safe:animate-spin" />{`Aprovando ${progresso.n} de ${progresso.total}…`}</> : `Aprovar todas (${aprovaveis.length})`}
               </Button>
             </BorderTrail>
+          )}
+          {paraBaixar.length > 0 && (
+            <Button variant="outline" className="h-10 px-4" disabled={baixandoTodas} onClick={() => void baixarTodas()}>
+              {baixandoTodas ? <><Loader2 aria-hidden className="motion-safe:animate-spin" />Baixando…</> : <><Download aria-hidden />{`Baixar todas (${paraBaixar.length})`}</>}
+            </Button>
           )}
           <Button className="h-10 px-4" disabled={trabalhando || nTodas === 0} onClick={() => abrir(todas)}>
             {nTodas === 0 ? 'Gerar todas' : `Gerar todas (${imagens(nTodas)} · ${fmtBRL((nTodas * preco) / 100)})`}
@@ -460,7 +480,7 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
                   antiga={!!atual && atual.roteiro_id !== lista.plano_id}
                   temAprovada={!!atual && gs.some((i) => i.status === 'aprovada' && i.id !== atual.id)}
                   travado={trabalhando} onGerar={p.indisponivel && !atual ? undefined : (origem) => gerarUma(c, p.posicao, origem)}
-                  onAprovar={aprovar} onExibida={exibida} onInvalida={invalida} onFalhaCarga={falhaCarga} />
+                  arquivo={nomeArquivo(lista.titulo, c, p.nome)} onAprovar={aprovar} onExibida={exibida} onInvalida={invalida} onFalhaCarga={falhaCarga} />
               );
             })}
           </div>

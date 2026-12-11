@@ -17,6 +17,8 @@ const valida = vi.hoisted(() => ({ fn: vi.fn() }));
 vi.mock('@/lib/galeria/api', async (orig) => ({ ...(await orig<typeof import('@/lib/galeria/api')>()), ...api }));
 vi.mock('@/lib/galeria/final', () => ({ montarArquivoFinal: final.fn }));
 vi.mock('@/lib/galeria/exibicao', async (orig) => ({ ...(await orig<typeof import('@/lib/galeria/exibicao')>()), imagemValida: valida.fn }));
+const baixar = vi.hoisted(() => ({ imagem: vi.fn(), zip: vi.fn() }));
+vi.mock('@/lib/galeria/baixar', async (orig) => ({ ...(await orig<typeof import('@/lib/galeria/baixar')>()), baixarImagem: baixar.imagem, baixarZip: baixar.zip }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const ok = <T,>(dados: T): Res<T> => ({ ok: true, dados });
@@ -1396,5 +1398,54 @@ describe('PainelImagens: pedido incerto e cobrança pendente', () => {
     await gerarCapa();
     await within(dialogo()).findByRole('button', { name: 'Tentar de novo' });
     expect(sessionStorage.getItem('galeria:pedido-incerto:MLB1')).toContain(api.gerarImagens.mock.calls[1][1].pedidoId);
+  });
+});
+
+describe('PainelImagens: baixar no computador', () => {
+  beforeEach(() => { baixar.imagem.mockResolvedValue(undefined); baixar.zip.mockResolvedValue({ salvas: 2, falharam: 0 }); });
+
+  it('cartão só oferece Baixar depois de a imagem ter sido exibida (cobrada)', async () => {
+    valida.fn.mockReturnValue(false);
+    api.listarImagens.mockResolvedValue(ok(lista([imagem({ exibida: false })])));
+    painel();
+    const capa = await esperaCartao('Capa');
+    expect(within(capa).queryByRole('button', { name: 'Baixar Capa' })).toBeNull();
+  });
+
+  it('Baixar do cartão salva o original com nome produto_cor_posição', async () => {
+    api.listarImagens.mockResolvedValue(ok(lista([imagem({ exibida: true, status: 'aprovada' })])));
+    painel();
+    await userEvent.click(within(await esperaCartao('Capa')).getByRole('button', { name: 'Baixar Capa' }));
+    expect(baixar.imagem).toHaveBeenCalledWith('https://signed/i1.png', 'fita_preto_capa');
+  });
+
+  it('Baixar todas leva só as imagens à mostra já exibidas, num zip por cor', async () => {
+    api.listarImagens.mockResolvedValue(ok(lista([
+      imagem({ id: 'a', missao: 1, exibida: true, status: 'aprovada', url: 'u-a' }),
+      imagem({ id: 'b', missao: 2, exibida: true, url: 'u-b' }),
+      imagem({ id: 'c', missao: 3, exibida: false, url: 'u-c' }),
+      imagem({ id: 'd', missao: 4, exibida: true, alertas: null, url: 'u-d' }),
+    ])));
+    valida.fn.mockReturnValue(false);
+    painel();
+    await userEvent.click(await screen.findByRole('button', { name: 'Baixar todas (2)' }));
+    expect(baixar.zip).toHaveBeenCalledWith([{ url: 'u-a', nome: 'fita_preto_capa' }, { url: 'u-b', nome: 'fita_preto_em-uso' }], 'fita_preto');
+  });
+
+  it('"Todas as cores": um zip só, com o nome de todas as cores', async () => {
+    api.listarImagens.mockResolvedValue(ok(lista([
+      imagem({ id: 'a', cor: 'Preto', exibida: true, url: 'u-a' }), imagem({ id: 'b', cor: 'Azul', exibida: true, url: 'u-b' }),
+    ], { cores: ['Preto', 'Azul'] })));
+    painel(null);
+    await userEvent.click(await screen.findByRole('button', { name: 'Baixar todas (2)' }));
+    expect(baixar.zip).toHaveBeenCalledWith([{ url: 'u-a', nome: 'fita_preto_capa' }, { url: 'u-b', nome: 'fita_azul_capa' }], 'fita_todas-as-cores');
+  });
+
+  it('sem imagem exibida, não há Baixar todas', async () => {
+    api.listarImagens.mockResolvedValue(ok(lista([imagem({ exibida: false })])));
+    valida.fn.mockReturnValue(false);
+    painel();
+    await esperaCartao('Capa');
+    expect(screen.queryByRole('button', { name: /^Baixar todas/ })).toBeNull();
   });
 });

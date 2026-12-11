@@ -4,12 +4,14 @@
 // `onInvalida`; exceção (canvas contaminado) → nada. Falha de carga nunca é terminal: o próximo listar traz URL nova.
 // Alertas da conferência do texto só avisam: nunca bloqueiam o Aprovar.
 import { useState } from 'react';
-import { Check, ImageOff, Loader2, RefreshCw } from 'lucide-react';
+import { Check, Download, ImageOff, Loader2, RefreshCw } from 'lucide-react';
+import { toast } from 'sonner';
 import { BorderTrail } from '@/components/ui/border-trail';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { GeradaComCorrecao } from '@/components/kit/campo-correcao-ia';
 import { StatusPill } from '@/components/ui/status-pill';
+import { baixarImagem } from '@/lib/galeria/baixar';
 import { emAndamento, idCartao, imagemValida } from '@/lib/galeria/exibicao';
 import { mensagemErro, rotuloCor, type AlertaImagem, type ImagemGaleria } from '@/lib/galeria/api';
 
@@ -44,7 +46,7 @@ function Alertas({ alertas }: { alertas: AlertaImagem[] }) {
 const MOLDURA = 'aspect-[1200/1540] w-full rounded-lg bg-muted';
 
 export function CartaoImagem({ nome, cor, preco, imagem, indisponivel, antiga = false, temAprovada = false, travado = false,
-  onGerar, onAprovar, onExibida, onInvalida, onFalhaCarga }: {
+  arquivo, onGerar, onAprovar, onExibida, onInvalida, onFalhaCarga }: {
   /** Nome da imagem para o operador ("Capa", "Ficha técnica"). */
   nome: string;
   cor: string;
@@ -58,6 +60,8 @@ export function CartaoImagem({ nome, cor, preco, imagem, indisponivel, antiga = 
   antiga?: boolean;
   /** Existe outra geração aprovada desta posição (a que está à mostra é mais nova). */
   temAprovada?: boolean;
+  /** Nome do arquivo ao baixar (sem extensão); ausente = sem botão Baixar. */
+  arquivo?: string;
   /** Um pedido está em voo: nenhum botão de gerar vale. */
   travado?: boolean;
   /** "Gerar" (sem argumento), "Gerar outra" e "Tentar de novo" (com a imagem de origem, ADR-0215). */
@@ -75,6 +79,7 @@ export function CartaoImagem({ nome, cor, preco, imagem, indisponivel, antiga = 
   const [aprovando, setAprovando] = useState(false);
   const [motivo, setMotivo] = useState<string | null>(null);
   const [ampliada, setAmpliada] = useState(false);
+  const [baixando, setBaixando] = useState(false);
   const estado = estadoDoCartao(imagem, indisponivel);
   const quebrou = !!imagem?.url && urlQuebrada === imagem.url;
   const alertas = estado === 'pronta' || estado === 'aprovada' ? imagem?.alertas ?? [] : [];
@@ -92,6 +97,14 @@ export function CartaoImagem({ nome, cor, preco, imagem, indisponivel, antiga = 
     try { valida = imagemValida(img); } catch { return; }
     if (valida && imagem.url) setUrlCarregada(imagem.url);
     if (valida) onExibida?.(imagem.id); else onInvalida?.(imagem.id);
+  }
+
+  // Só imagem já exibida (cobrada) pode ser baixada: baixar não pode virar jeito de ver sem pagar.
+  const podeBaixar = !!arquivo && (estado === 'pronta' || estado === 'aprovada') && !!imagem?.url && !quebrou
+    && (imagem.exibida || urlCarregada === imagem.url);
+  async function baixar() {
+    setBaixando(true);
+    try { await baixarImagem(imagem!.url!, arquivo!); } catch { toast.error('Não foi possível baixar a imagem. Tente de novo.'); } finally { setBaixando(false); }
   }
 
   // Imagem de plano anterior sempre pode ser refeita (é o único jeito de ela valer de novo).
@@ -114,10 +127,19 @@ export function CartaoImagem({ nome, cor, preco, imagem, indisponivel, antiga = 
           </div>
         </BorderTrail>
       ) : (estado === 'pronta' || estado === 'aprovada') && imagem?.url && !quebrou ? (
-        <button type="button" aria-label={`Ampliar ${nome}`} className="block w-full cursor-zoom-in rounded-lg" onClick={() => setAmpliada(true)}>
-          <img src={imagem.url} alt={`${nome} · ${rotuloCor(cor)}`} crossOrigin="anonymous" className={`${MOLDURA} object-cover`}
-            onLoad={(e) => carregou(e.currentTarget)} onError={() => { setUrlQuebrada(imagem.url); onFalhaCarga?.(imagem.id); }} />
-        </button>
+        <div className="relative">
+          <button type="button" aria-label={`Ampliar ${nome}`} className="block w-full cursor-zoom-in rounded-lg" onClick={() => setAmpliada(true)}>
+            <img src={imagem.url} alt={`${nome} · ${rotuloCor(cor)}`} crossOrigin="anonymous" className={`${MOLDURA} object-cover`}
+              onLoad={(e) => carregou(e.currentTarget)} onError={() => { setUrlQuebrada(imagem.url); onFalhaCarga?.(imagem.id); }} />
+          </button>
+          {/* Sobre a imagem: no celular o cabeçalho não tem espaço para mais um botão ao lado do nome. */}
+          {podeBaixar && (
+            <Button variant="secondary" size="icon" className="absolute top-2 right-2 size-9 bg-background/85 shadow-sm backdrop-blur-sm"
+              aria-label={`Baixar ${nome}`} title="Baixar no computador" disabled={baixando} onClick={() => void baixar()}>
+              {baixando ? <Loader2 aria-hidden className="motion-safe:animate-spin" /> : <Download aria-hidden />}
+            </Button>
+          )}
+        </div>
       ) : estado === 'pronta' || estado === 'aprovada' ? (
         <div className={`${MOLDURA} flex flex-col items-center justify-center gap-1.5 p-2 text-center text-xs text-muted-foreground`}>
           <ImageOff aria-hidden className="size-4" />
