@@ -8,6 +8,7 @@ describe('tituloCase — código do desenho (lote #79)', () => {
     ['OURO 0384-1555B', 'Ouro 0384-1555B'],
     ['vermelho t-005', 'Vermelho T-005'],
     ['RENDA AS-004', 'Renda AS-004'],
+    ['RENDA 12-AB-34', 'Renda 12-AB-34'],
   ])('%s → %s', (entrada, saida) => {
     expect(tituloCase(entrada, false)).toBe(saida);
   });

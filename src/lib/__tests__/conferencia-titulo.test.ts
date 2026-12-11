@@ -80,6 +80,11 @@ describe('metragemDivergente (lote #79)', () => {
   it('ponto de milhar não é decimal', () => {
     expect(metragemDivergente(fam('ELASTICO C/1000MT', 'ROLO COM 1.000 METROS', ['ELASTICO BRANCO C/1000MT']))).toBeNull();
   });
+  it('0.500 M é decimal; 1.234,50 CM e código colado (A50 CM) (revisão Codex 2)', () => {
+    expect(metragemDivergente(fam('FITA C/0,5MT', 'ROLO COM 0.500 M', ['FITA AZUL C/0,5MT']))).toBeNull();
+    expect(metragemDivergente(fam('FITA C/12,345MT', 'ROLO COM 1.234,50 CM DE COMPRIMENTO', ['FITA AZUL C/12,345MT']))).toBeNull();
+    expect(metragemDivergente(fam('FITA C/1MT', 'REF A50 CM DE COMPRIMENTO', ['FITA AZUL C/1MT']))).toBeNull();
+  });
   it('sem metragem em lugar nenhum não avisa', () => {
     expect(metragemDivergente(fam('BOTAO 4 FUROS', 'BOTAO DE MASSA', ['BOTAO PRETO']))).toBeNull();
   });
