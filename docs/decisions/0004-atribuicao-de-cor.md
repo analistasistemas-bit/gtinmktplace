@@ -134,3 +134,18 @@ já foi gravado, então nada publicado muda. A cor literal pode não ter `value_
 (`Dourado` tem, `Marrom Dourado` talvez não): o nome certo vale mais que o filtro de cor.
 
 No mesmo dia, `Louro`, `Loiro` e `Chocolate` entraram no dicionário: sem a palavra, o nome caía no Vision e voltava `Outra`. `Louro` e `Loiro` ficam separados para manter a grafia do nome. Retroteste: 27 linhas com essas palavras, só as 3 colorações mudam. Essas palavras não contam como cor quando indicam finalidade (`para cabelo loiro`, `forma para chocolate`, `sabor chocolate`): o nome cai na cor real ou no Vision.
+
+## Adendo (2026-12-11) — Código após `REF`
+
+Lote de rendas Búfalo: `RENDA REF.0384-0234 OURO C/20MT` não casava com `{número} {cor}` (o código
+vem colado ao `REF` e é alfanumérico), caía no dicionário (`ouro` → `Amarelo Ouro`) e todas as
+variações da família ficavam com a mesma cor.
+
+**Decisão:** antes da regra `{número} {cor}`, `extrairCorECodigo` procura `REF` + código + cor e
+devolve `{Cor} {código}` (`Ouro 0384-0234`, `Prata JC-009S`, `Ouro JC 008`). O código é um token
+com dígito, com no máximo um prefixo de até 3 letras (`JC 008`, `TC 002`); medida colada ou
+separada (`5CM`, `5 CM`, `8ML`, `5X5CM`) é pulada; a primeira palavra depois do código tem de
+ser cor conhecida (dicionário, matiz básico ou abreviação), senão vale a regra antiga. `BCO`
+passa a expandir para `Branco`. Como as outras camadas, vale para CREATE e variação sem cor;
+o lote que motivou a regra foi corrigido por UPDATE pontual (só origem `descricao`, não editada
+pelo operador).
