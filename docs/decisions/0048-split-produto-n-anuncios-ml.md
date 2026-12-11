@@ -45,3 +45,12 @@ reflete a partição 0 (compat do caminho não-split).
   (fotos iguais, títulos distintos) como similares — mitigado por títulos genuinamente diferentes.
 - **Fora de escopo:** 3ª partição por estoque puro (cap cobre); cutover total de idempotência para
   `anuncios_externos` (E2.5) — só a partição usa a tabela como verdade.
+
+## Emenda (2026-12-11) — Título das partições sem IA e sem código
+
+Partição 0 segue com o título da família. Partições >0: título da família (já revisado pelo
+operador) + uma palavra de busca fixa por índice (`Artesanato`, `Costura`, `Decoração`,
+`Acabamento`; esgotou → `Opção N`), pulando palavra já presente no título. Motivo: o código REF do
+fornecedor saiu do título (ADR-0099, emenda de 11/12) e faixas com cores "Ouro JC-001" / "Ouro
+JC-022" viravam todas "Ouro" — a IA e o fallback por cor colidiam. Palavra por índice garante
+títulos distintos entre as partições e é idempotente. Deixa de gastar IA por partição.
