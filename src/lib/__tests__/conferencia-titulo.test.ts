@@ -85,6 +85,11 @@ describe('metragemDivergente (lote #79)', () => {
     expect(metragemDivergente(fam('FITA C/12,345MT', 'ROLO COM 1.234,50 CM DE COMPRIMENTO', ['FITA AZUL C/12,345MT']))).toBeNull();
     expect(metragemDivergente(fam('FITA C/1MT', 'REF A50 CM DE COMPRIMENTO', ['FITA AZUL C/1MT']))).toBeNull();
   });
+  it('decimal com ponto, dimensão AxB e arredondamento de cm (revisão Codex 3)', () => {
+    expect(metragemDivergente(fam('FITA C/1,8288MT', 'ROLO COM 1.8288 M', ['FITA AZUL C/1,8288MT']))).toBeNull();
+    expect(metragemDivergente(fam('TNT ROLO 50M', 'ROLO DE 1,40 M X 50 M', ['TNT AZUL 50M']))).toBeNull();
+    expect(metragemDivergente(fam('PAPEL C/0,2794M', 'FOLHA COM 27,94 CM DE COMPRIMENTO', ['PAPEL BRANCO C/0,2794M']))).toBeNull();
+  });
   it('sem metragem em lugar nenhum não avisa', () => {
     expect(metragemDivergente(fam('BOTAO 4 FUROS', 'BOTAO DE MASSA', ['BOTAO PRETO']))).toBeNull();
   });

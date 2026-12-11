@@ -64,3 +64,15 @@ O modelo nem sempre devolve a forma exata dos títulos aprovados: "Creme 2 em 1 
 ## Fora de escopo
 
 Perfis por segmento, limite por categoria, histórico de título gerado × publicado e otimização por cliques: nenhum resolve defeito medido. Reavaliar com dado.
+
+## Adendo (2026-12-11) — Metragem divergente e código do desenho
+
+- **Aviso de metragem:** a Revisão avisa (não bloqueia) quando a metragem diverge entre o nome do
+  PAI, os nomes das variações e a descrição do fornecedor (`metragemDivergente`,
+  `src/lib/conferencia-titulo.ts`). O título tira a metragem do nome do PAI: com "C/20MT" no nome
+  e "ROLO COM 10 METROS" na descrição, publicava 20m sem ninguém ver (lote #79). Largura
+  ("1,50 M DE LARGURA"), área (m²) e lado de dimensão ("1,40 M X 50 M") não contam; "50 CM DE
+  COMPRIMENTO" entra convertido; "1.000" é milhar, "0.500" e "1.8288" são decimais.
+- **Código em caixa alta:** no título, token com hífen e dígito ("JC-004", "0384-1555B") é código e
+  sai em CAIXA ALTA (`titulo-case.ts`); "2-em-1", "Tex-29" e faixa de medida ("10mm-20mm") seguem o
+  title-case. Necessário desde o adendo REF do ADR-0004, que leva "Ouro JC-004" ao título mono-cor.
