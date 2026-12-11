@@ -35,10 +35,15 @@ export function corExibida(cor: string | null | undefined, exigeCor: boolean): s
   return !exigeCor && cor === 'Outra' ? '' : cor ?? '';
 }
 
-// "C/20MT", "20 METROS", "(9,14 M)". Unidade isolada: "MM"/"CM" não casam (letra depois/antes).
-const RE_METRAGEM = /(?<![\p{L}\d.,])(\d+(?:[.,]\d+)?)\s*(?:MTS|MT|METROS|METRO|M)(?![\p{L}])/giu;
-const metragens = (s: string | null | undefined) =>
-  [...(s ?? '').matchAll(RE_METRAGEM)].map((m) => Number(m[1].replace(',', '.')));
+// "C/20MT", "20 METROS", "(9,14 M)", "1.000 METROS". "MM"/"CM" colados não casam (letra depois);
+// "M²" e medida seguida de "DE LARGURA" ficam de fora: não são comprimento.
+const RE_METRAGEM = /(?<![\p{L}\d.,])(\d{1,3}(?:\.\d{3})+|\d+(?:[.,]\d+)?)\s*(?:MTS|MT|METROS|METRO|M)(?![\p{L}²])(?!\s+DE\s+LARGURA)/giu;
+const RE_CM_COMPRIMENTO = /(\d+(?:[.,]\d+)?)\s*CM\s+DE\s+COMPRIMENTO/giu;
+const numero = (s: string) => Number(/^\d{1,3}(?:\.\d{3})+$/.test(s) ? s.replace(/\./g, '') : s.replace(',', '.'));
+const metragens = (s: string | null | undefined) => [
+  ...[...(s ?? '').matchAll(RE_METRAGEM)].map((m) => numero(m[1])),
+  ...[...(s ?? '').matchAll(RE_CM_COMPRIMENTO)].map((m) => numero(m[1]) / 100),
+];
 
 /**
  * Metragem que diverge entre nome do PAI, nomes das variações e descrição do fornecedor. O título

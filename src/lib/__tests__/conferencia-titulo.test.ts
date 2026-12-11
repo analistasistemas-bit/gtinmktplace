@@ -71,6 +71,15 @@ describe('metragemDivergente (lote #79)', () => {
   it('jardas convertidas: "(9,14 M)" no nome bate com "9,14 METROS" na descrição', () => {
     expect(metragemDivergente(fam('RENDA AV REF CORES C/10 JARDAS (9,14 M)', 'ESTE ROLO TRAZ 9,14 METROS', ['RENDA AV 001 OURO C/10 JARDAS (9,14 M)']))).toBeNull();
   });
+  it('largura em metros e área não contam (revisão Codex)', () => {
+    expect(metragemDivergente(fam('TECIDO C/20MT', '1,50 M DE LARGURA. ROLO COM 20 METROS. COBRE 2 M² ', ['TECIDO AZUL C/20MT']))).toBeNull();
+  });
+  it('comprimento em cm entra convertido', () => {
+    expect(metragemDivergente(fam('FITA C/1MT', 'ROLO COM 50 CM DE COMPRIMENTO', ['FITA AZUL C/1MT']))).toContain('0,5m, 1m');
+  });
+  it('ponto de milhar não é decimal', () => {
+    expect(metragemDivergente(fam('ELASTICO C/1000MT', 'ROLO COM 1.000 METROS', ['ELASTICO BRANCO C/1000MT']))).toBeNull();
+  });
   it('sem metragem em lugar nenhum não avisa', () => {
     expect(metragemDivergente(fam('BOTAO 4 FUROS', 'BOTAO DE MASSA', ['BOTAO PRETO']))).toBeNull();
   });
