@@ -672,8 +672,9 @@ Deno.serve(async (req) => {
         cores: coresUnicas,
         coresVetadas: decisao.coresVetadas,
         fornecedor: claimed.fornecedor ?? null,
-        // ADR-0099 (emenda 11/12): código do desenho comum a todas as variações → `modelo`.
-        nomesVariacoes: variacoesFinais.map((v) => v.nome ?? '').filter(Boolean),
+        // ADR-0099 (emenda 11/12): o código REF fica na variação, nunca no título.
+        // Só publicáveis; nome vazio fica como '' (sem evidência quebra a unanimidade).
+        nomesVariacoes: variacoesFinais.filter((v) => !v.excluida_da_publicacao).map((v) => v.nome ?? ''),
         // ADR-0184: grade → título de roupa (Peça + Público + Marca + Característica + Material).
         grade,
         genero: (claimed.genero as string | null) ?? null,

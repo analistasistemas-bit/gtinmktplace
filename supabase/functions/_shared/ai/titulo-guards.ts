@@ -4,7 +4,7 @@ import {
 import { LOJA_NUNCA_MARCA, marcaDoFornecedor } from './titulo-marcas.ts';
 import { ORDEM_LEITURA, ORDEM_LEITURA_GRADE, TODOS_SLOTS, type SlotTitulo, type TituloSlots } from './titulo-slots.ts';
 import { COR_NAO_IDENTIFICADA, COR_VISION_INDEFINIDA, ehCorIndefinida } from '../cor/indefinida.ts';
-import { extrairCorDoTexto, extrairCorECodigo } from '../cor/extrair.ts';
+import { codigoAposRef, extrairCorDoTexto } from '../cor/extrair.ts';
 
 export interface DadosFonteTitulo {
   nomePai: string;
@@ -23,7 +23,7 @@ export interface DadosFonteTitulo {
    * de cor). Ausente ou vazio = pipeline de sempre. Prevalece sobre a injeção de `cores`.
    */
   coresVetadas?: string[];
-  /** NOME de cada variação (planilha). Só para o código do desenho no `modelo` (ADR-0099, 11/12). */
+  /** NOME de cada variação (planilha). Só para tirar o código REF da cor no título (ADR-0099, 11/12). */
   nomesVariacoes?: string[];
 }
 
@@ -479,9 +479,12 @@ export function aplicarGuardsTitulo(slots: TituloSlots, fonte: DadosFonteTitulo)
   // suprimir a cor, senão o corte de 60 chars derruba o slot cobridor E a cor some do título
   // inteiro, gerando duas famílias-irmãs com título idêntico (o oposto do ADR-0044). Duplicação
   // eventual é bem menos grave que perder o discriminador.
-  const corJaCoberta = corUnica != null && todasPalavrasCobertas(`${out.produto} ${out.medida}`, corUnica);
-  if (corUnica && !ehCorIndefinida(corUnica) && !corJaCoberta) {
-    out.variacao = corUnica;
+  // ADR-0099 (emenda 11/12): o código REF fica na variação ("Ouro JC-004"), nunca no título —
+  // não é termo de busca e gasta caractere. No título vai só a cor ("Ouro").
+  const corTitulo = corUnica != null ? corSemCodigoRef(corUnica, fonte.nomesVariacoes) : null;
+  const corJaCoberta = corTitulo != null && todasPalavrasCobertas(`${out.produto} ${out.medida}`, corTitulo);
+  if (corTitulo && !ehCorIndefinida(corTitulo) && !corJaCoberta) {
+    out.variacao = corTitulo;
   } else if (fonte.cores.length > 0) {
     // Zera só quando HÁ cor a considerar (1 indefinida/coberta, ou >1 — comprador escolhe).
     // cores.length === 0 fica de fora de propósito (CRITICAL-2): sem variação de cor, o que a
@@ -642,20 +645,27 @@ const TIPOS_PREFERIDOS = [
 ];
 
 function aplicarTipoPreferido(out: TituloSlots, fonte: DadosFonteTitulo): void {
+  if (fonte.grade) return; // roupa: o tipo é a peça (Vestido de Renda), nunca o aviamento
   const primeira = normalizar(fonte.nomePai).trim().split(/\s+/)[0];
-  const descricao = normalizar(fonte.descricaoPai);
-  const par = TIPOS_PREFERIDOS.find((t) => t.nome === primeira && new RegExp(`(?<![A-Z])${t.descricao}(?![A-Z])`).test(descricao));
+  const descricao = normalizar(fonte.descricaoPai).trim();
+  // A descrição tem de ABRIR dizendo o que a peça é ("A PASSAMANARIA BÚFALO…"); citação de
+  // passagem ("use com passamanaria") não troca o tipo.
+  const par = TIPOS_PREFERIDOS.find((t) => t.nome === primeira && new RegExp(`^(?:(?:O|A|OS|AS)\\s+)?${t.descricao}(?![A-Z])`).test(descricao));
   if (!par) return;
   const termos = new Set([normalizar(par.preferido), normalizar(par.alternativo)]);
-  const sem = (s: string) => s.split(/\s+/).filter((w) => w && !termos.has(normalizar(w)));
+  const sem = (s: string) => s.split(/[\s/]+/).filter((w) => w && !termos.has(normalizar(w)));
   out.produto = [par.preferido, ...sem(out.produto)].join(' ');
-  out.sinonimo = [...sem(out.sinonimo), par.alternativo].join(' ');
+  // Sinônimo que a IA já pôs ("Galão") fica sozinho: colar "Renda" nele quebra a ancoragem do slot.
+  const sinonimo = sem(out.sinonimo);
+  out.sinonimo = sinonimo.length ? sinonimo.join(' ') : par.alternativo;
 }
 
-/** Código após REF comum a TODAS as variações (ADR-0004 adendo 11/12); desenhos diferentes → null. */
-export function codigoDesenhoUnico(nomes: string[] | undefined): string | null {
-  if (!nomes?.length) return null;
-  const codigos = new Set(nomes.map((n) => (/(?<![\p{L}])REF(?![\p{L}])/iu.test(n) ? extrairCorECodigo(n)?.codigo ?? '' : '')));
-  const [unico] = codigos;
-  return codigos.size === 1 && unico ? unico : null;
+/** Tira da cor o código após REF de cada variação: "Ouro JC-004" → "Ouro". Sem código → igual. */
+function corSemCodigoRef(cor: string, nomesVariacoes: string[] | undefined): string {
+  let out = cor;
+  for (const nome of nomesVariacoes ?? []) {
+    const codigo = codigoAposRef(nome);
+    if (codigo && normalizar(out).endsWith(` ${normalizar(codigo)}`)) out = out.slice(0, out.length - codigo.length).trim();
+  }
+  return out || cor;
 }

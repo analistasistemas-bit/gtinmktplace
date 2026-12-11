@@ -167,7 +167,7 @@ describe('regenerar-copy-familia — título de cosmético (ADR-0213)', () => {
     await post();
     expect(diagnosticarTitulo).toHaveBeenCalledWith({ ...SLOTS, produto: 'Box', medida: '' }, {
       nomePai: 'BOX SOS ANTIQUEDA', descricaoPai: '', tipoProdutoBusca: '', cores: [], coresVetadas: [],
-      fornecedor: null, grade: false, genero: null,
+      fornecedor: null, grade: false, genero: null, nomesVariacoes: ['BOX SOS ANTIQUEDA'],
     });
   });
 

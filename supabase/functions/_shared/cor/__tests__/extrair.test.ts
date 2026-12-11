@@ -1,3 +1,4 @@
+import { codigoAposRef } from '../extrair';
 import { describe, it, expect } from 'vitest';
 import { extrairCorDoTexto, extrairCorDeVariacao } from '../extrair';
 
@@ -327,4 +328,13 @@ describe('extrairCorECodigo — código após REF (lote #79)', () => {
   it('"referência" não é REF', () => {
     expect(extrairCorECodigo('FITA REFERENCIA OURO')).toBeNull();
   });
+});
+
+describe('codigoAposRef', () => {
+  it.each([
+    ['RENDA REF.0384-1555B OURO C/20MT', '0384-1555B'],
+    ['RENDA OURO REF.0384-1555B LOTE 19', '0384-1555B'],
+    ['RENDA REF JC 008 OURO', 'JC 008'],
+    ['RENDA SEM REFERENCIA', null],
+  ])('%s → %s', (nome, codigo) => expect(codigoAposRef(nome)).toBe(codigo));
 });

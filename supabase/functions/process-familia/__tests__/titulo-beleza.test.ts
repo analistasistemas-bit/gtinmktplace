@@ -189,6 +189,7 @@ beforeEach(() => {
 
 const ATUAL = (slotsT: TituloSlots, nome: string) => ({
   nomePai: nome, descricaoPai: '', tipoProdutoBusca: '', cores: [], coresVetadas: [], fornecedor: null, grade: false, genero: null,
+  nomesVariacoes: [nome],
 });
 
 describe('process-familia — título de cosmético (ADR-0213)', () => {

@@ -216,8 +216,6 @@ A primeira palavra da descrição NÃO serve de regra geral: em produção ela �
    tipo preferido (qualificadores da IA preservados: "Passamanaria de Paetê com Elástico") e o termo
    alternativo vai para `sinonimo` (primeiro a cair no corte de 60). Entrada inicial:
    nome `RENDA` + descrição `PASSAMANARIA` → "Passamanaria", sinônimo "Renda". Cresce caso a caso.
-2. **Código do desenho no `modelo`:** família com mais de uma cor cujas variações têm TODAS o mesmo
-   código após `REF` (ADR-0004, adendo de 11/12) recebe o código em `modelo` ("Passamanaria Búfalo
-   0384-1555B 20m 1,5cm Poliéster"). Exceção explícita à T5: é o código que o comprador vê na
-   embalagem e o que distingue desenhos de mesma largura. Família mono-cor já leva o código na cor
-   ("Ouro JC-004"); desenhos diferentes na mesma família não levam código.
+2. **Código REF nunca no título** (decisão do Diego, 11/12): o código do fornecedor ("JC-004",
+   "0384-1555B") não é termo de busca e gasta caractere do campo mais valioso do anúncio. Fica só na
+   variação ("Ouro JC-004", ADR-0004); a família mono-cor leva só a cor no título ("Ouro").

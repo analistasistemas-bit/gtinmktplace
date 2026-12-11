@@ -114,15 +114,25 @@ const ehCodigo = (t: string | undefined) => !!t && TOKEN_CODIGO.test(t) && /\d/.
  * dígito, com no máximo um prefixo curto só-letras ("JC 008"). Depois dele, medida (5CM, "5 CM") é
  * pulada e a cor são 1-2 palavras só-letras com ao menos uma cor conhecida ("CADERNO" não é cor).
  */
-function extrairCorAposRef(nome: string): { cor: string; codigo: string } | null {
+const tokensAposRef = (nome: string): string[] | null => {
   const m = REF.exec(nome);
-  if (!m) return null;
-  const tokens = nome.slice(m.index + m[0].length).trim().split(/\s+/).filter(Boolean);
-  let i: number;
-  if (ehCodigo(tokens[0])) i = 1;
-  else if (PREFIXO_CODIGO.test(tokens[0] ?? '') && ehCodigo(tokens[1])) i = 2;
-  else return null;
-  const codigo = tokens.slice(0, i).join(' ');
+  return m ? nome.slice(m.index + m[0].length).trim().split(/\s+/).filter(Boolean) : null;
+};
+
+/** Código logo após REF ("REF.0384-1555B" → "0384-1555B", "REF JC 008" → "JC 008"), sem olhar a cor. */
+export function codigoAposRef(nome: string): string | null {
+  const tokens = tokensAposRef(nome);
+  if (!tokens) return null;
+  if (ehCodigo(tokens[0])) return tokens[0];
+  if (PREFIXO_CODIGO.test(tokens[0] ?? '') && ehCodigo(tokens[1])) return `${tokens[0]} ${tokens[1]}`;
+  return null;
+}
+
+function extrairCorAposRef(nome: string): { cor: string; codigo: string } | null {
+  const tokens = tokensAposRef(nome);
+  const codigo = codigoAposRef(nome);
+  if (!tokens || !codigo) return null;
+  let i = codigo.split(' ').length;
   for (;;) {
     if (MEDIDA.test(tokens[i] ?? '') || tokens[i] === '-') i++;
     else if (NUMERO.test(tokens[i] ?? '') && UNIDADES_METRAGEM.has((tokens[i + 1] ?? '').toLowerCase())) i += 2;
