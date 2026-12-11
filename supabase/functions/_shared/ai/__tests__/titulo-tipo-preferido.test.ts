@@ -76,3 +76,32 @@ describe('revisão Codex rodada 2', () => {
     expect(diag({ ...BASE, material: '', produto: 'Renda, Passamanaria com Elástico' }).titulo).toBe('Passamanaria com Elástico Búfalo 20m 1,5cm Renda');
   });
 });
+
+describe('revisão Codex rodada 3', () => {
+  const FITA = { nomePai: 'FITA CETIM', descricaoPai: 'FITA', tipoProdutoBusca: 'fita', cores: ['Ouro'] };
+  it('1. REF numérico não apaga medida nem modelo', () => {
+    const r = diag({ produto: 'Fita de Cetim', modelo: 'N.10', medida: '10,5mm' }, { ...FITA, nomesVariacoes: ['FITA CETIM REF.10 OURO'] }).titulo;
+    expect(r).toContain('10,5mm');
+    expect(r).toContain('N.10');
+  });
+  it('1b. REF numérico com marcador sai', () => {
+    expect(diag({ produto: 'Fita de Cetim', modelo: 'Ref 10' }, { ...FITA, nomesVariacoes: ['FITA CETIM REF.10 OURO'] }).titulo).not.toMatch(/Ref|10/);
+  });
+  it('2. prefixo comum e vírgula solta', () => {
+    const t = diag({ produto: 'Fita de Cetim', modelo: 'REF JC-004/2 REF JC-004.3', medida: 'Ref JC-004, 10m' },
+      { ...FITA, nomesVariacoes: ['FITA REF JC-004 OURO', 'FITA REF JC-004/2 OURO', 'FITA REF JC-004.3 OURO'] }).titulo;
+    expect(t).not.toMatch(/JC|\/2|\.3|,/);
+  });
+  it('3. REF do pai e slot variacao sem cor', () => {
+    const t = diag({ ...BASE, produto: 'Renda Ref.0384-0234', variacao: 'REF JC-004' },
+      { nomePai: 'RENDA REF.0384-0234 C/20MT', cores: [], nomesVariacoes: ['RENDA REF JC-004 C/20MT'] }).titulo;
+    expect(t).not.toMatch(/0384|JC-004|Ref/i);
+  });
+  it('4. código da cor tem de ser o do REF', () => {
+    expect(diag({ produto: 'Fita de Cetim', medida: '10m' }, { ...FITA, cores: ['Verde Bandeira 19'], nomesVariacoes: ['FITA CETIM N.5 19 VERDE BANDEIRA 10MT REF.120'] }).titulo)
+      .toContain('Verde Bandeira 19');
+  });
+  it('5. "RENDA," no nome ainda casa o dicionário', () => {
+    expect(diag({ ...BASE, produto: 'Renda' }, { nomePai: 'RENDA, BUFALO C/20MT' }).titulo.startsWith('Passamanaria')).toBe(true);
+  });
+});

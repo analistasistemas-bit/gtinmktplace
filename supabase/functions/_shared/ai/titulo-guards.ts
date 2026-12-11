@@ -331,7 +331,7 @@ function variacaoSobVeto(v: string, vetadas: string[], nomePai: string): string 
  */
 export function aplicarGuardsTitulo(slots: TituloSlots, fonte: DadosFonteTitulo): TituloSlots {
   const out = { ...slots };
-  semCodigosRef(out, fonte.nomesVariacoes);
+  semCodigosRef(out, fonte);
   const textoFonte = `${fonte.nomePai}\n${fonte.descricaoPai}`;
 
   // Tipo de produto (ADR-0054): nome só de marca+especificação não diz o que o produto É.
@@ -647,7 +647,7 @@ const TIPOS_PREFERIDOS = [
 
 function aplicarTipoPreferido(out: TituloSlots, fonte: DadosFonteTitulo): void {
   if (fonte.grade) return; // roupa: o tipo é a peça (Vestido de Renda), nunca o aviamento
-  const primeira = normalizar(fonte.nomePai).trim().split(/\s+/)[0];
+  const primeira = normalizar(fonte.nomePai).trim().split(/[\s,;]+/)[0];
   const descricao = normalizar(fonte.descricaoPai).trim();
   // A descrição tem de ABRIR dizendo o que a peça é ("A PASSAMANARIA BÚFALO…"); citação de
   // passagem ("use com passamanaria") não troca o tipo.
@@ -671,19 +671,33 @@ const juntar = (s: string) => normalizar(s).replace(/\s+/g, ' ').trim();
 function corSemCodigoRef(cor: string, nomesVariacoes: string[] | undefined): string {
   for (const nome of nomesVariacoes ?? []) {
     const r = extrairCorECodigo(nome);
-    if (r?.codigo && codigoAposRef(nome) && juntar(`${r.cor} ${r.codigo}`) === juntar(cor)) return r.cor;
+    const ref = codigoAposRef(nome);
+    // O código da cor tem de ser o capturado logo após REF, não outro número da linha.
+    if (r?.codigo && ref && juntar(r.codigo) === juntar(ref) && juntar(`${r.cor} ${r.codigo}`) === juntar(cor)) return r.cor;
   }
   return cor;
 }
 
-/** Tira dos slots os códigos REF das variações (e o marcador "Ref"): código não é termo de busca. */
-function semCodigosRef(out: TituloSlots, nomesVariacoes: string[] | undefined): void {
-  const codigos = [...new Set((nomesVariacoes ?? []).map(codigoAposRef).filter((c): c is string => !!c))];
+/**
+ * Tira dos slots os códigos REF (variações e pai) e o marcador "Ref": código não é termo de busca.
+ * Só TOKEN INTEIRO ("10,5mm" e "N.10" nunca casam "10"); código só de dígitos exige o marcador REF
+ * antes, senão é número legítimo (calibre, tamanho, cor "Verde Bandeira 19").
+ */
+function semCodigosRef(out: TituloSlots, fonte: DadosFonteTitulo): void {
+  const codigos = [...new Set([fonte.nomePai, ...(fonte.nomesVariacoes ?? [])].map(codigoAposRef).filter((c): c is string => !!c))]
+    .sort((x, y) => y.length - x.length);
   if (!codigos.length) return;
   const esc = (c: string) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
-  const re = new RegExp(`(?<![\\p{L}\\d])(?:REF[.:]?\\s*)?(?:${codigos.map(esc).join('|')})(?![\\p{L}\\d])`, 'giu');
+  const alt = (lista: string[]) => lista.map(esc).join('|');
+  const soDigitos = codigos.filter((c) => /^\d+$/.test(c));
+  const outros = codigos.filter((c) => !/^\d+$/.test(c));
+  const ref = String.raw`REF[.:]?\s*`;
+  const partes = [
+    ...(outros.length ? [`(?:${ref})?(?:${alt(outros)})`] : []),
+    ...(soDigitos.length ? [`${ref}(?:${alt(soDigitos)})`] : []),
+  ];
+  const re = new RegExp(`(?<=^|\\s)(?:${partes.join('|')})[,;]?(?=\\s|$)`, 'giu');
   for (const slot of Object.keys(out) as (keyof TituloSlots)[]) {
-    if (slot === 'variacao') continue; // cor: tratada por corSemCodigoRef, ligada à própria linha
     out[slot] = (out[slot] ?? '').replace(re, ' ').replace(/\s+/g, ' ').trim();
   }
 }
