@@ -24,7 +24,7 @@ import { emAndamento, irParaCartao } from '@/lib/galeria/exibicao';
 import { apagarPedidoIncerto, apagarPedidosListados, guardarPedidoIncerto, lerPedidosIncertos } from '@/lib/galeria/pendencias';
 import { adicionar, ouvir, pendentes, remover, retomarPausados } from '@/lib/galeria/fila-exibicao';
 import { CartaoImagem } from './cartao-imagem';
-import { baixarZip, nomeArquivo, nomeZip } from '@/lib/galeria/baixar';
+import { baixarZip, nomeArquivo, nomeZip, slug } from '@/lib/galeria/baixar';
 
 const POLLING_MS = 5000;
 const POR_PEDIDO = 5;
@@ -415,13 +415,13 @@ export function PainelImagens({ mlItemId, cor, aoLista, aoFalha }: {
   const paraBaixar = coresEscopo.flatMap((c) => lista.posicoes.flatMap((p) => {
     const atual = maisRecente(lista.imagens.filter((i) => i.cor === c && i.missao === p.posicao), lista.plano_id);
     return atual?.url && (atual.exibida || validadas.current.has(atual.id)) && (atual.status === 'aprovada' || (atual.status === 'gerada' && atual.alertas !== null))
-      ? [{ id: atual.id, nome: nomeArquivo(lista.titulo, c, p.nome) }] : [];
+      ? [{ id: atual.id, nome: nomeArquivo(lista.titulo, c, p.nome), ...(cor === null ? { pasta: slug(c) || 'cor' } : {}) }] : [];
   }));
   const baixarTodas = async () => {
     setBaixandoTodas(true);
     try {
       const vigentes = await urlsVigentes(paraBaixar.map((x) => x.id));
-      const itens = paraBaixar.flatMap((x) => (vigentes.has(x.id) ? [{ url: vigentes.get(x.id)!, nome: x.nome }] : []));
+      const itens = paraBaixar.flatMap((x) => (vigentes.has(x.id) ? [{ url: vigentes.get(x.id)!, nome: x.nome, ...(x.pasta ? { pasta: x.pasta } : {}) }] : []));
       const r = await baixarZip(itens, nomeZip(lista.titulo, cor));
       r.falharam += paraBaixar.length - itens.length;
       if (r.falharam > 0) toast.error(`${r.falharam} ${r.falharam === 1 ? 'imagem não baixou' : 'imagens não baixaram'}. As outras ${r.salvas} estão no arquivo.`);

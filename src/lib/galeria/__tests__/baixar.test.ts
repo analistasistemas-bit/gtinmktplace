@@ -74,6 +74,14 @@ describe('baixarZip', () => {
     expect(Object.keys(dentro).sort()).toEqual(['fita_prata_capa.png', 'fita_prata_uso-2.jpg', 'fita_prata_uso.jpg']);
     expect(dentro['fita_prata_capa.png']).toEqual(png);
   });
+  it('com pasta: cada cor na sua pasta dentro do zip', async () => {
+    simularRede({ a: { corpo: png, tipo: 'image/png' }, b: { corpo: jpg, tipo: 'image/jpeg' } });
+    const salvos = capturarDownload();
+    await baixarZip([{ url: 'a', nome: 'kit_coracao_capa', pasta: 'coracao' }, { url: 'b', nome: 'kit_circular_capa', pasta: 'circular' }], 'kit_todas-as-cores');
+    expect(Object.keys(unzipSync(new Uint8Array(await salvos[0].blob.arrayBuffer()))).sort())
+      .toEqual(['circular/kit_circular_capa.jpg', 'coracao/kit_coracao_capa.png']);
+  });
+
   it('imagem que não baixou fica de fora e é contada', async () => {
     simularRede({ a: { corpo: png, tipo: 'image/png' }, b: 'falha' });
     const salvos = capturarDownload();

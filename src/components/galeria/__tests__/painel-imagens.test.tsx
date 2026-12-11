@@ -1442,13 +1442,13 @@ describe('PainelImagens: baixar no computador', () => {
     expect(baixar.zip).toHaveBeenCalledWith([{ url: 'u-a', nome: 'fita_preto_capa' }, { url: 'u-b', nome: 'fita_preto_em-uso' }], 'fita_preto');
   });
 
-  it('"Todas as cores": um zip só, com o nome de todas as cores', async () => {
+  it('"Todas as cores": um zip só, uma pasta por cor', async () => {
     api.listarImagens.mockResolvedValue(ok(lista([
       imagem({ id: 'a', cor: 'Preto', exibida: true, url: 'u-a' }), imagem({ id: 'b', cor: 'Azul', exibida: true, url: 'u-b' }),
     ], { cores: ['Preto', 'Azul'] })));
     painel(null);
     await userEvent.click(await screen.findByRole('button', { name: 'Baixar todas (2)' }));
-    expect(baixar.zip).toHaveBeenCalledWith([{ url: 'u-a', nome: 'fita_preto_capa' }, { url: 'u-b', nome: 'fita_azul_capa' }], 'fita_todas-as-cores');
+    expect(baixar.zip).toHaveBeenCalledWith([{ url: 'u-a', nome: 'fita_preto_capa', pasta: 'preto' }, { url: 'u-b', nome: 'fita_azul_capa', pasta: 'azul' }], 'fita_todas-as-cores');
   });
 
   it('sem imagem exibida, não há Baixar todas', async () => {

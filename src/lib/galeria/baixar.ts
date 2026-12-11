@@ -4,7 +4,7 @@ import { zipSync } from 'fflate';
 
 const EXT: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
 
-const slug = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+export const slug = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
   .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
 /** "produto_cor_posicao", sem acento nem símbolo (vale em qualquer sistema e no celular). */
@@ -41,13 +41,13 @@ export async function baixarImagem(url: string, nome: string): Promise<void> {
   salvar(b, `${nome}.${extensao(b)}`);
 }
 
-/** Um .zip com as imagens; a que não baixar fica de fora (contada). Nenhuma baixou: lança. */
-export async function baixarZip(itens: Array<{ url: string; nome: string }>, nomeZip: string): Promise<{ salvas: number; falharam: number }> {
+/** Um .zip com as imagens (`pasta`: subpasta dentro do zip); a que não baixar fica de fora (contada). Nenhuma baixou: lança. */
+export async function baixarZip(itens: Array<{ url: string; nome: string; pasta?: string }>, nomeZip: string): Promise<{ salvas: number; falharam: number }> {
   const blobs = await Promise.allSettled(itens.map((i) => buscar(i.url)));
   const arquivos: Record<string, Uint8Array> = {};
   for (const [k, r] of blobs.entries()) {
     if (r.status !== 'fulfilled') continue;
-    const base = itens[k].nome; const ext = extensao(r.value);
+    const base = (itens[k].pasta ? `${itens[k].pasta}/` : '') + itens[k].nome; const ext = extensao(r.value);
     let nome = `${base}.${ext}`;
     for (let n = 2; nome in arquivos; n++) nome = `${base}-${n}.${ext}`;
     arquivos[nome] = new Uint8Array(await r.value.arrayBuffer());
