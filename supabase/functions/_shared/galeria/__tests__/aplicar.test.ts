@@ -119,6 +119,11 @@ describe('planejarFotosItem — ida', () => {
     expect(planejarFotosItem(ida(legacy({ tags: ['variations_migration_pending'] })))).toMatchObject({ ok: false, motivo: 'migracao_pendente' })
   })
 
+  it('anúncio em revisão no ML (under_review) → em_revisao na ida: o ML recusa o PUT de fotos com 400', () => {
+    expect(planejarFotosItem(ida(legacy({ status: 'under_review' })))).toMatchObject({ ok: false, motivo: 'em_revisao' })
+    expect(planejarFotosItem(ida(legacy({ status: 'active' })))).toMatchObject({ ok: true })
+  })
+
   it('manifesto vazio ou capaAprovada incoerente com a missão 1 → lança (contrato quebrado, nunca PUT)', () => {
     expect(() => planejarFotosItem(ida(legacy(), { fotosDaCor: [] }))).toThrow(/manifesto/)
     expect(() => planejarFotosItem(ida(legacy(), { capaAprovada: true, fotosDaCor: MANIFESTO.slice(1) }))).toThrow(/capa/)

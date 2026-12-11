@@ -26,6 +26,10 @@ describe('situacaoDaCor', () => {
     const s = situacaoDaCor('Rosa', ['g1'], [apl('falhou', ['g1'], [item('MLB1', 'pulado', 'abortada'), item('MLB2', 'falhou', 'put_recusado_429')])]);
     expect(s.motivo).toMatch(/^MLB2: O Mercado Livre limitou/);
   });
+  it('anúncio em revisão no ML → diz que está em revisão, não "recusou a troca"', () => {
+    const s = situacaoDaCor('Rosa', ['g1'], [apl('falhou', ['g1'], [item('MLB2', 'falhou', 'em_revisao:MLB2')])]);
+    expect(s.motivo).toMatch(/^MLB2: O anúncio está em revisão no Mercado Livre/);
+  });
   it('pulado com erro próprio vence pulado por abortada', () => {
     const s = situacaoDaCor('Rosa', ['g1'], [apl('falhou', ['g1'], [item('MLB1', 'pulado', 'abortada'), item('MLB2', 'pulado', 'prazo_vencido')])]);
     expect(s.motivo).toMatch(/^MLB2: /);

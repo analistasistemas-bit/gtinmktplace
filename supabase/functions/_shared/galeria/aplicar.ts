@@ -40,7 +40,7 @@ export interface EntradaVolta extends Comum {
   picturesAntes: string[];
 }
 export type MotivoPlano =
-  | 'mudou' | 'limite' | 'variacao_ausente' | 'catalogo' | 'catalogo_desconhecido' | 'migracao_pendente' | 'reversao_incompleta';
+  | 'mudou' | 'limite' | 'variacao_ausente' | 'catalogo' | 'catalogo_desconhecido' | 'migracao_pendente' | 'em_revisao' | 'reversao_incompleta';
 export type ResultadoPlano = { ok: true; corpo: CorpoFotosML } | { ok: false; motivo: MotivoPlano; detalhe: string };
 
 const igual = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
@@ -111,6 +111,9 @@ export function planejarFotosItem(e: EntradaIda | EntradaVolta): ResultadoPlano 
   if (cat) return falha(cat, e.atual.id);
   // ADR-0160: PUT nessa janela é aceito com 200 e perdido — vale também para a compensação.
   if (e.atual.tags.includes('variations_migration_pending')) return falha('migracao_pendente', e.atual.id);
+  // Em revisão o ML recusa o PUT de fotos (400 field_not_updatable): barra a ida no preparo e antes do PUT. A volta
+  // segue o caminho de sempre (a recusa do ML vira reversão a conferir).
+  if (e.direcao === 'ida' && e.atual.status === 'under_review') return falha('em_revisao', e.atual.id);
 
   const correntes = fotosDaCorNoItem(e.atual, e.variacoesAlvo);
 

@@ -164,6 +164,7 @@ const MENSAGENS: Record<string, string> = {
   somente_admin: 'Somente administradores podem aplicar ou reverter fotos no Mercado Livre.',
   sem_aprovadas: 'Esta cor não tem imagem aprovada.',
   sem_final: 'Há imagem aprovada sem o arquivo final. Aprove de novo.',
+  em_revisao: 'O anúncio está em revisão no Mercado Livre e não aceita troca de fotos agora. As imagens aprovadas continuam salvas: aplique quando ele sair da revisão.',
   migracao_pendente: 'O anúncio está em migração de variações no Mercado Livre. Tente depois.',
   formato_bloqueado: 'O formato deste anúncio exigiria alterar a quantidade; a galeria não faz isso.',
   mudou: 'As fotos do anúncio mudaram no Mercado Livre desde a prévia. Clique em Ver prévia de novo.',

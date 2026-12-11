@@ -18,6 +18,8 @@ export interface ItemElegibilidade {
   variacoes: VariacaoML[];
   /** picture id → `secure_url` do mesmo GET (prévia do aplicar); opcional: fixtures e retratos não trazem. */
   urls?: Record<string, string>;
+  /** `status` do item no ML (active, paused, under_review…); opcional: fixtures e retratos não trazem. */
+  status?: string | null;
 }
 export interface Alvo { itemId: string; variacoes: Array<{ sku: string; variationId: number | null }> }
 export type ErroAlvos = { erro: 'conjunto_incompleto' | 'sem_anuncio' | 'variacao_nao_casa'; detalhe: string };
@@ -37,7 +39,7 @@ const texto = (v: unknown): string | null => (typeof v === 'string' && v !== '' 
 export async function lerElegibilidadeItemML(token: string, itemId: string): Promise<ItemElegibilidade | null> {
   try {
     const r = await fetch(
-      `https://api.mercadolibre.com/items/${encodeURIComponent(itemId)}?attributes=id,catalog_listing,tags,variations,pictures,seller_custom_field`,
+      `https://api.mercadolibre.com/items/${encodeURIComponent(itemId)}?attributes=id,catalog_listing,status,tags,variations,pictures,seller_custom_field`,
       { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10_000) },
     );
     if (!r.ok) return null;
@@ -48,6 +50,7 @@ export async function lerElegibilidadeItemML(token: string, itemId: string): Pro
       catalogListing: typeof j.catalog_listing === 'boolean' ? j.catalog_listing : null,
       tags: (Array.isArray(j.tags) ? j.tags : []).filter((t): t is string => typeof t === 'string'),
       sku: texto(j.seller_custom_field),
+      status: texto(j.status),
       pictures: lista(j.pictures).map((p) => texto(p.id)).filter((p): p is string => p !== null),
       variacoes: lista(j.variations).map((v) => ({
         id: Number(v.id),
