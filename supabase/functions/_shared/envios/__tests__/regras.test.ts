@@ -45,6 +45,17 @@ describe('situacaoDespacho', () => {
     expect(situacaoDespacho({ ...base, cancelado: true }, T('2026-12-04T16:00:00-03:00'))).toBe('cancelado');
     expect(situacaoDespacho({ ...base, shipping_status: 'cancelled' }, T('2026-12-04T16:00:00-03:00'))).toBe('cancelado');
   });
+  it('cancelado pelo ML por fraude: pedido cancelled, envio pending/fraudulent (caso real Avil) não é "atrasado"', () => {
+    const agora = T('2026-12-12T15:00:00-03:00');
+    const fraude = { ...base, sla_status: 'delayed', shipping_status: 'pending', shipping_substatus: 'fraudulent' };
+    expect(situacaoDespacho(fraude, agora)).toBe('cancelado');
+    expect(situacaoDespacho({ ...base, venda_status: 'cancelled', shipping_status: 'pending' }, agora)).toBe('cancelado');
+  });
+  it('pedido cancelado depois de despachado segue classificado pelo despacho', () => {
+    const agora = T('2026-12-05T10:00:00-03:00');
+    expect(situacaoDespacho({ ...base, venda_status: 'cancelled', shipping_status: 'delivered', entregue_em: '2026-12-04T14:10:00-03:00' }, agora))
+      .toBe('entregue_no_prazo');
+  });
 });
 
 describe('envioFinal', () => {

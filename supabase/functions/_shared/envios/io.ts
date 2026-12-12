@@ -3,7 +3,7 @@
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { diaBrt } from '../notificacoes/gerencial/janelas.ts';
 import {
-  diffAgenda, envioFinal, extrairEntrega, horaBrt, indiceDiaBrt, mensagemAgendaMudou, mensagemAgendaSemana,
+  diffAgenda, envioCancelado, envioFinal, extrairEntrega, horaBrt, indiceDiaBrt, mensagemAgendaMudou, mensagemAgendaSemana,
   mensagemCorMudou, mensagemPreventivo, mensagemPunidas, normalizarAgenda, saiuDoVendedor,
   type Agenda, type EventoHistorico, type PunidaMsg,
 } from './regras.ts';
@@ -210,7 +210,8 @@ export async function lerEnvio(
   deps: DepsEnvios, token: string, c: Candidato, agora: Date, ativadoMs: number,
 ): Promise<Record<string, unknown> | null> {
   const sla = await deps.mlGet(token, `/shipments/${c.shipping_id}/sla`);
-  if (sla.status === 404 && c.shipping_status === 'cancelled') {
+  const cancelado = envioCancelado({ ...c, entregue_em: null });
+  if (sla.status === 404 && cancelado) {
     // Mesmo conjunto de colunas das demais linhas (upsert em lote) e o que já se sabia preservado.
     return {
       prazo: c.prazo, sla_status: c.sla_status, entregue_em: c.entregue_em, punido_em: c.punido_em,
@@ -251,7 +252,7 @@ export async function lerEnvio(
   const final = envioFinal({ prazo, entregue_em: entregue, cancelado: false, sla_status: slaStatus, punido_em: punido }, agora);
   return {
     prazo, sla_status: slaStatus, entregue_em: entregue, punido_em: punido, detectada_em: detectada,
-    historico, cancelado: false, final,
+    historico, cancelado, final: cancelado || final,
   };
 }
 
@@ -332,7 +333,7 @@ async function avisarPreventivo(admin: SupabaseClient, orgId: string, agora: Dat
   const prazoDe = new Map(envios.map((e) => [e.shipping_id, e.prazo]));
   const porPrazo = new Map<string, number>();
   for (const v of (vs ?? []) as Array<{ shipping_id: number; shipping_status: string | null; shipping_substatus: string | null }>) {
-    if (v.shipping_status === 'cancelled' || saiuDoVendedor({ entregue_em: null, ...v })) continue;
+    if (envioCancelado({ ...v, entregue_em: null }) || saiuDoVendedor({ entregue_em: null, ...v })) continue;
     const p = prazoDe.get(v.shipping_id)!;
     porPrazo.set(p, (porPrazo.get(p) ?? 0) + 1);
   }

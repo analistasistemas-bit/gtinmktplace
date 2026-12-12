@@ -18,6 +18,7 @@ export interface EnvioEstado {
   sla_status?: string | null;
   shipping_status?: string | null;
   shipping_substatus?: string | null;
+  venda_status?: string | null;
 }
 
 // Substatus em que o pacote já saiu do vendedor (mesma lista de src/lib/ml-status.ts).
@@ -31,9 +32,17 @@ export function saiuDoVendedor(e: Pick<EnvioEstado, 'entregue_em' | 'shipping_st
   return !!e.entregue_em || STATUS_SAIU.has(e.shipping_status ?? '') || SUBSTATUS_SAIU.has(e.shipping_substatus ?? '');
 }
 
+/** Cancelado antes de sair do vendedor. Na fraude o ML cancela o pedido e deixa o envio `pending/fraudulent`. */
+export function envioCancelado(
+  e: Pick<EnvioEstado, 'entregue_em' | 'shipping_status' | 'shipping_substatus'> & { cancelado?: boolean; venda_status?: string | null },
+): boolean {
+  return !!e.cancelado || e.shipping_status === 'cancelled' || e.shipping_substatus === 'fraudulent'
+    || (e.venda_status === 'cancelled' && !saiuDoVendedor(e));
+}
+
 /** Situação do despacho (glossário "Situação do despacho"). Dia sempre em BRT. */
 export function situacaoDespacho(e: EnvioEstado, agora: Date): Situacao {
-  if (e.cancelado || e.shipping_status === 'cancelled') return 'cancelado';
+  if (envioCancelado(e)) return 'cancelado';
   if (saiuDoVendedor(e)) {
     // Nunca lido no ML (carga dos 60 dias ainda não chegou): sem sinal, não presume "no prazo".
     if (!e.sla_status && !e.prazo && !e.entregue_em) return 'sem_prazo';

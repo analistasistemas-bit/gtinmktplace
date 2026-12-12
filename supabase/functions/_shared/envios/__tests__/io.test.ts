@@ -51,6 +51,17 @@ describe('lerEnvio', () => {
     expect(await lerEnvio(d, 'tk', cand({ shipping_status: 'cancelled' }), new Date(), ATIVADO))
       .toMatchObject({ cancelado: true, final: true });
   });
+  it('cancelado por fraude com /sla 200 (delayed): marca cancelado e final, preserva a punição', async () => {
+    const { d } = deps({
+      sla: { status: 200, body: { status: 'delayed', expected_date: '2026-10-20T23:59:59-03:00' } },
+      history: { status: 200, body: [] },
+    });
+    const l = await lerEnvio(d, 'tk', cand({
+      shipping_status: 'pending', shipping_substatus: 'fraudulent', sla_status: 'delayed',
+      punido_em: '2026-10-21T07:35:40Z', detectada_em: '2026-12-05T20:00:00Z', historico: true,
+    }), new Date('2026-12-12T18:00:00Z'), ATIVADO);
+    expect(l).toMatchObject({ cancelado: true, final: true, sla_status: 'delayed', punido_em: '2026-10-21T07:35:40Z', historico: true });
+  });
   it('cancelado traz as mesmas colunas das outras linhas e preserva a punição (upsert em lote não zera NOT NULL)', async () => {
     const { d } = deps({ sla: { status: 404, body: null } });
     const l = await lerEnvio(d, 'tk', cand({
