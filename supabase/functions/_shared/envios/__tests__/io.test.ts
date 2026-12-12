@@ -62,6 +62,20 @@ describe('lerEnvio', () => {
     }), new Date('2026-12-12T18:00:00Z'), ATIVADO);
     expect(l).toMatchObject({ cancelado: true, final: true, sla_status: 'delayed', punido_em: '2026-10-21T07:35:40Z', historico: true });
   });
+  it('fraude com /delays falhando não encerra: punição sem data volta a ser lida', async () => {
+    const { d } = deps({
+      sla: { status: 200, body: { status: 'delayed', expected_date: '2026-12-07T23:59:59-03:00' } },
+      history: { status: 200, body: [] },
+    });
+    const l = await lerEnvio(d, 'tk', cand({ shipping_status: 'pending', shipping_substatus: 'fraudulent' }),
+      new Date('2026-12-08T12:00:00Z'), ATIVADO);
+    expect(l).toMatchObject({ cancelado: true, final: false, punido_em: null });
+  });
+  it('fraude com /sla 404: não encerra sem ler o sinal (tenta de novo)', async () => {
+    const { d } = deps({ sla: { status: 404, body: null } });
+    expect(await lerEnvio(d, 'tk', cand({ shipping_status: 'pending', shipping_substatus: 'fraudulent' }), new Date(), ATIVADO))
+      .toBeNull();
+  });
   it('cancelado traz as mesmas colunas das outras linhas e preserva a punição (upsert em lote não zera NOT NULL)', async () => {
     const { d } = deps({ sla: { status: 404, body: null } });
     const l = await lerEnvio(d, 'tk', cand({

@@ -210,8 +210,7 @@ export async function lerEnvio(
   deps: DepsEnvios, token: string, c: Candidato, agora: Date, ativadoMs: number,
 ): Promise<Record<string, unknown> | null> {
   const sla = await deps.mlGet(token, `/shipments/${c.shipping_id}/sla`);
-  const cancelado = envioCancelado({ ...c, entregue_em: null });
-  if (sla.status === 404 && cancelado) {
+  if (sla.status === 404 && c.shipping_status === 'cancelled') {
     // Mesmo conjunto de colunas das demais linhas (upsert em lote) e o que já se sabia preservado.
     return {
       prazo: c.prazo, sla_status: c.sla_status, entregue_em: c.entregue_em, punido_em: c.punido_em,
@@ -249,10 +248,12 @@ export async function lerEnvio(
   const virouNova = !!c.historico && !historico;
   const detectada = virouNova ? agora.toISOString()
     : c.detectada_em ?? (slaStatus === 'delayed' ? agora.toISOString() : null);
+  const cancelado = envioCancelado({ ...c, entregue_em: null });
   const final = envioFinal({ prazo, entregue_em: entregue, cancelado: false, sla_status: slaStatus, punido_em: punido }, agora);
   return {
     prazo, sla_status: slaStatus, entregue_em: entregue, punido_em: punido, detectada_em: detectada,
-    historico, cancelado, final: cancelado || final,
+    // Cancelado (ex.: fraude com /sla 200) sai da varredura, salvo punição ainda sem data (/delays falhou).
+    historico, cancelado, final: final || (cancelado && (slaStatus !== 'delayed' || !!punido)),
   };
 }
 
