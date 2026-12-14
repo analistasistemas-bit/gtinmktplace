@@ -40,6 +40,17 @@ begin
   end if;
 
   -- Antes de gravar o kit: depois do insert, toda peça passa a participar.
+  -- Classificação sob trava: kits das peças (`for share`, ordem de id, como o guarda de encerramento) e depois o
+  -- saldo canônico de cada peça (ordem de código). Encerramento e movimento de saldo esperam esta transação.
+  perform 1 from public.kits_variacao k
+  where k.org_id = p_org and k.id in (select s.kit_id from public.kit_variacao_componentes c
+                                      join public.kit_variacao_skus s on s.id = c.kit_sku_id
+                                      where c.org_id = p_org and c.codigo = any(v_comp))
+  order by k.id for share;
+  perform 1 from public.variacoes w
+  where w.id in (select distinct on (v.codigo) v.id from public.variacoes v join public.familias f on f.id = v.familia_id
+                 where v.org_id = p_org and v.codigo = any(v_comp) order by v.codigo, f.criado_em desc, f.id desc)
+  order by w.codigo for update;
   v_viva := public.kit_skus_participantes(p_org, v_comp);
 
   begin
@@ -185,6 +196,17 @@ begin
     return jsonb_build_object('ok', false, 'motivo', 'base_em_kit', 'mensagem', v_motivo);
   end if;
   -- Antes de gravar as peças novas: depois do insert, toda peça passa a participar.
+  -- Classificação sob trava: kits das peças (`for share`, ordem de id, como o guarda de encerramento) e depois o
+  -- saldo canônico de cada peça (ordem de código). Encerramento e movimento de saldo esperam esta transação.
+  perform 1 from public.kits_variacao k
+  where k.org_id = p_org and k.id in (select s.kit_id from public.kit_variacao_componentes c
+                                      join public.kit_variacao_skus s on s.id = c.kit_sku_id
+                                      where c.org_id = p_org and c.codigo = any(v_comp))
+  order by k.id for share;
+  perform 1 from public.variacoes w
+  where w.id in (select distinct on (v.codigo) v.id from public.variacoes v join public.familias f on f.id = v.familia_id
+                 where v.org_id = p_org and v.codigo = any(v_comp) order by v.codigo, f.criado_em desc, f.id desc)
+  order by w.codigo for update;
   v_viva := public.kit_skus_participantes(p_org, v_comp);
   if exists (select unnest(v_comp)
              except select codigo from public.kit_marca_ml where org_id = p_org and codigo = any(v_viva)
