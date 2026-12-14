@@ -2,14 +2,15 @@ import { describe, it, expect, vi } from 'vitest';
 import { convitesPendentes, reenviarConvite } from '../convite.ts';
 
 const ID = '22222222-2222-4222-8222-222222222222';
-const pendente = { email: 'erika@x.com', email_confirmed_at: null };
-const aceito = { email: 'lucas@x.com', email_confirmed_at: '2026-12-14T13:42:33Z' };
+const pendente = { email: 'erika@x.com', invited_at: '2026-12-14T13:25:19Z', email_confirmed_at: null };
+const aceito = { email: 'lucas@x.com', invited_at: '2026-12-01T10:00:00Z', email_confirmed_at: '2026-12-14T13:42:33Z' };
+const semConvite = { email: 'diego@x.com', invited_at: null, email_confirmed_at: null };
 
 describe('convitesPendentes', () => {
-  it('devolve só os ids cujo usuário auth ainda não confirmou o e-mail', async () => {
-    const usuarios: Record<string, unknown> = { a: pendente, b: aceito, c: null };
+  it('devolve só convidados com e-mail ainda não confirmado', async () => {
+    const usuarios: Record<string, unknown> = { a: pendente, b: aceito, c: null, d: semConvite };
     const r = await convitesPendentes({
-      idsDaOrg: vi.fn().mockResolvedValue(['a', 'b', 'c']),
+      idsDaOrg: vi.fn().mockResolvedValue(['a', 'b', 'c', 'd']),
       lerUsuarioAuth: vi.fn(async (id: string) => usuarios[id] as never),
     });
     expect(r).toEqual({ status: 200, body: { ids: ['a'] } });
@@ -42,7 +43,12 @@ describe('reenviarConvite', () => {
   });
   it('409 quando já aceitou o convite', async () => {
     const d = base({ lerUsuarioAuth: vi.fn().mockResolvedValue(aceito) });
-    expect(await reenviarConvite(d)).toEqual({ status: 409, body: { error: 'Esse usuário já aceitou o convite.' } });
+    expect(await reenviarConvite(d)).toEqual({ status: 409, body: { error: 'Esse usuário não tem convite pendente.' } });
+    expect(d.convidar).not.toHaveBeenCalled();
+  });
+  it('409 para conta que nunca foi convidada', async () => {
+    const d = base({ lerUsuarioAuth: vi.fn().mockResolvedValue(semConvite) });
+    expect((await reenviarConvite(d)).status).toBe(409);
     expect(d.convidar).not.toHaveBeenCalled();
   });
   it('reenvia para o e-mail do usuário auth (não do corpo da requisição)', async () => {

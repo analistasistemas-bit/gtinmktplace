@@ -83,7 +83,7 @@ export default function Usuarios({ semCabecalho = false }: { semCabecalho?: bool
   const [inviteOpen, setInviteOpen] = useState(false);
   const [editUser, setEditUser] = useState<UserRow | null>(null);
   const [editNotif, setEditNotif] = useState<UserRow | null>(null);
-  const [reenviando, setReenviando] = useState<string | null>(null);
+  const [reenviando, setReenviando] = useState<Set<string>>(new Set());
 
   const { data: usuarios = [], isLoading } = useQuery({
     queryKey: ['profiles'],
@@ -208,14 +208,14 @@ export default function Usuarios({ semCabecalho = false }: { semCabecalho?: bool
                         <Button
                           variant="outline"
                           size="sm"
-                          disabled={reenviando === u.id}
+                          disabled={reenviando.has(u.id)}
                           onClick={async () => {
-                            setReenviando(u.id);
+                            setReenviando((s) => new Set(s).add(u.id));
                             await run({ action: 'resend_invite', id: u.id }, `Convite reenviado para ${u.email}`);
-                            setReenviando(null);
+                            setReenviando((s) => { const n = new Set(s); n.delete(u.id); return n; });
                           }}
                         >
-                          {reenviando === u.id ? 'Reenviando…' : 'Reenviar convite'}
+                          {reenviando.has(u.id) ? 'Reenviando…' : 'Reenviar convite'}
                         </Button>
                       )}
                       <Button variant="outline" size="sm" onClick={() => setEditNotif(u)}>

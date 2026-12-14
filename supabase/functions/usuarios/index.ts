@@ -71,12 +71,25 @@ Deno.serve(async (req) => {
     return data?.arquivada_em ? json({ error: 'Empresa arquivada: desarquive antes.' }, 409) : null;
   };
 
+  // Erro de leitura no Auth vira 500 (não "sem pendência"); conta inexistente vira null.
+  const lerUsuarioAuthOuErro = async (id: string) => {
+    const { data, error } = await db.auth.admin.getUserById(id);
+    if (error && error.status !== 404) throw new Error(`Falha ao ler o usuário: ${error.message}`);
+    return data?.user ?? null;
+  };
+
   switch (action) {
     case 'invite': {
       const bloqueio = await bloqueioArquivada();
       if (bloqueio) return bloqueio;
       const email = String(body.email ?? '').trim().toLowerCase();
       if (!email) return json({ error: 'email obrigatório' }, 400);
+      // O Auth reenvia o convite a conta existente não confirmada, de QUALQUER org: barra e-mail
+      // que já é de outra org antes de enviar (Codex 2026-12-14). Resposta neutra, sem dizer qual org.
+      const { data: existente, error: errExistente } = await db.from('profiles')
+        .select('org_id').eq('email', email).maybeSingle();
+      if (errExistente) return json({ error: `Falha ao conferir o e-mail: ${errExistente.message}` }, 500);
+      if (existente && existente.org_id !== orgId) return json({ error: 'Esse e-mail já tem cadastro.' }, 409);
       // E7: novo usuário herda a org do admin que convida (handle_new_user consome org_id).
       const { data, error } = await db.auth.admin.inviteUserByEmail(email, {
         data: { nome: String(body.nome ?? ''), allowed_menus: sanitizeMenus(body.allowed_menus), org_id: orgId },
@@ -85,25 +98,25 @@ Deno.serve(async (req) => {
       if (error) {
         const duplicado = /already.*registered/i.test(error.message);
         return json(
-          { error: duplicado ? 'Esse e-mail já tem cadastro e já aceitou o convite.' : error.message },
+          { error: duplicado ? 'Esse e-mail já tem cadastro.' : error.message },
           duplicado ? 409 : 400,
         );
       }
       // Convidado como admin: o trigger já criou o profile (com org_id); promovemos.
       if (body.is_admin === true && data.user?.id) {
-        await db.from('profiles').update({ is_admin: true, updated_at: new Date().toISOString() }).eq('id', data.user.id);
+        await db.from('profiles').update({ is_admin: true, updated_at: new Date().toISOString() })
+          .eq('id', data.user.id).eq('org_id', orgId);
       }
       return json({ ok: true, id: data.user?.id });
     }
     case 'convites_pendentes': {
-      const lerUsuarioAuth = async (id: string) => (await db.auth.admin.getUserById(id)).data.user ?? null;
       const r = await convitesPendentes({
         idsDaOrg: async () => {
-          const { data, error } = await db.from('profiles').select('id').eq('org_id', orgId);
+          const { data, error } = await db.from('profiles').select('id').eq('org_id', orgId).eq('is_active', true);
           if (error) throw new Error(error.message);
           return (data ?? []).map((p) => p.id as string);
         },
-        lerUsuarioAuth,
+        lerUsuarioAuth: lerUsuarioAuthOuErro,
       });
       return json(r.body, r.status);
     }
@@ -116,7 +129,7 @@ Deno.serve(async (req) => {
           const { data } = await db.from('profiles').select('is_active').eq('id', id).eq('org_id', orgId).maybeSingle();
           return data ?? null;
         },
-        lerUsuarioAuth: async (id) => (await db.auth.admin.getUserById(id)).data.user ?? null,
+        lerUsuarioAuth: lerUsuarioAuthOuErro,
         convidar: async (email) => {
           const { error } = await db.auth.admin.inviteUserByEmail(email, { redirectTo: `${appUrl}/#/definir-senha` });
           return error?.message ?? null;
