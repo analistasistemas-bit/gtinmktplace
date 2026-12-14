@@ -275,10 +275,14 @@ async function registrarItemKit(
   const outra = (irmaos.data ?? []).find((x) => x.family_id !== item.familyId);
   if (outra) return { ok: false, motivo: `family_id ${item.familyId} diferente do de ${outra.sku} (${outra.family_id})` };
 
-  exigir(await admin.from('anuncios_externos_itens').upsert({
-    anuncio_externo_id: rootId, org_id: orgId, sku: codigo, item_externo_id: itemId, user_product_id: upId,
-    family_id: item.familyId, permalink: item.permalink ?? null, status: 'ativo',
-  }, { onConflict: 'anuncio_externo_id,sku' }), 'filho do kit');
+  // O ML reaproveita o UP de kit igual já encerrado: a RPC cede o UP do filho retirado desse kit e grava o novo juntos.
+  const vinculo = await admin.rpc('kit_vincular_filho', {
+    p_org: orgId, p_raiz: rootId, p_sku: codigo, p_item: itemId, p_up: upId,
+    p_family: item.familyId, p_permalink: item.permalink ?? null,
+  });
+  exigir(vinculo, 'filho do kit');
+  const v = vinculo.data as { ok: boolean; motivo?: string } | null;
+  if (!v?.ok) return { ok: false, motivo: `vínculo do filho recusado: ${v?.motivo ?? 'resposta vazia'} (UP ${upId})` };
 
   if (!familia.ml_item_id) {
     exigir(await admin.from('familias').update({
