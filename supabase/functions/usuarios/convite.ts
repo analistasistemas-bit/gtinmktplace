@@ -18,8 +18,12 @@ export async function convitesPendentes(d: {
   return { status: 200, body: { ids: ids.filter((_, i) => pendente(usuarios[i])) } };
 }
 
+/** Cada envio troca o token e invalida o link anterior; o Auth não limita por destinatário. */
+export const INTERVALO_MIN_MS = 60_000;
+
 export async function reenviarConvite(d: {
   id: unknown;
+  agora?: number;
   /** Perfil do alvo restrito à org do chamador, ou null. */
   perfilDaOrg: (id: string) => Promise<{ is_active: boolean } | null>;
   lerUsuarioAuth: (id: string) => Promise<UsuarioAuth>;
@@ -33,6 +37,9 @@ export async function reenviarConvite(d: {
   const usuario = await d.lerUsuarioAuth(d.id);
   if (!usuario?.email) return { status: 404, body: { error: 'Usuário não encontrado.' } };
   if (!pendente(usuario)) return { status: 409, body: { error: 'Esse usuário não tem convite pendente.' } };
+  if ((d.agora ?? Date.now()) - Date.parse(usuario.invited_at!) < INTERVALO_MIN_MS) {
+    return { status: 429, body: { error: 'Convite acabou de ser enviado. Aguarde um minuto para reenviar.' } };
+  }
   // E-mail vem do Auth, nunca do corpo: o admin não consegue desviar o link para outro endereço.
   const erro = await d.convidar(usuario.email);
   if (erro) return { status: 400, body: { error: erro } };

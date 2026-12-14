@@ -90,6 +90,8 @@ Deno.serve(async (req) => {
         .select('org_id').eq('email', email).maybeSingle();
       if (errExistente) return json({ error: `Falha ao conferir o e-mail: ${errExistente.message}` }, 500);
       if (existente && existente.org_id !== orgId) return json({ error: 'Esse e-mail já tem cadastro.' }, 409);
+      // Já é da org: o caminho é "Reenviar convite" (regras de pendência/ativo/intervalo ficam num lugar só).
+      if (existente) return json({ error: 'Esse e-mail já está na lista de membros. Para reenviar, use "Reenviar convite".' }, 409);
       // E7: novo usuário herda a org do admin que convida (handle_new_user consome org_id).
       const { data, error } = await db.auth.admin.inviteUserByEmail(email, {
         data: { nome: String(body.nome ?? ''), allowed_menus: sanitizeMenus(body.allowed_menus), org_id: orgId },
@@ -126,12 +128,14 @@ Deno.serve(async (req) => {
       const r = await reenviarConvite({
         id: body.id,
         perfilDaOrg: async (id) => {
-          const { data } = await db.from('profiles').select('is_active').eq('id', id).eq('org_id', orgId).maybeSingle();
+          const { data, error } = await db.from('profiles').select('is_active').eq('id', id).eq('org_id', orgId).maybeSingle();
+          if (error) throw new Error(`Falha ao ler o perfil: ${error.message}`);
           return data ?? null;
         },
         lerUsuarioAuth: lerUsuarioAuthOuErro,
         convidar: async (email) => {
-          const { error } = await db.auth.admin.inviteUserByEmail(email, { redirectTo: `${appUrl}/#/definir-senha` });
+          // `data` só vale se o Auth CRIAR a conta (sumiu entre a leitura e o envio): nasce na org certa.
+          const { error } = await db.auth.admin.inviteUserByEmail(email, { data: { org_id: orgId }, redirectTo: `${appUrl}/#/definir-senha` });
           return error?.message ?? null;
         },
       });

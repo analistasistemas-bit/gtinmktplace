@@ -20,6 +20,7 @@ describe('convitesPendentes', () => {
 describe('reenviarConvite', () => {
   const base = (over = {}) => ({
     id: ID as unknown,
+    agora: Date.parse('2026-12-14T14:00:00Z'),
     perfilDaOrg: vi.fn().mockResolvedValue({ is_active: true }),
     lerUsuarioAuth: vi.fn().mockResolvedValue(pendente),
     convidar: vi.fn().mockResolvedValue(null),
@@ -55,6 +56,11 @@ describe('reenviarConvite', () => {
     const d = base();
     expect(await reenviarConvite(d)).toEqual({ status: 200, body: { ok: true } });
     expect(d.convidar).toHaveBeenCalledWith('erika@x.com');
+  });
+  it('429 se o último envio foi há menos de 1 minuto', async () => {
+    const d = base({ agora: Date.parse('2026-12-14T13:25:50Z') });
+    expect((await reenviarConvite(d)).status).toBe(429);
+    expect(d.convidar).not.toHaveBeenCalled();
   });
   it('erro do Auth vira 400 com a mensagem', async () => {
     const d = base({ convidar: vi.fn().mockResolvedValue('rate limit') });
