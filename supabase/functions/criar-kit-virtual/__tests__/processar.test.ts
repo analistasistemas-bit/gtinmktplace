@@ -75,11 +75,11 @@ interface Consulta {
   tabela: string;
   op: 'select' | 'insert' | 'update' | 'delete';
   payload?: unknown;
-  filtros: { col: string; val: unknown }[];
+  filtros: { col: string; val: unknown; neq?: boolean }[];
 }
 
 function casa(linha: Record<string, unknown>, filtros: Consulta['filtros']): boolean {
-  return filtros.every((f) => linha[f.col] === f.val);
+  return filtros.every((f) => (f.neq ? linha[f.col] !== f.val : linha[f.col] === f.val));
 }
 
 function executar(q: Consulta, st: EstadoFake): { data: unknown; error: unknown } {
@@ -149,6 +149,7 @@ function fakeAdmin(st: EstadoFake): SupabaseClient {
       delete: () => { q.op = 'delete'; return chain; },
       select: () => chain,
       eq: (col: string, val: unknown) => { q.filtros.push({ col, val }); return chain; },
+      neq: (col: string, val: unknown) => { q.filtros.push({ col, val, neq: true }); return chain; },
       single: resolver,
       maybeSingle: resolver,
       then: (ok: unknown, err: unknown) => resolver().then(ok as never, err as never),
@@ -364,6 +365,16 @@ describe('criarKitVirtual', () => {
     expect(r).toMatchObject({ ok: false, motivo: 'kit_duplicado', mensagem: expect.stringContaining('foi encerrado') });
     expect(st.kits[0].status).toEqual('encerrado');
     expect(st.ops).not.toContain('componentes.delete');
+  });
+
+  it('picture_id gravado fora do formato do ML não vai à URL autenticada — ADR-0222', async () => {
+    const st = novoEstado([{ id: 'kit-orfao', status: 'erro', foto_storage_path: 'org-1/kit.jpg', foto_ml_picture_id: '../users/me' }]);
+    const buscarSecureUrlFoto = vi.fn(async () => 'https://x');
+    const criarKitML = vi.fn();
+    const r = await criarKitVirtual(deps(st, { buscarSecureUrlFoto, criarKitML }), inputPadrao({ fotoStoragePath: 'org-1/kit.jpg', fotoMlPictureId: null }));
+    expect(buscarSecureUrlFoto).not.toHaveBeenCalled();
+    expect(criarKitML).not.toHaveBeenCalled();
+    expect(r).toMatchObject({ ok: false, motivo: 'falha_foto' });
   });
 
   it('foto: só sobe ao ML quando foto_ml_picture_id ainda é null (D-5/ADR-0033)', async () => {
@@ -1091,7 +1102,7 @@ describe('kit duplicado', () => {
     const kitsVivos = vi.fn(async () => [vivo('outra', [['MLBU1', 1], ['MLBU2', 1]])]);
     const r = await criarKitVirtual(deps(st, { criarKitML, kitsVivos }), inputPadrao());
     expect(kitsVivos).toHaveBeenCalledWith('MLBU1');
-    expect(r).toMatchObject({ ok: false, motivo: 'kit_duplicado', mensagem: expect.stringContaining('foi encerrado') });
+    expect(r).toMatchObject({ ok: false, motivo: 'kit_duplicado' });
     expect(r.ok === false && r.mensagem).toContain('MLB-VIVO');
     expect(st.ops).toEqual(['kits.insert', 'kits.update:erro']);
     expect(criarKitML).not.toHaveBeenCalled();

@@ -339,7 +339,8 @@ async function reivindicarKit(
     // Renova o lease explicitamente: o `moddatetime` do Postgres já faria isso, mas o lease é
     // mecanismo deste código e não pode depender de um trigger que alguém possa remover.
     atualizado_em: new Date().toISOString(),
-  }).eq('id', kit.id).eq('org_id', orgId).select(COLUNAS_KIT).single();
+  // ADR-0222 (Codex r2): revalida na gravação — encerrar concorrente não é desfeito.
+  }).eq('id', kit.id).eq('org_id', orgId).neq('status', 'encerrado').select(COLUNAS_KIT).single();
   if (erroUpdate || !atualizado) return { erro: 'falha_criar_kit', mensagem: erroUpdate?.message };
   return { kit: atualizado as LinhaKit };
 }
@@ -637,6 +638,9 @@ export async function criarKitVirtual(
   // sem nenhum upload nesta chamada.
   let secureUrl: string;
   try {
+    // ADR-0222 (Codex r2): o id vai cru em `GET /pictures/{id}` com o token do vendedor; vale também
+    // para o gravado antes da validação da edge.
+    if (!/^[A-Za-z0-9_-]{1,100}$/.test(pictureId)) throw new Error('id da foto fora do formato do ML');
     secureUrl = await deps.buscarSecureUrlFoto(pictureId);
   } catch (e) {
     const msg = `Falha ao obter a URL da foto no Mercado Livre: ${e instanceof Error ? e.message : String(e)}`;
