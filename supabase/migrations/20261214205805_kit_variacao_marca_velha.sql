@@ -148,7 +148,16 @@ begin
       'versao', (select versao from public.kits_variacao where id = p_kit and org_id = p_org));
   end if;
 
-  -- Trava o kit: duas adições concorrentes (chaves diferentes) não criam a mesma combinação duas vezes.
+  -- Trava numa instrução só, em ordem de id, este kit e os kits das peças novas: duas adições concorrentes não criam a
+  -- mesma combinação duas vezes, a classificação da marca abaixo não corre com o encerramento, e adições a kits que
+  -- compartilham peça pegam as travas na mesma ordem (sem deadlock).
+  perform 1 from public.kits_variacao k
+  where k.org_id = p_org and (k.id = p_kit or k.id in (
+    select s.kit_id from public.kit_variacao_componentes c join public.kit_variacao_skus s on s.id = c.kit_sku_id
+    where c.org_id = p_org and c.codigo in (
+      select x->>'codigo' from jsonb_array_elements(case when jsonb_typeof(p_novos) = 'array' then p_novos else '[]' end) n
+      cross join lateral jsonb_array_elements(n->'componentes') x)))
+  order by k.id for update;
   select * into v_kit from public.kits_variacao where id = p_kit and org_id = p_org for update;
   if not found then
     return jsonb_build_object('ok', false, 'motivo', 'kit_nao_encontrado');
@@ -196,13 +205,7 @@ begin
     return jsonb_build_object('ok', false, 'motivo', 'base_em_kit', 'mensagem', v_motivo);
   end if;
   -- Antes de gravar as peças novas: depois do insert, toda peça passa a participar.
-  -- Classificação sob trava: kits das peças (`for share`, ordem de id, como o guarda de encerramento) e depois o
-  -- saldo canônico de cada peça (ordem de código). Encerramento e movimento de saldo esperam esta transação.
-  perform 1 from public.kits_variacao k
-  where k.org_id = p_org and k.id in (select s.kit_id from public.kit_variacao_componentes c
-                                      join public.kit_variacao_skus s on s.id = c.kit_sku_id
-                                      where c.org_id = p_org and c.codigo = any(v_comp))
-  order by k.id for share;
+  -- Classificação sob trava: kits já travados acima; agora o saldo canônico de cada peça (ordem de código).
   perform 1 from public.variacoes w
   where w.id in (select distinct on (v.codigo) v.id from public.variacoes v join public.familias f on f.id = v.familia_id
                  where v.org_id = p_org and v.codigo = any(v_comp) order by v.codigo, f.criado_em desc, f.id desc)
