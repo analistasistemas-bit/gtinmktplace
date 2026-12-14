@@ -7,6 +7,7 @@ import { sanearTiposProduto } from './tipos-produto.ts';
 import { executarArquivamento } from './arquivar-org.ts';
 import { executarMarcaOrg } from './marca-org.ts';
 import { executarPisoOrg } from './piso-org.ts';
+import { convitesPendentes, reenviarConvite } from './convite.ts';
 import { qstashClient } from '../_shared/queue.ts';
 import { MODULOS_VALIDOS, gravarModulosOrg } from './modulos-org.ts';
 import { registrarWebhookTelegram } from '../_shared/notificacoes/gerencial/registrar-webhook.ts';
@@ -84,7 +85,7 @@ Deno.serve(async (req) => {
       if (error) {
         const duplicado = /already.*registered/i.test(error.message);
         return json(
-          { error: duplicado ? 'Esse e-mail já tem cadastro. Para reenviar, remova o usuário e convide de novo.' : error.message },
+          { error: duplicado ? 'Esse e-mail já tem cadastro e já aceitou o convite.' : error.message },
           duplicado ? 409 : 400,
         );
       }
@@ -93,6 +94,35 @@ Deno.serve(async (req) => {
         await db.from('profiles').update({ is_admin: true, updated_at: new Date().toISOString() }).eq('id', data.user.id);
       }
       return json({ ok: true, id: data.user?.id });
+    }
+    case 'convites_pendentes': {
+      const lerUsuarioAuth = async (id: string) => (await db.auth.admin.getUserById(id)).data.user ?? null;
+      const r = await convitesPendentes({
+        idsDaOrg: async () => {
+          const { data, error } = await db.from('profiles').select('id').eq('org_id', orgId);
+          if (error) throw new Error(error.message);
+          return (data ?? []).map((p) => p.id as string);
+        },
+        lerUsuarioAuth,
+      });
+      return json(r.body, r.status);
+    }
+    case 'resend_invite': {
+      const bloqueio = await bloqueioArquivada();
+      if (bloqueio) return bloqueio;
+      const r = await reenviarConvite({
+        id: body.id,
+        perfilDaOrg: async (id) => {
+          const { data } = await db.from('profiles').select('is_active').eq('id', id).eq('org_id', orgId).maybeSingle();
+          return data ?? null;
+        },
+        lerUsuarioAuth: async (id) => (await db.auth.admin.getUserById(id)).data.user ?? null,
+        convidar: async (email) => {
+          const { error } = await db.auth.admin.inviteUserByEmail(email, { redirectTo: `${appUrl}/#/definir-senha` });
+          return error?.message ?? null;
+        },
+      });
+      return json(r.body, r.status);
     }
     case 'update_menus': {
       // E7: só atua em perfis da MESMA org do chamador.

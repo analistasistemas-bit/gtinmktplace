@@ -83,6 +83,7 @@ export default function Usuarios({ semCabecalho = false }: { semCabecalho?: bool
   const [inviteOpen, setInviteOpen] = useState(false);
   const [editUser, setEditUser] = useState<UserRow | null>(null);
   const [editNotif, setEditNotif] = useState<UserRow | null>(null);
+  const [reenviando, setReenviando] = useState<string | null>(null);
 
   const { data: usuarios = [], isLoading } = useQuery({
     queryKey: ['profiles'],
@@ -96,11 +97,18 @@ export default function Usuarios({ semCabecalho = false }: { semCabecalho?: bool
     },
   });
 
+  // Quem ainda não aceitou o convite (e-mail não confirmado no Auth) — só a edge enxerga auth.users.
+  const { data: pendentes = [] } = useQuery({
+    queryKey: ['convites-pendentes'],
+    queryFn: async (): Promise<string[]> => (await callUsuarios({ action: 'convites_pendentes' })).ids ?? [],
+  });
+
   async function run(body: Record<string, unknown>, sucesso: string): Promise<boolean> {
     try {
       await callUsuarios(body);
       toast.success(sucesso);
       await qc.invalidateQueries({ queryKey: ['profiles'] });
+      await qc.invalidateQueries({ queryKey: ['convites-pendentes'] });
       return true;
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Falha na operação');
@@ -154,6 +162,7 @@ export default function Usuarios({ semCabecalho = false }: { semCabecalho?: bool
                   <TableCell>
                     <div className="font-medium">{u.nome || '—'}</div>
                     <div className="text-xs text-muted-foreground">{u.email}</div>
+                    {pendentes.includes(u.id) && <Badge variant="outline" className="mt-1">Convite pendente</Badge>}
                   </TableCell>
                   <TableCell>
                     {u.is_admin ? (
@@ -195,6 +204,20 @@ export default function Usuarios({ semCabecalho = false }: { semCabecalho?: bool
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-2">
+                      {pendentes.includes(u.id) && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={reenviando === u.id}
+                          onClick={async () => {
+                            setReenviando(u.id);
+                            await run({ action: 'resend_invite', id: u.id }, `Convite reenviado para ${u.email}`);
+                            setReenviando(null);
+                          }}
+                        >
+                          {reenviando === u.id ? 'Reenviando…' : 'Reenviar convite'}
+                        </Button>
+                      )}
                       <Button variant="outline" size="sm" onClick={() => setEditNotif(u)}>
                         Notificações
                       </Button>

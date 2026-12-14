@@ -1,0 +1,38 @@
+// Reenvio de convite (2026-12-14). O Auth (invite.go) reenvia o e-mail a quem existe e ainda não
+// confirmou, sem recriar o usuário nem mexer no profile; para quem já confirmou ele recusa.
+// "Pendente" = usuário auth sem email_confirmed_at. Isolado do Deno.serve para teste (molde marca-org.ts).
+export interface Resposta { status: number; body: Record<string, unknown> }
+export type UsuarioAuth = { email?: string | null; email_confirmed_at?: string | null } | null;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function convitesPendentes(d: {
+  idsDaOrg: () => Promise<string[]>;
+  lerUsuarioAuth: (id: string) => Promise<UsuarioAuth>;
+}): Promise<Resposta> {
+  // ponytail: 1 getUserById por membro; orgs têm poucos membros. Se crescer, listUsers paginado.
+  const ids = await d.idsDaOrg();
+  const usuarios = await Promise.all(ids.map((id) => d.lerUsuarioAuth(id)));
+  return { status: 200, body: { ids: ids.filter((_, i) => usuarios[i] && !usuarios[i]!.email_confirmed_at) } };
+}
+
+export async function reenviarConvite(d: {
+  id: unknown;
+  /** Perfil do alvo restrito à org do chamador, ou null. */
+  perfilDaOrg: (id: string) => Promise<{ is_active: boolean } | null>;
+  lerUsuarioAuth: (id: string) => Promise<UsuarioAuth>;
+  /** Devolve a mensagem de erro do Auth, ou null. */
+  convidar: (email: string) => Promise<string | null>;
+}): Promise<Resposta> {
+  if (typeof d.id !== 'string' || !UUID.test(d.id)) return { status: 400, body: { error: 'id inválido.' } };
+  const perfil = await d.perfilDaOrg(d.id);
+  if (!perfil) return { status: 404, body: { error: 'Usuário não encontrado.' } };
+  if (!perfil.is_active) return { status: 409, body: { error: 'Usuário inativo: ative antes de reenviar o convite.' } };
+  const usuario = await d.lerUsuarioAuth(d.id);
+  if (!usuario?.email) return { status: 404, body: { error: 'Usuário não encontrado.' } };
+  if (usuario.email_confirmed_at) return { status: 409, body: { error: 'Esse usuário já aceitou o convite.' } };
+  // E-mail vem do Auth, nunca do corpo: o admin não consegue desviar o link para outro endereço.
+  const erro = await d.convidar(usuario.email);
+  if (erro) return { status: 400, body: { error: erro } };
+  return { status: 200, body: { ok: true } };
+}
