@@ -58,28 +58,28 @@
 | importar-nota-compra | **true** | HTTP (frontend) | sim (advisory lock por `org+chave`; `ref` do ledger `nfe:{chave}:{nItem}:{codigo}`) |
 | desfazer-nota-compra | **true** | HTTP (frontend, **admin**) | sim (repetir devolve `jaEstava: true`) |
 | inventario | **true** | HTTP (frontend; leituras membro, `salvar`/`confirmar` **admin**) | sim (`salvar` por versão; `confirmar` por movimento com ref do inventário) |
-| criar-kit-vinculado | **true** | HTTP (frontend, **admin**) | sim (idempotência por `chave_cadastro`, 1 por kit) |
-| fotos-base-kit | **true** | HTTP (frontend, **admin**) | sim (só leitura) |
+| criar-kit-vinculado | **true** | HTTP (frontend, **admin ou `criar_kits`** (ADR-0222)) | sim (idempotência por `chave_cadastro`, 1 por kit) |
+| fotos-base-kit | **true** | HTTP (frontend, **admin ou `criar_kits`** (ADR-0222)) | sim (só leitura) |
 | varrer-anuncios-orfaos | false | HTTP (frontend, **admin**, JWT manual) ou QStash (schedule diário → 1 job `{orgId}` por org; aviso Telegram só ao dono) | sim (só leitura: ML + banco, nada escrito) |
 | reposicao | **true** | HTTP (frontend; `GET` e ações de membro; `aprovar`, `salvar_config` e `definir_multiplo` **admin**; gate `reposicao`) | sim (`aprovar` por `ref` em `ref_aprovacao`; demais por estado/chave única) |
 | **Preço por Variação (ADR-0161)** ||||
 | migrar-preco-por-variacao | **true** | HTTP (frontend) | sim (dispara migração UPtin no ML) |
 | acompanhar-migracao-pxv | false | QStash worker | sim (polling e finalização de migração) |
 | **Kit Virtual (ADR-0154)** ||||
-| buscar-componentes-kit-virtual | **true** | HTTP (frontend, **admin**) | sim (leitura) |
-| preview-kit-virtual | **true** | HTTP (frontend, **admin**) | sim (leitura + IA opt-in) |
-| criar-kit-virtual | **true** | HTTP (frontend, **admin**) | sim (idempotência por `chave_cadastro`) |
+| buscar-componentes-kit-virtual | **true** | HTTP (frontend, **admin ou `criar_kits`** (ADR-0222)) | sim (leitura) |
+| preview-kit-virtual | **true** | HTTP (frontend, **admin ou `criar_kits`** (ADR-0222)) | sim (leitura + IA opt-in) |
+| criar-kit-virtual | **true** | HTTP (frontend, **admin ou `criar_kits`** (ADR-0222)) | sim (idempotência por `chave_cadastro`) |
 | encerrar-kit-virtual | **true** | HTTP (frontend, **admin**) | sim (kit já `closed` responde sucesso) |
-| subir-foto-kit-virtual | **true** | HTTP (frontend, **admin**) | sim (upload puro, sem escrita em banco) |
-| gerar-capa-kit-virtual | **true** | HTTP (frontend, **admin**, módulo `imagem_ia`) | sim (por `request_id` em `kit_variacao_imagens`) |
+| subir-foto-kit-virtual | **true** | HTTP (frontend, **admin ou `criar_kits`** (ADR-0222)) | sim (upload puro, sem escrita em banco) |
+| gerar-capa-kit-virtual | **true** | HTTP (frontend, **admin ou `criar_kits`** (ADR-0222), módulo `imagem_ia`) | sim (por `request_id` em `kit_variacao_imagens`) |
 | **Kit com variação (ADR-0200) — implementado na branch, módulo `kit_variacao` desligado** ||||
-| criar-kit-variacao | **true** | HTTP (frontend, **admin**, módulo `kit_variacao`) | sim (idempotência por `chave_cadastro` + `pedido_hash`) |
+| criar-kit-variacao | **true** | HTTP (frontend, **admin ou `criar_kits`** (ADR-0222; `kit_id`/Montar mais e `so_em_kit` só admin), módulo `kit_variacao`) | sim (idempotência por `chave_cadastro` + `pedido_hash`) |
 | gerenciar-kit-variacao | **true** | HTTP (frontend, **admin**, módulo `kit_variacao`) | sim (`chave_cadastro` + `pedido_hash` + CAS de `kits_variacao.versao`) |
-| gerar-texto-kit | **true** | HTTP (frontend, **admin**, módulo `kit_variacao`) | não (cada chamada consome IA e grava uma prévia) |
+| gerar-texto-kit | **true** | HTTP (frontend, **admin ou `criar_kits`** (ADR-0222), módulo `kit_variacao`) | não (cada chamada consome IA e grava uma prévia) |
 | preco-avulso-kit | **true** | HTTP (frontend, módulo `kit_variacao` ou `estoque`) | sim (só leitura no ML, nada gravado) |
-| fotos-pecas-kit | **true** | HTTP (frontend, módulo `kit_variacao`) | sim (só leitura no ML, nada gravado) |
-| gerar-capa-kit-unidades | **true** | HTTP (frontend, **admin**, módulo `imagem_ia`) | sim (por `request_id` em `kit_variacao_imagens`) |
-| gerar-foto-kit | **true** | HTTP (frontend, **admin**, módulos `kit_variacao` e `imagem_ia`) | sim (por `request_id` em `kit_variacao_imagens`) |
+| fotos-pecas-kit | **true** | HTTP (frontend, **admin ou `criar_kits`** (ADR-0222), módulo `kit_variacao`) | sim (só leitura no ML, nada gravado) |
+| gerar-capa-kit-unidades | **true** | HTTP (frontend, **admin ou `criar_kits`** (ADR-0222), módulo `imagem_ia`) | sim (por `request_id` em `kit_variacao_imagens`) |
+| gerar-foto-kit | **true** | HTTP (frontend, **admin ou `criar_kits`** (ADR-0222), módulos `kit_variacao` e `imagem_ia`) | sim (por `request_id` em `kit_variacao_imagens`) |
 | kit-transferencia | false | QStash worker | sim (claim por `execucao_token`; um passo por invocação) |
 | kit-reposicao | false | QStash worker | sim (decisões versionadas por `sku_politica_kit.versao`) |
 | **Fiscal (ADR-0135)** ||||
@@ -154,7 +154,7 @@
 | platform-admin | true | HTTP (frontend, super-admin ativo) | leituras; fechamento idempotente por org/competência |
 | materializar-metricas | false | QStash schedule | sim (upsert por org/mês) |
 | fechar-mes-plataforma | false | QStash schedule `0 9 1 * *` (sem body) → 1 job `{orgId, month, run_id}` por org + aviso `{aviso, month, run_id, orgIds}` (atraso 5 min); manual `{month, dry_run}` | sim (close devolve o statement existente; aviso 1×/competência por índice único) |
-| usuarios | true | HTTP (frontend, admin) | sim (upsert/idempotente) |
+| usuarios | true | HTTP (frontend, admin; `set_permissoes` grava `profiles.permissoes`, ADR-0222) | sim (upsert/idempotente) |
 | suporte | true | HTTP (frontend) | transições condicionais; início/renovação atômicos na RPC |
 | extensao | true | HTTP (extensão Chrome, JWT do usuário) | leituras e upserts por chave; contadores incrementais |
 | **Acesso de agentes (ADR-0210, fatia 1) — no ar desde 2026-11-22** ||||

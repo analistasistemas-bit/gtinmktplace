@@ -1,5 +1,14 @@
 # PubliAI — Tasks
 
+## Permissão "Criar kits" sem ser admin (ADR-0222) — 2026-12-14
+
+- [x] `profiles.permissoes` (`criar_kits`), edge `usuarios` `set_permissoes`, coluna "Criar kits" na tela Usuários.
+- [x] 12 edges do fluxo de criação aceitam `criar_kits`; Montar mais e Vender só em kit seguem admin. Publicados e Revisão usam `usePodeCriarKit`.
+- [x] Junto (Codex): kit virtual encerrado não é reaproveitado; `foto_ml_picture_id` validado antes da URL do ML.
+- [x] No ar 14/12 (main `2aea40819`): migration `permissoes_perfil`, 82 edges redeployadas. Revisão Codex gpt-6.2-sol high (3 rodadas).
+- [ ] Aceite real: ligar para um membro e ele criar um kit.
+- [ ] Corridas antigas do kit virtual (Codex r3): encerrar × publicar em voo; duas retomadas da mesma chave.
+
 ## Cor com REF, títulos sem código e tipo preferido (ADR-0004, 0099, 0048, 0198) — 2026-12-11
 
 - [x] Cor após `REF` leva o código: "RENDA REF.0384-0234 OURO" → "Ouro 0384-0234" (adendo ADR-0004). No ar 11/12 (main `2bd8f609`).

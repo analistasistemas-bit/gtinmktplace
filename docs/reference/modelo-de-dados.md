@@ -205,7 +205,7 @@ A venda usa a vigência mais recente com `vigente_desde` menor ou igual a `date_
 
 ### `profiles`
 Espelho 1:1 de `auth.users` (`id` FK). Colunas: `email`, `nome`, `is_admin`, `is_active`,
-`allowed_menus text[]` (chaves de menu que um não-admin acessa), `created_at`, `updated_at`,
+`allowed_menus text[]` (chaves de menu que um não-admin acessa), **`permissoes text[]`** (ADR-0222: permissões além de admin; CHECK `profiles_permissoes_check` só aceita `criar_kits`; escrita só pela edge `usuarios`), `created_at`, `updated_at`,
 **`org_id`** (FK organizations, nullable apenas para super-admin da plataforma), **`is_super_admin`**
 (boolean, default `false` — só Diego; único papel que cria organizações via `create_org`),
 `telegram_chat_id`, `telegram_categorias text[]` (destinatário Telegram por perfil, ADR-0068 —
