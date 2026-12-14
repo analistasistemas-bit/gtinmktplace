@@ -1728,6 +1728,8 @@ SKU confirmado. Venda fica fora: baixa o ML e o local. RLS de `select` por org; 
 Na criação e na adição de kit, a marca só vale para peça participante (`kit_skus_participantes`, lida sob trava antes de
 gravar); peça que saiu de todo kit tem a marca refeita com local == ML no último movimento (emenda 14/12, migration
 `20261214205805_kit_variacao_marca_velha.sql`).
+Vínculo do filho do kit criado pela saga: `kit_vincular_filho` (service_role) cede o `user_product_id` de filho retirado de kit
+encerrado da mesma org quando o ML reaproveita o UP, e grava o novo na mesma transação (migration `20261214212441_kit_vincular_filho.sql`).
 
 ### `kit_pausas_automaticas`
 Pausa que a automação fez e ainda não desfez (Task 14): PK `(org_id, item_id)`, `codigo`, `transferencia_id`, `criado_em`.

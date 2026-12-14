@@ -4,7 +4,9 @@
 
 - [x] Causa: peça de kit encerrado volta ao push comum, que não avança `kit_marca_ml`; a criação pulava local == ML porque a marca existia e a saga travou em conciliar (local 12, ML 12, pendente 8), com 4 anúncios pausados.
 - [x] Migration `kit_variacao_marca_velha`: criação/adição só confiam na marca de peça participante (classificada sob trava); as demais refazem a marca. Teste `supabase/tests/kit_variacao_marca_velha.sql`. Revisão Codex gpt-6.2-sol high (5 rodadas).
+- [x] Segundo bloqueio na mesma montagem: o ML pôs o item novo do kit no user product do kit igual encerrado; a linha retirada ainda guardava o UP (índice único). RPC `kit_vincular_filho` (migration `kit_vincular_filho`) cede o UP só de filho retirado de kit encerrado da mesma org e grava o novo na mesma transação; `kit-transferencia` usa a RPC. Teste `supabase/tests/kit_vincular_filho.sql` (com mutante).
 - [ ] Pendência (Codex, pré-existente): ordem de travas `variacoes → kit_exclusoes` na criação/adição é inversa à de `preparar_republicacao` (deadlock possível na mesma peça).
+- [ ] Pendência (Codex, pré-existente): a saga pausa todos os MLBs abertos do UP antes de registrar o item criado; com dono vivo no UP (`up_com_outro_dono`) o anúncio dele fica pausado até intervenção. Pausar só o MLB novo e checar o dono antes.
 
 ## Permissão "Criar kits" sem ser admin (ADR-0222) — 2026-12-14
 
