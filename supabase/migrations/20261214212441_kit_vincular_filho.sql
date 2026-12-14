@@ -19,11 +19,14 @@ begin
   -- Trava os donos atuais do UP antes de decidir (o índice único barra quem chegar depois).
   perform 1 from public.anuncios_externos_itens where user_product_id = p_up order by id for update;
   -- Cedíveis: retirados da mesma org, de outro MLB, cujo SKU é de kit com variação encerrado.
-  select coalesce(array_agg(i.id), '{}') into v_ceder from public.anuncios_externos_itens i
-  where i.user_product_id = p_up and not (i.anuncio_externo_id = p_raiz and i.sku = p_sku)
-    and i.org_id = p_org and i.retirado and i.item_externo_id is distinct from p_item
-    and exists (select 1 from public.kit_variacao_skus s join public.kits_variacao k on k.id = s.kit_id and k.org_id = s.org_id
-                where s.org_id = p_org and s.codigo = i.sku and k.status = 'encerrado');
+  -- Coleta travando a própria linha (`for update of i`): em READ COMMITTED a linha é reavaliada depois da espera.
+  v_ceder := array(
+    select i.id from public.anuncios_externos_itens i
+    where i.user_product_id = p_up and not (i.anuncio_externo_id = p_raiz and i.sku = p_sku)
+      and i.org_id = p_org and i.retirado and i.item_externo_id is distinct from p_item
+      and exists (select 1 from public.kit_variacao_skus s join public.kits_variacao k on k.id = s.kit_id and k.org_id = s.org_id
+                  where s.org_id = p_org and s.codigo = i.sku and k.status = 'encerrado')
+    order by i.id for update of i);
   if exists (select 1 from public.anuncios_externos_itens i
              where i.user_product_id = p_up and not (i.anuncio_externo_id = p_raiz and i.sku = p_sku)
                and i.id <> all(v_ceder)) then
