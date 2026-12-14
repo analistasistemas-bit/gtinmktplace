@@ -33,6 +33,7 @@ begin
   insert into public.kit_variacao_skus (org_id, kit_id, codigo, tamanho, cores, rotulo_cor) values
     (c.a, '97500000-0000-0000-0000-000000000401', '09961001', 'M', array['Azul'], 'Azul'),
     (c.a, '97500000-0000-0000-0000-000000000402', '09962001', 'M', array['Azul'], 'Azul'),
+    (c.a, '97500000-0000-0000-0000-000000000402', '09962002', 'M', array['Verde'], 'Verde'),
     (c.b, '97500000-0000-0000-0000-000000000403', '09961001', 'M', array['Azul'], 'Azul');
   insert into public.anuncios_externos (id, user_id, org_id, canal, codigo_pai) values
     ('97500000-0000-0000-0000-000000000501', c.ua, c.a, 'mercado_livre', '09961000'),

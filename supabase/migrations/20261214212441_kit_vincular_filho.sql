@@ -9,6 +9,7 @@ create or replace function public.kit_vincular_filho(
   p_org uuid, p_raiz uuid, p_sku text, p_item text, p_up text, p_family text, p_permalink text
 ) returns jsonb language plpgsql set search_path = ''
 as $$
+declare v_ceder uuid[];
 begin
   perform 1 from public.anuncios_externos where id = p_raiz and org_id = p_org for update;
   if not found then
@@ -17,20 +18,21 @@ begin
 
   -- Trava os donos atuais do UP antes de decidir (o índice único barra quem chegar depois).
   perform 1 from public.anuncios_externos_itens where user_product_id = p_up order by id for update;
-  if exists (
-    select 1 from public.anuncios_externos_itens i
-    where i.user_product_id = p_up
-      and not (i.anuncio_externo_id = p_raiz and i.sku = p_sku)
-      and not (i.org_id = p_org and i.retirado and i.item_externo_id is distinct from p_item
-               and exists (select 1 from public.kit_variacao_skus s join public.kits_variacao k on k.id = s.kit_id and k.org_id = s.org_id
-                           where s.org_id = p_org and s.codigo = i.sku and k.status = 'encerrado'))
-  ) then
+  -- Cedíveis: retirados da mesma org, de outro MLB, cujo SKU é de kit com variação encerrado.
+  select coalesce(array_agg(i.id), '{}') into v_ceder from public.anuncios_externos_itens i
+  where i.user_product_id = p_up and not (i.anuncio_externo_id = p_raiz and i.sku = p_sku)
+    and i.org_id = p_org and i.retirado and i.item_externo_id is distinct from p_item
+    and exists (select 1 from public.kit_variacao_skus s join public.kits_variacao k on k.id = s.kit_id and k.org_id = s.org_id
+                where s.org_id = p_org and s.codigo = i.sku and k.status = 'encerrado');
+  if exists (select 1 from public.anuncios_externos_itens i
+             where i.user_product_id = p_up and not (i.anuncio_externo_id = p_raiz and i.sku = p_sku)
+               and i.id <> all(v_ceder)) then
     return jsonb_build_object('ok', false, 'motivo', 'up_com_outro_dono');
   end if;
 
+  -- Só os ids validados sob a trava; vínculo novo de outro escritor esbarra no índice único.
   update public.anuncios_externos_itens set user_product_id = null, atualizado_em = now()
-  where user_product_id = p_up and org_id = p_org and retirado
-    and not (anuncio_externo_id = p_raiz and sku = p_sku);
+  where id = any(v_ceder) and user_product_id = p_up;
 
   insert into public.anuncios_externos_itens
     (anuncio_externo_id, org_id, sku, item_externo_id, user_product_id, family_id, permalink, status)
