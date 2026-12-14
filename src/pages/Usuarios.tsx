@@ -366,49 +366,61 @@ function NotificacoesDialog({ user, onClose, onSubmit }: {
 
   return (
     <Dialog open={!!user} onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent>
-        <DialogHeader><DialogTitle>Notificações Telegram — {user?.nome || user?.email}</DialogTitle></DialogHeader>
-        <div className="flex flex-col gap-3">
+      {/* Altura limitada e só o miolo rola: o Salvar fica sempre à vista (mesmo padrão do dialog-gerenciar-kit). */}
+      <DialogContent className="flex max-h-[85dvh] flex-col sm:max-w-2xl">
+        <DialogHeader><DialogTitle className="pr-8">Notificações Telegram — {user?.nome || user?.email}</DialogTitle></DialogHeader>
+        <div className="-mx-4 flex min-h-0 flex-col gap-4 overflow-y-auto px-4">
           <div>
             <label htmlFor="notif-chat-id" className="mb-1 block text-sm font-medium">Chat ID do Telegram</label>
-            <Input
-              id="notif-chat-id"
-              placeholder="ex.: 123456789"
-              value={chatId}
-              onChange={(e) => setChatId(e.target.value)}
-            />
-            <p className="mt-1 text-xs text-muted-foreground">
-              A pessoa fala com <code>@userinfobot</code> no Telegram para descobrir o número do Chat ID.
-              Depois deve abrir o bot da empresa e mandar qualquer mensagem uma vez, senão o Telegram bloqueia o envio.
-              Vazio = não recebe.
-            </p>
-          </div>
-          <div>
-            <div className="mb-2 flex items-center justify-between">
-              <span className="text-sm font-medium">Categorias</span>
-              <Button variant="outline" size="sm" onClick={handleTeste} disabled={!chatId.trim() || teste.isPending}>
+            <div className="flex gap-2">
+              <Input
+                id="notif-chat-id"
+                placeholder="ex.: 123456789"
+                value={chatId}
+                onChange={(e) => setChatId(e.target.value)}
+              />
+              <Button variant="outline" onClick={handleTeste} disabled={!chatId.trim() || teste.isPending} className="shrink-0">
                 <Send className="mr-1.5 h-3.5 w-3.5" />
                 {teste.isPending ? 'Enviando…' : 'Enviar teste'}
               </Button>
             </div>
-            <label htmlFor="notif-cat-todas" className="mb-2 flex items-center gap-2 border-b pb-2 text-sm">
-              <Checkbox id="notif-cat-todas" checked={todasMarcadas} onCheckedChange={(c) => toggleTodas(c === true)} />
-              <span className="font-medium">Marcar todas</span>
-            </label>
-            <div className="flex flex-col gap-2">
+            <p className="mt-1 text-xs text-muted-foreground">
+              A pessoa fala com <code>@userinfobot</code> para saber o Chat ID e manda uma mensagem ao bot da empresa
+              (sem isso o Telegram bloqueia o envio). Vazio = não recebe.
+            </p>
+          </div>
+          <div>
+            <div className="mb-2 flex items-center justify-between gap-2 border-b pb-2">
+              <span className="text-sm font-medium">
+                Categorias <span className="font-normal text-muted-foreground tabular-nums">· {marcadas.length} de {liberadas.length}</span>
+              </span>
+              <label htmlFor="notif-cat-todas" className="flex items-center gap-2 py-1.5 text-sm">
+                <Checkbox id="notif-cat-todas" checked={todasMarcadas} onCheckedChange={(c) => toggleTodas(c === true)} />
+                Marcar todas
+              </label>
+            </div>
+            <div className="grid gap-1 sm:grid-cols-2">
               {CATEGORIAS_NOTIFICACAO.map((key) => {
                 const bloqueio = motivoBloqueio(key);
                 return (
-                  <label key={key} htmlFor={`notif-cat-${key}`} className="flex items-start gap-2 text-sm">
+                  <label
+                    key={key}
+                    htmlFor={`notif-cat-${key}`}
+                    className={`flex items-start gap-2 rounded-md p-2 text-sm transition-colors ${bloqueio ? 'cursor-not-allowed' : 'cursor-pointer hover:bg-muted/50'}`}
+                  >
                     <Checkbox
                       id={`notif-cat-${key}`}
+                      className="mt-0.5"
                       checked={!bloqueio && cats.includes(key)}
                       disabled={!!bloqueio}
                       onCheckedChange={(c) => toggle(key, c === true)}
                     />
-                    <span>
-                      <span className="font-medium">{CATEGORIA_LABEL[key]}</span>
-                      <span className="block text-xs text-muted-foreground">{CATEGORIA_DESCRICAO[key]}</span>
+                    <span className="min-w-0">
+                      {/* Bloqueada: só o texto esmaece; o motivo em âmbar mantém o contraste. */}
+                      <span className={bloqueio ? 'opacity-60' : undefined}>
+                        <span className="font-medium">{CATEGORIA_LABEL[key]}</span>
+                        <span className="block text-xs leading-snug text-muted-foreground">{CATEGORIA_DESCRICAO[key]}</span>
+                      </span>
                       {bloqueio && <span className="block text-xs text-amber-600 dark:text-amber-500">{bloqueio}</span>}
                     </span>
                   </label>
@@ -416,12 +428,12 @@ function NotificacoesDialog({ user, onClose, onSubmit }: {
               })}
             </div>
           </div>
-          {semChat && (
-            <p className="text-xs text-amber-600 dark:text-amber-500">
-              Sem Chat ID este usuário não vai receber — preencha o campo acima.
-            </p>
-          )}
         </div>
+        {semChat && (
+          <p className="text-xs text-amber-600 dark:text-amber-500">
+            Sem Chat ID este usuário não vai receber. Preencha o campo acima.
+          </p>
+        )}
         <DialogFooter>
           <Button onClick={salvar} disabled={salvando}>{salvando ? 'Salvando…' : 'Salvar'}</Button>
         </DialogFooter>
