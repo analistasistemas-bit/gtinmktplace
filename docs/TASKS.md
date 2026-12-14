@@ -1,5 +1,11 @@
 # PubliAI — Tasks
 
+## Kit com variação: marca velha trava a montagem (ADR-0200, emenda) — 2026-12-14
+
+- [x] Causa: peça de kit encerrado volta ao push comum, que não avança `kit_marca_ml`; a criação pulava local == ML porque a marca existia e a saga travou em conciliar (local 12, ML 12, pendente 8), com 4 anúncios pausados.
+- [x] Migration `kit_variacao_marca_velha`: criação/adição só confiam na marca de peça participante (classificada sob trava); as demais refazem a marca. Teste `supabase/tests/kit_variacao_marca_velha.sql`. Revisão Codex gpt-6.2-sol high (5 rodadas).
+- [ ] Pendência (Codex, pré-existente): ordem de travas `variacoes → kit_exclusoes` na criação/adição é inversa à de `preparar_republicacao` (deadlock possível na mesma peça).
+
 ## Permissão "Criar kits" sem ser admin (ADR-0222) — 2026-12-14
 
 - [x] `profiles.permissoes` (`criar_kits`), edge `usuarios` `set_permissoes`, coluna "Criar kits" na tela Usuários.

@@ -1725,6 +1725,9 @@ Marca d'água por SKU participante: PK `(org_id, codigo)`, `ordem` (maior `estoq
 confirmado no ML), `atualizado_em`. Avança, nunca recua, quando `kit_saga_salvar_alvo` grava `confirmada_em`. Efeito local
 pendente = entrada, ajuste, estorno de venda e `kit_saida`/`kit_entrada` depois dela, menos os de transferência com o alvo do
 SKU confirmado. Venda fica fora: baixa o ML e o local. RLS de `select` por org; escrita só pela RPC.
+Na criação e na adição de kit, a marca só vale para peça participante (`kit_skus_participantes`, lida sob trava antes de
+gravar); peça que saiu de todo kit tem a marca refeita com local == ML no último movimento (emenda 14/12, migration
+`20261214205805_kit_variacao_marca_velha.sql`).
 
 ### `kit_pausas_automaticas`
 Pausa que a automação fez e ainda não desfez (Task 14): PK `(org_id, item_id)`, `codigo`, `transferencia_id`, `criado_em`.

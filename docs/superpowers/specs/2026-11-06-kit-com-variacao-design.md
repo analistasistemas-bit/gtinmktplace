@@ -341,6 +341,10 @@ trânsito e diferença sem explicação. Efeito pendente identificado é aplicad
 sem explicação bloqueia e tem procedimento de recuperação pelo operador. Nunca vira ajuste automático
 por `ledger − ML`.
 
+**Emenda 14/12 (marca velha):** peça que saiu de todo kit volta ao push comum, que não avança a marca. Ao entrar num
+kit de novo, a marca antiga contaria entradas já sincronizadas como efeito pendente (caso real: local 12, ML 12,
+pendente 8). Criação e adição só confiam na marca de peça participante; as demais exigem local == ML e refazem a marca.
+
 **Exceção:** o CREATE de item novo de kit envia saldo inicial no payload. Só vale se as reduções que
 financiam esse saldo já estiverem confirmadas e com proteção contra criação duplicada.
 
