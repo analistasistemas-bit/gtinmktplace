@@ -32,6 +32,7 @@ interface UserRow {
   is_admin: boolean;
   is_active: boolean;
   allowed_menus: string[];
+  permissoes?: string[];
   telegram_chat_id: string | null;
   telegram_categorias: string[];
 }
@@ -90,7 +91,7 @@ export default function Usuarios({ semCabecalho = false }: { semCabecalho?: bool
     queryFn: async (): Promise<UserRow[]> => {
       const { data, error } = await supabase
         .from('profiles')
-        .select('id,email,nome,is_admin,is_active,allowed_menus,telegram_chat_id,telegram_categorias')
+        .select('id,email,nome,is_admin,is_active,allowed_menus,permissoes,telegram_chat_id,telegram_categorias')
         .order('created_at');
       if (error) throw error;
       return data as UserRow[];
@@ -148,13 +149,14 @@ export default function Usuarios({ semCabecalho = false }: { semCabecalho?: bool
               <TableHead>Menus</TableHead>
               <TableHead>Notificações</TableHead>
               <TableHead>Admin</TableHead>
+              <TableHead title="ADR-0222: cria kits sem ser admin. Gerenciar, encerrar e refazer kit seguem só admin.">Criar kits</TableHead>
               <TableHead>Ativo</TableHead>
               <TableHead className="text-right">Ações</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {isLoading ? (
-              <TableRow><TableCell colSpan={6} className="text-sm text-muted-foreground">Carregando…</TableCell></TableRow>
+              <TableRow><TableCell colSpan={7} className="text-sm text-muted-foreground">Carregando…</TableCell></TableRow>
             ) : usuarios.map((u) => {
               const isSelf = u.id === user?.id;
               return (
@@ -193,6 +195,18 @@ export default function Usuarios({ semCabecalho = false }: { semCabecalho?: bool
                       checked={u.is_admin}
                       disabled={isSelf}
                       onCheckedChange={(c) => run({ action: 'set_admin', id: u.id, is_admin: c }, 'Permissão de admin atualizada')}
+                    />
+                  </TableCell>
+                  <TableCell>
+                    {/* ADR-0222: admin já cria kits; o interruptor só vale para quem não é admin. */}
+                    <Switch
+                      aria-label="Pode criar kits"
+                      checked={u.is_admin || (u.permissoes ?? []).includes('criar_kits')}
+                      disabled={u.is_admin}
+                      onCheckedChange={(c) => run(
+                        { action: 'set_permissoes', id: u.id, permissoes: c ? [...(u.permissoes ?? []), 'criar_kits'] : (u.permissoes ?? []).filter((p) => p !== 'criar_kits') },
+                        c ? 'Pode criar kits' : 'Não pode mais criar kits',
+                      )}
                     />
                   </TableCell>
                   <TableCell>

@@ -43,7 +43,7 @@ import { cn } from '@/lib/utils';
 import { fmtBRL } from '@/lib/formato';
 import { useImageUrl, invalidarImagem } from '@/hooks/useImageUrl';
 import { useAliquotas } from '@/hooks/useConfiguracoes';
-import { useProfile } from '@/hooks/useProfile';
+import { usePodeCriarKit } from '@/hooks/useOperacoes';
 import { useModulosHabilitados } from '@/hooks/useModulosHabilitados';
 import { useKitsVariacao } from '@/hooks/useKitsVariacao';
 import { useKitsDoProduto } from '@/hooks/useKitsDoProduto';
@@ -218,7 +218,7 @@ export function FamiliaExpanded({ familia, focoCodigo, onFocoConcluido, ocultarS
   // ADR-0151 D-2: gatilho "Criar kits" na Revisão (pré-publicação) — mesmo diálogo da Task 7
   // (Publicados). A edge resolve o sequenciamento sozinha: base sem ml_item_id → não encadeia
   // agora, publish-familia-ml reclama e enfileira os kits assim que o CREATE da base confirmar.
-  const { isAdmin } = useProfile();
+  const podeCriarKit = usePodeCriarKit();
   const { data: modulosHabilitados } = useModulosHabilitados();
   const temModuloEstoque = !!modulosHabilitados?.includes('estoque');
   // Badge "N kits aguardando" fica no card sempre visível (Revisao.tsx), não aqui — aqui
@@ -235,8 +235,8 @@ export function FamiliaExpanded({ familia, focoCodigo, onFocoConcluido, ocultarS
   // ADR-0200: a família de um kit com variação (mesmo de 1 SKU só) também não vira base de kit vinculado.
   const { data: kitsVariacao } = useKitsVariacao(!!modulosHabilitados?.includes('kit_variacao'));
   const ehKitVariacao = !!kitsVariacao?.some((k) => k.codigoPaiKit === familia.codigoPai);
-  const motivoCriarKitDesabilitado = !isAdmin
-    ? 'Somente administradores podem criar kits.'
+  const motivoCriarKitDesabilitado = !podeCriarKit
+    ? 'Sem permissão para criar kits. Peça a um administrador.'
     : !temModuloEstoque
       ? 'Kit vinculado exige o módulo Estoque habilitado.'
       : ehKitVinculado

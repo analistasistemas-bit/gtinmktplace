@@ -85,7 +85,13 @@ describe('FamiliaExpanded — botão "Criar kits" (ADR-0151 D-2)', () => {
     renderWithClient(<FamiliaExpanded familia={fam()} />);
     const btn = screen.getByRole('button', { name: 'Criar kits' });
     expect(btn).toBeDisabled();
-    expect(btn).toHaveAttribute('title', 'Somente administradores podem criar kits.');
+    expect(btn).toHaveAttribute('title', 'Sem permissão para criar kits. Peça a um administrador.');
+  });
+
+  it('habilitado para não-admin com a permissão criar_kits (ADR-0222)', () => {
+    useProfileMock.mockReturnValue({ isAdmin: false, profile: { permissoes: ['criar_kits'] } });
+    renderWithClient(<FamiliaExpanded familia={fam()} />);
+    expect(screen.getByRole('button', { name: 'Criar kits' })).toBeEnabled();
   });
 
   it('desabilitado com mais de uma variação (cor)', () => {

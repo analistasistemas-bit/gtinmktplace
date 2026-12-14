@@ -48,12 +48,12 @@ export async function requireAdmin(req: Request): Promise<AuthedUser> {
 export async function requireUserOrg(
   req: Request,
   options: { access?: SupportAccess } = {},
-): Promise<{ userId: string; orgId: string; isAdmin: boolean; support: null | { requestId: string; scope: 'read' | 'full' } }> {
+): Promise<{ userId: string; orgId: string; isAdmin: boolean; support: null | { requestId: string; scope: 'read' | 'full' }; permissoes: string[] }> {
   const user = await requireUser(req);
   const access = options.access ?? 'read';
   const db = adminClient();
   const { data, error } = await db
-    .from('profiles').select('org_id, is_active, is_admin, is_super_admin').eq('id', user.id).single();
+    .from('profiles').select('org_id, is_active, is_admin, is_super_admin, permissoes').eq('id', user.id).single();
   if (error || !data) throw erro('perfil não encontrado', 403);
   let session: SupportSessionRow | null = null;
   if (data.is_super_admin) {
@@ -71,5 +71,7 @@ export async function requireUserOrg(
     const headers = (e as Error).message === ERRO_SESSAO_SUPORTE ? { 'x-motivo': 'sessao_suporte' } : undefined;
     throw erro('perfil inativo ou sem organização', 403, headers);
   }
-  return { userId: user.id, ...resolved };
+  // ADR-0222: em sessão de suporte as permissões do perfil do super-admin não valem.
+  const permissoes = resolved.support ? [] : ((data.permissoes as string[] | null) ?? []);
+  return { userId: user.id, ...resolved, permissoes };
 }

@@ -1,6 +1,7 @@
 import { corsHeaders, handleOptions } from '../_shared/cors.ts';
 import { adminClient } from '../_shared/supabase.ts';
 import { requireUser } from '../_shared/auth.ts';
+import { PERMISSOES } from '../_shared/auth-org.ts';
 import { sanitizarDestinatario } from '../_shared/notificacoes/destinatario.ts';
 import { pendenciasAtivacaoFiscal } from '../_shared/fiscal/ativacao.ts';
 import { sanearTiposProduto } from './tipos-produto.ts';
@@ -191,6 +192,24 @@ Deno.serve(async (req) => {
         .eq('id', body.id).eq('org_id', orgId);
       if (error) return json({ error: error.message }, 400);
       return json({ ok: true });
+    }
+    case 'set_permissoes': {
+      // ADR-0222: permissões granulares (hoje só criar_kits). Só admin chega aqui (gate acima);
+      // valores fora da lista são descartados, e o CHECK do banco barra o resto.
+      const permissoes = Array.isArray(body.permissoes)
+        ? [...new Set((body.permissoes as unknown[]).filter((p): p is string => typeof p === 'string' && (PERMISSOES as readonly string[]).includes(p)))]
+        : [];
+      const { data: alvo } = await db.from('profiles').select('is_super_admin')
+        .eq('id', body.id).eq('org_id', orgId).maybeSingle();
+      if (!alvo) return json({ error: 'usuário não encontrado' }, 404);
+      if (alvo.is_super_admin && !me.is_super_admin) {
+        return json({ error: 'apenas super-admin altera super-admin' }, 403);
+      }
+      const { error } = await db.from('profiles')
+        .update({ permissoes, updated_at: new Date().toISOString() })
+        .eq('id', body.id).eq('org_id', orgId);
+      if (error) return json({ error: error.message }, 400);
+      return json({ ok: true, permissoes });
     }
     // ---- Ações de super-admin (D-E7.8): gestão de organizações ---------------
     case 'list_orgs': {

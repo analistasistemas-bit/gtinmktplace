@@ -269,3 +269,11 @@ export function usePodeExecutarOperacao(): boolean {
   const context = useSupportStore((s) => s.context);
   return context ? context.scope === 'full' : isAdmin;
 }
+
+/** ADR-0222: quem pode criar kit — mesmo predicado de `podeCriarKit` (`_shared/auth-org.ts`):
+ *  em suporte só o escopo `full`; fora dele, admin ou membro com `criar_kits`. */
+export function usePodeCriarKit(): boolean {
+  const { profile, isAdmin } = useProfile();
+  const context = useSupportStore((s) => s.context);
+  return context ? context.scope === 'full' : isAdmin || !!profile?.permissoes?.includes('criar_kits');
+}

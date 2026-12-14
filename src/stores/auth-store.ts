@@ -10,6 +10,8 @@ export interface Profile {
   is_admin: boolean;
   is_active: boolean;
   allowed_menus: string[];
+  /** ADR-0222: permissões além de admin (hoje só `criar_kits`). */
+  permissoes?: string[];
   nome: string;
   org_id: string | null;
   is_super_admin: boolean;
@@ -104,7 +106,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (blocking) set({ profileLoading: true });
     const { data, error } = await supabase
       .from('profiles')
-      .select('id,is_admin,is_active,allowed_menus,nome,org_id,is_super_admin')
+      .select('id,is_admin,is_active,allowed_menus,permissoes,nome,org_id,is_super_admin')
       .eq('id', userId)
       .maybeSingle();
     if (

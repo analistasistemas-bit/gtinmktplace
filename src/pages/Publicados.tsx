@@ -113,7 +113,7 @@ import {
 } from '@/lib/publicados-colunas';
 import { Pagination } from '@/components/ui/pagination';
 import { motivoNaoSelecionavel, separarSelecao, type AcaoStatus } from '@/lib/operacoes';
-import { useAcompanharOperacao, usePodeExecutarOperacao } from '@/hooks/useOperacoes';
+import { useAcompanharOperacao, usePodeCriarKit, usePodeExecutarOperacao } from '@/hooks/useOperacoes';
 import { BarraSelecaoPublicados } from '@/components/operacoes/barra-selecao-publicados';
 import { PreviewStatus } from '@/components/operacoes/preview-status';
 import { DialogReajuste } from '@/components/operacoes/dialog-reajuste';
@@ -419,6 +419,8 @@ interface LinhaProps {
   onRetentarCatalogo: (familiaId: string) => void;
   retentandoCatalogo: boolean;
   isAdmin: boolean;
+  /** ADR-0222: admin, suporte full ou membro com a permissão `criar_kits`. */
+  podeCriarKit: boolean;
   /** Colunas configuráveis visíveis, na ordem do usuário (ADR-0218 F2). */
   colunas: ColunaId[];
   onPreencherFiscal: (familiaId: string) => void;
@@ -493,7 +495,7 @@ function SeloModo({ listingType }: { listingType?: 'classico' | 'premium' | null
 
 function LinhaTabela({
   item, onRemover, removendo, onRepublicar, republicando, onPausarReativar, pausando,
-  onRetentarCatalogo, retentandoCatalogo, isAdmin, colunas, onPreencherFiscal,
+  onRetentarCatalogo, retentandoCatalogo, isAdmin, podeCriarKit, colunas, onPreencherFiscal,
   temModuloEstoque, onCriarKit, onMigrarPrecoPorVariacao, migrando,
   temKitVariacao, kitVariacao, kitsVariacaoDaBase, marcasKit, onCriarKitVariacao, onGerenciarKit, focoKit,
   temImagemIA,
@@ -521,8 +523,8 @@ function LinhaTabela({
   // não `qtdVariacoes` (só as publicadas no ML): a edge (`base_multivariacao`) conta a família
   // inteira, e um gating mais permissivo deixaria o operador passar pelo diálogo à toa.
   const temVariacaoDeCor = (item.qtdVariacoesFamilia ?? 0) > 1;
-  const motivoCriarKitDesabilitado = !isAdmin
-    ? 'Somente administradores podem criar kits.'
+  const motivoCriarKitDesabilitado = !podeCriarKit
+    ? 'Sem permissão para criar kits. Peça a um administrador.'
     : !temModuloEstoque
       ? 'Kit vinculado exige o módulo Estoque habilitado.'
       : ehKitVinculado
@@ -533,8 +535,8 @@ function LinhaTabela({
           ? 'Kit vinculado só existe para produto sem variação de cor.'
           : undefined;
   // ADR-0200: kit com variação nasce de anúncio User Products com grade de cor; o próprio kit não vira base.
-  const motivoKitVariacaoDesabilitado = !isAdmin
-    ? 'Somente administradores podem criar kits.'
+  const motivoKitVariacaoDesabilitado = !podeCriarKit
+    ? 'Sem permissão para criar kits. Peça a um administrador.'
     : !item.userProducts
       ? 'Kit com variação só sai de anúncio User Products.'
       : undefined;
@@ -1384,6 +1386,7 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
   const { mutateAsync: refazerKitMutAsync, isPending: refazendoKit } = useEncerrarKitVirtual();
   // Mesmo predicado das edges (auth-org): em sessão de suporte vale o escopo `full`; fora dela, admin.
   const isAdmin = usePodeExecutarOperacao();
+  const podeCriarKit = usePodeCriarKit();
   const { data: modulos, isError: modulosErro } = useModulosHabilitados();
   const temFiscal = !!modulos?.includes('fiscal');
   // Exibição de colunas (ADR-0218 F2): vale na sessão do navegador; a F3 a guarda nas views salvas.
@@ -2050,7 +2053,7 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
                 toast.success('Alteração de preço iniciada', { action: { label: 'Ver em Operações', onClick: () => irParaOperacoes() } });
               }}
             />
-            {isAdmin && (
+            {podeCriarKit && (
               <Button variant="outline" size="sm" onClick={() => setCriarKitVirtualAberto(true)}>
                 <Boxes className="mr-1.5 h-4 w-4" />
                 Criar kit virtual
@@ -2339,6 +2342,7 @@ function AbaAnuncios({ abas }: { abas: ReactNode }) {
                         onRetentarCatalogo={handleRetentarCatalogo}
                         retentandoCatalogo={retentandoCatalogo && retentandoCatalogoId === item.familiaId}
                         isAdmin={isAdmin}
+                        podeCriarKit={podeCriarKit}
                         colunas={colunas}
                         onPreencherFiscal={setFiscalAberto}
                         temModuloEstoque={temModuloEstoque}

@@ -5,6 +5,7 @@ import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { corsHeaders, handleOptions } from '../_shared/cors.ts';
 import { adminClient } from '../_shared/supabase.ts';
 import { requireUserOrg } from '../_shared/auth.ts';
+import { podeCriarKit } from '../_shared/auth-org.ts';
 import { auditarOperacaoSuporte } from '../_shared/support-audit.ts';
 import { exigirModulo } from '../_shared/produto/modulo.ts';
 import { resolverConexaoEstrita } from '../_shared/canais/conexao.ts';
@@ -300,10 +301,10 @@ Deno.serve(async (req) => {
   const { userId, orgId } = context;
   const admin = adminClient();
 
-  // A montagem pausa os anúncios individuais durante a quarentena (ADR-0060): só admin.
-  if (!context.isAdmin && context.support?.scope !== 'full') {
+  // ADR-0222: admin, suporte full ou membro com a permissão criar_kits.
+  if (!podeCriarKit(context)) {
     await auditarOperacaoSuporte(admin, context, { type: 'org', id: orgId }, 'denied');
-    return json({ error: 'Somente administradores podem executar esta ação' }, 403);
+    return json({ error: 'Sem permissão para criar kits. Peça a um administrador.' }, 403);
   }
   if (!(await exigirModulo(admin, orgId, 'kit_variacao'))) {
     return json({ error: 'Kit com variação não habilitado para esta organização.' }, 403);
@@ -316,6 +317,12 @@ Deno.serve(async (req) => {
     input = typeof body?.kit_id === 'string' ? parseAdicionar(body) : parse(body);
   } catch { return json({ error: 'JSON inválido' }, 400); }
   if (!input) return json({ error: 'Payload inválido.' }, 400);
+  // ADR-0222: a permissão criar_kits só cobre a criação. "Montar mais" (kit existente) e "Vender só
+  // em kit" pausam/mexem em anúncios já vendendo: seguem só admin ou suporte full (ADR-0060).
+  if (('kitId' in input || input.soEmKit) && !context.isAdmin && context.support?.scope !== 'full') {
+    await auditarOperacaoSuporte(admin, context, { type: 'org', id: orgId }, 'denied');
+    return json({ error: 'Somente administradores podem montar mais kits ou ligar "Vender só em kit".' }, 403);
+  }
   const target = 'kitId' in input ? { type: 'kit_variacao', id: input.kitId } : { type: 'familia', id: input.familiaBaseId };
 
   try {

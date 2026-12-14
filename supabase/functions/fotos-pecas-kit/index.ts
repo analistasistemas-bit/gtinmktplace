@@ -4,6 +4,7 @@
 import { corsHeaders, handleOptions } from '../_shared/cors.ts';
 import { adminClient } from '../_shared/supabase.ts';
 import { requireUserOrg } from '../_shared/auth.ts';
+import { podeCriarKit } from '../_shared/auth-org.ts';
 import { exigirModulo } from '../_shared/produto/modulo.ts';
 import { resolverConexao } from '../_shared/canais/conexao.ts';
 import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
@@ -24,8 +25,9 @@ Deno.serve(async (req) => {
   const { orgId } = context;
   const admin = adminClient();
   // Mesmo gate de criar-kit-variacao: a prévia só existe para quem pode criar o kit (ADR-0060).
-  if (!context.isAdmin && context.support?.scope !== 'full') {
-    return json({ error: 'Somente administradores podem ver a prévia da galeria' }, 403);
+  // ADR-0222: admin, suporte full ou membro com a permissão criar_kits.
+  if (!podeCriarKit(context)) {
+    return json({ error: 'Sem permissão para criar kits. Peça a um administrador.' }, 403);
   }
   if (!(await exigirModulo(admin, orgId, 'kit_variacao'))) {
     return json({ error: 'Kit com variação não habilitado para esta organização.' }, 403);

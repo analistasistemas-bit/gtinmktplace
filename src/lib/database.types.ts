@@ -4978,6 +4978,7 @@ export type Database = {
           is_super_admin: boolean
           nome: string
           org_id: string | null
+          permissoes: string[]
           telegram_categorias: string[]
           telegram_chat_id: string | null
           updated_at: string
@@ -4992,6 +4993,7 @@ export type Database = {
           is_super_admin?: boolean
           nome?: string
           org_id?: string | null
+          permissoes?: string[]
           telegram_categorias?: string[]
           telegram_chat_id?: string | null
           updated_at?: string
@@ -5006,6 +5008,7 @@ export type Database = {
           is_super_admin?: boolean
           nome?: string
           org_id?: string | null
+          permissoes?: string[]
           telegram_categorias?: string[]
           telegram_chat_id?: string | null
           updated_at?: string

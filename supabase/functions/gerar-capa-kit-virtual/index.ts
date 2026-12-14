@@ -10,6 +10,7 @@
 import { corsHeaders, handleOptions } from '../_shared/cors.ts';
 import { adminClient } from '../_shared/supabase.ts';
 import { requireUserOrg } from '../_shared/auth.ts';
+import { podeCriarKit } from '../_shared/auth-org.ts';
 import { auditarOperacaoSuporte } from '../_shared/support-audit.ts';
 import { exigirModulo } from '../_shared/produto/modulo.ts';
 import { resolverConexaoEstrita } from '../_shared/canais/conexao.ts';
@@ -133,9 +134,10 @@ async function atender(req: Request, inicio: number): Promise<Response> {
   };
 
   // Gate da criação do kit (ADR-0060) + módulo pago de imagem.
-  if (!context.isAdmin && context.support?.scope !== 'full') {
+  // ADR-0222: admin, suporte full ou membro com a permissão criar_kits.
+  if (!podeCriarKit(context)) {
     await auditar({ type: 'org', id: orgId }, 'denied');
-    return json({ error: 'Somente administradores podem executar esta ação' }, 403);
+    return json({ error: 'Sem permissão para criar kits. Peça a um administrador.' }, 403);
   }
   if (!(await exigirModulo(admin, orgId, 'imagem_ia'))) {
     return json({ error: 'Geração de foto por IA não habilitada para esta organização.', motivo: 'modulo_desligado' }, 403);

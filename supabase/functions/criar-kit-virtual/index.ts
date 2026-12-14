@@ -7,6 +7,7 @@
 import { corsHeaders, handleOptions } from '../_shared/cors.ts';
 import { adminClient } from '../_shared/supabase.ts';
 import { requireUserOrg } from '../_shared/auth.ts';
+import { podeCriarKit } from '../_shared/auth-org.ts';
 import { auditarOperacaoSuporte } from '../_shared/support-audit.ts';
 import { resolverConexao } from '../_shared/canais/conexao.ts';
 import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
@@ -76,10 +77,10 @@ Deno.serve(async (req) => {
 
   const admin = adminClient();
 
-  // Gate admin (ADR-0060), mesmo padrão de criar-kit-vinculado/index.ts.
-  if (!context.isAdmin && context.support?.scope !== 'full') {
+  // ADR-0222: admin, suporte full ou membro com a permissão criar_kits.
+  if (!podeCriarKit(context)) {
     await auditarOperacaoSuporte(admin, context, { type: 'org', id: orgId }, 'denied');
-    return json({ error: 'Somente administradores podem executar esta ação' }, 403);
+    return json({ error: 'Sem permissão para criar kits. Peça a um administrador.' }, 403);
   }
 
   let body: Record<string, unknown>;
