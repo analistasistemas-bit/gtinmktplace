@@ -1,6 +1,6 @@
 # ADR-0222 — Permissão "Criar kits" para usuário sem ser admin
 
-**Status:** Proposto (2026-12-14)
+**Status:** Aceito (no ar em 2026-12-14, main `2aea40819`; aceite real pendente)
 **Data:** 2026-12-14
 **Decisor:** Diego
 **Relacionado:** [ADR-0060](0060-pausar-reativar-anuncio-ml.md) (ações restritas a admin),

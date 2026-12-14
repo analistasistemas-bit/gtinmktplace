@@ -2,7 +2,14 @@
 
 > Documento vivo. Este e o retrato curto do estado atual do projeto. Historico detalhado fica em `project-history.md`.
 
-**Ultima atualizacao:** 2026-12-11
+**Ultima atualizacao:** 2026-12-14
+
+## Permissão "Criar kits" sem ser admin (ADR-0222): no ar desde 2026-12-14, aceite real pendente
+
+- **Usuários:** coluna "Criar kits" (interruptor por membro, só admin altera). Grava `profiles.permissoes` (`criar_kits`) pela edge `usuarios`.
+- **Escopo:** só criar kit (vinculado, virtual, com variação) em Publicados e na Revisão. Gerenciar, encerrar, refazer, "Montar mais" e "Vender só em kit" seguem só admin.
+- **Junto:** kit virtual encerrado não é mais reaproveitado pela mesma chave; `foto_ml_picture_id` validado antes da URL do ML.
+- **Deploy:** migration `permissoes_perfil`; 82 edges (todas as que importam `_shared/auth.ts`/`auth-org.ts`). Pendência: corridas antigas do kit virtual (encerrar × publicar em voo; retomada dupla).
 
 ## Títulos: código REF fora, tipo preferido e título por faixa: no ar desde 2026-12-11
 
