@@ -303,6 +303,13 @@ async function reivindicarKit(
   // devolvido como está, sem tocar em ML nem em componentes.
   if (kit.ml_item_id) return { kit };
 
+  // Encerrado é terminal (ADR-0222, achado Codex): um kit encerrado sem nunca ter ido ao ML não é
+  // "tentativa abandonada" — reaproveitá-lo republicaria o que o admin encerrou.
+  // ponytail: checagem na leitura; corrida com o encerrar no mesmo instante fica sem trava.
+  if (kit.status === 'encerrado') {
+    return { erro: 'kit_duplicado', mensagem: 'Este kit foi encerrado. Abra "Criar kit virtual" de novo para montar outro.' };
+  }
+
   // Concorrência real: a vencedora do 23505 ainda está no meio do CREATE. Reaproveitar a linha
   // dela faria um SEGUNDO `POST /items/kits` (kit órfão no ML) e o delete-then-insert de
   // componentes abaixo apagaria os dela, derrubando o passo 6 no trigger de 2..6.

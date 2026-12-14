@@ -358,6 +358,14 @@ describe('criarKitVirtual', () => {
     expect(st.kits[0].erro_mensagem).toBeNull();
   });
 
+  it('não reaproveita linha encerrada (mesma chave, sem ml_item_id) — ADR-0222', async () => {
+    const st = novoEstado([{ id: 'kit-encerrado', status: 'encerrado', foto_ml_picture_id: 'PIC-1' }]);
+    const r = await criarKitVirtual(deps(st), inputPadrao());
+    expect(r).toMatchObject({ ok: false, motivo: 'kit_duplicado', mensagem: expect.stringContaining('foi encerrado') });
+    expect(st.kits[0].status).toEqual('encerrado');
+    expect(st.ops).not.toContain('componentes.delete');
+  });
+
   it('foto: só sobe ao ML quando foto_ml_picture_id ainda é null (D-5/ADR-0033)', async () => {
     const stComPic = novoEstado();
     const subirComPic = vi.fn(async () => 'PIC-NOVA');
@@ -1083,7 +1091,7 @@ describe('kit duplicado', () => {
     const kitsVivos = vi.fn(async () => [vivo('outra', [['MLBU1', 1], ['MLBU2', 1]])]);
     const r = await criarKitVirtual(deps(st, { criarKitML, kitsVivos }), inputPadrao());
     expect(kitsVivos).toHaveBeenCalledWith('MLBU1');
-    expect(r).toMatchObject({ ok: false, motivo: 'kit_duplicado' });
+    expect(r).toMatchObject({ ok: false, motivo: 'kit_duplicado', mensagem: expect.stringContaining('foi encerrado') });
     expect(r.ok === false && r.mensagem).toContain('MLB-VIVO');
     expect(st.ops).toEqual(['kits.insert', 'kits.update:erro']);
     expect(criarKitML).not.toHaveBeenCalled();

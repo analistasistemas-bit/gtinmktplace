@@ -98,6 +98,12 @@ Deno.serve(async (req) => {
   const componentes = body.componentes.map(parseComponente);
   if (componentes.some((c) => c === null)) return json({ error: 'Componente inválido no payload.' }, 400);
 
+  // ADR-0222 (achado Codex): o picture_id vai cru na URL de `GET /pictures/{id}` com o token do
+  // vendedor — só caracteres de id do ML (ex.: 607725-MLB72093848127_102023).
+  if (body.foto_ml_picture_id != null
+    && (typeof body.foto_ml_picture_id !== 'string' || !/^[A-Za-z0-9_-]{1,100}$/.test(body.foto_ml_picture_id))) {
+    return json({ error: 'foto_ml_picture_id inválido.' }, 400);
+  }
   const input: CriarKitVirtualInput = {
     chaveCadastro: body.chave_cadastro,
     titulo: body.titulo,

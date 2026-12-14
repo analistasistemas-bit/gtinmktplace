@@ -65,10 +65,10 @@ describe('podeCriarKit (permissão criar_kits)', () => {
   it('membro sem a permissão não cria', () => { expect(podeCriarKit(base)).toBe(false); });
   it('permissão desconhecida não libera', () => { expect(podeCriarKit({ ...base, permissoes: ['outra'] })).toBe(false); });
   it('suporte full cria; suporte read não', () => {
-    expect(podeCriarKit({ ...base, support: { requestId: 'r', scope: 'full' } })).toBe(true);
-    expect(podeCriarKit({ ...base, support: { requestId: 'r', scope: 'read' } })).toBe(false);
+    expect(podeCriarKit({ ...base, support: { scope: 'full' as const } })).toBe(true);
+    expect(podeCriarKit({ ...base, support: { scope: 'read' as const } })).toBe(false);
   });
   it('em sessão de suporte read, permissoes do perfil não valem', () => {
-    expect(podeCriarKit({ isAdmin: false, support: { requestId: 'r', scope: 'read' }, permissoes: ['criar_kits'] })).toBe(false);
+    expect(podeCriarKit({ isAdmin: false, support: { scope: 'read' as const }, permissoes: ['criar_kits'] })).toBe(false);
   });
 });
