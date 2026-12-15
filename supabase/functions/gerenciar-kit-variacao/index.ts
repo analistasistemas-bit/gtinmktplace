@@ -9,6 +9,9 @@ import { auditarOperacaoSuporte } from '../_shared/support-audit.ts';
 import { exigirModulo } from '../_shared/produto/modulo.ts';
 import { enfileirarReposicao, enfileirarSaga } from '../_shared/queue.ts';
 import { alvosDe } from '../_shared/kit-variacao/reposicao.ts';
+import { lerOferta } from '../_shared/kit-variacao/ml-oferta.ts';
+import { resolverConexaoEstrita } from '../_shared/canais/conexao.ts';
+import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
 import { gerenciarKit, type AcaoKit, type DepsGerenciarKit, type GerenciarKitInput, type RespostaRpcGerenciar } from './processar.ts';
 
 function json(body: unknown, status = 200): Response {
@@ -18,9 +21,15 @@ function json(body: unknown, status = 200): Response {
 const STATUS_POR_MOTIVO: Record<string, number> = {
   kit_nao_encontrado: 404, modulo_desligado: 403, versao: 409, up_ocupado: 409, alvos_invalidos: 409,
   sku_sem_anuncio: 409, so_em_kit_desligado: 409, pedido_diferente: 409, saldo: 409, transferencia_aberta: 409,
+  leitura_ml: 503,
 };
 
 function portas(admin: SupabaseClient, orgId: string): DepsGerenciarKit {
+  let token: Promise<string> | undefined;
+  const ml = () => token ??= resolverConexaoEstrita(admin, orgId, 'mercado_livre').then((cx) => {
+    if (!cx) throw new Error('Organização sem conexão com o Mercado Livre');
+    return getValidAccessTokenConexao(cx);
+  });
   return {
     orgId,
     async skusDoKit(kitId) {
@@ -33,6 +42,7 @@ function portas(admin: SupabaseClient, orgId: string): DepsGerenciarKit {
       }));
     },
     alvosDe: (codigos) => alvosDe(admin, orgId, codigos),
+    lerOferta: async (upId, itemIds) => lerOferta(await ml(), upId, itemIds),
     async rpc(a) {
       const { data, error } = await admin.rpc('kit_variacao_gerenciar', {
         p_org: orgId, p_kit: a.kitId, p_acao: a.acao, p_versao: a.versao, p_chave: a.chave, p_hash: a.hash, p_meta: a.meta,

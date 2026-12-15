@@ -89,7 +89,7 @@ function cenario() {
       const o = s.ofertas[upId] ?? {};
       return {
         upId, versao: 1, locais: [{ type: 'selling_address', quantity: 10 }], quantidade: 10,
-        itens: itemIds.map((id) => ({ id, status: 'active', subStatus: [] })), somenteSellingAddress: true, ...o,
+        itens: itemIds.map((id) => ({ id, status: 'active', subStatus: [] })), somenteSellingAddress: true, temFull: false, ...o,
       } as OfertaUP;
     },
     async fotosEmItemModerado(paths) {
@@ -258,7 +258,14 @@ describe('criarKitVariacao', () => {
 
   it('Full recusa sem gravar nada', async () => {
     const c = cenario();
-    c.s.ofertas['UP-B-G'] = { locais: [{ type: 'meli_facility', quantity: 10 }], somenteSellingAddress: false };
+    c.s.ofertas['UP-B-G'] = { locais: [{ type: 'meli_facility', quantity: 10 }], somenteSellingAddress: false, temFull: true };
+    expect(await criarKitVariacao(c.deps, pedido())).toMatchObject({ ok: false, motivo: 'base_full' });
+    expect(semGravacao(c)).toBe(0);
+  });
+
+  it('ADR-0223: cópia de catálogo fulfillment (temFull) com locais só selling_address recusa sem gravar', async () => {
+    const c = cenario();
+    c.s.ofertas['UP-B-G'] = { temFull: true };
     expect(await criarKitVariacao(c.deps, pedido())).toMatchObject({ ok: false, motivo: 'base_full' });
     expect(semGravacao(c)).toBe(0);
   });

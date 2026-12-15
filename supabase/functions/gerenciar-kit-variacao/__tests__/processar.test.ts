@@ -3,7 +3,7 @@ import { gerenciarKit, type DepsGerenciarKit, type GerenciarKitInput, type Respo
 
 // Kit "Preto e Branco" em M e G; cada SKU de kit usa 1 Preto + 1 Branco do mesmo tamanho. A RPC (CAS + efeito numa
 // transação) é coberta por supabase/tests/kit_variacao_gerenciar.sql; aqui, o que a edge monta e dispara.
-function cenario(semAnuncio: string[] = []) {
+function cenario(semAnuncio: string[] = [], full: Record<string, boolean | 'erro'> = {}) {
   const log: string[] = [];
   const s = {
     chamadas: [] as Array<Parameters<DepsGerenciarKit['rpc']>[0]>,
@@ -20,6 +20,11 @@ function cenario(semAnuncio: string[] = []) {
     },
     async alvosDe(codigos) {
       return codigos.filter((c) => !semAnuncio.includes(c)).map((c) => ({ codigo: c, up_id: `UP-${c}`, item_ids: [`MLB-${c}`] }));
+    },
+    async lerOferta(upId) {
+      const f = full[upId];
+      if (f === 'erro') throw new Error('ML 500');
+      return { temFull: !!f };
     },
     async rpc(a) { s.chamadas.push(a); log.push(`rpc ${a.acao}`); return s.resposta; },
     async enfileirarSaga(id) { log.push(`saga ${id}`); },
@@ -166,4 +171,24 @@ describe('gerenciarKit', () => {
       .toMatchObject({ ok: false, motivo: 'transferencia_aberta' });
     expect(c.log).toEqual(['encerrar K1 v3', 'encerrar K1 v3']);
   });
+
+  describe('ADR-0223 §5: kit com peça no Full', () => {
+    const montar = pedido({ acao: 'montar', chave: 'C', itens: [{ codigo: 'KPB-M', quantidade: 1 }] });
+    it('peça no Full: recusa antes da RPC (zero transferência)', async () => {
+      const c = cenario([], { 'UP-B-M': true });
+      expect(await gerenciarKit(c.deps, montar)).toMatchObject({ ok: false, motivo: 'base_full' });
+      expect(c.log).toEqual([]);
+    });
+    it('leitura falha: recusa retentável antes da RPC', async () => {
+      const c = cenario([], { 'UP-P-M': 'erro' });
+      expect(await gerenciarKit(c.deps, montar)).toMatchObject({ ok: false, motivo: 'leitura_ml' });
+      expect(c.log).toEqual([]);
+    });
+    it('ligar "Vender só em kit" com peça no Full: recusa antes da RPC', async () => {
+      const c = cenario([], { 'UP-P-G': true });
+      expect(await gerenciarKit(c.deps, pedido({ acao: 'ligar_so_em_kit' }))).toMatchObject({ ok: false, motivo: 'base_full' });
+      expect(c.log).toEqual([]);
+    });
+  });
 });
+

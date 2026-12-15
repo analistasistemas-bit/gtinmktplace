@@ -425,7 +425,8 @@ async function conferirPecas(
     if (!vinculo?.user_product_id) return recusa('base_legacy', `${codigo} não está publicado como user product.`);
     const itemIds = [vinculo.item_externo_id!, ...(vinculo.catalog_listing_id ? [vinculo.catalog_listing_id] : [])];
     const oferta = await deps.lerOferta(vinculo.user_product_id, itemIds);
-    if (oferta.locais.some((l) => l.type === 'meli_facility')) return recusa('base_full', `${codigo} está no Full.`);
+    // ADR-0223 §5: local meli_facility ou item (inclusive a cópia de catálogo) fulfillment.
+    if (oferta.temFull) return recusa('base_full', `${codigo} está no Full.`);
     if (!oferta.somenteSellingAddress) return recusa('base_multi_origem', `${codigo} tem estoque fora do selling_address.`);
     const mod = oferta.itens.find(itemModerado);
     if (mod) return recusa('base_moderada', `${codigo}: item ${mod.id} moderado no Mercado Livre.`);

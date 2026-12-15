@@ -5,6 +5,7 @@
 // política antes de a transferência capturar a soma de versões, então a saga não aborta a desmontagem.
 //
 // Aqui: validação do pedido, alvos da saga (`alvosDe`), hash da operação e o que enfileirar depois.
+import { MSG_FULL_OPERADOR } from '../_shared/ml/full.ts';
 
 export type AcaoKit =
   | 'ligar_so_em_kit' | 'desligar_so_em_kit' | 'ligar_reposicao' | 'desligar_reposicao' | 'alterar_meta'
@@ -40,6 +41,8 @@ export interface DepsGerenciarKit {
   skusDoKit(kitId: string): Promise<Array<{ codigo: string; componentes: Array<{ codigo: string; quantidade: number }> }>>;
   /** `alvosDe` da Task 14: código sem user product fica de fora. */
   alvosDe(codigos: string[]): Promise<Array<{ codigo: string; up_id: string; item_ids: string[] }>>;
+  /** ADR-0223: `lerOferta` do ML (`temFull`). Lança em falha. */
+  lerOferta(upId: string, itemIds: string[]): Promise<{ temFull: boolean }>;
   rpc(a: {
     kitId: string; acao: AcaoKit; versao: number; chave: string | null; hash: string | null; meta: number | null;
     itens: Array<{ codigo: string; quantidade: number }> | null;
@@ -70,6 +73,7 @@ const MENSAGEM: Record<string, string> = {
   acao_invalida: 'Ação desconhecida.',
   saldo: 'Desmonte antes: o kit ainda tem saldo',
   transferencia_aberta: 'Há transferência em andamento neste kit. Espere ela terminar para encerrar.',
+  leitura_ml: 'Não foi possível ler os anúncios do kit no Mercado Livre. Tente de novo em instantes.',
 };
 const recusa = (motivo: string, mensagem?: string): ResultadoGerenciar => ({ ok: false, motivo, mensagem: mensagem ?? MENSAGEM[motivo] });
 
@@ -122,6 +126,17 @@ export async function gerenciarKit(deps: DepsGerenciarKit, input: GerenciarKitIn
     const faltando = codigos.filter((c) => !alvos.some((a) => a.codigo === c)).sort();
     if (transfere && faltando.length > 0) {
       return recusa('sku_sem_anuncio', `Sem anúncio no Mercado Livre: ${faltando.join(', ')}. Combinação nova vai por "Combinação ou tamanho novo".`);
+    }
+    // ADR-0223 §5: kit com peça no Full para inteiro, antes da RPC (que abre a transferência e pega a exclusão).
+    for (const a of alvos) {
+      let full: boolean;
+      try {
+        full = (await deps.lerOferta(a.up_id, a.item_ids)).temFull;
+      } catch (e) {
+        console.error('gerenciar_kit_oferta_falhou', a.codigo, String(e));
+        return recusa('leitura_ml');
+      }
+      if (full) return recusa('base_full', `${a.codigo}: ${MSG_FULL_OPERADOR}`);
     }
   }
 
