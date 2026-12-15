@@ -388,6 +388,13 @@ describe('lerShipment — falha transitória', () => {
   it('sem shipping_id: nada a repetir', async () => {
     expect(await lerShipment('t', null)).toEqual({ envio: null, transitorio: false });
   });
+  it('logistic.type não texto: logistic nulo (ADR-0223, não vira própria)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ logistic: { type: {} }, logistic_type: 'fulfillment' }), { status: 200 })));
+    expect((await lerShipment('t', 1)).envio?.logistic).toBe('fulfillment');
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ logistic: { type: {} } }), { status: 200 })));
+    expect((await lerShipment('t', 1)).envio?.logistic).toBeNull();
+    vi.unstubAllGlobals();
+  });
   it('200: envio lido', async () => {
     vi.stubGlobal('fetch', comStatus(200));
     const r = await lerShipment('t', 1);

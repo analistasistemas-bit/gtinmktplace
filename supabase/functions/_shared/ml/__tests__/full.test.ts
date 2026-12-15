@@ -18,6 +18,11 @@ describe('logisticaDaVenda', () => {
     expect(logisticaDaVenda({ logistic: 'fulfillment' })).toBe('fulfillment');
     expect(logisticaDaVenda({ logistic: 'self_service' })).toBe('propria');
   });
+  it('formato inválido (não texto, só espaços) é desconhecida, nunca própria', () => {
+    expect(logisticaDaVenda({ logistic: {} as unknown as string })).toBe('desconhecida');
+    expect(logisticaDaVenda({ logistic: 1 as unknown as string })).toBe('desconhecida');
+    expect(logisticaDaVenda({ logistic: '   ' })).toBe('desconhecida');
+  });
 });
 
 describe('ofertaTemFull', () => {

@@ -299,7 +299,8 @@ export async function lerShipment(token: string, shippingId: number | string | n
         status: s?.status ?? null,
         substatus: s?.substatus ?? null,
         tracking: s?.tracking_number ?? null,
-        logistic: s?.logistic?.type ?? s?.logistic_type ?? null,
+        // ADR-0223: só texto não vazio é logística; formato inválido vira null (desconhecida, obrigação durável).
+        logistic: [s?.logistic?.type, s?.logistic_type].find((v): v is string => typeof v === 'string' && v.trim() !== '') ?? null,
         cidade: geo.cidade,
         uf: geo.uf,
         receiverNome: extrairReceiverNome(s),

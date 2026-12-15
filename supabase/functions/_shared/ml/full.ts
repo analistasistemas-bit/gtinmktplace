@@ -9,7 +9,8 @@ export function ehFull(logisticType: string | null | undefined): boolean {
 }
 
 export function logisticaDaVenda(envio: { logistic: string | null } | null): Logistica {
-  if (!envio || !envio.logistic) return 'desconhecida';
+  // Formato inválido (não texto, vazio) nunca vira própria: abre a obrigação durável.
+  if (!envio || typeof envio.logistic !== 'string' || envio.logistic.trim() === '') return 'desconhecida';
   return envio.logistic === 'fulfillment' ? 'fulfillment' : 'propria';
 }
 
