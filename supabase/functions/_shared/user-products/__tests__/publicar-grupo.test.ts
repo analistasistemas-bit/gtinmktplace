@@ -286,6 +286,40 @@ describe('publicarGrupo — item Full (ADR-0223 §4)', () => {
     expect(r.estado).toBe('compensacao_pendente');
     const criados = [...m.remoto.keys()].filter((k) => k !== 'ORFAO1');
     expect(criados.every((k) => m.remoto.get(k)!.status === 'pausado')).toBe(true);
-    expect(m.chamadas.mudarStatus.filter((c) => c.id === 'ORFAO1' && c.status === 'pausado')).toEqual([]);
+    // ORFAO1 foi lido fora do Full nesta execução (adoção e pré-ativação) e ativado por ela: a compensação o pausa.
+    expect(m.chamadas.mudarStatus.filter((c) => c.id === 'ORFAO1' && c.status === 'pausado')).toHaveLength(1);
+  });
+
+  // Compensação pelo que ESTA execução sabe (C3/N1/N2).
+  it('(a) criado agora e visto no Full na pré-ativação → nenhuma pausa de compensação nele', async () => {
+    const m = fakeMundo();
+    m.portas.lerLogisticas = (ids) => Promise.resolve(Object.fromEntries(ids.map((i) => [i, 'fulfillment'])));
+    const r = await publicarGrupo(m.portas, { anuncioExternoId: 'p0', skusEsperados: ['s1'] });
+    expect(r).toEqual({ estado: 'erro', codigo: 'item_full' });
+    const [criado] = [...m.remoto.keys()];
+    // só a pausa de staging (antes de qualquer leitura); nenhuma depois de vê-lo no Full.
+    expect(m.chamadas.mudarStatus.filter((c) => c.id === criado)).toEqual([{ id: criado, status: 'pausado' }]);
+  });
+
+  it('(b) adotado lido fora do Full + 503 na logística antes da confirmação → compensação pausa o adotado', async () => {
+    const m = fakeMundo({ busca: (sku) => (sku === 's1' ? { tipo: 'um', itemExternoId: 'ORFAO1' } : { tipo: 'nenhum' }) });
+    m.remoto.set('ORFAO1', { status: 'ativo', existe: true, seller: 'seller-1', familyId: 'FAM-1', userProductId: 'UP-1' });
+    const ler = m.portas.lerLogisticas;
+    let leituras = 0;
+    m.portas.lerLogisticas = (ids) => (++leituras <= 1 ? ler(ids) : Promise.reject(Object.assign(new Error('multiget 503'), { status: 503 })));
+    await expect(publicarGrupo(m.portas, { anuncioExternoId: 'p0', skusEsperados: ['s1', 's2'] })).rejects.toThrow();
+    expect(m.remoto.get('ORFAO1')!.status).toBe('pausado');
+    expect(m.chamadas.mudarStatus.some((c) => c.status === 'ativo')).toBe(false);
+  });
+
+  it('(c) item de execução anterior nunca lido nesta → nenhuma escrita; o criado agora é pausado', async () => {
+    const seed: FilhoRow[] = [{ sku: 's1', status: 'criado', retirado: false, itemExternoId: 'MLB-X' }];
+    const m = fakeMundo({ seed });
+    m.remoto.set('MLB-X', { status: 'ativo', existe: true, seller: 'seller-1', familyId: 'FAM-1', userProductId: 'UP-1' });
+    m.portas.lerLogisticas = () => Promise.reject(new Error('multiget 503'));
+    await expect(publicarGrupo(m.portas, { anuncioExternoId: 'p0', skusEsperados: ['s1', 's2'] })).rejects.toThrow();
+    expect(m.chamadas.mudarStatus.filter((c) => c.id === 'MLB-X')).toEqual([]);
+    const criados = [...m.remoto.keys()].filter((k) => k !== 'MLB-X');
+    expect(criados.every((k) => m.remoto.get(k)!.status === 'pausado')).toBe(true);
   });
 });

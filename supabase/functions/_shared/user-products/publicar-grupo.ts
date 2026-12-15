@@ -131,28 +131,41 @@ export interface ResultadoSaga {
   codigo?: CodigoErroSaga;
 }
 
+/** ADR-0223 §4: o que ESTA execução leu da logística de cada item: true = visto no Full (vale para sempre na
+ *  execução), false = lido fora do Full. Ausente = nunca lido nesta execução. */
+type Vistos = Map<string, boolean>;
+
+function anotar(vistos: Vistos, log: Record<string, string | null | 'erro'>): void {
+  for (const [id, lt] of Object.entries(log)) {
+    if (lt === 'erro') continue;
+    if (ehFull(lt)) vistos.set(id, true);
+    else if (!vistos.has(id)) vistos.set(id, false);
+  }
+}
+
 /** Pausa best-effort de todos os itens conhecidos — AÇÃO de compensação segura (nunca item ativo
- *  órfão). Pausar é sempre a ação, NUNCA o estado terminal do grupo (ADR-0088 passo 9). */
-async function pausarTodos(portas: PortasSaga, filhos: FilhoRow[], criadosAgora: ReadonlySet<string>): Promise<void> {
+ *  órfão). Pausar é sempre a ação, NUNCA o estado terminal do grupo (ADR-0088 passo 9).
+ *  ADR-0223 §4: pausa só pelo que esta execução SABE — item visto no Full nunca; item criado agora ou lido fora do
+ *  Full (nesta releitura ou antes, na mesma execução) sim; item nunca lido nesta execução fica sem escrita. */
+async function pausarTodos(
+  portas: PortasSaga, filhos: FilhoRow[], criadosAgora: ReadonlySet<string>, vistos: Vistos,
+): Promise<void> {
   const ids = filhos.map((f) => f.itemExternoId).filter((x): x is string => !!x);
   if (ids.length === 0) return;
-  // ADR-0223 §4: item criado NESTA execução não pode estar no Full → pausa sem leitura. Os demais (adotados ou de
-  // execução anterior) só com logística lida e fora do Full; ilegível fica sem pausa (o operador vê a família em erro).
-  const aLer = ids.filter((i) => !criadosAgora.has(i));
-  const log = aLer.length > 0 ? await portas.lerLogisticas(aLer).catch(() => null) : {};
+  const log = await portas.lerLogisticas(ids).catch(() => null);
+  if (log) anotar(vistos, log);
   for (const id of ids) {
-    if (!criadosAgora.has(id)) {
-      const lt = log?.[id];
-      if (lt === undefined || lt === 'erro' || ehFull(lt)) continue;
-    }
+    if (vistos.get(id) === true) continue;
+    if (!criadosAgora.has(id) && vistos.get(id) !== false) continue;
     await portas.mudarStatus(id, 'pausado').catch(() => {});
   }
 }
 
 /** ADR-0223 §4: itens no Full entre `ids`. Logística ilegível lança (retentável): nunca vira "fora do Full". */
-async function itensNoFull(portas: PortasSaga, ids: string[]): Promise<Set<string>> {
+async function itensNoFull(portas: PortasSaga, ids: string[], vistos: Vistos): Promise<Set<string>> {
   if (ids.length === 0) return new Set();
   const log = await portas.lerLogisticas(ids);
+  anotar(vistos, log);
   if (ids.some((i) => log[i] === undefined || log[i] === 'erro')) {
     throw Object.assign(new Error('logística do item ilegível no Mercado Livre; tente de novo'), { status: 503 });
   }
@@ -169,6 +182,7 @@ export async function publicarGrupo(portas: PortasSaga, entrada: EntradaSaga): P
   let filhos = await portas.listar(id);
   const acharSku = (lista: FilhoRow[], sku: string) => lista.find((f) => f.sku === sku);
   const criadosAgora = new Set<string>(); // ADR-0223: POST desta execução (nunca Full).
+  const vistos: Vistos = new Map();
 
   try {
     for (const sku of skusEsperados) {
@@ -182,14 +196,14 @@ export async function publicarGrupo(portas: PortasSaga, entrada: EntradaSaga): P
       if (busca.tipo === 'ambiguo' || busca.tipo === 'truncado') {
         // adoção bloqueada → erro manual, nunca adota o primeiro nem cria duplicado.
         await portas.salvarStatus(id, sku, 'erro');
-        await pausarTodos(portas, await portas.listar(id), criadosAgora);
+        await pausarTodos(portas, await portas.listar(id), criadosAgora, vistos);
         return { estado: 'erro', codigo: 'busca_ambigua' };
       }
       if (busca.tipo === 'um') {
         // ADR-0223 §4: item no Full não é adotado (a saga ativaria ou pausaria).
-        if ((await itensNoFull(portas, [busca.itemExternoId])).size > 0) {
+        if ((await itensNoFull(portas, [busca.itemExternoId], vistos)).size > 0) {
           await portas.salvarStatus(id, sku, 'erro');
-          await pausarTodos(portas, await portas.listar(id), criadosAgora);
+          await pausarTodos(portas, await portas.listar(id), criadosAgora, vistos);
           return { estado: 'erro', codigo: 'item_full' };
         }
         await portas.salvarCriado(id, sku, busca.itemExternoId); // adota órfão, não duplica.
@@ -209,7 +223,7 @@ export async function publicarGrupo(portas: PortasSaga, entrada: EntradaSaga): P
     // terminal NÃO é decidido aqui — a linha fica em `criacao_incerta` (marcada ANTES do POST) e é
     // resolvida pela PRÓPRIA saga na próxima execução (retry QStash/"Reenviar"), refazendo a busca
     // por SKU antes de recriar. Re-lançar sinaliza falha ao worker → reprocesso; nunca engole o erro.
-    await pausarTodos(portas, await portas.listar(id), criadosAgora);
+    await pausarTodos(portas, await portas.listar(id), criadosAgora, vistos);
     throw e;
   }
 
@@ -219,38 +233,45 @@ export async function publicarGrupo(portas: PortasSaga, entrada: EntradaSaga): P
     .map((sku) => acharSku(filhos, sku))
     .filter((f): f is FilhoRow => !!f && !f.retirado && !!f.itemExternoId);
 
-  // ADR-0223 §4: antes de qualquer confirmação/ativação/compensação, nenhum alvo no Full (retry pode achar item que foi
-  // ao Full depois de criado). Full: erro, e a pausa de compensação não o toca.
-  const noFull = await itensNoFull(portas, alvos.map((f) => f.itemExternoId!));
-  if (noFull.size > 0) {
-    for (const f of alvos) if (noFull.has(f.itemExternoId!)) await portas.salvarStatus(id, f.sku, 'erro');
-    await pausarTodos(portas, filhos, criadosAgora);
-    return { estado: 'erro', codigo: 'item_full' };
-  }
-
-  const familyIds = new Set<string>();
-  for (const f of alvos) {
-    const conf = await portas.confirmar(f.itemExternoId!);
-    if (!conf.ok || !conf.familyId) {
-      // estado remoto inesperado → linha erro, saga para (nunca retry cego).
-      await portas.salvarStatus(id, f.sku, 'erro');
-      await pausarTodos(portas, await portas.listar(id), criadosAgora);
-      return { estado: 'erro', codigo: 'estado_remoto_inesperado' };
+  // Exceção antes da ativação (ex.: 503 na logística, confirmação que lança) também passa pela compensação:
+  // nenhuma saída deixa ativo um item que esta execução adotou ou criou.
+  try {
+    // ADR-0223 §4: antes de qualquer confirmação/ativação/compensação, nenhum alvo no Full (retry pode achar item que foi
+    // ao Full depois de criado). Full: erro, e a pausa de compensação não o toca.
+    const noFull = await itensNoFull(portas, alvos.map((f) => f.itemExternoId!), vistos);
+    if (noFull.size > 0) {
+      for (const f of alvos) if (noFull.has(f.itemExternoId!)) await portas.salvarStatus(id, f.sku, 'erro');
+      await pausarTodos(portas, filhos, criadosAgora, vistos);
+      return { estado: 'erro', codigo: 'item_full' };
     }
-    await portas.salvarConfirmacao(id, f.sku, {
-      familyId: conf.familyId, userProductId: conf.userProductId, permalink: conf.permalink,
-    });
-    familyIds.add(conf.familyId);
-  }
-  if (familyIds.size !== 1) {
-    // family_id divergente → pausar todos (ação) + marcar todos erro (terminal), nunca ativar.
-    await pausarTodos(portas, filhos, criadosAgora);
-    for (const f of alvos) await portas.salvarStatus(id, f.sku, 'erro');
-    return { estado: 'erro', codigo: 'familia_up_desagrupada' };
-  }
 
-  // 4. ativar todos — grava estado_desejado='ativando' ANTES do 1º PUT de ativação.
-  await portas.salvarEstadoDesejado(id, 'ativando');
+    const familyIds = new Set<string>();
+    for (const f of alvos) {
+      const conf = await portas.confirmar(f.itemExternoId!);
+      if (!conf.ok || !conf.familyId) {
+        // estado remoto inesperado → linha erro, saga para (nunca retry cego).
+        await portas.salvarStatus(id, f.sku, 'erro');
+        await pausarTodos(portas, await portas.listar(id), criadosAgora, vistos);
+        return { estado: 'erro', codigo: 'estado_remoto_inesperado' };
+      }
+      await portas.salvarConfirmacao(id, f.sku, {
+        familyId: conf.familyId, userProductId: conf.userProductId, permalink: conf.permalink,
+      });
+      familyIds.add(conf.familyId);
+    }
+    if (familyIds.size !== 1) {
+      // family_id divergente → pausar todos (ação) + marcar todos erro (terminal), nunca ativar.
+      await pausarTodos(portas, filhos, criadosAgora, vistos);
+      for (const f of alvos) await portas.salvarStatus(id, f.sku, 'erro');
+      return { estado: 'erro', codigo: 'familia_up_desagrupada' };
+    }
+
+    // 4. ativar todos — grava estado_desejado='ativando' ANTES do 1º PUT de ativação.
+    await portas.salvarEstadoDesejado(id, 'ativando');
+  } catch (e) {
+    await pausarTodos(portas, await portas.listar(id), criadosAgora, vistos);
+    throw e;
+  }
   try {
     for (const f of alvos) {
       await portas.mudarStatus(f.itemExternoId!, 'ativo');
@@ -260,7 +281,7 @@ export async function publicarGrupo(portas: PortasSaga, entrada: EntradaSaga): P
     // ativação parcial (não-atômica) → compensação: pausar todos (ação segura) + marcar todos
     // compensacao_pendente (estado terminal intermediário, NUNCA pausado). estado_desejado
     // PERMANECE 'ativando' — o reconciliador de convergência reativa os que faltam.
-    await pausarTodos(portas, filhos, criadosAgora);
+    await pausarTodos(portas, filhos, criadosAgora, vistos);
     for (const f of alvos) await portas.salvarStatus(id, f.sku, 'compensacao_pendente');
     return { estado: 'compensacao_pendente' };
   }
