@@ -38,3 +38,41 @@ describe('baseTemFullML', () => {
     expect(String(f.mock.calls[0][0])).toContain('ids=MLBF&');
   });
 });
+
+describe('baseTemFullML — cópia de catálogo e locais do UP (ADR-0223 §5)', () => {
+  const rota = (mapa: (url: string) => { ok: boolean; corpo?: unknown }) => vi.fn(async (url: string) => {
+    const r = mapa(String(url));
+    return { ok: r.ok, status: r.ok ? 200 : 500, json: async () => r.corpo } as Response;
+  });
+  const base = admin([{ id: 'a', item_externo_id: 'MLB1' }], []);
+  const principal = (extra: object) => ({ ok: true, corpo: [{ code: 200, body: { id: 'MLB1', shipping: { logistic_type: 'xd_drop_off' }, ...extra } }] });
+
+  it('cópia de catálogo (item_relations) no Full → true', async () => {
+    const f = rota((u) => (u.includes('ids=MLB9') ? { ok: true, corpo: [{ code: 200, body: { id: 'MLB9', shipping: { logistic_type: 'fulfillment' } } }] }
+      : principal({ item_relations: [{ id: 'MLB9' }] })));
+    expect(await baseTemFullML(base, 'o', '1', tok, f as never)).toBe(true);
+  });
+
+  it('UP com local meli_facility → true', async () => {
+    const f = rota((u) => (u.includes('/user-products/UP1/stock') ? { ok: true, corpo: { locations: [{ type: 'selling_address', quantity: 1 }, { type: 'meli_facility', quantity: 3 }] } }
+      : principal({ user_product_id: 'UP1' })));
+    expect(await baseTemFullML(base, 'o', '1', tok, f as never)).toBe(true);
+  });
+
+  it('locais do UP ilegíveis → erro', async () => {
+    const f = rota((u) => (u.includes('/user-products/UP1/stock') ? { ok: false } : principal({ user_product_id: 'UP1' })));
+    expect(await baseTemFullML(base, 'o', '1', tok, f as never)).toBe('erro');
+  });
+
+  it('cópia de catálogo ilegível → erro', async () => {
+    const f = rota((u) => (u.includes('ids=MLB9') ? { ok: false } : principal({ item_relations: [{ id: 'MLB9' }] })));
+    expect(await baseTemFullML(base, 'o', '1', tok, f as never)).toBe('erro');
+  });
+
+  it('UP só com selling_address e cópia fora do Full → false', async () => {
+    const f = rota((u) => (u.includes('/user-products/UP1/stock') ? { ok: true, corpo: { locations: [{ type: 'selling_address', quantity: 1 }] } }
+      : u.includes('ids=MLB9') ? { ok: true, corpo: [{ code: 200, body: { id: 'MLB9', shipping: { logistic_type: 'xd_drop_off' } } }] }
+        : principal({ user_product_id: 'UP1', item_relations: [{ id: 'MLB9' }] })));
+    expect(await baseTemFullML(base, 'o', '1', tok, f as never)).toBe(false);
+  });
+});

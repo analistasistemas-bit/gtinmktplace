@@ -1,3 +1,4 @@
+import { MSG_FULL_OPERADOR } from '../../_shared/ml/full.ts';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 // Cadeia de imports reais (token/queue/espelhar) puxa jsr/QStash — mockado para o vitest.
@@ -103,6 +104,7 @@ function fakeAdmin(over: {
       in: () => api,
       is: () => api,
       limit: () => api,
+      order: () => api,
       update: (payload: Record<string, unknown>) => { rec.op = 'update'; rec.payload = payload; return api; },
       single: async () => ({ data: ler(), error: null }),
       maybeSingle: async () => {
@@ -149,7 +151,7 @@ function fakeAdmin(over: {
 // ADR-0201: por padrão o item está livre (a reserva real é testada em _shared/ml/__tests__/trava-item.test.ts).
 const reservaLivre = vi.fn(async () => ({ tipo: 'livre' as const, dono: 'dono-job', posseAdiada: null }));
 function baseDeps(admin: never, extra: Partial<ProcessarDeps> = {}): ProcessarDeps {
-  return { admin, conn: fakeConnector as never, finalizarLote: async () => {}, reservar: reservaLivre, ...extra };
+  return { admin, conn: fakeConnector as never, finalizarLote: async () => {}, reservar: reservaLivre, baseTemFull: async () => false, ...extra };
 }
 
 beforeEach(() => {
@@ -1306,5 +1308,30 @@ describe('UPDATE Legacy × trava de escrita da galeria (ADR-0201)', () => {
     expect(enviou).toBe(false);
     expect(r.tipo).toBe('erro');
     expect(rpcs.some((x) => x.fn === 'ml_soltar_itens')).toBe(true);
+  });
+});
+
+describe('processarAtualizacaoFamilia — kit vinculado com base no Full (ADR-0223 §5)', () => {
+  const KIT = { ...FAMILIA_BASE, kit_base_codigo_pai: '00000001', kit_multiplicador: 2 };
+
+  it('base no Full → nenhum PUT, erro com a mensagem do Full', async () => {
+    const { admin } = fakeAdmin({ familia: KIT });
+    const r = await processarAtualizacaoFamilia(baseDeps(admin, { baseTemFull: async () => true }), JOB, { tentativas: 0 });
+    expect(fakeConnector.chamadas.some((c) => c.metodo === 'atualizarAnuncio')).toBe(false);
+    expect(r).toEqual({ tipo: 'erro', mensagem: MSG_FULL_OPERADOR });
+  });
+
+  it('base com logística ilegível → retry, nenhum PUT', async () => {
+    const { admin } = fakeAdmin({ familia: KIT });
+    const r = await processarAtualizacaoFamilia(baseDeps(admin, { baseTemFull: async () => 'erro' }), JOB, { tentativas: 0 });
+    expect(fakeConnector.chamadas.some((c) => c.metodo === 'atualizarAnuncio')).toBe(false);
+    expect(r.tipo).toBe('retry');
+  });
+
+  it('família comum não consulta a base', async () => {
+    const { admin } = fakeAdmin();
+    const baseTemFull = vi.fn(async () => true as const);
+    await processarAtualizacaoFamilia(baseDeps(admin, { baseTemFull }), JOB, { tentativas: 0 });
+    expect(baseTemFull).not.toHaveBeenCalled();
   });
 });

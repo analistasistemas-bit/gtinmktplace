@@ -33,6 +33,8 @@ import { montarMensagemFamiliaSemItem } from '../_shared/notificacoes/estoque.ts
 import { motivoMigracaoPxvEmCurso } from '../_shared/user-products/guard-migracao-pxv.ts';
 import { exigirSemReajusteAtivo } from '../_shared/publicacao/guard-reajuste.ts';
 import { marcaParaUpdate } from '../_shared/categoria/marca-org.ts';
+import { baseTemFullML } from '../_shared/ml/base-full.ts';
+import { MSG_FULL_OPERADOR } from '../_shared/ml/full.ts';
 import {
   agendarConfirmacao, itemConfirmarLegacy, registrarConfirmacao, type ItemConfirmar,
 } from '../_shared/confirmacao/registrar.ts';
@@ -66,6 +68,8 @@ export interface ProcessarDeps {
   finalizarLote?: (loteId: string) => Promise<void>;
   /** ADR-0201: claim da linha adiada + trava escritor (adiamento em conflito). */
   reservar?: typeof reservarEscrita;
+  /** ADR-0223: base do kit vinculado no Full. */
+  baseTemFull?: (orgId: string, baseCodigoPai: string) => Promise<boolean | 'erro'>;
 }
 export interface ProcessarOpts { tentativas: number }
 
@@ -184,6 +188,19 @@ async function executarAtualizacaoFamilia(
     }
     // Spec reajuste C2: reajuste de preço em massa ativo → 400 definitivo (erro de consulta retenta).
     await exigirSemReajusteAtivo(admin, familia.org_id as string, familia.codigo_pai as string);
+
+    // ADR-0223 §5: kit vinculado com base no Full para inteiro (o saldo derivado é a reserva que fica em casa).
+    // Mesma trava do publish; leitura que falha não presume "fora do Full": 503 retentável.
+    if (familia.kit_base_codigo_pai && familia.kit_multiplicador) {
+      const baseFull = await (deps.baseTemFull ?? ((o, b) => baseTemFullML(admin, o, b, ctx.getToken)))(
+        familia.org_id as string, familia.kit_base_codigo_pai as string,
+      );
+      if (baseFull === 'erro') {
+        throw Object.assign(new Error('Não foi possível confirmar se a base do kit está no Full. Tente de novo em instantes.'),
+          { status: 503 });
+      }
+      if (baseFull) throw Object.assign(new Error(MSG_FULL_OPERADOR), { status: 400 });
+    }
 
     // Cores incluídas: casadas (têm ml_variation_id) repõem estoque; novas (sem
     // ml_variation_id) são criadas como variação. Excluídas ficam de fora.
