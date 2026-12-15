@@ -112,8 +112,11 @@ export function urlBuscaComponentes(
 // Hairfly (2026-12): 204 componentes = 4 páginas de 50; 40 páginas (2000) é folga generosa.
 const MAX_PAGINAS = 40;
 // A edge tem ~150 s de espera por resposta; cada página leva ~5,5 s. Parar antes e devolver o
-// parcial (lista_incompleta) em vez de estourar e perder tudo.
-const PRAZO_PAGINACAO_MS = 110_000;
+// parcial (lista_incompleta) em vez de estourar e perder tudo. Folga de 60 s cobre a página em
+// curso no pior caso (2 × timeout de 15 s + espera do 429) e a autenticação antes do laço.
+// ponytail: recomeça sempre da página 1 — catálogo acima de ~800 componentes nunca passa do
+// prazo; aí continuar do último cursor ou buscar no ML pelo termo digitado.
+const PRAZO_PAGINACAO_MS = 90_000;
 
 /**
  * Pagina o buscador do ML até o hash se repetir, faltar hash, ou uma página não trazer id novo
@@ -350,5 +353,9 @@ export function parsePaginaML(raw: unknown): PaginaComponentesML {
       reasons: (p.reasons ?? [])
         .filter((x): x is { id: string; message: string } => typeof x?.id === 'string' && typeof x?.message === 'string'),
     }));
-  return { produtos, searchAfterHash: r.paging?.search_after_hash ?? null };
+  const hash = r.paging?.search_after_hash ?? null;
+  if (hash !== null && (typeof hash !== 'string' || hash === '')) {
+    throw new Error(`ML kits/components/search: cursor inválido: ${JSON.stringify(hash)}`);
+  }
+  return { produtos, searchAfterHash: hash };
 }

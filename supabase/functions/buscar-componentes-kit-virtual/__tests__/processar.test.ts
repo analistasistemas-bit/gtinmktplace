@@ -65,6 +65,7 @@ describe('parsePaginaML', () => {
     expect(() => parsePaginaML(null)).toThrow(/sem products/);
     expect(() => parsePaginaML({ paging: {} })).toThrow(/sem products/);
     expect(parsePaginaML({ products: [] })).toEqual({ produtos: [], searchAfterHash: null });
+    expect(() => parsePaginaML({ products: [], paging: { search_after_hash: false } })).toThrow(/cursor inválido/);
   });
 });
 
@@ -137,7 +138,7 @@ describe('buscarTodosComponentes — falhas e prazo', () => {
     let n = 0;
     const r = await buscarTodosComponentes(
       async () => { t += 60_000; n++; return { produtos: [candidato({ userProductId: `P${n}` })], searchAfterHash: `h${n}` }; },
-      110_000, () => t,
+      90_000, () => t,
     );
     expect(n).toBe(2);
     expect(r.completo).toBe(false);

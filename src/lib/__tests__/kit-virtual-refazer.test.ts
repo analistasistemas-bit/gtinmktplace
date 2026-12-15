@@ -127,6 +127,23 @@ describe('carregarKitVirtualParaRefazer', () => {
     expect(r.componentesNaoRecuperados).toBe(0);
   });
 
+  it('segunda busca parcial ou com erro não perde o que a primeira recuperou', async () => {
+    mockTabelas();
+    mockInvoke
+      .mockResolvedValueOnce({ data: { elegiveis: [COMPONENTE_WIRE_A], inelegiveis: [], lista_incompleta: true }, error: null })
+      .mockResolvedValueOnce({ data: { elegiveis: [COMPONENTE_WIRE_B], inelegiveis: [], lista_incompleta: true }, error: null });
+    const r = await carregarKitVirtualParaRefazer('kit-1');
+    expect(r.ok && r.dados.componentes.map((c) => c.candidato.userProductId)).toEqual(['UP-A', 'UP-B']);
+
+    mockTabelas({ componentes: [{ user_product_id: 'UP-A', quantidade: 1 }, { user_product_id: 'UP-B', quantidade: 1 }, { user_product_id: 'UP-C', quantidade: 1 }] });
+    mockInvoke.mockReset();
+    mockInvoke
+      .mockResolvedValueOnce({ data: { elegiveis: [COMPONENTE_WIRE_A, COMPONENTE_WIRE_B], inelegiveis: [], lista_incompleta: true }, error: null })
+      .mockResolvedValueOnce({ data: null, error: new Error('502') });
+    const r2 = await carregarKitVirtualParaRefazer('kit-1');
+    expect(r2.ok && r2.componentesNaoRecuperados).toBe(1);
+  });
+
   it('lista completa com componente faltando não busca de novo', async () => {
     mockTabelas({
       componentes: [

@@ -128,6 +128,21 @@ export async function buscarComponentesKitVirtual(searchText?: string): Promise<
   };
 }
 
+/** Lista completa anterior + atualização parcial: a nova vence onde trouxe o produto, o resto da
+ *  anterior fica (é o último retrato completo). Resultado não é mais "incompleto". */
+export function somarBuscas(
+  anterior: ResultadoBuscarComponentesKitVirtual, nova: ResultadoBuscarComponentesKitVirtual,
+): ResultadoBuscarComponentesKitVirtual {
+  const porId = new Map([...anterior.elegiveis, ...anterior.inelegiveis].map((c) => [c.userProductId, c]));
+  for (const c of [...nova.elegiveis, ...nova.inelegiveis]) porId.set(c.userProductId, c);
+  const todos = [...porId.values()];
+  return {
+    elegiveis: todos.filter((c) => c.type === 'available'),
+    inelegiveis: todos.filter((c) => c.type !== 'available'),
+    listaIncompleta: false,
+  };
+}
+
 // ─── preview-kit-virtual ────────────────────────────────────────────────────────────────────
 
 export interface ComponenteParaPreviewKit {
@@ -468,15 +483,19 @@ export async function carregarKitVirtualParaRefazer(kitId: string): Promise<Resu
   const componentesArmazenados = (componentesResp.data ?? []) as { user_product_id: string; quantidade: number }[];
   if (componentesArmazenados.length === 0) return { ok: false, motivo: 'sem_componentes_suficientes' };
 
-  let busca = await buscarComponentesKitVirtual();
-  const faltaAlgum = (b: ResultadoBuscarComponentesKitVirtual) => {
-    const ids = new Set([...b.elegiveis, ...b.inelegiveis].map((c) => c.userProductId));
-    return componentesArmazenados.some((c) => !ids.has(c.user_product_id));
-  };
-  // O kit antigo já foi encerrado no ML: lista incompleta não pode virar "componente sumiu" sem
-  // uma segunda tentativa (a paginação do ML pode ter parado por timeout).
-  if (busca.listaIncompleta && faltaAlgum(busca)) busca = await buscarComponentesKitVirtual();
+  const busca = await buscarComponentesKitVirtual();
   const candidatoPorUserProduct = new Map([...busca.elegiveis, ...busca.inelegiveis].map((c) => [c.userProductId, c]));
+  // O kit antigo já foi encerrado no ML: lista incompleta não pode virar "componente sumiu" sem
+  // uma segunda tentativa (a paginação do ML pode ter parado por timeout). Soma as duas buscas;
+  // se a segunda falhar, fica com o que a primeira já recuperou.
+  if (busca.listaIncompleta && componentesArmazenados.some((c) => !candidatoPorUserProduct.has(c.user_product_id))) {
+    try {
+      const segunda = await buscarComponentesKitVirtual();
+      for (const c of [...segunda.elegiveis, ...segunda.inelegiveis]) candidatoPorUserProduct.set(c.userProductId, c);
+    } catch (e) {
+      console.warn('kit_virtual_refazer_segunda_busca_falhou', { kitId, erro: String(e) });
+    }
+  }
 
   const componentes: ComponenteSelecionadoKitVirtual[] = [];
   let componentesNaoRecuperados = 0;

@@ -265,6 +265,17 @@ describe('DialogCriarKitVirtual — cache ao reabrir', () => {
     expect(screen.getByText('Motosserra Elétrica')).toBeInTheDocument();
   });
 
+  it('atualização parcial em segundo plano não some com produto da lista completa', async () => {
+    mockBusca();
+    const { qc } = renderDialog();
+    await screen.findByText('Canivete Retrátil');
+    mockBusca([PRODUTO_A], [], true); // refetch parcial: só A
+    await qc.invalidateQueries();
+    await waitFor(() => expect(buscarComponentesMock).toHaveBeenCalledTimes(2));
+    expect(screen.getByText('Canivete Retrátil')).toBeInTheDocument();
+    expect(screen.queryByText(/lista incompleta/i)).not.toBeInTheDocument();
+  });
+
   it('a chave do cache leva a organização', async () => {
     mockBusca();
     const { qc } = renderDialog();

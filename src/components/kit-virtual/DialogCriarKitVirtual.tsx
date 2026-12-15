@@ -26,8 +26,8 @@ import { round2 } from '@/lib/formato';
 import { QK } from '@/lib/queries';
 import {
   buscarComponentesKitVirtual, previewKitVirtual, criarKitVirtualEdge, subirFotoKitVirtualEdge,
-  pctParaFracaoDesconto, buscarKitIgualPublicado,
-  type PreviewKitVirtualResultado,
+  pctParaFracaoDesconto, buscarKitIgualPublicado, somarBuscas,
+  type PreviewKitVirtualResultado, type ResultadoBuscarComponentesKitVirtual,
   type ComponenteSelecionadoKitVirtual, type ComponenteCandidatoKitVirtual,
   type KitVirtualParaRefazer, TITULO_MAX_KIT_VIRTUAL,
 } from '@/lib/kit-virtual';
@@ -158,9 +158,17 @@ export function DialogCriarKitVirtual({ open, onOpenChange, refazerDe }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  const chaveBusca = ['kit-virtual-busca-componentes', effectiveOrgId()];
   const buscaQuery = useQuery({
-    queryKey: ['kit-virtual-busca-componentes', effectiveOrgId()],
-    queryFn: () => buscarComponentesKitVirtual(),
+    queryKey: chaveBusca,
+    queryFn: async () => {
+      const novo = await buscarComponentesKitVirtual();
+      const anterior = qc.getQueryData<ResultadoBuscarComponentesKitVirtual>(chaveBusca);
+      // Atualização parcial não pode sumir com produto que a lista completa anterior já mostrava.
+      return novo.listaIncompleta && anterior && !anterior.listaIncompleta
+        ? somarBuscas(anterior, novo)
+        : novo;
+    },
     enabled: open,
     // Reabrir o diálogo em seguida não refaz a varredura inteira no ML; preço segue editável.
     staleTime: 2 * 60_000,
