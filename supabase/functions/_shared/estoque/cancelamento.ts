@@ -432,6 +432,8 @@ export async function agendarCancelamentoKit(
   p: { orgId: string; canal: string; orderId: string | number; codigos: string[] },
   /** Emenda "Encerrar kit": crédito em SKU de kit encerrado vira aviso de saldo preso (`avisarKitsEncerrados`). */
   avisarEncerrados?: () => Promise<unknown>,
+  /** ADR-0223 §5: oferta do UP tem Full (`lerOferta(...).temFull`); lança em falha. Ausente só em teste antigo. */
+  temFull?: (upId: string, itemIds: string[]) => Promise<boolean>,
 ): Promise<string[]> {
   const { data: lidos, error } = await admin.from('kit_variacao_skus')
     .select('codigo, kit_id, kits_variacao(status)').eq('org_id', p.orgId).in('codigo', p.codigos);
@@ -467,6 +469,21 @@ export async function agendarCancelamentoKit(
 
   const cobertos: string[] = [];
   for (const [kitId, alvos] of porKit) {
+    // ADR-0223 §5: kit com peça no Full (ou ilegível) não abre transferência; o estorno segue no outbox e o push
+    // avisa ou repete.
+    if (temFull) {
+      let barrar = false;
+      for (const a of alvos) {
+        try {
+          if (await temFull(a.upId, a.itemIds)) barrar = true;
+        } catch (e) {
+          console.error('kit_cancelamento_oferta_falhou', p.orgId, a.codigo, String(e));
+          barrar = true;
+        }
+        if (barrar) break;
+      }
+      if (barrar) continue;
+    }
     const r = await criarTransferencia(admin, {
       orgId: p.orgId, kitId, tipo: 'cancelamento', itens: alvos.map((a) => ({ codigo: a.codigo, quantidade: 0 })), alvos,
     });
