@@ -185,6 +185,23 @@ describe('processarConfirmacao — veredito (ADR-0195)', () => {
     expect(f.desfechos()[0].payload).toMatchObject({ status: 'inconclusivo' });
   });
 
+  it('lote misto: linha Full inconclusiva, divergência da linha própria acusada', async () => {
+    const f = fakeAdmin({ linhas: [
+      linhaBase({ tentativas: 2 }),
+      linhaBase({ id: 'c2', item_externo_id: 'MLB2', tentativas: 2, enviado: { B: { qtd: 10, anterior: 4, variacao_id: '11' } } }),
+    ] });
+    const d = deps(f.admin, { lerEstoqueItens: vi.fn(async () => ({
+      MLB1: { total: 7, porVariacao: { 11: 7 }, full: true },
+      MLB2: { total: 7, porVariacao: { 11: 7 }, full: false },
+    })) as never });
+    await processarConfirmacao(d, { ...JOB, tentativa: 3 });
+    const porId = (id: string) => f.desfechos().find((c) => c.filtros.some((x) => x[1] === 'id' && x[2] === id))!;
+    expect(porId('c1').payload).toEqual({ status: 'inconclusivo', verificado_em: '2026-11-05T12:01:00.000Z' });
+    expect(porId('c2').payload).toMatchObject({ status: 'falhou', divergentes: [{ sku: 'B', enviado: 10, observado: 7 }] });
+    expect(d.notificarCategoria).toHaveBeenCalledTimes(1);
+    expect(d.notificarCategoria).toHaveBeenCalledWith(f.admin, 'org-1', 'estoque', expect.not.stringContaining('A:'), expect.anything());
+  });
+
   it('divergente na 3: falhou, grava divergentes e avisa com chave', async () => {
     const f = fakeAdmin({ linhas: [linhaBase({ tentativas: 2 })] });
     const d = deps(f.admin, { lerEstoqueItens: lerOk(7) as never });

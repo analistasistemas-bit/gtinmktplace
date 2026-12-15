@@ -1,14 +1,15 @@
 // ADR-0195: saldo vivo de itens para a conferência pós-escrita. Diferente de `lerStatus`, não engole
 // falha: item não lido vira 'erro', porque aqui saldo desconhecido nunca pode parecer saldo zero.
+import { ehFull } from './full.ts';
 import { caminhoMultiget, comoEnvelopeAntigo } from './multiget.ts';
 
 const API = 'https://api.mercadolibre.com';
 
-export interface EstoqueItem { total: number; porVariacao: Record<string, number> }
+export interface EstoqueItem { total: number; porVariacao: Record<string, number>; full: boolean }
 
 interface EntradaBulk {
   code?: number;
-  body?: { id?: string; available_quantity?: number; variations?: Array<{ id: string | number; available_quantity: number }> };
+  body?: { id?: string; available_quantity?: number; variations?: Array<{ id: string | number; available_quantity: number }>; shipping?: { logistic_type?: string | null } };
 }
 
 export async function lerEstoqueItens(token: string, ids: string[]): Promise<Record<string, EstoqueItem | 'erro'>> {
@@ -17,7 +18,7 @@ export async function lerEstoqueItens(token: string, ids: string[]): Promise<Rec
   for (let i = 0; i < ids.length; i += 20) blocos.push(ids.slice(i, i + 20));
   await Promise.all(blocos.map(async (bloco) => {
     try {
-      const resp = await fetch(`${API}${caminhoMultiget(bloco, 'id,available_quantity,variations')}`, {
+      const resp = await fetch(`${API}${caminhoMultiget(bloco, 'id,available_quantity,variations,shipping')}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!resp.ok) { console.warn(`lerEstoqueItens ML ${resp.status} (bloco)`); return; }
@@ -29,6 +30,7 @@ export async function lerEstoqueItens(token: string, ids: string[]): Promise<Rec
         out[body.id] = {
           total: body.available_quantity,
           porVariacao: Object.fromEntries((body.variations ?? []).map((v) => [String(v.id), v.available_quantity])),
+          full: ehFull(body.shipping?.logistic_type),
         };
       }
     } catch (e) {

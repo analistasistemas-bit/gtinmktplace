@@ -14,12 +14,24 @@ describe('lerEstoqueItens (ADR-0195)', () => {
     vi.stubGlobal('fetch', fetchSpy);
     const r = await lerEstoqueItens('tok', ['MLB1', 'MLB2']);
     expect(r).toEqual({
-      MLB1: { total: 5, porVariacao: { 11: 2, 12: 3 } },
-      MLB2: { total: 7, porVariacao: {} },
+      MLB1: { total: 5, porVariacao: { 11: 2, 12: 3 }, full: false },
+      MLB2: { total: 7, porVariacao: {}, full: false },
     });
     expect(fetchSpy.mock.calls[0][0]).toContain('/items/bulk?ids=MLB1,MLB2');
     expect(fetchSpy.mock.calls[0][0]).toContain('body.available_quantity');
     expect(fetchSpy.mock.calls[0][1]?.method).toBeUndefined();
+  });
+
+  it('marca full', async () => {
+    const fetchSpy = vi.fn(async (_url: string) => resposta([
+      { status_code: 200, body: { id: 'MLB1', available_quantity: 5, variations: [], shipping: { logistic_type: 'fulfillment' } } },
+      { status_code: 200, body: { id: 'MLB2', available_quantity: 7, variations: [], shipping: { logistic_type: 'cross_docking' } } },
+    ]));
+    vi.stubGlobal('fetch', fetchSpy);
+    const r = await lerEstoqueItens('tok', ['MLB1', 'MLB2']);
+    expect(r.MLB1).toMatchObject({ full: true });
+    expect(r.MLB2).toMatchObject({ full: false });
+    expect(fetchSpy.mock.calls[0][0]).toContain('body.shipping');
   });
 
   it('divide em blocos de 20', async () => {
@@ -45,7 +57,7 @@ describe('lerEstoqueItens (ADR-0195)', () => {
       { status_code: 404 },
     ])));
     expect(await lerEstoqueItens('tok', ['MLB1', 'MLB2'])).toEqual({
-      MLB1: { total: 1, porVariacao: {} }, MLB2: 'erro',
+      MLB1: { total: 1, porVariacao: {}, full: false }, MLB2: 'erro',
     });
   });
 

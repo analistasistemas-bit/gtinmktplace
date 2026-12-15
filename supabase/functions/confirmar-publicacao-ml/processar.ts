@@ -127,6 +127,8 @@ export async function processarConfirmacao(
   let reler = 0;
   for (const l of aLer) {
     const lido = estoque[l.item_externo_id];
+    // ADR-0223: saldo de item Full é do ML; sem veredito e sem alerta, só desta linha (antes de leituraFalhou).
+    if (lido && lido !== 'erro' && lido.full) { await fecharVigente(l, { status: 'inconclusivo' }); continue; }
     if (!lido || lido === 'erro' || !movimentos) {
       const passo = proximoPasso({
         ok: false, naoAplicada: false, explicavelPorMovimento: false, leituraFalhou: true, tentativa: job.tentativa,
