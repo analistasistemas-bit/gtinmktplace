@@ -24,12 +24,29 @@ export async function baseTemFullML(
       if (e2) return 'erro';
       for (const f of filhos ?? []) if (!f.retirado && f.item_externo_id) ids.add(f.item_externo_id as string);
     }
+    const r = await itemNoFullML([...ids], getToken, fetchLike, baseCodigoPai);
+    return r === 'erro' ? 'erro' : r !== null;
+  } catch (e) {
+    console.error('base_full_leitura_falhou', baseCodigoPai, String(e));
+    return 'erro';
+  }
+}
+
+/**
+ * ADR-0223 §5: algum destes itens está no Full? Cobre o `shipping` dos itens, das cópias de catálogo (item_relations)
+ * e os locais do UP (`meli_facility`). Devolve o id do item (ou do UP) no Full, null se nenhum, 'erro' se não deu para
+ * saber.
+ */
+export async function itemNoFullML(
+  ids: string[], getToken: () => Promise<string>, fetchLike: typeof fetch = fetch, rotulo = '',
+): Promise<string | null | 'erro'> {
+  try {
     const auth = async () => ({ headers: { Authorization: `Bearer ${await getToken()}` } });
     // ADR-0223 §5: a cópia de catálogo (item_relations) e os locais do UP (meli_facility) também contam.
     const relacionados = new Set<string>();
     const ups = new Set<string>();
-    /** true = achou Full; 'erro' = algum id não lido. */
-    const lerItens = async (lista: string[], atributos: string): Promise<boolean | 'erro'> => {
+    /** id no Full; 'erro' = algum id não lido; null = nenhum. */
+    const lerItens = async (lista: string[], atributos: string): Promise<string | null | 'erro'> => {
       for (let i = 0; i < lista.length; i += 20) {
         const bloco = lista.slice(i, i + 20);
         const r = await fetchLike(`${API}${caminhoMultiget(bloco, atributos)}`, await auth());
@@ -41,35 +58,35 @@ export async function baseTemFullML(
           if (l?.code !== 200 || !l.body?.id) continue;
           lidos.add(String(l.body.id));
           const lt = l.body.shipping?.logistic_type;
-          if (ehFull(typeof lt === 'string' ? lt : null)) return true;
+          if (ehFull(typeof lt === 'string' ? lt : null)) return String(l.body.id);
           if (typeof l.body.user_product_id === 'string' && l.body.user_product_id) ups.add(l.body.user_product_id);
           for (const rel of Array.isArray(l.body.item_relations) ? l.body.item_relations : []) {
             const id = (rel as { id?: unknown } | null)?.id;
-            if (typeof id === 'string' && id && !ids.has(id)) relacionados.add(id);
+            if (typeof id === 'string' && id && !ids.includes(id)) relacionados.add(id);
           }
         }
         const ausentes = bloco.filter((id) => !lidos.has(id));
         if (ausentes.length > 0) {
-          console.error('base_full_itens_nao_lidos', baseCodigoPai, ausentes.join(','));
+          console.error('base_full_itens_nao_lidos', rotulo, ausentes.join(','));
           return 'erro';
         }
       }
-      return false;
+      return null;
     };
     const principais = await lerItens([...ids], 'id,shipping,item_relations,user_product_id');
-    if (principais !== false) return principais;
+    if (principais !== null) return principais;
     const copias = await lerItens([...relacionados], 'id,shipping');
-    if (copias !== false) return copias;
+    if (copias !== null) return copias;
     for (const up of ups) {
       const r = await fetchLike(`${API}/user-products/${encodeURIComponent(up)}/stock`, await auth());
       if (!r.ok) return 'erro';
       const locais = (await r.json() as { locations?: unknown } | null)?.locations;
       if (!Array.isArray(locais)) return 'erro';
-      if (locais.some((l) => (l as { type?: unknown } | null)?.type === 'meli_facility')) return true;
+      if (locais.some((l) => (l as { type?: unknown } | null)?.type === 'meli_facility')) return up;
     }
-    return false;
+    return null;
   } catch (e) {
-    console.error('base_full_leitura_falhou', baseCodigoPai, String(e));
+    console.error('itens_full_leitura_falhou', rotulo, String(e));
     return 'erro';
   }
 }

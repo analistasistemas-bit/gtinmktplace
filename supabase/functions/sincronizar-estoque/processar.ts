@@ -8,7 +8,7 @@
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { resolverConexao } from '../_shared/canais/conexao.ts';
 import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
-import { ehFull, MSG_FULL_OPERADOR } from '../_shared/ml/full.ts';
+import { MSG_FULL_OPERADOR } from '../_shared/ml/full.ts';
 import { baseTemFullML } from '../_shared/ml/base-full.ts';
 import { getConnector } from '../_shared/canais/registry.ts';
 import { resolverAlvosPush, type AlvoPush } from '../_shared/estoque/alvos.ts';
@@ -48,7 +48,8 @@ export interface DepsSincronizacao {
   /** ADR-0200: `enfileirarSaga` de queue.ts (injetado: o qstash não carrega no vitest). */
   enfileirarSaga: (transferenciaId: string, orgId: string) => Promise<void>;
   /** ADR-0223: `shipping.logistic_type` do item (`buscarItemML`). Injetado: o teste não fala com o ML. */
-  lerLogisticaML: (token: string, itemId: string) => Promise<string | null>;
+  /** ADR-0223 §5: `itemNoFullML` (itens, cópias de catálogo e meli_facility); id no Full, null, ou lança se ilegível. */
+  itemNoFullML: (token: string, ids: string[]) => Promise<string | null>;
   /** ADR-0223: a base do kit vinculado tem item no Full? Ausente = leitura real pelo multiget. */
   baseTemFull?: (orgId: string, baseCodigoPai: string) => Promise<boolean | 'erro'>;
   /** ADR-0223 §5: oferta do UP do SKU de kit com variação tem Full (`lerOferta(...).temFull`). Lança em falha. */
@@ -108,7 +109,7 @@ async function reativarSePausado(
  */
 async function reativarKitsVirtuais(
   admin: SupabaseClient, orgId: string, conn: ChannelConnector, ctx: ContextoCanal,
-  itensRepostos: string[], lerLogistica: DepsSincronizacao['lerLogisticaML'], notificar: typeof notificarCategoria,
+  itensRepostos: string[], itemNoFull: DepsSincronizacao['itemNoFullML'], notificar: typeof notificarCategoria,
 ): Promise<{ retentavel: boolean; reativados: Origem[] }> {
   const out = { retentavel: false, reativados: [] as Origem[] };
   if (itensRepostos.length === 0) return out;
@@ -149,15 +150,15 @@ async function reativarKitsVirtuais(
     if (!todosComSaldo) continue;
 
     // ADR-0223 §5: kit ou componente no Full não é reativado pela automação e o operador é avisado (chave por kit).
-    // Lido só com o kit pausado, antes do PUT. Leitura que falha segura só este kit (log); os outros seguem.
+    // Lido só com o kit pausado, antes do PUT. Leitura que falha segura este kit e o job repete; os outros seguem.
     const ids = [kit.ml_item_id as string, ...componentes.map((c) => c.item_externo_id as string).filter(Boolean)];
     const bloquear = async () => {
-      let full: string | undefined;
+      let full: string | null;
       try {
-        const token = await ctx.getToken();
-        for (const id of ids) if (ehFull(await lerLogistica(token, id))) { full = id; break; }
+        full = await itemNoFull(await ctx.getToken(), ids);
       } catch (e) {
         console.error('estoque_kit_virtual_logistica_falhou', kit.ml_item_id, String(e));
+        out.retentavel = true;
         return true;
       }
       if (!full) return false;
@@ -797,7 +798,7 @@ export async function processarSincronizacao(
   if (job.reativar && tokenMl && repostosMl.length > 0) {
     try {
       const k = await reativarKitsVirtuais(
-        admin, org_id, deps.getConnector('mercado_livre'), { getToken: tokenMl }, repostosMl, deps.lerLogisticaML, notificar,
+        admin, org_id, deps.getConnector('mercado_livre'), { getToken: tokenMl }, repostosMl, deps.itemNoFullML, notificar,
       );
       if (k.retentavel) retentaveis.push('mercado_livre:kits_virtuais:status');
       for (const o of k.reativados) reativados.set(`kit:${o.codigoPai}`, o);
