@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { importarPedidosDoItem, lerItens, lerOferta } from '../ml-oferta.ts';
 import { refBaixa } from '../../estoque/baixa.ts';
+import { carregarCatalogo } from '../../faturamento/io.ts';
 
 // Só o catálogo é falso (como em conciliacao.test.ts): pedidos, envio e baixa são os reais.
 vi.mock('../../faturamento/io.ts', async (original) => ({
@@ -128,6 +129,16 @@ describe('importarPedidosDoItem: logística do envio', () => {
     expect(b.baixas).toEqual([]);
     expect(b.obrigacoes).toEqual([expect.objectContaining({ p_org: 'org', p_order: '10' })]);
     expect(r.falhas).toEqual(['pedido 10: logística do envio ainda desconhecida']);
+  });
+
+  it('envio 404 e catálogo lança: a obrigação já está gravada antes do enriquecimento', async () => {
+    const b = bancoFalso();
+    vi.mocked(carregarCatalogo).mockRejectedValueOnce(new Error('catálogo fora'));
+    const erro = await importarPedidosDoItem(b.admin, 'org', ['MLB1'],
+      deps(fetchPedidos({ '510': { status: 404, corpo: {} } }))).catch((e) => e);
+    expect(erro).toBeInstanceOf(Error);
+    expect(b.baixas).toEqual([]);
+    expect(b.obrigacoes).toEqual([expect.objectContaining({ p_org: 'org', p_order: '10' })]);
   });
 
   it('pedido próprio baixa como hoje', async () => {

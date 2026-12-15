@@ -192,7 +192,12 @@ export async function importarPedidosDoItem(
   // ADR-0223: venda Full não baixa e fica fora da conciliação do saldo próprio (sai de `pagos`).
   const logisticas = new Map<string, Logistica>();
   for (const o of pagosDoUp) {
-    logisticas.set(String(o.id), logisticaDaVenda((await lerShipment(deps.token, o.shipping?.id ?? null, f)).envio));
+    const logistica = logisticaDaVenda((await lerShipment(deps.token, o.shipping?.id ?? null, f)).envio);
+    logisticas.set(String(o.id), logistica);
+    // ADR-0223: obrigação durável gravada antes do enriquecimento estrito (catálogo/GTIN), que pode lançar.
+    if (logistica === 'desconhecida') {
+      await registrarPendenciaKit(admin, orgId, String(o.id), 'logistica_desconhecida: aguardando o envio do pedido');
+    }
   }
   const pagos = pagosDoUp.filter((o) => logisticas.get(String(o.id)) !== 'fulfillment');
   if (pagos.length === 0) return { pagos: [], naoPagos, falhas: [], baixas: [] };
@@ -207,9 +212,8 @@ export async function importarPedidosDoItem(
     const { itens } = mapearPedidoParaVenda(pedido, { idsPubliai, codigoResolver, eanResolver, infoPorGtin, gtinPorItem });
     deps.antesDeBaixar?.();
     const logistica = logisticas.get(String(pedido.id))!;
-    // ADR-0223: sem saber se é Full, não baixa. Obrigação durável (a reconciliação refaz) e dúvida para a saga.
+    // ADR-0223: sem saber se é Full, não baixa. Obrigação já gravada acima (a reconciliação refaz); dúvida para a saga.
     if (logistica === 'desconhecida') {
-      await registrarPendenciaKit(admin, orgId, String(pedido.id), 'logistica_desconhecida: aguardando o envio do pedido');
       falhas.push(`pedido ${pedido.id}: logística do envio ainda desconhecida`);
       continue;
     }
