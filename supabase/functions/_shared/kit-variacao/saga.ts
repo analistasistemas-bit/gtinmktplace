@@ -280,10 +280,16 @@ function recusaDefinitiva(e: unknown): boolean {
 /** UP e itens reais do alvo: no alvo `criar`, os do item criado (vazio antes do CREATE). */
 const upDe = (a: AlvoSaga) => (a.criar ? a.up_criado : a.up_id);
 const itensDe = (a: AlvoSaga) => (a.criar ? (a.item_criado ? [a.item_criado] : []) : a.item_ids);
-function ler(ctx: Ctx, alvo: AlvoSaga): Promise<OfertaUP> {
+/** ADR-0223 §5: qualquer leitura da saga que vê peça no Full para o kit inteiro (`avancarSaga` trava). */
+export class PecaNoFull extends Error {
+  constructor(readonly codigo: string) { super(`${codigo}: peça no Mercado Envios Full`); }
+}
+async function ler(ctx: Ctx, alvo: AlvoSaga): Promise<OfertaUP> {
   const up = upDe(alvo);
   if (!up) throw new Error(`${alvo.codigo}: item do kit ainda não criado`);
-  return ctx.deps.ml.lerOferta(up, itensDe(alvo));
+  const oferta = await ctx.deps.ml.lerOferta(up, itensDe(alvo));
+  if (oferta.temFull) throw new PecaNoFull(alvo.codigo);
+  return oferta;
 }
 
 type ItemOferta = OfertaUP['itens'][number];
@@ -624,6 +630,13 @@ async function criarDestino(ctx: Ctx, alvo: AlvoSaga): Promise<'criou' | 'pronto
     const busca = await ctx.deps.ml.buscarItemCriado(alvo.codigo);
     if (busca.tipo === 'ambiguo') return travar(ctx, `${alvo.codigo}: busca por SKU ambígua; nenhum item novo é criado`);
     if (busca.tipo === 'um') {
+      // ADR-0223 §5: o item adotado pode ser antigo e estar no Full; lido antes da pausa. Busca do UP vazia = item
+      // recém-criado pelo PubliAI (o ML ainda indexa), que nasce fora do Full: segue a pausa antecipada de sempre.
+      try {
+        if ((await ctx.deps.ml.lerOferta(busca.upId, [busca.itemId])).temFull) throw new PecaNoFull(alvo.codigo);
+      } catch (e) {
+        if ((e as { buscaVazia?: unknown } | null)?.buscaVazia !== true) throw e;
+      }
       await salvarAlvo(ctx, alvo, {
         item_criado: busca.itemId, up_criado: busca.upId,
         pausado_pela_saga: [...new Set([...alvo.pausado_pela_saga, busca.itemId])],
@@ -719,6 +732,7 @@ async function criarDestino(ctx: Ctx, alvo: AlvoSaga): Promise<'criou' | 'pronto
     for (const id of soltos) if (!tentados.has(id)) await pausar(id);
     ainda = soltos.length > 0 ? abertosSoltos(await lerCriado()).map((i) => i.id) : [];
   } catch (e) {
+    if (e instanceof PecaNoFull) throw e;
     erros.push(`leitura do UP: ${mensagem(e)}`);
     ainda = [alvo.item_criado!];
   }
@@ -874,21 +888,18 @@ async function travarFull(ctx: Ctx, codigo: string): Promise<ResultadoPasso> {
  * pipeline, reagenda; no encerrar, devolve os alvos ilegíveis e o passo roda sem nenhum PUT nesta rodada (backoff e
  * alerta por faixa do próprio encerrar). Alvo do encerrar já confirmado fechado não é relido.
  */
-async function travaFull(ctx: Ctx): Promise<{ travada: ResultadoPasso } | { ilegiveis: number }> {
+async function travaFull(ctx: Ctx): Promise<number> {
   let ilegiveis = 0;
   for (const alvo of ctx.alvos) {
     if (alvo.criar || (ctx.t.tipo === 'encerrar' && alvo.escrita_em)) continue;
-    let oferta: OfertaUP;
     try {
-      oferta = await ler(ctx, alvo);
+      await ler(ctx, alvo);
     } catch (e) {
-      if (ctx.t.tipo !== 'encerrar') throw e;
+      if (e instanceof PecaNoFull || ctx.t.tipo !== 'encerrar') throw e;
       ilegiveis++;
-      continue;
     }
-    if (oferta.temFull) return { travada: await travarFull(ctx, alvo.codigo) };
   }
-  return { ilegiveis };
+  return ilegiveis;
 }
 
 const PASSOS: Record<PassoSaga, (ctx: Ctx) => Promise<ResultadoPasso>> = {
@@ -917,12 +928,12 @@ export async function avancarSaga(deps: DepsSaga, transferenciaId: string): Prom
     const { transferencia, alvos } = await deps.repo.carregar(transferenciaId);
     const ctx: Ctx = { deps, t: transferencia, alvos, token, limite };
     try {
-      const full = await travaFull(ctx);
-      if ('travada' in full) return full.travada;
+      const ilegiveis = await travaFull(ctx);
       // Encerrar não move quantidade: passo próprio, antes do pipeline (emenda "Encerrar kit").
-      if (transferencia.tipo === 'encerrar') return await passoEncerrar(ctx, { semEscrita: full.ilegiveis > 0 });
+      if (transferencia.tipo === 'encerrar') return await passoEncerrar(ctx, { semEscrita: ilegiveis > 0 });
       return await PASSOS[transferencia.passo](ctx);
     } catch (e) {
+      if (e instanceof PecaNoFull) return await travarFull(ctx, e.codigo);
       return await reagendar(ctx, mensagem(e));
     }
   } finally {

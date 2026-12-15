@@ -1548,3 +1548,28 @@ describe('quarentenaDoEnv', () => {
       .toEqual([300, 300, 300, 300, 120]);
   });
 });
+
+describe('ADR-0223 §5: a leitura que decide a escrita também barra o Full', () => {
+  it('escrever: 1ª leitura sem Full, a que decide o PUT já no Full → zero PUT de quantidade, travada', async () => {
+    const c = cenario();
+    await rodar(c, noPasso('reduzir'));
+    let leiturasB = 0;
+    // Corrida: a trava do início leu o UP-B fora do Full; a leitura do próprio passo já o vê no Full.
+    c.s.aoLer = (up) => { if (up === 'UP-B' && ++leiturasB >= 2) c.s.ups['UP-B'].full = true; };
+    const r = await avancarSaga(c.deps, 'T1');
+    expect(c.s.chamadas.some((x) => x.startsWith('qtd MLB-B'))).toBe(false);
+    expect(r.acao).toBe('travada');
+    expect(c.s.alertas.at(-1)).toMatch(/^Kit parado: uma peça está no Mercado Envios Full \(B\)/);
+  });
+
+  it('criar: item adotado pela busca por SKU está no Full → nenhuma pausa nem escrita, travada', async () => {
+    const c = cenarioCriar();
+    c.s.ups['UP-OLD'] = { quantidade: 3, itens: [ativo('MLB-OLD')], full: true };
+    c.s.criados.K = { itemId: 'MLB-OLD', upId: 'UP-OLD' };
+    await rodar(c);
+    expect(c.s.chamadas.filter((x) => x.includes('MLB-OLD'))).toEqual([]);
+    expect(criacoes(c)).toBe(0);
+    expect(c.s.t.estado).toBe('travada');
+    expect(c.s.alertas.at(-1)).toMatch(/^Kit parado: uma peça está no Mercado Envios Full \(K\)/);
+  });
+});

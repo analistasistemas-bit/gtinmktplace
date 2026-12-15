@@ -11,7 +11,7 @@
 //   aviso de conclusão sai de `avisarKitsEncerrados`, durável pela marca `encerrado_avisado_em`.
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import type { CategoriaNotificacao } from '../notificacoes/categorias.ts';
-import { type AlvoSaga, CARENCIA_ALERTA_MS, type DepsSaga, type ResultadoPasso, type TransferenciaSaga } from './saga.ts';
+import { type AlvoSaga, CARENCIA_ALERTA_MS, type DepsSaga, PecaNoFull, type ResultadoPasso, type TransferenciaSaga } from './saga.ts';
 
 export interface DepsEncerramento {
   /** `kit_encerrar_finalizar`: valida o token e exige todos os alvos confirmados. */
@@ -73,6 +73,8 @@ export async function passoEncerrar(ctx: Ctx, opcoes: { semEscrita?: boolean } =
   const pendentes: string[] = [];
   const erros: string[] = [];
   let semLeitura = false;
+  // ADR-0223 §5: lê todos os UPs antes do primeiro PUT; a leitura que decide o fechamento é a que barra o Full.
+  const aFechar: Array<{ alvo: AlvoSaga; abertos: string[] }> = [];
   for (const alvo of ctx.alvos.filter((a) => !a.escrita_em)) {
     // Início da obrigação (backoff e faixa contam daqui), antes de qualquer efeito.
     if (!alvo.intencao_escrita_em) await salvar(alvo, { intencao_escrita_em: agora() });
@@ -83,9 +85,11 @@ export async function passoEncerrar(ctx: Ctx, opcoes: { semEscrita?: boolean } =
     }
     let abertos: string[];
     try {
-      abertos = (await deps.ml.lerOferta(alvo.up_id, alvo.item_ids)).itens
-        .filter((i) => i.status !== 'closed').map((i) => i.id);
+      const oferta = await deps.ml.lerOferta(alvo.up_id, alvo.item_ids);
+      if (oferta.temFull) throw new PecaNoFull(alvo.codigo);
+      abertos = oferta.itens.filter((i) => i.status !== 'closed').map((i) => i.id);
     } catch (e) {
+      if (e instanceof PecaNoFull) throw e;
       erros.push(`${alvo.codigo}: leitura do UP ${alvo.up_id}: ${mensagem(e)}`);
       pendentes.push(...alvo.item_ids);
       semLeitura = true;
@@ -95,7 +99,12 @@ export async function passoEncerrar(ctx: Ctx, opcoes: { semEscrita?: boolean } =
       await salvar(alvo, { escrita_em: agora() });
       continue;
     }
+    aFechar.push({ alvo, abertos });
+  }
+  // Algum UP ilegível nesta rodada: nenhum PUT (fechar os irmãos legíveis seria irreversível).
+  for (const { alvo, abertos } of aFechar) {
     pendentes.push(...abertos);
+    if (semLeitura) continue;
     for (const id of abertos) {
       vivo();
       try {

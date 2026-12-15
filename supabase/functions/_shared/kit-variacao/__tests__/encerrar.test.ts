@@ -344,3 +344,16 @@ describe('avisarKitsEncerrados (avisos duráveis)', () => {
     expect(b.enviados[0].texto).toContain('ajuste o estoque à mão');
   });
 });
+
+describe('ADR-0223 §5: encerrar usa a leitura que decide o PUT', () => {
+  it('1ª leitura do UP-2 sem Full, a do encerrar já no Full → nenhum item fechado (nem do UP-1), travada', async () => {
+    const { s, deps, rodar } = cenario();
+    const ler = deps.ml.lerOferta;
+    let n = 0;
+    deps.ml.lerOferta = async (up, esp) => { if (up === 'UP-2' && ++n >= 2) s.full.add('UP-2'); return ler(up, esp); };
+    const r = await rodar();
+    expect(s.puts).toEqual([]);
+    expect(r.acao).toBe('travada');
+    expect(s.alertas.some((a) => a.startsWith('Kit parado: uma peça está no Mercado Envios Full (K2)'))).toBe(true);
+  });
+});
