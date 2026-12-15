@@ -1,5 +1,13 @@
 # PubliAI — Tasks
 
+## Kit Virtual: lista de componentes completa (ADR-0154 D-12) — 2026-12-15
+
+- [x] Cursor `search_after_hash` na query string (no corpo o ML repetia a página 1: lista parava em 50 de 204 na Hairfly)
+- [x] `lista_incompleta` + aviso com "Tentar de novo"; categoria bloqueada só sobre lista completa; refetch parcial soma ao cache
+- [x] Inelegíveis abertos com busca digitada; reabrir usa o cache sem skeleton; org na chave do cache
+- [x] Refazer kit busca de novo quando a lista vem incompleta e falta componente
+- [ ] Aceite real: "defri" na Hairfly mostra os defrizantes (Semi Di Lino como inelegível por ficha técnica)
+
 ## Kit com variação: marca velha trava a montagem (ADR-0200, emenda) — 2026-12-14
 
 - [x] Causa: peça de kit encerrado volta ao push comum, que não avança `kit_marca_ml`; a criação pulava local == ML porque a marca existia e a saga travou em conciliar (local 12, ML 12, pendente 8), com 4 anúncios pausados.

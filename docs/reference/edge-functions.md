@@ -1391,13 +1391,15 @@ produto.
 
 - **buscar-componentes-kit-virtual** (D-12) — lista candidatos a componente. Read-only e
   idempotente. Body `{ search_text? }`. Busca `POST /users/$SELLER_ID/kits/components/search` no
-  ML (paginado por `search_after_hash`), enriquece cada `user_product_id` retornado com
+  ML (paginado por `search_after_hash` **na query string** — em `body.paging` o ML ignora e repete a
+  página 1, medido em 2026-12-15; `limit` máximo 50, ~5,5 s por página; prazo de 90 s), enriquece cada `user_product_id` retornado com
   `price`/`category_id` (multiget `GET /items/bulk?ids=...&attributes=status_code,body.id,body.user_product_id,body.price,
   body.category_id` via `_shared/ml/multiget.ts`, ADR-0177, em lotes de 20) e cruza com o catálogo local por dois caminhos: família legacy
   single-item (`familias.ml_item_id`) ou item plano do ADR-0088
   (`anuncios_externos_itens.item_externo_id`) — só atribui `codigo`/`custo` quando a família tem
-  exatamente 1 variação (best-effort, D-12). Resposta `{ ok: true, elegiveis: [...],
-  inelegiveis: [...] }`, cada item com `user_product_id, item_id, title, type, thumbnail_url,
+  exatamente 1 variação (best-effort, D-12). Resposta `{ ok: true, lista_incompleta, elegiveis: [...],
+  inelegiveis: [...] }` (`lista_incompleta` = paginação parou por defesa: prazo, cursor repetido,
+  erro após a 1ª página — o front avisa, oferece "Tentar de novo" e não conclui categoria bloqueada), cada item com `user_product_id, item_id, title, type, thumbnail_url,
   category_name, estoque, reasons, codigo, codigo_pai, custo, origem, kit_multiplicador,
   preco_atual_ml, categoria_ml_id, listing_type_id` e as medidas do item (ADR-0206, alimentam o frete do card "recebe avulso"). Inelegíveis aparecem **com o motivo** do ML
   (`COMPONENT_NOT_MIGRATED_TO_UP`, `OUT_OF_STOCK_ERROR`, `LOGISTIC_TYPE_MISMATCH` etc.) — nunca
