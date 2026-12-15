@@ -60,6 +60,22 @@ async function codigosParticipantes(admin: SupabaseClient, orgId: string): Promi
   return (data as string[]).slice().sort();
 }
 
+/** ADR-0223 §5: kits de cada código (SKU de kit e componentes), para parar o kit inteiro quando uma peça está no Full. */
+async function kitsPorCodigo(admin: SupabaseClient, orgId: string): Promise<Map<string, string[]>> {
+  const skus = await paginarTudo<{ id: string; kit_id: string; codigo: string }>((de, ate) => admin.from('kit_variacao_skus')
+    .select('id, kit_id, codigo').eq('org_id', orgId).order('id').range(de, ate));
+  const comps = await paginarTudo<{ kit_sku_id: string; codigo: string }>((de, ate) => admin.from('kit_variacao_componentes')
+    .select('kit_sku_id, codigo').eq('org_id', orgId).order('kit_sku_id').order('codigo').range(de, ate));
+  const kitDoSku = new Map(skus.map((s) => [s.id, s.kit_id]));
+  const out = new Map<string, string[]>();
+  const add = (codigo: string, kit: string | undefined) => {
+    if (kit) out.set(codigo, [...(out.get(codigo) ?? []), kit]);
+  };
+  for (const s of skus) add(s.codigo, s.kit_id);
+  for (const c of comps) add(c.codigo, kitDoSku.get(c.kit_sku_id));
+  return out;
+}
+
 async function triarOrg(deps: DepsTriagem, orgId: string): Promise<number> {
   const { admin } = deps;
   const codigos = await codigosParticipantes(admin, orgId);
@@ -82,7 +98,11 @@ async function triarOrg(deps: DepsTriagem, orgId: string): Promise<number> {
       .eq('retirado', false).order('id').range(de, ate)));
   }
 
-  let criadas = 0;
+  // 1ª passada: lê todas as ofertas. ADR-0223 §5: peça no Full (ou ilegível) para o kit inteiro, então a decisão de
+  // cada SKU espera a leitura dos outros do mesmo kit.
+  const kits = await kitsPorCodigo(admin, orgId);
+  const lidos: Array<{ codigo: string; upId: string; itemIds: string[]; local: number; oferta: { quantidade: number; temFull: boolean } }> = [];
+  const kitsParados = new Set<string>();
   const semUp: string[] = [];
   for (const codigo of codigos) {
     // Sem filtro de status local; retirado já ficou de fora na leitura.
@@ -95,13 +115,25 @@ async function triarOrg(deps: DepsTriagem, orgId: string): Promise<number> {
     const itemIds = [i.item_externo_id as string, ...(i.catalog_listing_id ? [i.catalog_listing_id as string] : [])];
     try {
       const oferta = await deps.lerOfertaResumo(orgId, upId, itemIds);
+      if (oferta.temFull) for (const k of kits.get(codigo) ?? []) kitsParados.add(k);
+      lidos.push({ codigo, upId, itemIds, local: local.estoque, oferta });
+    } catch (e) {
+      console.error('reconciliar_kit_sku_falhou', orgId, codigo, String(e));
+      for (const k of kits.get(codigo) ?? []) kitsParados.add(k);
+    }
+  }
+
+  let criadas = 0;
+  for (const { codigo, upId, itemIds, local, oferta } of lidos) {
+    try {
       if (oferta.temFull) {
         // ADR-0223: estoque no Full é do ML; nenhuma transferência escreve nele.
         await deps.alertar(orgId, `Kit com variação: ${codigo} tem peça no Mercado Envios Full; a triagem não ajusta o `
           + 'estoque desse SKU. Faça a mudança no painel do Mercado Livre.', `kit_full:${codigo}`);
         continue;
       }
-      if (oferta.quantidade === local.estoque) continue;
+      if ((kits.get(codigo) ?? []).some((k) => kitsParados.has(k))) continue;   // outra peça do kit no Full/ilegível
+      if (oferta.quantidade === local) continue;
       const r = await criarTransferencia(admin, {
         orgId, kitId: null, tipo: 'entrada',
         itens: [{ codigo, quantidade: 0 }], alvos: [{ codigo, upId, itemIds }],

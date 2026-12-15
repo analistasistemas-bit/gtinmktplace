@@ -140,6 +140,34 @@ describe('triarParticipantes — Full (ADR-0223)', () => {
     expect(d.enfileirarSaga).not.toHaveBeenCalled();
     expect(d.alertar).toHaveBeenCalledWith('O', expect.stringContaining('P1'), 'kit_full:P1');
   });
+
+  // Kit KA = K1 (P1 + P2); kit KB = K2 (P3). P1 e K1 divergem, mas P2 (mesmo kit) está no Full ou ilegível: o kit KA
+  // inteiro fica parado. KB segue.
+  const KITS: Banco = {
+    ...BANCO,
+    kitSkus: [{ org_id: 'O', id: 'S1', kit_id: 'KA', codigo: 'K1' }, { org_id: 'O', id: 'S2', kit_id: 'KB', codigo: 'K2' }],
+    componentes: [
+      { org_id: 'O', kit_sku_id: 'S1', codigo: 'P1' }, { org_id: 'O', kit_sku_id: 'S1', codigo: 'P2' },
+      { org_id: 'O', kit_sku_id: 'S2', codigo: 'P3' },
+    ],
+    variacoes: [...BANCO.variacoes, { org_id: 'O', codigo: 'K2', estoque: 3, familias: fam('2026-06-01') }],
+    itens: [...BANCO.itens,
+      { org_id: 'O', sku: 'P3', item_externo_id: 'MLB-P3', user_product_id: 'UP-P3', catalog_listing_id: null, retirado: false },
+      { org_id: 'O', sku: 'K2', item_externo_id: 'MLB-K2', user_product_id: 'UP-K2', catalog_listing_id: null, retirado: false }],
+  };
+  const QTD: Record<string, number> = { 'UP-P1': 3, 'UP-P2': 4, 'UP-K1': 0, 'UP-P3': 2, 'UP-K2': 0 };
+
+  it.each([
+    ['no Full', async (_o: string, up: string) => ({ quantidade: QTD[up], temFull: up === 'UP-P2' })],
+    ['ilegível', async (_o: string, up: string) => {
+      if (up === 'UP-P2') throw new Error('ML 500');
+      return { quantidade: QTD[up], temFull: false };
+    }],
+  ])('peça %s: nenhum SKU do mesmo kit vira transferência; outro kit segue', async (_n, ler) => {
+    const { d, rpcs } = deps(KITS, { lerOfertaResumo: vi.fn(ler) });
+    expect(await triarParticipantes(d)).toBe(1);
+    expect(rpcs.map((r) => (r.p_itens as Array<{ codigo: string }>)[0].codigo)).toEqual(['K2']);
+  });
 });
 
 describe('triarParticipantes — volume e retirados', () => {
