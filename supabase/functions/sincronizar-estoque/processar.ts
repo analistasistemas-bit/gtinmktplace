@@ -51,6 +51,8 @@ export interface DepsSincronizacao {
   lerLogisticaML: (token: string, itemId: string) => Promise<string | null>;
   /** ADR-0223: a base do kit vinculado tem item no Full? Ausente = leitura real pelo multiget. */
   baseTemFull?: (orgId: string, baseCodigoPai: string) => Promise<boolean | 'erro'>;
+  /** ADR-0223 §5: oferta do UP do SKU de kit com variação tem Full (`lerOferta(...).temFull`). Lança em falha. */
+  temFullKit: (orgId: string, upId: string, itemIds: string[]) => Promise<boolean>;
 }
 
 export interface RespostaSincronizacao { status: number; body: Record<string, unknown> }
@@ -492,13 +494,33 @@ async function transferirParaSaga(
   }
   // Sem escrita e sem transferência: SKU comum preso num item com participante, ou participante sem UP.
   // Não termina em silêncio: o operador precisa saber que esse saldo não chegou ao ML.
-  const alertar = (texto: string) => (deps.notificar ?? notificarCategoria)(deps.admin, orgId, 'estoque', texto)
-    .catch((e) => console.error('kit_alerta_falhou', orgId, String(e)));
+  const alertar = (texto: string, chave?: string) => (deps.notificar ?? notificarCategoria)(
+    deps.admin, orgId, 'estoque', texto, ...(chave ? [{ chave }] : []),
+  ).catch((e) => console.error('kit_alerta_falhou', orgId, String(e)));
   const semSaida = fora.flatMap((a) => a.estoques.map((e) => e.sku)).filter((s) => !alvos.some((a) => a.codigo === s));
   if (semSaida.length > 0) {
     await alertar(`Kit com variação: saldo de ${semSaida.join(', ')} não foi ao Mercado Livre (sem user product `
       + 'ou anúncio com variações). Confira o vínculo do anúncio.');
   }
+  if (alvos.length === 0) return null;
+
+  // ADR-0223 §5: SKU com peça no Full não vira transferência (zero reserva, zero exclusão): só o aviso, deduplicado
+  // pela mesma chave da triagem. Oferta ilegível: nada é criado e a intenção volta ao outbox (a fila repete).
+  const semFull: typeof alvos = [];
+  for (const a of alvos) {
+    let full: boolean;
+    try {
+      full = await deps.temFullKit(orgId, a.upId, a.itemIds);
+    } catch (e) {
+      console.error('kit_entrada_oferta_falhou', orgId, a.codigo, String(e));
+      await devolverAoOutbox(deps.admin, orgId, alvos.map((x) => x.codigo));
+      return 'kit:leitura_oferta';
+    }
+    if (!full) { semFull.push(a); continue; }
+    await alertar(`Kit com variação: ${a.codigo} tem peça no Mercado Envios Full; o PubliAI não ajusta o estoque desse `
+      + `SKU. ${MSG_FULL_OPERADOR}`, `kit_full:${a.codigo}`);
+  }
+  alvos.splice(0, alvos.length, ...semFull);
   if (alvos.length === 0) return null;
 
   let r: Awaited<ReturnType<typeof criarTransferencia>>;

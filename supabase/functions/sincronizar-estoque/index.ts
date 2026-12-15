@@ -8,6 +8,9 @@ import { resolverConexao } from '../_shared/canais/conexao.ts';
 import { getConnector } from '../_shared/canais/registry.ts';
 import { processarSincronizacao, fabricarTokenPadrao } from './processar.ts';
 import { buscarItemML } from '../_shared/ml/atualizar-item.ts';
+import { lerOferta } from '../_shared/kit-variacao/ml-oferta.ts';
+import { resolverConexaoEstrita } from '../_shared/canais/conexao.ts';
+import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return handleOptions();
@@ -29,6 +32,11 @@ Deno.serve(async (req) => {
     {
       admin: adminClient(), resolverConexao, getConnector, fabricarToken: fabricarTokenPadrao, enfileirarSaga,
       lerLogisticaML: async (token, itemId) => (await buscarItemML(token, itemId)).logisticType,
+      temFullKit: async (orgId, upId, itemIds) => {
+        const cx = await resolverConexaoEstrita(adminClient(), orgId, 'mercado_livre');
+        if (!cx) throw new Error('Organização sem conexão com o Mercado Livre');
+        return (await lerOferta(await getValidAccessTokenConexao(cx), upId, itemIds)).temFull;
+      },
     },
     job,
   );

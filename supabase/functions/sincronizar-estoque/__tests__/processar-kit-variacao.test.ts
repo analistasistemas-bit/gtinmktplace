@@ -129,14 +129,15 @@ function montar(b: Banco) {
   const f = fakeAdmin(b);
   const enfileirarSaga = vi.fn(async () => {});
   const notificar = vi.fn(async () => {});
-  const deps: DepsSincronizacao = {
+  const deps = {
     admin: f.admin,
     resolverConexao: (async () => ({ id: 'c' })) as never,
     getConnector: (() => fakeConnector as unknown as ChannelConnector) as never,
     fabricarToken: () => () => Promise.resolve('tok'),
     notificar: notificar as never,
     enfileirarSaga,
-  };
+    temFullKit: vi.fn(async () => false),
+  } as DepsSincronizacao;
   return { deps, enfileirarSaga, notificar, ...f };
 }
 
@@ -214,6 +215,26 @@ describe('sincronizar-estoque × kit com variação', () => {
     expect(m.movs.map((x) => [x.id, x.push_enfileirado_em])).toEqual([
       ['m1', 'm1-marcado'], ['m2', null], ['m3', 'm3-marcado'], ['m4', 'm4-marcado'], ['m9', 'm9-marcado'],
     ]);
+  });
+
+  it('ADR-0223 §5: peça no Full → nenhuma transferência, aviso deduplicado, outbox não volta (não repete)', async () => {
+    const m = montar({ modulos: ['kit_variacao'], componentes: ['P1'] });
+    m.deps.temFullKit = vi.fn(async (_o: string, up: string) => up === 'UP-P1');
+    const r = await processarSincronizacao(m.deps, JOB);
+    expect(r.status).toBe(200);
+    expect(m.rpcs.some((x) => x.nome === 'kit_criar_transferencia')).toBe(false);
+    expect(m.enfileirarSaga).not.toHaveBeenCalled();
+    expect(m.notificar).toHaveBeenCalledWith(expect.anything(), 'O', 'estoque', expect.stringContaining('Mercado Envios Full'), { chave: 'kit_full:P1' });
+    expect(m.movs.every((x) => x.push_enfileirado_em !== null)).toBe(true);
+  });
+
+  it('ADR-0223 §5: oferta ilegível → nenhuma transferência, outbox devolvido, 500 para a fila repetir', async () => {
+    const m = montar({ modulos: ['kit_variacao'], componentes: ['P1'] });
+    m.deps.temFullKit = vi.fn(async () => { throw new Error('ML 500'); });
+    const r = await processarSincronizacao(m.deps, JOB);
+    expect(r.status).toBe(500);
+    expect(m.rpcs.some((x) => x.nome === 'kit_criar_transferencia')).toBe(false);
+    expect(m.movs.find((x) => x.id === 'm2')?.push_enfileirado_em).toBeNull();
   });
 
   it('transferência criada: o outbox não é tocado', async () => {
