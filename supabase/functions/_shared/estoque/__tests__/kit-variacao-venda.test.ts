@@ -408,15 +408,48 @@ describe('refazerBaixaAdiada (reconciliação, rodada 2)', () => {
     expect([...b.refs]).toEqual([refBaixa('mercado_livre', 400, 'COMP-P')]);
   });
 
-  it('refazer sem kit, item sem SKU → true, sem alerta', async () => {
+  // ADR-0223: sem kit, a obrigação veio só da logística desconhecida; o webhook não avisou (listas vazias). A retomada
+  // avisa pela mesma reserva do webhook (estoque_venda_sem_sku / estoque_sku_desconhecido por pedido): sai uma vez só.
+  function reservas() {
+    const feitas = new Set<string>();
+    const avisos: string[] = [];
+    return {
+      avisos, feitas,
+      avisarSemBaixa: { reservar: (e: string, c: string) => Promise.resolve(!feitas.has(`${e}:${c}`) && !!feitas.add(`${e}:${c}`)),
+        notificar: (t: string) => { avisos.push(t); return Promise.resolve(); } },
+    };
+  }
+
+  it('refazer sem kit, item sem SKU → true, avisa uma vez pela reserva do webhook', async () => {
     const b = bancoKit({});
     const alertas: string[] = [];
+    const r = reservas();
     const ok = await refazerBaixaAdiada(b.admin, {
       registrarPendenciaKit: () => Promise.reject(new Error('não devia')), despachar: () => Promise.resolve(),
-      alertar: (t) => { alertas.push(t); return Promise.resolve(); },
+      alertar: (t) => { alertas.push(t); return Promise.resolve(); }, avisarSemBaixa: r.avisarSemBaixa,
     }, { ...P, kitLigado: false, itens: [{ codigo: null, quantity: 1, ml_item_id: 'MLB-SEM', titulo: 'Blusa' }], incerto: false });
     expect(ok).toBe(true);
     expect(alertas).toEqual([]);
+    expect(r.avisos).toEqual([expect.stringContaining('Venda sem SKU reconhecido (pedido 400)')]);
+    expect([...r.feitas]).toEqual(['estoque_venda_sem_sku:400']);
+  });
+
+  it('refazer sem kit, SKU fora do catálogo → true, avisa uma vez (deferred 16)', async () => {
+    const b = bancoKit({});
+    const rpc = b.admin.rpc;
+    b.admin.rpc = (fn: string, a: Record<string, unknown>) => (fn === 'baixar_estoque'
+      ? Promise.resolve({ data: { aplicado: false, motivo: 'sku_nao_encontrado' }, error: null }) : rpc(fn, a));
+    const r = reservas();
+    const deps = {
+      registrarPendenciaKit: () => Promise.reject(new Error('não devia')), despachar: () => Promise.resolve(),
+      alertar: () => Promise.resolve(), avisarSemBaixa: r.avisarSemBaixa,
+    };
+    const p = { ...P, kitLigado: false, itens: [{ codigo: 'SUMIU-1', quantity: 2, ml_item_id: 'MLB-X' }], incerto: false };
+    expect(await refazerBaixaAdiada(b.admin, deps, p)).toBe(true);
+    // Webhook ou outra retomada com a mesma reserva: não repete.
+    expect(await refazerBaixaAdiada(b.admin, deps, p)).toBe(true);
+    expect(r.avisos).toEqual([expect.stringContaining('Venda de SKU fora do catálogo (pedido 400)')]);
+    expect(r.avisos[0]).toContain('• SUMIU-1 — 2 un.');
   });
 
   it('obrigação não gravada: lança (o pedido conta como falha)', async () => {

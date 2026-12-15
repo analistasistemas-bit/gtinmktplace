@@ -4,7 +4,7 @@
 import { corsHeaders } from '../_shared/cors.ts';
 import { adminClient } from '../_shared/supabase.ts';
 import { verificarAssinatura, enfileirarSincronizacaoEstoque, enfileirarReposicao, qstashClient } from '../_shared/queue.ts';
-import { registrarBaixaVenda, despacharPushPendente } from '../_shared/estoque/baixa.ts';
+import { registrarBaixaVenda, despacharPushPendente, avisarVendaSemBaixa } from '../_shared/estoque/baixa.ts';
 import { avisarKitsZerados } from '../_shared/kit-variacao/venda.ts';
 import { dispararReposicao } from '../_shared/kit-variacao/reposicao.ts';
 import { registrarPendenciaKit } from '../_shared/faturamento/pendencias.ts';
@@ -238,34 +238,12 @@ Deno.serve(async (req) => {
           );
         }
       }
-      // Venda paga que não achou SKU: o saldo NÃO desceu e antes isso não deixava rastro
-      // nenhum (incidente de 2026-08-11, 12 unidades). Agora vira movimento informativo no
-      // ledger + alerta, porque só o operador sabe qual produto é.
-      if (semSku.length > 0
-        && await reservarNotificacao(admin, orgId, userId, 'estoque_venda_sem_sku', String(pedido.id))) {
-        const linhas = semSku
-          .map((s) => `• ${s.titulo ?? s.mlItemId ?? 'item sem título'} — ${s.quantidade} un.`)
-          .join('\n');
-        await notificarCategoria(
-          admin, orgId, 'vendas',
-          `⚠️ Venda sem SKU reconhecido (pedido ${pedido.id})\n\n${linhas}\n\n`
-          + 'O estoque NÃO foi baixado desses itens porque o anúncio não está vinculado a um '
-          + 'produto do PubliAI. Confira o saldo em Estoque → Ajustar.',
-        );
-      }
-      // SKU que veio no pedido mas não existe no catálogo (incidente 2026-08-13, cor Azul da
-      // linha Xik): o item TEM código, então não entra em `semSku` e o alerta acima não cobre.
-      // A RPC recusa e o saldo não desce — sem este alerta, some igual ao caso de 2026-08-11.
-      if (skuDesconhecido.length > 0
-        && await reservarNotificacao(admin, orgId, userId, 'estoque_sku_desconhecido', String(pedido.id))) {
-        const linhas = skuDesconhecido.map((s) => `• ${s.codigo} — ${s.quantidade} un.`).join('\n');
-        await notificarCategoria(
-          admin, orgId, 'vendas',
-          `⚠️ Venda de SKU fora do catálogo (pedido ${pedido.id})\n\n${linhas}\n\n`
-          + 'O estoque NÃO foi baixado: esse código não existe nos seus produtos. Confira se a '
-          + 'variação foi removida do PubliAI enquanto o anúncio seguia no ar.',
-        );
-      }
+      // Venda paga que não achou SKU ou SKU fora do catálogo: o saldo NÃO desceu (incidentes de 2026-08-11 e
+      // 2026-08-13). Mesma reserva da retomada da reconciliação (ADR-0223): o aviso sai uma vez só.
+      await avisarVendaSemBaixa({
+        reservar: (entidade, chave) => reservarNotificacao(admin, orgId, userId, entidade, chave),
+        notificar: (texto) => notificarCategoria(admin, orgId, 'vendas', texto),
+      }, { orderId: pedido.id, semSku, skuDesconhecido });
       // Falha de RPC é irrecuperável sozinha: o operador PRECISA saber para ajustar.
       if (falhas.length > 0
         && await reservarNotificacao(admin, orgId, userId, 'estoque_baixa_falhou', String(pedido.id))) {

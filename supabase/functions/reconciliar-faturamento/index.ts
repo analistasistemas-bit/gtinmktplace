@@ -25,6 +25,7 @@ import { chunk } from '../_shared/faturamento/utils.ts';
 import { classificarErroML, MLApiError } from '../_shared/ml/erro-ml.ts';
 import { registrarFalhaAuth, registrarSyncOk } from '../_shared/ml/liveness.ts';
 import { notificarCategoria } from '../_shared/notificacoes/config.ts';
+import { reservarNotificacao } from '../_shared/faturamento/notificacoes-dedupe.ts';
 import { montarMensagemConexaoBloqueada } from '../_shared/notificacoes/telegram.ts';
 import { lerPendencias, lerPendenciasKit, registrarPendenciaKit, registrarPendencias, temPendenciaAtiva } from '../_shared/faturamento/pendencias.ts';
 import type { PedidoML } from '../_shared/faturamento/venda.ts';
@@ -559,6 +560,10 @@ function depsReconciliarReal(admin: ReturnType<typeof adminClient>, orgId: strin
                 registrarPendenciaKit,
                 despachar: (pend) => despacharPushPendente(admin, org, pend, enfileirarSincronizacaoEstoque),
                 alertar: (texto, chave) => notificarCategoria(admin, org, 'vendas', texto, { chave }),
+                avisarSemBaixa: {
+                  reservar: (entidade, chave) => reservarNotificacao(admin, org, userId, entidade, chave),
+                  notificar: (texto) => notificarCategoria(admin, org, 'vendas', texto),
+                },
               }, { orgId: org, canal: 'mercado_livre', orderId: pedido.id, itens, incerto: incompleto || gtinIncerto, logistica, kitLigado });
             return desfechoKit({ mpLido: liquidoPorPayment !== null, cancelamento, baixaOk });
           });

@@ -540,6 +540,8 @@ export async function refazerBaixaAdiada(
     despachar: (pendentes: MovimentoPendente[]) => Promise<unknown>;
     /** Aviso durável ao operador (`notificarCategoria` com chave): só o operador resolve SKU ausente. */
     alertar: (texto: string, chave: string) => Promise<unknown>;
+    /** ADR-0223: aviso de venda sem baixa da org sem kit, com a mesma reserva do sync-venda ({@link avisarVendaSemBaixa}). */
+    avisarSemBaixa: DepsAvisoVendaSemBaixa;
   },
   p: {
     orgId: string; canal: string; orderId: string | number; itens: ItemVendaBaixa[]; incerto: boolean;
@@ -558,8 +560,10 @@ export async function refazerBaixaAdiada(
   const r = await registrarBaixaVenda(admin, p, p.kitLigado ? { kit: { incerto: p.incerto } } : {});
   await deps.despachar(r.pendentesDePush);
   // Sem SKU ou SKU fora do catálogo: nada baixou. Mantém a obrigação e avisa; nunca some em silêncio.
-  // ADR-0223: sem o módulo de kit, a obrigação veio só da logística; o sync-venda já alertou esses itens uma vez
-  // e encerra, como hoje. Contá-los renovaria a obrigação para sempre.
+  // ADR-0223: sem o módulo de kit, a obrigação veio só da logística, e o webhook (logística desconhecida) não avisou:
+  // avisa aqui pela mesma reserva do sync-venda (sai uma vez só) e encerra, como hoje. Contá-los renovaria a
+  // obrigação para sempre.
+  if (!p.kitLigado) await avisarVendaSemBaixa(deps.avisarSemBaixa, { orderId: p.orderId, semSku: r.semSku, skuDesconhecido: r.skuDesconhecido });
   const operador = !p.kitLigado ? [] : [
     // `semCodigo`, não `semSku`: o diagnóstico pode não ter sido gravado, e o item continua sem débito.
     ...r.semCodigo.map((s) => `sem SKU: ${s.ml_item_id ?? s.titulo ?? 'item'}`),
@@ -580,4 +584,40 @@ export async function refazerBaixaAdiada(
     );
   }
   return false;
+}
+
+export interface DepsAvisoVendaSemBaixa {
+  /** `reservarNotificacao(admin, org, user, entidade, chave)`: true só para quem reservou. */
+  reservar: (entidade: string, chave: string) => Promise<boolean>;
+  notificar: (texto: string) => Promise<unknown>;
+}
+
+/**
+ * Venda paga que não baixou porque o item não tem SKU vinculado ou o SKU não existe no catálogo (incidentes de
+ * 2026-08-11 e 2026-08-13): só o operador sabe qual produto é. Uma reserva por pedido e tipo, a mesma no sync-venda e
+ * na retomada da reconciliação (ADR-0223), então o aviso sai uma vez só.
+ */
+export async function avisarVendaSemBaixa(
+  deps: DepsAvisoVendaSemBaixa,
+  p: { orderId: string | number; semSku: ResultadoBaixaVenda['semSku']; skuDesconhecido: ResultadoBaixaVenda['skuDesconhecido'] },
+): Promise<void> {
+  if (p.semSku.length > 0 && await deps.reservar('estoque_venda_sem_sku', String(p.orderId))) {
+    const linhas = p.semSku
+      .map((s) => `• ${s.titulo ?? s.mlItemId ?? 'item sem título'} — ${s.quantidade} un.`)
+      .join('\n');
+    await deps.notificar(
+      `⚠️ Venda sem SKU reconhecido (pedido ${p.orderId})\n\n${linhas}\n\n`
+      + 'O estoque NÃO foi baixado desses itens porque o anúncio não está vinculado a um '
+      + 'produto do PubliAI. Confira o saldo em Estoque → Ajustar.',
+    );
+  }
+  // O item TEM código, então não entra em `semSku`; a RPC recusa e o saldo não desce.
+  if (p.skuDesconhecido.length > 0 && await deps.reservar('estoque_sku_desconhecido', String(p.orderId))) {
+    const linhas = p.skuDesconhecido.map((s) => `• ${s.codigo} — ${s.quantidade} un.`).join('\n');
+    await deps.notificar(
+      `⚠️ Venda de SKU fora do catálogo (pedido ${p.orderId})\n\n${linhas}\n\n`
+      + 'O estoque NÃO foi baixado: esse código não existe nos seus produtos. Confira se a '
+      + 'variação foi removida do PubliAI enquanto o anúncio seguia no ar.',
+    );
+  }
 }
