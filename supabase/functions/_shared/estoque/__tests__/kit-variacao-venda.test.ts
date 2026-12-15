@@ -408,6 +408,17 @@ describe('refazerBaixaAdiada (reconciliação, rodada 2)', () => {
     expect([...b.refs]).toEqual([refBaixa('mercado_livre', 400, 'COMP-P')]);
   });
 
+  it('refazer sem kit, item sem SKU → true, sem alerta', async () => {
+    const b = bancoKit({});
+    const alertas: string[] = [];
+    const ok = await refazerBaixaAdiada(b.admin, {
+      registrarPendenciaKit: () => Promise.reject(new Error('não devia')), despachar: () => Promise.resolve(),
+      alertar: (t) => { alertas.push(t); return Promise.resolve(); },
+    }, { ...P, kitLigado: false, itens: [{ codigo: null, quantity: 1, ml_item_id: 'MLB-SEM', titulo: 'Blusa' }], incerto: false });
+    expect(ok).toBe(true);
+    expect(alertas).toEqual([]);
+  });
+
   it('obrigação não gravada: lança (o pedido conta como falha)', async () => {
     const b = bancoKit({});
     await expect(refazerBaixaAdiada(b.admin, {

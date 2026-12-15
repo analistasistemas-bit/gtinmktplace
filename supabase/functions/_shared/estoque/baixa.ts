@@ -558,7 +558,9 @@ export async function refazerBaixaAdiada(
   const r = await registrarBaixaVenda(admin, p, p.kitLigado ? { kit: { incerto: p.incerto } } : {});
   await deps.despachar(r.pendentesDePush);
   // Sem SKU ou SKU fora do catálogo: nada baixou. Mantém a obrigação e avisa; nunca some em silêncio.
-  const operador = [
+  // ADR-0223: sem o módulo de kit, a obrigação veio só da logística; o sync-venda já alertou esses itens uma vez
+  // e encerra, como hoje. Contá-los renovaria a obrigação para sempre.
+  const operador = !p.kitLigado ? [] : [
     // `semCodigo`, não `semSku`: o diagnóstico pode não ter sido gravado, e o item continua sem débito.
     ...r.semCodigo.map((s) => `sem SKU: ${s.ml_item_id ?? s.titulo ?? 'item'}`),
     ...r.skuDesconhecido.map((s) => `SKU fora do catálogo: ${s.codigo}`),
