@@ -218,6 +218,20 @@ export async function executarReposicao(deps: DepsReposicao, kitId: string): Pro
     }
   };
 
+  // 0. ADR-0223 §5: kit com peça no Full para inteiro, antes do primeiro efeito (pausa desfeita, Sobra, transferência).
+  // Consulta que falha: nada feito, o kit repete.
+  let fullDoKit: string[];
+  try {
+    fullDoKit = await deps.comFull([...doKit]);
+  } catch (e) {
+    console.error('kit_reposicao_full_leitura_falhou', kitId, String(e));
+    return { retentar: true };
+  }
+  if (fullDoKit.length > 0) {
+    await avisarFull(fullDoKit);
+    return { retentar };
+  }
+
   // 1. Pausa da automação em SKU que saiu de Guardado (desligar, Sobra de rodada anterior): volta a vender.
   await desfazer(f.pausas.filter((p) => doKit.has(p.codigo) && estado.get(p.codigo)?.estado !== 'guardado'));
 

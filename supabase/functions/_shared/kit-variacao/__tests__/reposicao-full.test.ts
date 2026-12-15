@@ -83,4 +83,32 @@ describe('executarReposicao com peça Full', () => {
     expect(c.chamadas).toEqual([]);
     expect(c.avisos.map((a) => a.texto)).toEqual([expect.stringContaining('B com peça no Mercado Envios Full')]);
   });
+
+  it('peça no Full: nenhum efeito antes da consulta (pausa desfeita, Sobra), kit inteiro parado', async () => {
+    // P saiu de Guardado com pausa da automação; B no Full. Nada de reativar P nem gravar Sobra.
+    const foto: FotoKit = { kits: [kit([combo('KPB', 2, ['P', 'B'])])], skus: [sku('P', 5, 'normal'), sku('B', 5)],
+      pausas: [{ codigo: 'P', itemId: 'MLB-P' }], avisos: [] };
+    const c = cenario(foto, lista(['B']));
+    let reativou = 0;
+    let sobras = 0;
+    c.deps.reativar = async () => { reativou++; return 'reativado'; };
+    c.deps.sobra = async () => { sobras++; return { ok: true }; };
+    expect(await executarReposicao(c.deps, 'K1')).toEqual({ retentar: false });
+    expect(reativou).toBe(0);
+    expect(sobras).toBe(0);
+    expect(c.chamadas).toEqual([]);
+    expect(c.avisos.map((a) => a.chave)).toEqual(['kit_full:K1']);
+  });
+
+  it('consulta de Full que falha: nenhum efeito, retenta o kit', async () => {
+    const foto: FotoKit = { kits: [kit([combo('KPB', 2, ['P', 'B'])])], skus: [sku('P', 5, 'normal'), sku('B', 5)],
+      pausas: [{ codigo: 'P', itemId: 'MLB-P' }], avisos: [] };
+    const c = cenario(foto, async () => { throw new Error('ML 500'); });
+    let reativou = 0;
+    c.deps.reativar = async () => { reativou++; return 'reativado'; };
+    expect(await executarReposicao(c.deps, 'K1')).toEqual({ retentar: true });
+    expect(reativou).toBe(0);
+    expect(c.chamadas).toEqual([]);
+  });
 });
+
