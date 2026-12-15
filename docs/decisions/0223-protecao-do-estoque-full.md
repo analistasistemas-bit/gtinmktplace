@@ -38,10 +38,10 @@ não é Full. A logística é lida no GET que cada fluxo já faz, e não é guar
    - UPDATE nunca manda `available_quantity` em item Full:
      - **Item plano:** o campo é omitido. `{price}` e atributos ou fotos na raiz seguem. O ML documenta preço sem
        quantidade, e o ensaio `docs/superpowers/specs/2026-11-08-galeria-da-cor-ensaio-put.md` preservou o saldo.
-     - **Item com variações:** qualquer mudança que exija PUT de `variations` (preço, renomear cor, fotos ou atributos de
-       variação, cor nova) é **recusada antes do PUT**, com mensagem ao operador. Só atributos ou fotos do item, sem
-       `variations`, quantidade ou status, seguem. Ecoar a quantidade lida poderia sobrescrever uma venda concorrente no
-       CD; `{id, price}` sem quantidade não foi ensaiado em item Full.
+     - **Item com variações:** "somente estoque" não faz PUT. Todo o resto (preço, renomear cor, fotos ou atributos,
+       cor nova) é **recusado antes do PUT**, com mensagem ao operador. A galeria da cor também recusa item Full com
+       variações. Ecoar a quantidade lida poderia sobrescrever uma venda concorrente no CD, e `{id, price}` sem
+       quantidade não foi ensaiado em item Full. O PUT só de atributos ou fotos do item fica para outra entrega.
    - UP: cada filho tem sua logística lida antes de receber quantidade ou status. Leitura ilegível = sem escrita naquele
      filho. Só a quantidade efetivamente escrita entra em `enviados` (`atualizar-familia-up.ts:640`).
    - A conferência pós-escrita (`confirmar-publicacao-ml`, `ler-estoque-itens`) fecha item Full como inconclusiva, sem
@@ -73,7 +73,9 @@ não é Full. A logística é lida no GET que cada fluxo já faz, e não é guar
    - triagem de `reconciliar-estoque/transferencias.ts`, antes de `criarTransferencia`;
    - `reativarKitsVirtuais`;
    - `kit-reposicao`;
-   - publicação e reposição de kit vinculado com base Full.
+   - kit vinculado com base Full: recusado na criação e na publicação, e fora dos alvos do push (o anúncio do kit
+     receberia saldo derivado da reserva que deve ficar em casa).
+   - reativação automática não propaga para item de catálogo relacionado que esteja no Full.
 
    A criação de kit com variação já recusa `meli_facility` (`criar-kit-variacao/processar.ts:428`). Uma leitura que não
    permite saber a logística não deixa a saga avançar.
