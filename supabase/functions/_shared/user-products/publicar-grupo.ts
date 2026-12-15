@@ -134,8 +134,16 @@ export interface ResultadoSaga {
 /** Pausa best-effort de todos os itens conhecidos — AÇÃO de compensação segura (nunca item ativo
  *  órfão). Pausar é sempre a ação, NUNCA o estado terminal do grupo (ADR-0088 passo 9). */
 async function pausarTodos(portas: PortasSaga, filhos: FilhoRow[]): Promise<void> {
-  for (const f of filhos) {
-    if (f.itemExternoId) await portas.mudarStatus(f.itemExternoId, 'pausado').catch(() => {});
+  const ids = filhos.map((f) => f.itemExternoId).filter((x): x is string => !!x);
+  if (ids.length === 0) return;
+  // ADR-0223 §4: a compensação não toca item Full nem item de logística ilegível (este fica sem pausa: o operador
+  // vê a família em erro). Leitura que lança: nada é pausado.
+  const log = await portas.lerLogisticas(ids).catch(() => null);
+  if (!log) return;
+  for (const id of ids) {
+    const lt = log[id];
+    if (lt === undefined || lt === 'erro' || ehFull(lt)) continue;
+    await portas.mudarStatus(id, 'pausado').catch(() => {});
   }
 }
 
@@ -143,7 +151,9 @@ async function pausarTodos(portas: PortasSaga, filhos: FilhoRow[]): Promise<void
 async function itensNoFull(portas: PortasSaga, ids: string[]): Promise<Set<string>> {
   if (ids.length === 0) return new Set();
   const log = await portas.lerLogisticas(ids);
-  if (ids.some((i) => log[i] === undefined || log[i] === 'erro')) throw new Error('logística do item ilegível no Mercado Livre; tente de novo');
+  if (ids.some((i) => log[i] === undefined || log[i] === 'erro')) {
+    throw Object.assign(new Error('logística do item ilegível no Mercado Livre; tente de novo'), { status: 503 });
+  }
   return new Set(ids.filter((i) => ehFull(log[i])));
 }
 
@@ -210,7 +220,7 @@ export async function publicarGrupo(portas: PortasSaga, entrada: EntradaSaga): P
   const noFull = await itensNoFull(portas, alvos.map((f) => f.itemExternoId!));
   if (noFull.size > 0) {
     for (const f of alvos) if (noFull.has(f.itemExternoId!)) await portas.salvarStatus(id, f.sku, 'erro');
-    await pausarTodos(portas, filhos.filter((f) => !noFull.has(f.itemExternoId ?? '')));
+    await pausarTodos(portas, filhos);
     return { estado: 'erro', codigo: 'item_full' };
   }
 

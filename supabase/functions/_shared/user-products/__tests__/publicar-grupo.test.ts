@@ -250,4 +250,14 @@ describe('publicarGrupo — item Full (ADR-0223 §4)', () => {
     await expect(publicarGrupo(m.portas, { anuncioExternoId: 'p0', skusEsperados: ['s1'] })).rejects.toThrow();
     expect(m.chamadas.mudarStatus).toEqual([]);
   });
+
+  it('compensação (falha na criação) não pausa item persistido que está no Full nem item ilegível', async () => {
+    const seed: FilhoRow[] = [
+      { sku: 's1', status: 'pausado', retirado: false, itemExternoId: 'MLB-X' },
+      { sku: 's3', status: 'pausado', retirado: false, itemExternoId: 'MLB-Y' },
+    ];
+    const m = fakeMundo({ seed, falharCriacaoNoSku: 's2', logisticas: { 'MLB-X': 'fulfillment', 'MLB-Y': 'erro' } });
+    await expect(publicarGrupo(m.portas, { anuncioExternoId: 'p0', skusEsperados: ['s1', 's3', 's2'] })).rejects.toThrow();
+    expect(m.chamadas.mudarStatus.filter((c) => c.id === 'MLB-X' || c.id === 'MLB-Y')).toEqual([]);
+  });
 });
