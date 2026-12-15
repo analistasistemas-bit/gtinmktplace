@@ -334,6 +334,14 @@ describe('processarConfirmacao — aviso de anúncio acima do limite (ADR-0195)'
     expect(avisos(d)).toEqual([]);
   });
 
+  it('linha Full com `capados` fecha inconclusiva sem aviso de teto (ADR-0223)', async () => {
+    const f = fakeAdmin({ linhas: [linhaBase({ capados: 2 })] });
+    const d = deps(f.admin, { lerEstoqueItens: vi.fn(async () => ({ MLB1: { total: 7, porVariacao: { 11: 7 }, full: true } })) as never });
+    await processarConfirmacao(d, JOB);
+    expect(f.desfechos()[0].payload).toMatchObject({ status: 'inconclusivo' });
+    expect(avisos(d)).toEqual([]);
+  });
+
   it('sem `capados` não avisa', async () => {
     const f = fakeAdmin({ linhas: [linhaBase({ capados: 0 })] });
     const d = deps(f.admin);
