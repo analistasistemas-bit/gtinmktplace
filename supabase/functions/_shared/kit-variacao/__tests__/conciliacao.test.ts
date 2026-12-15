@@ -262,6 +262,8 @@ describe('lerOferta', () => {
     ['sem x-version', [['/stock', estoque([{ type: 'selling_address', quantity: 4 }], {})]]],
     ['locations ausente', [['/stock', estoque(undefined)]]],
     ['quantity não numérica', [['/stock', estoque([{ type: 'selling_address', quantity: '4' }])]]],
+    // ADR-0223 §5 (N3): local sem `type` texto é leitura inconclusiva, não "fora do Full".
+    ['local sem type', [['/stock', estoque([{ quantity: 4 }])]]],
     ['falha em /users/me', [['/users/me', () => json({}, { status: 401 })]]],
     ['busca com status inesperado', [['/items/search', () => json({}, { status: 403 })]]],
     ['UP sem itens', [['/items/search', () => json({ results: [], paging: { total: 0 } })]]],

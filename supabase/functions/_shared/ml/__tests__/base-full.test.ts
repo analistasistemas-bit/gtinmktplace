@@ -72,6 +72,15 @@ describe('baseTemFullML — cópia de catálogo e locais do UP (ADR-0223 §5)', 
     warn.mockRestore();
   });
 
+  it.each([[{ locations: [{}] }], [{ locations: [{ type: 7 }] }], [{ locations: [null] }], [{ locations: {} }]])(
+    '/stock 200 com estrutura ilegível %j → erro + stock_nao_lido (N3)', async (corpo) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const f = rota((u) => (u.includes('/user-products/UP1/stock') ? { ok: true, corpo } : principal({ user_product_id: 'UP1' })));
+      expect(await baseTemFullML(base, 'o', '1', tok, f as never)).toBe('erro');
+      expect(warn).toHaveBeenCalledWith('stock_nao_lido', { up: 'UP1', http: 200 });
+      warn.mockRestore();
+    });
+
   it('cópia de catálogo ilegível → erro', async () => {
     const f = rota((u) => (u.includes('ids=MLB9') ? { ok: false } : principal({ item_relations: [{ id: 'MLB9' }] })));
     expect(await baseTemFullML(base, 'o', '1', tok, f as never)).toBe('erro');

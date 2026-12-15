@@ -84,8 +84,12 @@ export async function itemNoFullML(
         return 'erro';
       }
       const locais = (await r.json() as { locations?: unknown } | null)?.locations;
-      if (!Array.isArray(locais)) return 'erro';
-      if (locais.some((l) => (l as { type?: unknown } | null)?.type === 'meli_facility')) return up;
+      // 200 com estrutura ilegível (sem array ou local sem `type` texto) é leitura inconclusiva, não "fora do Full".
+      if (!Array.isArray(locais) || locais.some((l) => typeof (l as { type?: unknown } | null)?.type !== 'string')) {
+        console.warn('stock_nao_lido', { up, http: r.status });
+        return 'erro';
+      }
+      if (locais.some((l) => (l as { type: string }).type === 'meli_facility')) return up;
     }
     return null;
   } catch (e) {
