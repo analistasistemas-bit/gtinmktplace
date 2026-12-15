@@ -260,4 +260,32 @@ describe('publicarGrupo — item Full (ADR-0223 §4)', () => {
     await expect(publicarGrupo(m.portas, { anuncioExternoId: 'p0', skusEsperados: ['s1', 's3', 's2'] })).rejects.toThrow();
     expect(m.chamadas.mudarStatus.filter((c) => c.id === 'MLB-X' || c.id === 'MLB-Y')).toEqual([]);
   });
+
+  it('compensação com logística ilegível (leitura lança) ainda pausa o item criado nesta execução', async () => {
+    const m = fakeMundo();
+    const mudar = m.portas.mudarStatus;
+    let pausas = 0;
+    // a pausa de staging falha (item fica ATIVO no ML) e o multiget de logística lança.
+    m.portas.mudarStatus = (id, st) => (st === 'pausado' && pausas++ === 0 ? Promise.reject(new Error('ML 500')) : mudar(id, st));
+    m.portas.lerLogisticas = () => Promise.reject(new Error('multiget 503'));
+    await expect(publicarGrupo(m.portas, { anuncioExternoId: 'p0', skusEsperados: ['s1'] })).rejects.toThrow();
+    expect([...m.remoto.values()].every((i) => i.status === 'pausado')).toBe(true);
+  });
+
+  it('ativação parcial com logística ilegível: pausa os criados nesta execução, não toca o adotado', async () => {
+    const m = fakeMundo({
+      busca: (sku) => (sku === 's1' ? { tipo: 'um', itemExternoId: 'ORFAO1' } : { tipo: 'nenhum' }),
+      falharAtivacaoNoSku: 's3',
+    });
+    m.remoto.set('ORFAO1', { status: 'ativo', existe: true, seller: 'seller-1', familyId: 'FAM-1', userProductId: 'UP-1' });
+    const ler = m.portas.lerLogisticas;
+    let leituras = 0;
+    // 1ª e 2ª leituras (adoção e pré-ativação) ok; a da compensação lança.
+    m.portas.lerLogisticas = (ids) => (++leituras <= 2 ? ler(ids) : Promise.reject(new Error('multiget 503')));
+    const r = await publicarGrupo(m.portas, { anuncioExternoId: 'p0', skusEsperados: ['s1', 's2', 's3'] });
+    expect(r.estado).toBe('compensacao_pendente');
+    const criados = [...m.remoto.keys()].filter((k) => k !== 'ORFAO1');
+    expect(criados.every((k) => m.remoto.get(k)!.status === 'pausado')).toBe(true);
+    expect(m.chamadas.mudarStatus.filter((c) => c.id === 'ORFAO1' && c.status === 'pausado')).toEqual([]);
+  });
 });

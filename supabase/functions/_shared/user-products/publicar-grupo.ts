@@ -133,16 +133,18 @@ export interface ResultadoSaga {
 
 /** Pausa best-effort de todos os itens conhecidos — AÇÃO de compensação segura (nunca item ativo
  *  órfão). Pausar é sempre a ação, NUNCA o estado terminal do grupo (ADR-0088 passo 9). */
-async function pausarTodos(portas: PortasSaga, filhos: FilhoRow[]): Promise<void> {
+async function pausarTodos(portas: PortasSaga, filhos: FilhoRow[], criadosAgora: ReadonlySet<string>): Promise<void> {
   const ids = filhos.map((f) => f.itemExternoId).filter((x): x is string => !!x);
   if (ids.length === 0) return;
-  // ADR-0223 §4: a compensação não toca item Full nem item de logística ilegível (este fica sem pausa: o operador
-  // vê a família em erro). Leitura que lança: nada é pausado.
-  const log = await portas.lerLogisticas(ids).catch(() => null);
-  if (!log) return;
+  // ADR-0223 §4: item criado NESTA execução não pode estar no Full → pausa sem leitura. Os demais (adotados ou de
+  // execução anterior) só com logística lida e fora do Full; ilegível fica sem pausa (o operador vê a família em erro).
+  const aLer = ids.filter((i) => !criadosAgora.has(i));
+  const log = aLer.length > 0 ? await portas.lerLogisticas(aLer).catch(() => null) : {};
   for (const id of ids) {
-    const lt = log[id];
-    if (lt === undefined || lt === 'erro' || ehFull(lt)) continue;
+    if (!criadosAgora.has(id)) {
+      const lt = log?.[id];
+      if (lt === undefined || lt === 'erro' || ehFull(lt)) continue;
+    }
     await portas.mudarStatus(id, 'pausado').catch(() => {});
   }
 }
@@ -166,6 +168,7 @@ export async function publicarGrupo(portas: PortasSaga, entrada: EntradaSaga): P
   // 2. criar/adotar cada SKU que ainda não tem item_externo_id.
   let filhos = await portas.listar(id);
   const acharSku = (lista: FilhoRow[], sku: string) => lista.find((f) => f.sku === sku);
+  const criadosAgora = new Set<string>(); // ADR-0223: POST desta execução (nunca Full).
 
   try {
     for (const sku of skusEsperados) {
@@ -179,14 +182,14 @@ export async function publicarGrupo(portas: PortasSaga, entrada: EntradaSaga): P
       if (busca.tipo === 'ambiguo' || busca.tipo === 'truncado') {
         // adoção bloqueada → erro manual, nunca adota o primeiro nem cria duplicado.
         await portas.salvarStatus(id, sku, 'erro');
-        await pausarTodos(portas, await portas.listar(id));
+        await pausarTodos(portas, await portas.listar(id), criadosAgora);
         return { estado: 'erro', codigo: 'busca_ambigua' };
       }
       if (busca.tipo === 'um') {
         // ADR-0223 §4: item no Full não é adotado (a saga ativaria ou pausaria).
         if ((await itensNoFull(portas, [busca.itemExternoId])).size > 0) {
           await portas.salvarStatus(id, sku, 'erro');
-          await pausarTodos(portas, await portas.listar(id));
+          await pausarTodos(portas, await portas.listar(id), criadosAgora);
           return { estado: 'erro', codigo: 'item_full' };
         }
         await portas.salvarCriado(id, sku, busca.itemExternoId); // adota órfão, não duplica.
@@ -194,6 +197,7 @@ export async function publicarGrupo(portas: PortasSaga, entrada: EntradaSaga): P
       }
       // nenhum match → POST (cria ativo por padrão), persiste ANTES de outra chamada, depois pausa.
       const criado = await portas.criarPlano(sku);
+      criadosAgora.add(criado.itemExternoId);
       await portas.salvarCriado(id, sku, criado.itemExternoId); // tira de criacao_incerta.
       await portas.mudarStatus(criado.itemExternoId, 'pausado'); // staging (chamada seguinte).
     }
@@ -205,7 +209,7 @@ export async function publicarGrupo(portas: PortasSaga, entrada: EntradaSaga): P
     // terminal NÃO é decidido aqui — a linha fica em `criacao_incerta` (marcada ANTES do POST) e é
     // resolvida pela PRÓPRIA saga na próxima execução (retry QStash/"Reenviar"), refazendo a busca
     // por SKU antes de recriar. Re-lançar sinaliza falha ao worker → reprocesso; nunca engole o erro.
-    await pausarTodos(portas, await portas.listar(id));
+    await pausarTodos(portas, await portas.listar(id), criadosAgora);
     throw e;
   }
 
@@ -220,7 +224,7 @@ export async function publicarGrupo(portas: PortasSaga, entrada: EntradaSaga): P
   const noFull = await itensNoFull(portas, alvos.map((f) => f.itemExternoId!));
   if (noFull.size > 0) {
     for (const f of alvos) if (noFull.has(f.itemExternoId!)) await portas.salvarStatus(id, f.sku, 'erro');
-    await pausarTodos(portas, filhos);
+    await pausarTodos(portas, filhos, criadosAgora);
     return { estado: 'erro', codigo: 'item_full' };
   }
 
@@ -230,7 +234,7 @@ export async function publicarGrupo(portas: PortasSaga, entrada: EntradaSaga): P
     if (!conf.ok || !conf.familyId) {
       // estado remoto inesperado → linha erro, saga para (nunca retry cego).
       await portas.salvarStatus(id, f.sku, 'erro');
-      await pausarTodos(portas, await portas.listar(id));
+      await pausarTodos(portas, await portas.listar(id), criadosAgora);
       return { estado: 'erro', codigo: 'estado_remoto_inesperado' };
     }
     await portas.salvarConfirmacao(id, f.sku, {
@@ -240,7 +244,7 @@ export async function publicarGrupo(portas: PortasSaga, entrada: EntradaSaga): P
   }
   if (familyIds.size !== 1) {
     // family_id divergente → pausar todos (ação) + marcar todos erro (terminal), nunca ativar.
-    await pausarTodos(portas, filhos);
+    await pausarTodos(portas, filhos, criadosAgora);
     for (const f of alvos) await portas.salvarStatus(id, f.sku, 'erro');
     return { estado: 'erro', codigo: 'familia_up_desagrupada' };
   }
@@ -256,7 +260,7 @@ export async function publicarGrupo(portas: PortasSaga, entrada: EntradaSaga): P
     // ativação parcial (não-atômica) → compensação: pausar todos (ação segura) + marcar todos
     // compensacao_pendente (estado terminal intermediário, NUNCA pausado). estado_desejado
     // PERMANECE 'ativando' — o reconciliador de convergência reativa os que faltam.
-    await pausarTodos(portas, filhos);
+    await pausarTodos(portas, filhos, criadosAgora);
     for (const f of alvos) await portas.salvarStatus(id, f.sku, 'compensacao_pendente');
     return { estado: 'compensacao_pendente' };
   }
