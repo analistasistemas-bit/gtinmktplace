@@ -369,11 +369,14 @@ function fakeAdmin(opts: { erroRpc?: string } = {}) {
 
 describe('importarPedidosDoItem', () => {
   const pedidoML = (id: number, sobre: Record<string, unknown> = {}) => ({
-    id, status: 'paid', seller: { id: 77 }, order_items: [item('MLB1', 2)], ...sobre,
+    id, status: 'paid', seller: { id: 77 }, shipping: { id: 1 }, order_items: [item('MLB1', 2)], ...sobre,
   });
+  // ADR-0223: envio com logística própria; só pedido pago com logística própria baixa.
+  const envioProprio: [string, () => Response] = ['/shipments/', () => json({ logistic: { type: 'xd_drop_off' } })];
   const orders = (results: unknown[]) => fakeFetch([
     ['/users/me', () => json({ id: 77 })],
     ['/orders/search', () => json({ results, paging: { total: results.length } })],
+    envioProprio,
   ]).f;
   const deps = (f: typeof fetch, idsPasso1: string[] = []) => ({
     token: 'tok', seller: '77', desde: '2026-11-04T00:00:00.000-03:00', idsPasso1, fetch: f,
@@ -383,6 +386,7 @@ describe('importarPedidosDoItem', () => {
     ['/users/me', () => json({ id: 77 })],
     ['/orders/search', () => json({ results: [], paging: { total: 0 } })],
     [`/orders/${id}`, resposta],
+    envioProprio,
   ]).f;
 
   afterEach(() => { vi.unstubAllGlobals(); });
@@ -464,6 +468,7 @@ describe('importarPedidosDoItem', () => {
       ['/users/me', () => json({ id: 77 })],
       ['/orders/search', () => json({ results: [pedidoML(20, { status: 'payment_required' })], paging: { total: 1 } })],
       ['/orders/20', () => json(pedidoML(20))],
+      envioProprio,
     ]);
     const r = await importarPedidosDoItem(admin, 'org', ['MLB1'], deps(f, ['20']));
     expect(r.pagos.map((o) => o.status)).toEqual(['paid']);

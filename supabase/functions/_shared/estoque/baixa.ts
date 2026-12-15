@@ -4,6 +4,7 @@ import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { resolverOrigemEstoque } from './kit.ts';
 import { resumirErro } from './infra-transitoria.ts';
 import { classificarItensKit, gravarIdentidades } from '../kit-variacao/venda.ts';
+import type { Logistica } from '../ml/full.ts';
 
 export interface ItemVendaBaixa {
   codigo: string | null;
@@ -93,6 +94,8 @@ export interface ResultadoBaixaVenda {
   divergentes: Array<{ mlItemId: string; resolvido: string; identidade: string }>;
   /** Itens pagos sem SKU desta execução, gravado ou não o diagnóstico (`semSku` só lista os gravados). */
   semCodigo: ItemVendaBaixa[];
+  /** ADR-0223: logística do envio desconhecida, nada baixou. O chamador grava a obrigação durável. */
+  aguardandoLogistica: boolean;
 }
 
 /**
@@ -114,10 +117,18 @@ export function classificarBaixaSemSaldo(
 
 export async function registrarBaixaVenda(
   admin: SupabaseClient,
-  p: { orgId: string; canal: string; orderId: string | number; itens: ItemVendaBaixa[] },
+  p: { orgId: string; canal: string; orderId: string | number; itens: ItemVendaBaixa[]; logistica: Logistica },
   /** ADR-0200: org com o módulo `kit_variacao`. `incerto` = catálogo ou GTIN lidos pela metade. Ausente = como hoje. */
   opts: { kit?: { incerto: boolean } } = {},
 ): Promise<ResultadoBaixaVenda> {
+  // ADR-0223: só logística própria debita. Full: o estoque é do ML. Desconhecida: o chamador grava a obrigação
+  // durável e a reconciliação refaz com o envio relido. Antes de qualquer leitura ou escrita.
+  if (p.logistica !== 'propria') {
+    return {
+      pendentesDePush: [], vendaAcimaSaldo: [], desyncMl: [], falhas: [], semSku: [], skuDesconhecido: [],
+      adiados: [], divergentes: [], semCodigo: [], aguardandoLogistica: p.logistica !== 'fulfillment',
+    };
+  }
   let adiados: ItemVendaBaixa[] = [];
   let divergentes: ResultadoBaixaVenda['divergentes'] = [];
 
@@ -130,7 +141,7 @@ export async function registrarBaixaVenda(
   const jaSemSku = await lerJaSemSku(admin, p);
   if (jaSemSku === null) {
     const falhas = selecionarBaixas(p.itens).map((b) => ({ codigo: b.codigo, mensagem: 'ler venda_sem_sku falhou' }));
-    return { pendentesDePush: await lerPushPendente(admin, p.orgId), vendaAcimaSaldo: [], desyncMl: [], falhas, semSku: [], skuDesconhecido: [], adiados, divergentes, semCodigo: selecionarSemSku(p.itens) };
+    return { pendentesDePush: await lerPushPendente(admin, p.orgId), vendaAcimaSaldo: [], desyncMl: [], falhas, semSku: [], skuDesconhecido: [], adiados, divergentes, semCodigo: selecionarSemSku(p.itens), aguardandoLogistica: false };
   }
   if (jaSemSku.size > 0) {
     console.log('baixa_pulada_venda_sem_sku', { orderId: p.orderId, itens: [...jaSemSku] });
@@ -158,7 +169,7 @@ export async function registrarBaixaVenda(
 
   const baixas = selecionarBaixas(p.itens);
   if (baixas.length === 0) {
-    return { pendentesDePush: [], vendaAcimaSaldo: [], desyncMl: [], falhas: [], semSku, skuDesconhecido: [], adiados, divergentes, semCodigo: selecionarSemSku(p.itens) };
+    return { pendentesDePush: [], vendaAcimaSaldo: [], desyncMl: [], falhas: [], semSku, skuDesconhecido: [], adiados, divergentes, semCodigo: selecionarSemSku(p.itens), aguardandoLogistica: false };
   }
 
   const vendaAcimaSaldo: ResultadoBaixaVenda['vendaAcimaSaldo'] = [];
@@ -234,7 +245,7 @@ export async function registrarBaixaVenda(
   // movimento com push ainda não entregue. É o que fecha o buraco em que a RPC
   // commita e o enfileiramento falha — no retry, `aplicado` seria false e o push
   // se perderia para sempre. Aqui ele é reencontrado.
-  return { pendentesDePush: await lerPushPendente(admin, p.orgId), vendaAcimaSaldo, desyncMl, falhas, semSku, skuDesconhecido, adiados, divergentes, semCodigo: selecionarSemSku(p.itens) };
+  return { pendentesDePush: await lerPushPendente(admin, p.orgId), vendaAcimaSaldo, desyncMl, falhas, semSku, skuDesconhecido, adiados, divergentes, semCodigo: selecionarSemSku(p.itens), aguardandoLogistica: false };
 }
 
 /**
@@ -530,9 +541,21 @@ export async function refazerBaixaAdiada(
     /** Aviso durável ao operador (`notificarCategoria` com chave): só o operador resolve SKU ausente. */
     alertar: (texto: string, chave: string) => Promise<unknown>;
   },
-  p: { orgId: string; canal: string; orderId: string | number; itens: ItemVendaBaixa[]; incerto: boolean },
+  p: {
+    orgId: string; canal: string; orderId: string | number; itens: ItemVendaBaixa[]; incerto: boolean;
+    /** ADR-0223: do envio relido agora. */
+    logistica: Logistica;
+    /** Org com o módulo `kit_variacao`: só então a identidade do kit entra (ADR-0200). */
+    kitLigado: boolean;
+  },
 ): Promise<boolean> {
-  const r = await registrarBaixaVenda(admin, p, { kit: { incerto: p.incerto } });
+  // ADR-0223: venda Full não baixa, a obrigação se encerra. Logística ainda desconhecida: renova, sem alerta.
+  if (p.logistica === 'fulfillment') return true;
+  if (p.logistica === 'desconhecida') {
+    await deps.registrarPendenciaKit(admin, p.orgId, String(p.orderId), 'logistica_desconhecida: aguardando o envio do pedido');
+    return false;
+  }
+  const r = await registrarBaixaVenda(admin, p, p.kitLigado ? { kit: { incerto: p.incerto } } : {});
   await deps.despachar(r.pendentesDePush);
   // Sem SKU ou SKU fora do catálogo: nada baixou. Mantém a obrigação e avisa; nunca some em silêncio.
   const operador = [

@@ -1,6 +1,7 @@
 // ADR-0200 (Task 8): o desfecho do crédito de kit com variação entra no desfecho do claim e do pedido. Sem crédito
 // nem obrigação gravada (`repetir`), nada pode marcar o trabalho como feito.
 import { candidatoNuncaSaiu, entraNoCreditoKit, type PedidoCancelado, type ResultadoCancelamento } from '../_shared/estoque/cancelamento.ts';
+import type { Logistica } from '../_shared/ml/full.ts';
 
 export interface IoClaim {
   kitLigado: boolean;
@@ -58,4 +59,13 @@ export async function processarClaim(io: IoClaim): Promise<void> {
 export function desfechoKit(p: { mpLido: boolean; cancelamento: ResultadoCancelamento; baixaOk: boolean }): boolean {
   if (p.cancelamento === 'repetir') throw new Error(NAO_GRAVADA);
   return p.mpLido && p.cancelamento !== 'pendente' && p.baixaOk;
+}
+
+/**
+ * ADR-0223: retomada de obrigação durável com o pedido relido. Só pago com logística própria baixa; Full ou não
+ * pago encerra sem baixa; logística ainda desconhecida mantém a obrigação.
+ */
+export function decidirObrigacao(p: { status: string | null; logistica: Logistica }): 'baixar' | 'encerrar' | 'manter' {
+  if (p.status !== 'paid' || p.logistica === 'fulfillment') return 'encerrar';
+  return p.logistica === 'desconhecida' ? 'manter' : 'baixar';
 }

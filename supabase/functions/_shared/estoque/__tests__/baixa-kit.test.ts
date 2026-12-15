@@ -121,7 +121,7 @@ it('venda de kit baixa N× no codigo da VARIAÇÃO da base, não no codigo_pai n
   });
 
   await registrarBaixaVenda(admin, {
-    orgId: 'org-1', canal: 'mercado_livre', orderId: 777,
+    orgId: 'org-1', canal: 'mercado_livre', orderId: 777, logistica: 'propria' as const,
     itens: [{ codigo: '00000021', quantity: 2, ml_item_id: 'MLB-KIT' }],
   });
 
@@ -144,7 +144,7 @@ it('venda de kit anota a origem no movimento (auditoria, D-6)', async () => {
   });
 
   await registrarBaixaVenda(admin, {
-    orgId: 'org-1', canal: 'mercado_livre', orderId: 777,
+    orgId: 'org-1', canal: 'mercado_livre', orderId: 777, logistica: 'propria' as const,
     itens: [{ codigo: '00000021', quantity: 1, ml_item_id: 'MLB-KIT' }],
   });
 
@@ -163,7 +163,7 @@ it('venda de kit com saldo zerado na base gera desyncMl em unidades da base, com
   });
 
   const r = await registrarBaixaVenda(admin, {
-    orgId: 'org-1', canal: 'mercado_livre', orderId: 777,
+    orgId: 'org-1', canal: 'mercado_livre', orderId: 777, logistica: 'propria' as const,
     itens: [{ codigo: '00000021', quantity: 2, ml_item_id: 'MLB-KIT' }],
   });
 
@@ -180,7 +180,7 @@ it('venda de SKU comum não resolve nada e não anota origem de kit', async () =
   const admin = fakeAdmin({ kits: {}, chamadas, updates });
 
   await registrarBaixaVenda(admin, {
-    orgId: 'org-1', canal: 'mercado_livre', orderId: 888,
+    orgId: 'org-1', canal: 'mercado_livre', orderId: 888, logistica: 'propria' as const,
     itens: [{ codigo: '00000011', quantity: 4, ml_item_id: 'MLB-BASE' }],
   });
 
@@ -201,7 +201,7 @@ it('origem não resolvida (kit sem família base) entra em falhas e NÃO chama a
   });
 
   const r = await registrarBaixaVenda(admin, {
-    orgId: 'org-1', canal: 'mercado_livre', orderId: 999,
+    orgId: 'org-1', canal: 'mercado_livre', orderId: 999, logistica: 'propria' as const,
     itens: [{ codigo: '00000099', quantity: 1, ml_item_id: 'MLB-KIT-ERRO' }],
   });
 

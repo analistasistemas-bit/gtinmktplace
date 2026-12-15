@@ -8,6 +8,8 @@ import { registrarBaixaVenda, despacharPushPendente } from '../_shared/estoque/b
 import { avisarKitsZerados } from '../_shared/kit-variacao/venda.ts';
 import { dispararReposicao } from '../_shared/kit-variacao/reposicao.ts';
 import { registrarPendenciaKit } from '../_shared/faturamento/pendencias.ts';
+import { logisticaDaVenda } from '../_shared/ml/full.ts';
+import { tratarLogisticaDaBaixa } from './baixa-logistica.ts';
 import { envioParaTratamento, tratarPedidoCancelado } from '../_shared/estoque/cancelamento.ts';
 import { lerNuncaSaiu } from '../_shared/estoque/nunca-saiu.ts';
 import { depsCancelamento } from '../_shared/estoque/cancelamento-deps.ts';
@@ -129,6 +131,8 @@ Deno.serve(async (req) => {
     carregarGtinsDaVenda(token, [pedido], idsPubliai, kitLigado),
   ]);
   const shipment = leituraEnvio.envio;
+  // ADR-0223: só logística própria baixa; Full não; desconhecida vira obrigação durável.
+  const logistica = logisticaDaVenda(shipment);
   const { novaPaga, itens, compradorNome } = await upsertVenda(admin, userId, orgId, pedido, {
     freteVendedor: frete, shipment, idsPubliai, codigoResolver, eanResolver, infoPorGtin, gtinPorItem, custoVigenteResolver, contaExternaId: conexao.contaExternaId,
     liquidoPorPayment: liquidoPorPayment ?? undefined,
@@ -140,6 +144,8 @@ Deno.serve(async (req) => {
   // tolerante, sem consulta nova.
   const leituraIncerta = kitLigado && (incompleto || gtinFalhou);
   let adiados: Array<{ codigo: string | null; ml_item_id?: string | null }> = [];
+  let aguardandoLogistica = false;
+  let obrigacaoNaoGravada = false;
 
   // Alerta de nova venda paga aos destinatários da categoria 'vendas'. Usa os itens já com EAN
   // resolvido (catálogo/GTIN) e o nome real do comprador já resolvido pelo upsert (nunca o
@@ -169,10 +175,11 @@ Deno.serve(async (req) => {
   if (pedido.status === 'paid' && orgId) {
     try {
       const r = await registrarBaixaVenda(admin, {
-        orgId, canal: 'mercado_livre', orderId: pedido.id, itens,
+        orgId, canal: 'mercado_livre', orderId: pedido.id, itens, logistica,
       }, kitLigado ? { kit: { incerto: leituraIncerta } } : {});
       const { pendentesDePush, vendaAcimaSaldo, desyncMl, falhas, semSku, skuDesconhecido } = r;
       adiados = r.adiados;
+      aguardandoLogistica = r.aguardandoLogistica;
       // Durável: a etapa de pendências da reconciliação refaz a baixa (refazerBaixaAdiada), sem depender de
       // novo webhook. Se a gravação falhar, o 502 abaixo faz o QStash repetir.
       if (adiados.length > 0) {
@@ -276,12 +283,20 @@ Deno.serve(async (req) => {
       if (kitLigado) {
         await avisarKitsZerados(admin, { notificar: notificarCategoria }, orgId);
         // Task 14: venda de kit em "Vender só em kit" dispara a reposição, agrupada por kit na fila.
-        await dispararReposicao(admin, orgId, itens.map((i) => i.codigo).filter((c): c is string => !!c),
+        // ADR-0223: só com logística própria (venda Full não tirou nada da casa).
+        if (logistica === 'propria') await dispararReposicao(admin, orgId, itens.map((i) => i.codigo).filter((c): c is string => !!c),
           (kitId) => enfileirarReposicao(orgId, kitId), { soAutomaticos: true })
           .catch((e) => console.error('kit_reposicao_disparo_falhou', pedido.id, String(e)));
       }
     } catch (e) {
       console.error('baixa_estoque_falhou', e);
+    }
+    try {
+      await tratarLogisticaDaBaixa({ aguardandoLogistica }, () => registrarPendenciaKit(admin, orgId, String(pedido.id),
+        'logistica_desconhecida: aguardando o envio do pedido'));
+    } catch (e) {
+      console.error('logistica_desconhecida_pendencia_falhou', pedido.id, String(e));
+      obrigacaoNaoGravada = true;
     }
   }
 
@@ -350,6 +365,10 @@ Deno.serve(async (req) => {
   // gravado foi preservado mas pode estar velho, e fora de 72h/7 dias não há backstop. Mesmo tratamento do MP.
   if (leituraEnvio.transitorio) {
     return new Response(JSON.stringify({ ok: false, envioIndisponivel: true }), { status: 502, headers: corsHeaders });
+  }
+  // ADR-0223: logística desconhecida sem obrigação gravada: só o retry do QStash garante a baixa.
+  if (obrigacaoNaoGravada) {
+    return new Response(JSON.stringify({ ok: false, obrigacaoNaoGravada: true }), { status: 502, headers: corsHeaders });
   }
   // ADR-0200: baixa adiada pelo portão do catálogo. Mesmo tratamento do MP: o QStash repete.
   if (adiados.length > 0 || cancelamento === 'repetir') {

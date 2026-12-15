@@ -3,7 +3,9 @@
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { registrarBaixaVenda, type ResultadoBaixaVenda } from '../estoque/baixa.ts';
 import { carregarGtinsFallback } from '../faturamento/enriquecimento.ts';
-import { buscarPedidosPeriodoEstrito, carregarCatalogo, TETO_PEDIDOS_JANELA } from '../faturamento/io.ts';
+import { buscarPedidosPeriodoEstrito, carregarCatalogo, lerShipment, TETO_PEDIDOS_JANELA } from '../faturamento/io.ts';
+import { registrarPendenciaKit } from '../faturamento/pendencias.ts';
+import { logisticaDaVenda, type Logistica } from '../ml/full.ts';
 import { ehVendaDaConta, mapearPedidoParaVenda, type PedidoML } from '../faturamento/venda.ts';
 import { MLApiError } from '../ml/erro-ml.ts';
 import { caminhoMultiget, comoEnvelopeAntigo } from '../ml/multiget.ts';
@@ -178,8 +180,14 @@ export async function importarPedidosDoItem(
     porId.set(id, o);
     if (o.status !== 'paid') naoPagos.push(o);
   }
-  const pagos = [...porId.values()].filter((o) => o.status === 'paid' && ehVendaDaConta(o, deps.seller)
+  const pagosDoUp = [...porId.values()].filter((o) => o.status === 'paid' && ehVendaDaConta(o, deps.seller)
     && (o.order_items ?? []).some((oi) => doUp.has(oi?.item?.id ?? '')));
+  // ADR-0223: venda Full não baixa e fica fora da conciliação do saldo próprio (sai de `pagos`).
+  const logisticas = new Map<string, Logistica>();
+  for (const o of pagosDoUp) {
+    logisticas.set(String(o.id), logisticaDaVenda((await lerShipment(deps.token, o.shipping?.id ?? null, f)).envio));
+  }
+  const pagos = pagosDoUp.filter((o) => logisticas.get(String(o.id)) !== 'fulfillment');
   if (pagos.length === 0) return { pagos: [], naoPagos, falhas: [], baixas: [] };
 
   // `userId` só serve quando falta a org.
@@ -191,9 +199,16 @@ export async function importarPedidosDoItem(
   for (const pedido of pagos) {
     const { itens } = mapearPedidoParaVenda(pedido, { idsPubliai, codigoResolver, eanResolver, infoPorGtin, gtinPorItem });
     deps.antesDeBaixar?.();
+    const logistica = logisticas.get(String(pedido.id))!;
+    // ADR-0223: sem saber se é Full, não baixa. Obrigação durável (a reconciliação refaz) e dúvida para a saga.
+    if (logistica === 'desconhecida') {
+      await registrarPendenciaKit(admin, orgId, String(pedido.id), 'logistica_desconhecida: aguardando o envio do pedido');
+      falhas.push(`pedido ${pedido.id}: logística do envio ainda desconhecida`);
+      continue;
+    }
     // ADR-0200: mesma identidade por item que o sync-venda; leitura estrita, então nada é incerto por catálogo.
     const resultado = await registrarBaixaVenda(
-      admin, { orgId, canal: 'mercado_livre', orderId: pedido.id, itens }, { kit: { incerto: false } },
+      admin, { orgId, canal: 'mercado_livre', orderId: pedido.id, itens, logistica }, { kit: { incerto: false } },
     );
     baixas.push({ orderId: String(pedido.id), resultado });
     falhas.push(

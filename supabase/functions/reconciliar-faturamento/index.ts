@@ -17,7 +17,8 @@ import { depsAcaoReal } from '../_shared/faturamento/posvenda-acao-io.ts';
 import { envioParaTratamento, tratarPedidoCancelado } from '../_shared/estoque/cancelamento.ts';
 import { conferirTeto, lerNuncaSaiu } from '../_shared/estoque/nunca-saiu.ts';
 import { despacharPushPendente, refazerBaixaAdiada } from '../_shared/estoque/baixa.ts';
-import { desfechoKit, processarClaim } from './kit.ts';
+import { decidirObrigacao, desfechoKit, processarClaim } from './kit.ts';
+import { logisticaDaVenda } from '../_shared/ml/full.ts';
 import { depsCancelamento } from '../_shared/estoque/cancelamento-deps.ts';
 import { perguntaPrecisaUpsert, claimPrecisaProcessar, claimsDeVenda } from '../_shared/faturamento/reconciliar-filtros.ts';
 import { chunk } from '../_shared/faturamento/utils.ts';
@@ -514,10 +515,9 @@ function depsReconciliarReal(admin: ReturnType<typeof adminClient>, orgId: strin
     async processarPedidos(token, cx, userId, org, pedidos) {
       const { idsPubliai, codigoResolver, eanResolver, infoPorGtin, custoVigenteResolver, incompleto, kitLigado } = await catalogoDe(userId, org);
       const { gtinPorItem, incerto: gtinIncerto } = await carregarGtinsDaVenda(token, pedidos, idsPubliai, kitLigado);
-      // ADR-0200: pedidos com obrigação de kit (baixa adiada ou crédito). Só com o módulo; lança → a etapa falha.
-      const obrigacoesKit = kitLigado
-        ? await lerPendenciasKit(admin, org, pedidos.map((x) => String(x.id)))
-        : new Set<string>();
+      // ADR-0200: pedidos com obrigação durável (baixa adiada, crédito de kit). ADR-0223: em TODA org, porque a
+      // logística desconhecida também vira obrigação sem o módulo. Lança → a etapa falha.
+      const obrigacoes = await lerPendenciasKit(admin, org, pedidos.map((x) => String(x.id)));
       const r = resultadoVazio();
       for (const lote of chunk(pedidos, PARALELAS)) {
         await Promise.all(lote.map(async (pedido) => {
@@ -550,12 +550,16 @@ function depsReconciliarReal(admin: ReturnType<typeof adminClient>, orgId: strin
             });
             // ADR-0200: obrigação de crédito não gravada → falha do pedido (vira pendência e repete). Crédito
             // pendente → nem ok nem falha: a obrigação gravada não pode ser apagada por este "sucesso".
-            // ADR-0200: baixa adiada pelo portão do sync-venda é refeita aqui, de forma durável.
-            const baixaOk = !(obrigacoesKit.has(String(pedido.id)) && pedido.status === 'paid') || await refazerBaixaAdiada(admin, {
-              registrarPendenciaKit,
-              despachar: (pend) => despacharPushPendente(admin, org, pend, enfileirarSincronizacaoEstoque),
-              alertar: (texto, chave) => notificarCategoria(admin, org, 'vendas', texto, { chave }),
-            }, { orgId: org, canal: 'mercado_livre', orderId: pedido.id, itens, incerto: incompleto || gtinIncerto });
+            // ADR-0200: baixa adiada pelo portão do sync-venda é refeita aqui, de forma durável. ADR-0223: com o
+            // envio relido; Full ou não pago encerra sem baixa, logística ainda desconhecida renova a obrigação.
+            const logistica = logisticaDaVenda(shipment);
+            const baixaOk = !obrigacoes.has(String(pedido.id))
+              || decidirObrigacao({ status: pedido.status ?? null, logistica }) === 'encerrar'
+              || await refazerBaixaAdiada(admin, {
+                registrarPendenciaKit,
+                despachar: (pend) => despacharPushPendente(admin, org, pend, enfileirarSincronizacaoEstoque),
+                alertar: (texto, chave) => notificarCategoria(admin, org, 'vendas', texto, { chave }),
+              }, { orgId: org, canal: 'mercado_livre', orderId: pedido.id, itens, incerto: incompleto || gtinIncerto, logistica, kitLigado });
             return desfechoKit({ mpLido: liquidoPorPayment !== null, cancelamento, baixaOk });
           });
           if (erro) console.warn(`reconciliar: pedido ${pedido.id} da org ${org} falhou: ${(erro as Error)?.message ?? erro}`);

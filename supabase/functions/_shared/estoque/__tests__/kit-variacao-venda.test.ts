@@ -57,7 +57,7 @@ describe('venda de kit com variação', () => {
       },
     );
     await registrarBaixaVenda(admin, {
-      orgId: 'org-1', canal: 'mercado_livre', orderId: 55, itens: [{ codigo: 'KIT-PB-M', quantity: 2 }],
+      orgId: 'org-1', canal: 'mercado_livre', orderId: 55, logistica: 'propria', itens: [{ codigo: 'KIT-PB-M', quantity: 2 }],
     });
     const baixas = rpcChamadas.filter((c) => c.fn === 'baixar_estoque');
     expect(baixas).toHaveLength(1);
@@ -122,7 +122,7 @@ function bancoKit(o: { vinculos?: Array<{ sku: string; item_externo_id: string }
 }
 
 describe('portão da Task 3: identidade estável por item (módulo ligado)', () => {
-  const P = { orgId: 'org-1', canal: 'mercado_livre', orderId: 91 };
+  const P = { orgId: 'org-1', canal: 'mercado_livre', orderId: 91, logistica: 'propria' as const };
 
   it('GTIN falha + fallback comum, depois GTIN resolve participante: um único débito', async () => {
     const b = bancoKit({ participantes: ['COMP-P'] });
@@ -296,7 +296,7 @@ describe('cancelamento antes da baixa fixa a identidade (rodada 2)', () => {
     expect([...x.tombstones]).toEqual([refBaixa('mercado_livre', 300, 'KIT-A')]);
     // Webhook `paid` atrasado, com outra resolução do mesmo item.
     const r = await registrarBaixaVenda(b.admin, {
-      orgId: 'org-1', canal: 'mercado_livre', orderId: 300, itens: [{ codigo: 'KIT-B', quantity: 1, ml_item_id: 'MLB-K' }],
+      orgId: 'org-1', canal: 'mercado_livre', orderId: 300, logistica: 'propria', itens: [{ codigo: 'KIT-B', quantity: 1, ml_item_id: 'MLB-K' }],
     }, { kit: { incerto: false } });
     expect(x.debitos).toEqual([]);
     expect(r.divergentes).toEqual([{ mlItemId: 'MLB-K', resolvido: 'KIT-B', identidade: 'KIT-A' }]);
@@ -304,7 +304,7 @@ describe('cancelamento antes da baixa fixa a identidade (rodada 2)', () => {
 });
 
 describe('refazerBaixaAdiada (reconciliação, rodada 2)', () => {
-  const P = { orgId: 'org-1', canal: 'mercado_livre', orderId: 400 };
+  const P = { orgId: 'org-1', canal: 'mercado_livre', orderId: 400, logistica: 'propria' as const, kitLigado: true };
 
   it('ainda incerto: renova a obrigação e não é sucesso', async () => {
     const b = bancoKit({ participantes: ['COMP-P'] });
@@ -357,6 +357,55 @@ describe('refazerBaixaAdiada (reconciliação, rodada 2)', () => {
     }, { ...P, itens: [{ codigo: null, quantity: 1, ml_item_id: 'MLB-SEM' }], incerto: false });
     expect(ok).toBe(false);
     expect(obrigacoes).toEqual([expect.stringContaining('sem SKU: MLB-SEM')]);
+  });
+
+  // ADR-0223: a retomada relê a logística do pedido.
+  it('refazer: fulfillment encerra', async () => {
+    const b = bancoKit({ participantes: ['COMP-P'] });
+    const obrigacoes: string[] = [];
+    let despachos = 0;
+    const ok = await refazerBaixaAdiada(b.admin, {
+      registrarPendenciaKit: (_a, _o, id, erro) => { obrigacoes.push(`${id}|${erro}`); return Promise.resolve(); },
+      despachar: () => { despachos++; return Promise.resolve(); },
+      alertar: () => Promise.resolve(),
+    }, { ...P, logistica: 'fulfillment', itens: [{ codigo: 'COMP-P', quantity: 1, ml_item_id: 'MLB-CAT' }], incerto: false });
+    expect(ok).toBe(true);
+    expect(obrigacoes).toEqual([]);
+    expect(despachos).toBe(0);
+    expect([...b.refs]).toEqual([]);
+  });
+
+  it('refazer: desconhecida renova', async () => {
+    const b = bancoKit({ participantes: ['COMP-P'] });
+    const obrigacoes: string[] = [];
+    const alertas: string[] = [];
+    const ok = await refazerBaixaAdiada(b.admin, {
+      registrarPendenciaKit: (_a, _o, id, erro) => { obrigacoes.push(`${id}|${erro}`); return Promise.resolve(); },
+      despachar: () => Promise.resolve(),
+      alertar: (t) => { alertas.push(t); return Promise.resolve(); },
+    }, { ...P, logistica: 'desconhecida', itens: [{ codigo: 'COMP-P', quantity: 1, ml_item_id: 'MLB-CAT' }], incerto: false });
+    expect(ok).toBe(false);
+    expect(obrigacoes).toEqual(['400|logistica_desconhecida: aguardando o envio do pedido']);
+    expect(alertas).toEqual([]);
+    expect([...b.refs]).toEqual([]);
+  });
+
+  it('refazer sem kit: sem opts.kit', async () => {
+    const b = bancoKit({ participantes: ['COMP-P'] });
+    const tabelas: string[] = [];
+    const rpcs: string[] = [];
+    const from = b.admin.from;
+    const rpc = b.admin.rpc;
+    b.admin.from = (t: string) => { tabelas.push(t); return from(t); };
+    b.admin.rpc = (fn: string, a: Record<string, unknown>) => { rpcs.push(fn); return rpc(fn, a); };
+    const ok = await refazerBaixaAdiada(b.admin, {
+      registrarPendenciaKit: () => Promise.reject(new Error('não devia')), despachar: () => Promise.resolve(),
+      alertar: () => Promise.resolve(),
+    }, { ...P, kitLigado: false, itens: [{ codigo: 'COMP-P', quantity: 1, ml_item_id: 'MLB-CAT' }], incerto: true });
+    expect(ok).toBe(true);
+    expect(tabelas).not.toContain('kit_venda_identidade');
+    expect(rpcs).not.toContain('kit_skus_participantes');
+    expect([...b.refs]).toEqual([refBaixa('mercado_livre', 400, 'COMP-P')]);
   });
 
   it('obrigação não gravada: lança (o pedido conta como falha)', async () => {

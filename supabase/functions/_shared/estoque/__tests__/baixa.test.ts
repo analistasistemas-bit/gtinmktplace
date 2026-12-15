@@ -129,7 +129,7 @@ describe('registrarBaixaVenda — venda sem SKU', () => {
   }
 
   const pedido = {
-    orgId: 'org1', canal: 'mercado_livre', orderId: 999,
+    orgId: 'org1', canal: 'mercado_livre', orderId: 999, logistica: 'propria' as const,
     itens: [{ codigo: null, quantity: 3, ml_item_id: 'MLB7389260688', titulo: 'NIVEA Sabonete' }],
   };
 
@@ -216,7 +216,7 @@ describe('registrarBaixaVenda — SKU desconhecido pelo catálogo', () => {
   }
 
   const pedido = {
-    orgId: 'org1', canal: 'mercado_livre', orderId: 999,
+    orgId: 'org1', canal: 'mercado_livre', orderId: 999, logistica: 'propria' as const,
     itens: [{ codigo: '00220809', quantity: 2, ml_item_id: 'MLB7010890734', titulo: 'Linha Azul' }],
   };
 
@@ -363,7 +363,7 @@ describe('registrarBaixaVenda — saldo insuficiente vs desync ML', () => {
   }
 
   const pedido = {
-    orgId: 'org1', canal: 'mercado_livre', orderId: 999,
+    orgId: 'org1', canal: 'mercado_livre', orderId: 999, logistica: 'propria' as const,
     itens: [{ codigo: '00220809', quantity: 3, ml_item_id: 'MLB7010890734', titulo: 'Linha Azul' }],
   };
 
@@ -465,7 +465,7 @@ describe('registrarBaixaVenda — item já registrado como venda sem SKU', () =>
     };
   }
   const pedido = {
-    orgId: 'org1', canal: 'mercado_livre', orderId: 999,
+    orgId: 'org1', canal: 'mercado_livre', orderId: 999, logistica: 'propria' as const,
     itens: [
       { codigo: 'A1', quantity: 2, ml_item_id: 'MLB1' },   // vinculado depois do aviso de sem SKU
       { codigo: 'B2', quantity: 1, ml_item_id: 'MLB2' },   // sempre teve SKU
@@ -498,5 +498,53 @@ describe('registrarBaixaVenda — item já registrado como venda sem SKU', () =>
     const r = await registrarBaixaVenda(admin as never, pedido);
     expect(admin.rpcs).toHaveLength(0);
     expect(r.falhas.map((f) => f.codigo)).toEqual(['A1', 'B2']);
+  });
+});
+
+// ADR-0223: venda Full não baixa; logística desconhecida não baixa e pede obrigação durável ao chamador.
+describe('registrarBaixaVenda — logística do pedido', () => {
+  function adminContador() {
+    const conta = { from: 0, rpc: 0 };
+    const q: Record<string, unknown> = {};
+    for (const m of ['select', 'eq', 'in', 'is', 'neq', 'order', 'limit', 'update']) q[m] = () => q;
+    q.maybeSingle = () => Promise.resolve({ data: null, error: null });
+    q.insert = () => Promise.resolve({ error: null });
+    q.then = (res: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(res);
+    return {
+      conta,
+      from: () => { conta.from++; return q; },
+      rpc: () => { conta.rpc++; return Promise.resolve({ data: { aplicado: true, motivo: 'venda', estoque_anterior: 5 }, error: null }); },
+    };
+  }
+  const base = { orgId: 'org1', canal: 'mercado_livre', orderId: 1, itens: [{ codigo: 'A1', quantity: 1, ml_item_id: 'MLB1' }] };
+
+  it('fulfillment: zero from/rpc', async () => {
+    const admin = adminContador();
+    const r = await registrarBaixaVenda(admin as never, { ...base, logistica: 'fulfillment' });
+    expect(admin.conta).toEqual({ from: 0, rpc: 0 });
+    expect(r.aguardandoLogistica).toBe(false);
+    expect(r.pendentesDePush).toEqual([]);
+    expect(r.falhas).toEqual([]);
+  });
+
+  it('desconhecida: aguardandoLogistica, zero from/rpc', async () => {
+    const admin = adminContador();
+    const r = await registrarBaixaVenda(admin as never, { ...base, logistica: 'desconhecida' });
+    expect(admin.conta).toEqual({ from: 0, rpc: 0 });
+    expect(r.aguardandoLogistica).toBe(true);
+  });
+
+  it('propria: igual ao de hoje', async () => {
+    const admin = adminContador();
+    const r = await registrarBaixaVenda(admin as never, { ...base, logistica: 'propria' });
+    expect(admin.conta.rpc).toBe(1);
+    expect(r.aguardandoLogistica).toBe(false);
+  });
+
+  it('retry da venda Full: zero baixa nas duas', async () => {
+    const admin = adminContador();
+    await registrarBaixaVenda(admin as never, { ...base, logistica: 'fulfillment' });
+    await registrarBaixaVenda(admin as never, { ...base, logistica: 'fulfillment' });
+    expect(admin.conta).toEqual({ from: 0, rpc: 0 });
   });
 });
