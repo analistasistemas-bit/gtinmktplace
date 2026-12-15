@@ -712,12 +712,16 @@ async function criarDestino(ctx: Ctx, alvo: AlvoSaga): Promise<'criou' | 'pronto
       erros.push(`${id}: ${mensagem(e)}`);
     }
   };
-  // Retomada (item gravado numa invocação anterior): pode ter ido ao Full desde então. O item é do PubliAI (criado ou
-  // adotado já lido): leitura que falha segue a pausa antecipada com backoff e alerta, como sempre.
-  // ponytail: Full só detectado com a leitura ok; a pausa de item próprio vale mais que a dúvida de deriva.
+  // Retomada (item gravado numa invocação anterior): pode ter ido ao Full desde então. ADR-0223 §5: leitura
+  // inconclusiva não deixa avançar — nenhuma pausa sem a leitura; fica no backoff com alerta (a pausa da invocação
+  // que criou já foi tentada).
   if (!criou && !lidoAgora) {
-    await barrarFullAntesDaPausa(ctx, alvo.codigo, alvo.up_criado!, alvo.item_criado!)
-      .catch((e) => { if (e instanceof PecaNoFull) throw e; });
+    try {
+      await barrarFullAntesDaPausa(ctx, alvo.codigo, alvo.up_criado!, alvo.item_criado!);
+    } catch (e) {
+      if (e instanceof PecaNoFull) throw e;
+      return aguardarPausaCriada(ctx, alvo, `leitura antes da pausa: ${mensagem(e)}`);
+    }
   }
   await pausar(alvo.item_criado!);
   let ainda: string[];

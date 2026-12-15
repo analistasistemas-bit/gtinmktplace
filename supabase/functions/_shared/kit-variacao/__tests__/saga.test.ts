@@ -1582,5 +1582,18 @@ describe('ADR-0223 §5: a leitura que decide a escrita também barra o Full', ()
     expect(c.s.chamadas.filter((x) => x.includes('MLB-OLD'))).toEqual([]);
     expect(c.s.t.estado).toBe('travada');
   });
+
+  it('criar (retomada): pré-leitura do item gravado falha (não Full, não busca vazia) → nenhuma pausa/escrita, reagenda (C2)', async () => {
+    const c = cenarioCriar();
+    await rodar(c, noPasso('aumentar'));
+    c.s.ups['UP-OLD'] = { quantidade: 1, itens: [ativo('MLB-OLD')], full: false };
+    Object.assign(c.s.alvos[2], { item_criado: 'MLB-OLD', up_criado: 'UP-OLD', intencao_escrita_em: new Date(c.s.agora).toISOString() });
+    c.s.aoLer = (up) => { if (up === 'UP-OLD') throw new Error('ML 503'); };
+    const r = await passo(c);
+    expect(c.s.chamadas.filter((x) => x.includes('MLB-OLD'))).toEqual([]);
+    expect(c.s.registros).toEqual([]);
+    expect(c.s.t.estado).toBe('ativa');
+    expect(r.acao).not.toBe('travada');
+  });
 });
 
