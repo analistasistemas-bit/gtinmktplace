@@ -11,7 +11,7 @@ import { resolverConexao } from '../_shared/canais/conexao.ts';
 import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import {
-  buscarComponentesKitVirtual, chaveVariacao, escolherVariacaoPorCodigo, medidasDaLinha, parsePaginaML,
+  buscarComponentesKitVirtual, chaveVariacao, escolherVariacaoPorCodigo, medidasDaLinha, parsePaginaML, urlBuscaComponentes,
   type BuscarComponentesDeps, type CatalogoLocalItem, type ComponenteEnriquecido,
   type LinhaVariacaoPorCodigo,
 } from './processar.ts';
@@ -28,16 +28,11 @@ const API = 'https://api.mercadolibre.com';
 async function buscarPaginaML(
   token: string, sellerId: string, searchText: string | undefined, searchAfterHash: string | null,
 ): Promise<ReturnType<typeof parsePaginaML>> {
-  const params = new URLSearchParams({ limit: '50' });
-  if (searchText) params.set('searchText', searchText);
-  const body: Record<string, unknown> = { active_channels: ['marketplace'] };
-  if (searchAfterHash) body.paging = { search_after_hash: searchAfterHash };
-
-  const post = () => fetch(`${API}/users/${sellerId}/kits/components/search?${params.toString()}`, {
+  const post = () => fetch(urlBuscaComponentes(API, sellerId, searchText, searchAfterHash), {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     signal: AbortSignal.timeout(15_000),
-    body: JSON.stringify(body),
+    body: JSON.stringify({ active_channels: ['marketplace'] }),
   });
   let resp = await post();
   // Roda em paralelo com o multiget da ponte: um 429 ganha 1 nova tentativa (mesmo padrão de mlGet).
@@ -222,9 +217,15 @@ Deno.serve(async (req) => {
   };
 
   try {
+    const t0 = Date.now();
     const resultado = await buscarComponentesKitVirtual(deps);
+    console.log('buscar_componentes_kit_virtual_ok', {
+      orgId, ms: Date.now() - t0, candidatos: resultado.elegiveis.length + resultado.inelegiveis.length,
+      listaIncompleta: resultado.listaIncompleta,
+    });
     return json({
       ok: true,
+      lista_incompleta: resultado.listaIncompleta,
       elegiveis: resultado.elegiveis.map(toWire),
       inelegiveis: resultado.inelegiveis.map(toWire),
     });

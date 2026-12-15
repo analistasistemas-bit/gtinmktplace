@@ -159,11 +159,14 @@ export function DialogCriarKitVirtual({ open, onOpenChange, refazerDe }: {
   }, [open]);
 
   const buscaQuery = useQuery({
-    queryKey: ['kit-virtual-busca-componentes'],
+    queryKey: ['kit-virtual-busca-componentes', effectiveOrgId()],
     queryFn: () => buscarComponentesKitVirtual(),
     enabled: open,
     // Reabrir o diálogo em seguida não refaz a varredura inteira no ML; preço segue editável.
     staleTime: 2 * 60_000,
+    // A varredura completa custa ~5 s por página de 50 no ML: manter a lista em memória entre
+    // aberturas para a reabertura mostrar na hora (o refetch roda por trás, sem skeleton).
+    gcTime: 30 * 60_000,
   });
 
   // Busca sem filtro já traz o catálogo inteiro de componentes da org (D-12); o campo filtra
@@ -181,7 +184,8 @@ export function DialogCriarKitVirtual({ open, onOpenChange, refazerDe }: {
   // Busca sem filtro (a que roda ao abrir) sem nenhum elegível e tudo recusado por categoria
   // (DISABLED_DOMAIN do ML — roupa/moda): a conta não tem o que pôr em Kit Virtual, avisa já.
   const inelegiveisBusca = buscaQuery.data?.inelegiveis ?? [];
-  const categoriaBloqueada = buscaQuery.data?.elegiveis.length === 0
+  const listaIncompleta = buscaQuery.data?.listaIncompleta === true;
+  const categoriaBloqueada = !listaIncompleta && buscaQuery.data?.elegiveis.length === 0
     && inelegiveisBusca.length > 0
     && inelegiveisBusca.every((c) => c.reasons.some((r) => r.id.startsWith('DISABLED_DOMAIN')));
 
@@ -528,10 +532,15 @@ export function DialogCriarKitVirtual({ open, onOpenChange, refazerDe }: {
           </div>
         ) : etapa === 'selecionar' ? (
           <div className="flex flex-col gap-4">
+            {listaIncompleta && (
+              <div role="status" className="rounded-md border border-warning/30 bg-warning/10 p-2 text-xs text-warning">
+                Lista incompleta: o Mercado Livre parou de devolver produtos antes do fim. Se faltar algum, feche e abra de novo.
+              </div>
+            )}
             <ListaComponentesKitVirtual
               searchText={searchText}
               onSearchTextChange={setSearchText}
-              carregando={buscaQuery.isFetching}
+              carregando={buscaQuery.isLoading}
               erro={buscaQuery.error instanceof Error ? buscaQuery.error.message : null}
               elegiveis={elegiveisVisiveis}
               inelegiveis={inelegiveisVisiveis}

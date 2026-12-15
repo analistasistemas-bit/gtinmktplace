@@ -2,7 +2,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   buscarComponentesKitVirtual, buscarTodosComponentes, enriquecerComponentes,
-  chaveVariacao, escolherVariacaoPorCodigo, parsePaginaML,
+  chaveVariacao, escolherVariacaoPorCodigo, parsePaginaML, urlBuscaComponentes,
   type BuscarComponentesDeps, type CandidatoBrutoML, type CatalogoLocalItem, type ItemBridge,
   type PaginaComponentesML,
 } from '../processar.ts';
@@ -72,14 +72,16 @@ describe('buscarTodosComponentes — paginação', () => {
     let i = 0;
     const buscarPagina = vi.fn(async () => paginas[i++]);
     const r = await buscarTodosComponentes(buscarPagina);
-    expect(r.map((p) => p.userProductId)).toEqual(['A', 'B']);
+    expect(r.produtos.map((p) => p.userProductId)).toEqual(['A', 'B']);
+    expect(r.completo).toBe(false);
     expect(buscarPagina).toHaveBeenCalledTimes(2);
   });
 
   it('para quando não há mais hash (paginação normal, fim da lista)', async () => {
     const buscarPagina = vi.fn(async () => ({ produtos: [candidato({ userProductId: 'A' })], searchAfterHash: null }));
     const r = await buscarTodosComponentes(buscarPagina);
-    expect(r).toHaveLength(1);
+    expect(r.produtos).toHaveLength(1);
+    expect(r.completo).toBe(true);
     expect(buscarPagina).toHaveBeenCalledTimes(1);
   });
 
@@ -91,7 +93,8 @@ describe('buscarTodosComponentes — paginação', () => {
     let i = 0;
     const buscarPagina = vi.fn(async () => paginas[i++]);
     const r = await buscarTodosComponentes(buscarPagina);
-    expect(r).toHaveLength(1);
+    expect(r.produtos).toHaveLength(1);
+    expect(r.completo).toBe(false);
     expect(buscarPagina).toHaveBeenCalledTimes(2);
   });
 
@@ -104,7 +107,26 @@ describe('buscarTodosComponentes — paginação', () => {
     let i = 0;
     const buscarPagina = vi.fn(async () => paginas[i++]);
     const r = await buscarTodosComponentes(buscarPagina);
-    expect(r.map((p) => p.userProductId)).toEqual(['A', 'B', 'C']);
+    expect(r.produtos.map((p) => p.userProductId)).toEqual(['A', 'B', 'C']);
+    expect(r.completo).toBe(true);
+  });
+});
+
+describe('urlBuscaComponentes', () => {
+  // Medido em produção 2026-12-15 (Hairfly, 204 componentes): o ML só avança com o cursor na
+  // query string. Em `body.paging` ele é ignorado e a página 1 volta igual — a lista parava em 50.
+  it('manda o cursor na query string, nunca no corpo', () => {
+    const url = new URL(urlBuscaComponentes('https://api.ml', '123', undefined, 'WyJh+/=='));
+    expect(url.pathname).toBe('/users/123/kits/components/search');
+    expect(url.searchParams.get('limit')).toBe('50');
+    expect(url.searchParams.get('search_after_hash')).toBe('WyJh+/==');
+    expect(url.searchParams.has('searchText')).toBe(false);
+  });
+
+  it('primeira página vai sem cursor; texto vai em searchText', () => {
+    const url = new URL(urlBuscaComponentes('https://api.ml', '123', 'defri', null));
+    expect(url.searchParams.has('search_after_hash')).toBe(false);
+    expect(url.searchParams.get('searchText')).toBe('defri');
   });
 });
 
@@ -206,6 +228,16 @@ describe('buscarComponentesKitVirtual — orquestração', () => {
     expect(r.elegiveis.map((c) => c.userProductId)).toEqual(['UP-ok']);
     expect(r.inelegiveis).toHaveLength(1);
     expect(r.inelegiveis[0].reasons).toEqual([{ id: 'COMPONENT_NOT_MIGRATED_TO_UP', message: 'não migrado' }]);
+  });
+
+  it('listaIncompleta: false quando o ML encerra a lista sem cursor; true quando a paginação para por defesa', async () => {
+    const completa = await buscarComponentesKitVirtual(depsFake({ candidatos: [candidato({ userProductId: 'A' })] }));
+    expect(completa.listaIncompleta).toBe(false);
+    const travada = await buscarComponentesKitVirtual({
+      ...depsFake({ candidatos: [] }),
+      buscarPagina: async () => ({ produtos: [candidato({ userProductId: 'A' })], searchAfterHash: 'mesmo-hash' }),
+    });
+    expect(travada.listaIncompleta).toBe(true);
   });
 
   it('não chama buscarUserProductIds/buscarCatalogoLocal quando a org não tem item local nenhum', async () => {

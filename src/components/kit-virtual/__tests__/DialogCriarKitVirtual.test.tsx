@@ -110,8 +110,8 @@ const INELEGIVEL = candidato({
   reasons: [{ id: 'COMPONENT_NOT_MIGRATED_TO_UP', message: 'Não está atualizado para a nova experiência de variações' }],
 });
 
-function mockBusca(elegiveis = [PRODUTO_A, PRODUTO_B], inelegiveis = [INELEGIVEL]) {
-  buscarComponentesMock.mockResolvedValue({ elegiveis, inelegiveis });
+function mockBusca(elegiveis = [PRODUTO_A, PRODUTO_B], inelegiveis = [INELEGIVEL], listaIncompleta = false) {
+  buscarComponentesMock.mockResolvedValue({ elegiveis, inelegiveis, listaIncompleta });
 }
 
 const TITULO_IA = 'Kit Motosserra Elétrica e Canivete Retrátil';
@@ -144,7 +144,7 @@ function renderDialog(refazerDe?: KitVirtualParaRefazer) {
       <DialogCriarKitVirtual open onOpenChange={onOpenChange} refazerDe={refazerDe} />
     </QueryClientProvider>,
   );
-  return { onOpenChange };
+  return { onOpenChange, qc };
 }
 
 async function linhaDoProduto(titulo: string) {
@@ -212,6 +212,50 @@ describe('DialogCriarKitVirtual — busca ao digitar', () => {
     expect(screen.queryByRole('button', { name: /^Buscar$/ })).not.toBeInTheDocument();
     expect(buscarComponentesMock).toHaveBeenCalledTimes(1);
   });
+
+  it('com busca digitada, o inelegível que casa já aparece aberto com o motivo (sem clicar)', async () => {
+    mockBusca();
+    renderDialog();
+    await screen.findByText('Motosserra Elétrica');
+    fireEvent.change(screen.getByLabelText('Buscar componente'), { target: { value: 'linha' } });
+    const detalhes = screen.getByText(/1 produto não pode entrar no kit/).closest('details') as HTMLDetailsElement;
+    expect(detalhes.open).toBe(true);
+  });
+});
+
+describe('DialogCriarKitVirtual — lista do ML incompleta', () => {
+  it('avisa que a lista pode estar incompleta', async () => {
+    mockBusca([PRODUTO_A], [], true);
+    renderDialog();
+    await screen.findByText('Motosserra Elétrica');
+    expect(screen.getByText(/lista incompleta/i)).toBeInTheDocument();
+  });
+
+  it('lista completa não mostra o aviso', async () => {
+    mockBusca();
+    renderDialog();
+    await screen.findByText('Motosserra Elétrica');
+    expect(screen.queryByText(/lista incompleta/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('DialogCriarKitVirtual — cache ao reabrir', () => {
+  it('atualização em segundo plano não troca a lista pelo skeleton', async () => {
+    mockBusca();
+    const { qc } = renderDialog();
+    await screen.findByText('Motosserra Elétrica');
+    buscarComponentesMock.mockReturnValue(new Promise(() => {})); // refetch que nunca termina
+    void qc.invalidateQueries();
+    await waitFor(() => expect(buscarComponentesMock).toHaveBeenCalledTimes(2));
+    expect(screen.getByText('Motosserra Elétrica')).toBeInTheDocument();
+  });
+
+  it('a chave do cache leva a organização', async () => {
+    mockBusca();
+    const { qc } = renderDialog();
+    await screen.findByText('Motosserra Elétrica');
+    expect(qc.getQueryData(['kit-virtual-busca-componentes', 'org-1'])).toBeDefined();
+  });
 });
 
 describe('DialogCriarKitVirtual — categoria bloqueada pelo ML (DISABLED_DOMAIN)', () => {
@@ -225,6 +269,13 @@ describe('DialogCriarKitVirtual — categoria bloqueada pelo ML (DISABLED_DOMAIN
     renderDialog();
     expect(await screen.findByText(/não aceita Kit Virtual/i)).toBeInTheDocument();
     expect(screen.queryByText(/não podem entrar no kit/)).not.toBeInTheDocument();
+  });
+
+  it('não conclui categoria bloqueada sobre lista incompleta', async () => {
+    mockBusca([], [ROUPA(36), ROUPA(38)], true);
+    renderDialog();
+    expect(await screen.findByText(/lista incompleta/i)).toBeInTheDocument();
+    expect(screen.queryByText(/não aceita Kit Virtual/i)).not.toBeInTheDocument();
   });
 
   it('não avisa quando há produto elegível', async () => {

@@ -91,11 +91,25 @@ export interface BuscarComponentesDeps {
 export interface ResultadoBuscarComponentes {
   elegiveis: ComponenteEnriquecido[];
   inelegiveis: ComponenteEnriquecido[];
+  /** true quando a paginação parou por defesa (hash repetido, página sem id novo, teto) e não
+   *  porque o ML encerrou a lista — o front avisa e não conclui nada sobre o catálogo inteiro. */
+  listaIncompleta: boolean;
+}
+
+/** URL de uma página do buscador. O cursor vai na QUERY STRING: medido em produção em
+ *  2026-12-15 (204 componentes, 4 páginas), em `body.paging` o ML o ignora e repete a página 1. */
+export function urlBuscaComponentes(
+  api: string, sellerId: string, searchText: string | undefined, searchAfterHash: string | null,
+): string {
+  const params = new URLSearchParams({ limit: '50' }); // 50 é o teto do ML (limit=100 devolve 50)
+  if (searchText) params.set('searchText', searchText);
+  if (searchAfterHash) params.set('search_after_hash', searchAfterHash);
+  return `${api}/users/${sellerId}/kits/components/search?${params.toString()}`;
 }
 
 // Teto de segurança: o hash pode nunca repetir por bug do ML (medido no spike 036 — travou
 // repetindo o mesmo hash, mas o inverso, nunca repetir, também é um jeito de vazar memória).
-// Org maior hoje tem ~150 anúncios / ~50 por página ⇒ poucas páginas reais; 40 é folga generosa.
+// Hairfly (2026-12): 204 componentes = 4 páginas de 50; 40 páginas (2000) é folga generosa.
 const MAX_PAGINAS = 40;
 
 /**
@@ -105,7 +119,7 @@ const MAX_PAGINAS = 40;
  */
 export async function buscarTodosComponentes(
   buscarPagina: BuscarComponentesDeps['buscarPagina'],
-): Promise<CandidatoBrutoML[]> {
+): Promise<{ produtos: CandidatoBrutoML[]; completo: boolean }> {
   const idsVistos = new Set<string>();
   const hashesVistos = new Set<string>();
   const produtos: CandidatoBrutoML[] = [];
@@ -121,11 +135,12 @@ export async function buscarTodosComponentes(
       novos++;
     }
     const proximoHash = pagina.searchAfterHash;
-    if (!proximoHash || hashesVistos.has(proximoHash) || novos === 0) break;
+    if (!proximoHash) return { produtos, completo: true }; // o ML encerrou a lista
+    if (hashesVistos.has(proximoHash) || novos === 0) break;
     hashesVistos.add(proximoHash);
     hash = proximoHash;
   }
-  return produtos;
+  return { produtos, completo: false };
 }
 
 /** Família embutida na linha de `variacoes` (o supabase-js devolve objeto ou array conforme o embed). */
@@ -265,7 +280,7 @@ export async function buscarComponentesKitVirtual(
       : [];
     return { bridges, catalogo };
   })();
-  const [candidatos, { bridges, catalogo }] = await Promise.all([
+  const [{ produtos: candidatos, completo }, { bridges, catalogo }] = await Promise.all([
     buscarTodosComponentes(deps.buscarPagina),
     cadeiaLocal,
   ]);
@@ -274,6 +289,7 @@ export async function buscarComponentesKitVirtual(
   return {
     elegiveis: enriquecidos.filter((c) => c.type === 'available'),
     inelegiveis: enriquecidos.filter((c) => c.type !== 'available'),
+    listaIncompleta: !completo,
   };
 }
 

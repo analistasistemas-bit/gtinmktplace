@@ -62,6 +62,8 @@ export interface ComponenteCandidatoKitVirtual {
 export interface ResultadoBuscarComponentesKitVirtual {
   elegiveis: ComponenteCandidatoKitVirtual[];
   inelegiveis: ComponenteCandidatoKitVirtual[];
+  /** A paginação do ML parou antes do fim — a lista pode não ter todos os produtos da conta. */
+  listaIncompleta: boolean;
 }
 
 interface ComponenteWire {
@@ -118,10 +120,11 @@ export async function buscarComponentesKitVirtual(searchText?: string): Promise<
     body: searchText ? { search_text: searchText } : {},
   });
   if (error) throw await erroDaEdge(error);
-  const d = data as { elegiveis: ComponenteWire[]; inelegiveis: ComponenteWire[] };
+  const d = data as { elegiveis: ComponenteWire[]; inelegiveis: ComponenteWire[]; lista_incompleta?: boolean };
   return {
     elegiveis: (d.elegiveis ?? []).map(componenteFromWire),
     inelegiveis: (d.inelegiveis ?? []).map(componenteFromWire),
+    listaIncompleta: d.lista_incompleta === true,
   };
 }
 
