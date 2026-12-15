@@ -39,6 +39,8 @@ import { EMBED_MODULOS, kitLigado, skusParticipantes } from '../_shared/kit-vari
 import { fotosDaColuna } from '../_shared/kit-variacao/galeria-coluna.ts';
 import { revalidarGaleria } from '../_shared/kit-variacao/galeria-leitura.ts';
 import { prepararGaleria } from '../_shared/kit-variacao/galeria-criar.ts';
+import { baseTemFullML } from '../_shared/ml/base-full.ts';
+import { MSG_FULL_OPERADOR } from '../_shared/ml/full.ts';
 import { rebaixarGaleriaSeRecusada, type ErroFoto } from './galeria-recusa.ts';
 
 export interface Job {
@@ -66,6 +68,8 @@ export interface ProcessarDeps {
   lerSchema?: typeof lerSchemaAtributos;
   /** IA da org (montada no index.ts — o import do SDK não roda no vitest). Ausente = sem IA: obrigatório novo vira erro. */
   llmParaOrg?: (orgId: string) => LlmAtributos;
+  /** ADR-0223: a base do kit vinculado tem item no Full? Ausente = leitura real pelo multiget. */
+  baseTemFull?: (orgId: string, baseCodigoPai: string) => Promise<boolean | 'erro'>;
 }
 export interface ProcessarOpts { tentativas: number }
 
@@ -175,6 +179,19 @@ export async function processarFamiliaML(deps: ProcessarDeps, job: Job, opts: Pr
   try {
     // Spec reajuste C2: reajuste de preço em massa ativo → 400 definitivo (erro de consulta retenta).
     await exigirSemReajusteAtivo(admin, familia.org_id as string, familia.codigo_pai as string);
+
+    // ADR-0223: kit vinculado não nasce sobre base no Full (o estoque é do ML). Antes de qualquer escrita; leitura
+    // que falha não presume "fora do Full": 503 retentável.
+    if (familia.kit_base_codigo_pai && familia.kit_multiplicador) {
+      const baseFull = await (deps.baseTemFull ?? ((o, b) => baseTemFullML(admin, o, b, ctx.getToken)))(
+        familia.org_id as string, familia.kit_base_codigo_pai as string,
+      );
+      if (baseFull === 'erro') {
+        throw Object.assign(new Error('Não foi possível confirmar se a base do kit está no Full. Tente de novo em instantes.'),
+          { status: 503, retentavel: true });
+      }
+      if (baseFull) throw Object.assign(new Error(MSG_FULL_OPERADOR), { status: 400, retentavel: false });
+    }
 
     const { data: variacoes } = await admin.from('variacoes')
       .select('*').eq('familia_id', job.familia_id).eq('excluida_da_publicacao', false);

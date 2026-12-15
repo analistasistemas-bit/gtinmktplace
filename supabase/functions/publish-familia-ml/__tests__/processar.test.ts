@@ -20,6 +20,7 @@ import { fakeConnector } from '../../_shared/canais/fake';
 import type { FormatoRepo, FormatoPublicacaoML } from '../../_shared/ml/formato-publicacao';
 import type { ResultadoUP } from '../../_shared/user-products/publicar-familia-up';
 import { enfileirarSincronizacaoFiscal, enfileirarPublicacoes } from '../../_shared/queue';
+import { MSG_FULL_OPERADOR } from '../../_shared/ml/full';
 
 // ── Fake admin: familias/variacoes/marketplace_connections (o caminho UP é injetado, não toca DB). ──
 function fakeAdmin(over: {
@@ -143,6 +144,7 @@ function baseDeps(admin: never, extra: Partial<ProcessarDeps> = {}): ProcessarDe
     formatoRepo: fakeFormatoRepo().repo,
     finalizarLote: async () => {},
     lerSchema: async () => [], // kit vinculado confere o schema atual; padrão dos testes: sem obrigatórios
+    baseTemFull: async () => false, // ADR-0223: org sem Full
     ...extra,
   };
 }
@@ -193,6 +195,35 @@ describe('processarFamiliaML — roteamento CREATE + ADR-0088 (saga UP)', () => 
     expect((criar?.args as { gtinPackFallback?: string }).gtinPackFallback).toBe('7891000444764');
     // O GTIN NÃO entra na variação: o payload padrão do kit continua sem código.
     expect((criar?.args as { variacoes: Array<{ gtin: string | null }> }).variacoes[0].gtin).toBeNull();
+  });
+
+  // ADR-0223: base no Full → kit não nasce; leitura que falha não presume "fora do Full".
+  it('publicar kit vinculado com base Full: recusa sem POST', async () => {
+    fakeConnector.reset();
+    const { admin, writes } = fakeAdmin({ familia: { ...FAMILIA_BASE, kit_base_codigo_pai: '00000082', kit_multiplicador: 2 } });
+    const baseTemFull = vi.fn(async () => true as boolean | 'erro');
+    const r = await processarFamiliaML(baseDeps(admin, { baseTemFull }), JOB, { tentativas: 0 });
+    expect(r).toEqual({ tipo: 'erro', mensagem: MSG_FULL_OPERADOR });
+    expect(baseTemFull).toHaveBeenCalledWith('org-1', '00000082');
+    expect(fakeConnector.chamadas.filter((c) => c.metodo === 'criarAnuncio')).toHaveLength(0);
+    expect(writes.find((w) => w.table === 'familias' && w.payload.status === 'erro')?.payload.erro_mensagem).toBe(MSG_FULL_OPERADOR);
+  });
+
+  it('publicar kit vinculado: leitura do Full falha → retentável, sem POST', async () => {
+    fakeConnector.reset();
+    const { admin } = fakeAdmin({ familia: { ...FAMILIA_BASE, kit_base_codigo_pai: '00000082', kit_multiplicador: 2 } });
+    const r = await processarFamiliaML(baseDeps(admin, { baseTemFull: async () => 'erro' }), JOB, { tentativas: 0 });
+    expect(r.tipo).toBe('retry');
+    expect(fakeConnector.chamadas.filter((c) => c.metodo === 'criarAnuncio')).toHaveLength(0);
+  });
+
+  it('família comum (não-kit) não consulta o Full da base', async () => {
+    fakeConnector.reset();
+    const { admin } = fakeAdmin();
+    const baseTemFull = vi.fn(async () => true as boolean | 'erro');
+    const r = await processarFamiliaML(baseDeps(admin, { baseTemFull }), JOB, { tentativas: 0 });
+    expect(r.tipo).toBe('ok');
+    expect(baseTemFull).not.toHaveBeenCalled();
   });
 
   it('família comum (não-kit): nenhum gtinPackFallback no anúncio', async () => {

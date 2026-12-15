@@ -86,6 +86,7 @@ function depsQueRegistram(chamadas: Array<{ item: string; estoques: unknown }>, 
       atualizarStatus: () => Promise.resolve({ ok: true }),
     }),
     fabricarToken: () => () => Promise.resolve('tok'),
+    baseTemFull: () => Promise.resolve(false),
     notificar: () => Promise.resolve(),
     // deno-lint-ignore no-explicit-any
   } as any;
@@ -100,6 +101,36 @@ it('push da base alcança o anúncio do kit com floor(base/N)', async () => {
   expect(chamadas.find((c) => c.item === 'MLB-BASE')?.estoques).toEqual([{ sku: '00000011', estoque: 7 }]);
   // 7 unidades da base = 2 kits de 3.
   expect(chamadas.find((c) => c.item === 'MLB-KIT3')?.estoques).toEqual([{ sku: '00000021', estoque: 2 }]);
+});
+
+// ADR-0223: base no Full → kit vinculado não recebe PUT de quantidade; o zero ainda avisa (sem afirmar pausa).
+it('push: kit de base Full fora dos alvos', async () => {
+  const chamadas: Array<{ item: string; estoques: unknown }> = [];
+  const avisos: Array<{ texto: string; chave?: string }> = [];
+  const deps = {
+    ...depsQueRegistram(chamadas),
+    baseTemFull: () => Promise.resolve(true),
+    notificar: async (_a: unknown, _o: string, _c: string, texto: string, opts?: { chave?: string }) => {
+      avisos.push({ texto, chave: opts?.chave });
+      return 1;
+    },
+  };
+  const r = await processarSincronizacao(deps, { org_id: 'org-1', codigo_pai: '00000010', canal_origem: null });
+  expect(r.status).toEqual(200);
+  expect(chamadas.map((c) => c.item)).toEqual(['MLB-BASE']);
+  const aviso = avisos.find((a) => a.chave === 'kit_vinculado_full:00000020');
+  expect(aviso?.texto).toContain('Kit 3');
+  expect(aviso?.texto).toContain('Mercado Envios Full');
+});
+
+it('push: leitura do Full da base falha → kit fica fora e o job fica retentável (500)', async () => {
+  const chamadas: Array<{ item: string; estoques: unknown }> = [];
+  const r = await processarSincronizacao(
+    { ...depsQueRegistram(chamadas), baseTemFull: () => Promise.resolve('erro') },
+    { org_id: 'org-1', codigo_pai: '00000010', canal_origem: null },
+  );
+  expect(r.status).toEqual(500);
+  expect(chamadas.map((c) => c.item)).toEqual(['MLB-BASE']);
 });
 
 it('com kit vinculado, venda no canal NÃO exclui nada — base e kit recebem push', async () => {
@@ -172,6 +203,7 @@ function depsComReativacao(
       atualizarStatus: () => Promise.resolve({ ok: true }),
     }),
     fabricarToken: () => () => Promise.resolve('tok'),
+    baseTemFull: () => Promise.resolve(false),
     notificar,
     // deno-lint-ignore no-explicit-any
   } as any;

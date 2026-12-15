@@ -23,6 +23,8 @@ import { itemIdDaBase, propostaGaleriaBase } from '../_shared/kit-variacao/galer
 import type { FotoPeca } from '../_shared/kit-variacao/galeria-pecas.ts';
 // Ciclo de import com criar-kit-variacao (STRIP_*) é seguro: os dois lados só usam o outro dentro de funções.
 import { ehPreviaReprovada, fotoDaOrg } from '../criar-kit-variacao/processar.ts';
+import { baseTemFullML } from '../_shared/ml/base-full.ts';
+import { MSG_FULL_OPERADOR } from '../_shared/ml/full.ts';
 
 export interface KitSolicitado {
   multiplicador: number;
@@ -133,6 +135,8 @@ export interface CriarKitDeps {
   /** Marca da org (ADR-0186): fallback de BRAND/MANUFACTURER e, com marca própria, a marca imposta. */
   /** Marca padrão da org (fallback da criação). ADR-0188: a marca do produto vem de `base.marca`. */
   marcaPadrao?: string;
+  /** ADR-0223: a base tem item no Full? Ausente = leitura real pelo multiget (token de `resolverToken`). */
+  baseTemFull?: (orgId: string, baseCodigoPai: string) => Promise<boolean | 'erro'>;
   /** ADR-0204: injetável em teste (sem rede); produção usa `propostaGaleriaBase`. */
   propostaGaleria?: (p: Parameters<typeof propostaGaleriaBase>[0]) => ReturnType<typeof propostaGaleriaBase>;
 }
@@ -450,6 +454,18 @@ export async function criarKitsVinculados(
       return { ok: false, motivo: 'falha_leitura', mensagem: e instanceof Error ? e.message : String(e) };
     }
   }
+
+  // ADR-0223: base no Full → nenhum kit nasce (nem retoma). Leitura que falha não presume "fora do Full".
+  const baseFull = await (deps.baseTemFull ?? ((o, b) => baseTemFullML(admin, o, b, deps.resolverToken)))(
+    orgId, base.codigo_pai as string,
+  );
+  if (baseFull === 'erro') {
+    return {
+      ok: false, motivo: 'base_full_indisponivel',
+      mensagem: 'Não foi possível confirmar se a base está no Full. Tente de novo em instantes.',
+    };
+  }
+  if (baseFull) return { ok: false, motivo: 'base_full', mensagem: MSG_FULL_OPERADOR };
 
   const kitsCriados: KitCriado[] = [];
   // Só existe quando kitsFaltando não é vazio (lote novo nasce dentro do bloco abaixo);

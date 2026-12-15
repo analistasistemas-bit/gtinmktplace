@@ -37,6 +37,8 @@ const STATUS_POR_MOTIVO: Record<string, number> = {
   base_em_kit_variacao: 409,
   base_sem_custo: 400,
   base_sem_peso: 400,
+  base_full: 400,
+  base_full_indisponivel: 503,
   base_sem_categoria: 400,
   categoria_sem_kit: 400,
   sem_conexao_ml: 409,

@@ -9,6 +9,7 @@ import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { resolverConexao } from '../_shared/canais/conexao.ts';
 import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
 import { ehFull, MSG_FULL_OPERADOR } from '../_shared/ml/full.ts';
+import { baseTemFullML } from '../_shared/ml/base-full.ts';
 import { getConnector } from '../_shared/canais/registry.ts';
 import { resolverAlvosPush, type AlvoPush } from '../_shared/estoque/alvos.ts';
 import { listarKitsVivos, resolverOrigemEstoque, saldoDoKit } from '../_shared/estoque/kit.ts';
@@ -48,6 +49,8 @@ export interface DepsSincronizacao {
   enfileirarSaga: (transferenciaId: string, orgId: string) => Promise<void>;
   /** ADR-0223: `shipping.logistic_type` do item (`buscarItemML`). Injetado: o teste não fala com o ML. */
   lerLogisticaML: (token: string, itemId: string) => Promise<string | null>;
+  /** ADR-0223: a base do kit vinculado tem item no Full? Ausente = leitura real pelo multiget. */
+  baseTemFull?: (orgId: string, baseCodigoPai: string) => Promise<boolean | 'erro'>;
 }
 
 export interface RespostaSincronizacao { status: number; body: Record<string, unknown> }
@@ -599,6 +602,22 @@ export async function processarSincronizacao(
   const skusBase = Object.keys(base.estoquePorSku);
   const estoqueBaseUnico = skusBase.length === 1 ? base.estoquePorSku[skusBase[0]] : null;
 
+  const retentaveis: string[] = [];
+  // ADR-0223: SKUs de item Full. Não entram em `semPush` (o aviso de zerado deve sair), mas o texto não afirma pausa.
+  const full = new Set<string>();
+  // ADR-0223: base no Full → kit vinculado fora dos alvos (não recebe PUT de quantidade). Lida uma vez por execução.
+  const kitsDeBaseFull: Array<{ codigoPai: string; titulo: string }> = [];
+  let baseFull: boolean | 'erro' = false;
+  if (kits.length > 0 && estoqueBaseUnico !== null) {
+    baseFull = await (deps.baseTemFull ?? ((o, b) => baseTemFullML(admin, o, b, async () => {
+      const conexao = await deps.resolverConexao(admin, o, 'mercado_livre');
+      const fab = conexao ? deps.fabricarToken('mercado_livre', conexao) : null;
+      if (!fab) throw new Error('sem conexão com o Mercado Livre');
+      return fab();
+    })))(org_id, codigoPaiBase);
+    if (baseFull === 'erro') retentaveis.push('mercado_livre:kit_vinculado:base_full');
+  }
+
   for (const kit of kits) {
     if (estoqueBaseUnico === null) {
       console.error('kit_com_base_multivariacao', { org_id, codigoPaiBase, skus: skusBase.length });
@@ -606,6 +625,12 @@ export async function processarSincronizacao(
     }
     const kitComSaldo = await lerFamiliaComSaldo(admin, org_id, kit.codigo_pai);
     if (!kitComSaldo) continue;
+    if (baseFull === 'erro') continue;   // sem saber se a base está no Full, o kit não recebe PUT; o job retenta
+    if (baseFull) {
+      for (const sku of Object.keys(kitComSaldo.estoquePorSku)) full.add(sku);
+      kitsDeBaseFull.push({ codigoPai: kit.codigo_pai, titulo: kitComSaldo.nome ?? kit.codigo_pai });
+      continue;
+    }
     const derivado: Record<string, number> = {};
     for (const sku of Object.keys(kitComSaldo.estoquePorSku)) {
       derivado[sku] = saldoDoKit(estoqueBaseUnico, kit.kit_multiplicador);
@@ -622,12 +647,9 @@ export async function processarSincronizacao(
 
   // 3) ADR-0200: SKU de kit com variação só recebe quantidade pela saga, com o anúncio pausado. O alvo
   // sai inteiro: num item com variações o conector regravaria as demais com a quantidade lida.
-  const retentaveis: string[] = [];
   // SKUs cujo alvo saiu do push sem PUT (participantes e SKU comum preso no mesmo item): o zero deles não foi ao
   // ML nesta execução (ADR-0134). O do participante a saga avisa ao confirmar a redução.
   const semPush = new Set<string>();
-  // ADR-0223: SKUs de item Full. Não entram em `semPush` (o aviso de zerado deve sair), mas o texto não afirma pausa.
-  const full = new Set<string>();
   // Filho de participante fora de `ativo` no vínculo local também entra: o push o descartaria em silêncio.
   if (alvos.length + inativos.length > 0) {
     const participantes = await skusParticipantes(
@@ -651,6 +673,13 @@ export async function processarSincronizacao(
   for (const d of descartados) semPush.add(d.sku);
 
   const notificar = deps.notificar ?? notificarCategoria;
+  for (const k of kitsDeBaseFull) {
+    console.log('estoque_kit_vinculado_base_full', k.codigoPai);
+    await notificar(admin, org_id, 'estoque',
+      `🧩 Kit ${k.titulo} não recebe estoque do PubliAI: a base ${codigoPaiBase} está no Mercado Envios Full. ${MSG_FULL_OPERADOR}`,
+      { chave: `kit_vinculado_full:${k.codigoPai}` },
+    ).catch((e) => console.error('estoque_alerta_kit_vinculado_full_falhou', k.codigoPai, String(e)));
+  }
   // Depois do push (o aviso não atrasa o PUT) e antes de qualquer retorno, inclusive o 500.
   const avisar = () => avisarDescartados(admin, notificar, org_id, descartados, kitLigado(familiaDoJob));
   const ctxAlerta: ContextoAlerta = {

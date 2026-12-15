@@ -8,6 +8,7 @@ import {
   type CriarKitDeps, type CriarKitInput, type KitSolicitado,
 } from '../processar.ts';
 import { aplicarKitNosAtributos } from '../../_shared/categoria/atributos.ts';
+import { MSG_FULL_OPERADOR } from '../../_shared/ml/full.ts';
 
 // ATENÇÃO ao shape: `AtributoSchema` usa `valores: {id, nome}[]` (schema.ts:16), NÃO
 // `values: {id, name}[]` — `parseAtributosSchema` já traduz o JSON da API do ML. Escrever
@@ -302,6 +303,7 @@ function depsFake(opts: {
   capaBase?: string | null;
   imagemVariacaoBase?: string | null;
   userId?: string;
+  baseFull?: boolean | 'erro'; // ADR-0223
 } = {}) {
   const {
     custo = 10, peso_gramas: pesoGramas = 100, mlItemId = null,
@@ -390,6 +392,7 @@ function depsFake(opts: {
       return true;
     },
     llm: llm as never,
+    baseTemFull: async () => opts.baseFull ?? false,
   };
 
   return { deps, inserts, enfileirados, admin, state };
@@ -502,6 +505,23 @@ describe('criarKitsVinculados', () => {
     const r = await criarKitsVinculados(deps, { familiaBaseId: 'f-base', kits: [kitPadrao(2)] });
     expect(r.ok).toEqual(true);
     expect(state.lidasKit).toEqual([]);
+  });
+
+  // ADR-0223
+  it('criar kit vinculado sobre base Full: recusa', async () => {
+    const { deps, inserts, admin } = depsFake({ baseFull: true });
+    const r = await criarKitsVinculados(deps, { familiaBaseId: 'f-base', kits: [kitPadrao(2)] });
+    expect(r).toMatchObject({ ok: false, motivo: 'base_full', mensagem: MSG_FULL_OPERADOR });
+    expect(inserts.lotes).toEqual([]);
+    expect(inserts.familias).toEqual([]);
+    expect(admin.rpc).not.toHaveBeenCalledWith('proximo_codigo_produto', expect.anything());
+  });
+
+  it('criar kit vinculado: leitura do Full falha → recusa retentável (503), nada criado', async () => {
+    const { deps, inserts } = depsFake({ baseFull: 'erro' });
+    const r = await criarKitsVinculados(deps, { familiaBaseId: 'f-base', kits: [kitPadrao(2)] });
+    expect(r).toMatchObject({ ok: false, motivo: 'base_full_indisponivel' });
+    expect(inserts.familias).toEqual([]);
   });
 
   it('base com mais de uma variação é recusada (escopo v1)', async () => {
