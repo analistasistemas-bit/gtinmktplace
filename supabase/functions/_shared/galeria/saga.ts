@@ -15,6 +15,7 @@ import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import type { CorpoFotosML } from '../ml/atualizar-item.ts';
 import { atualizarFotosItemML } from '../ml/atualizar-item.ts';
 import { lerFotoProntaML, subirFotoMLArquivo } from '../ml/fotos.ts';
+import { ehFull } from '../ml/full.ts';
 import { lerElegibilidadeItemML, type Alvo, type ItemElegibilidade } from './alvos.ts';
 import { fotosDaCorNoItem, planejarFotosItem, type FotosPorSku, type RetratoItem } from './aplicar.ts';
 import { createHash } from 'node:crypto';
@@ -245,6 +246,8 @@ export async function executarItem(admin: SupabaseClient, msg: { id: string; fas
     if (d === 'concluir') return concluir('compensado');
     if (d === 'esperar') return soltar('esperar');
     if (d === 'incompleta') return concluir('reversao_incompleta', { erro: lido ? 'fotos_divergentes' : 'get_indisponivel' });
+    // ADR-0223: item Full com variações — o PUT de fotos por variação não é feito; reversão fica para o operador.
+    if (lido && ehFull(lido.logistica) && lido.variacoes.length > 0) return concluir('reversao_incompleta', { erro: 'item_full' });
     const plano = planejarFotosItem({ direcao: 'volta', atual: lido!, variacoesAlvo: alvos, fotosDaCor: item.fotos_antes ?? {},
       fotosDepois: item.fotos_depois ?? {}, picturesAntes: retrato?.pictures as string[] });
     if (!plano.ok) {
@@ -341,6 +344,7 @@ export async function executarItem(admin: SupabaseClient, msg: { id: string; fas
   const lido = await ml.lerItem(token, item.item_id);
   if (!lido) return soltar('esperar');
   if (!retrato) return concluir('falhou', { erro: 'sem_retrato' });
+  if (ehFull(lido.logistica) && lido.variacoes.length > 0) return concluir('falhou', { erro: 'item_full' });   // ADR-0223
   const plano = planejarFotosItem({
     direcao: 'ida', atual: lido, retrato, variacoesAlvo: alvos,
     fotosDaCor: fotos.map((f) => ({ missao: f.missao, id: f.upload_id! })),

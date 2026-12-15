@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import { mercadoLivreConnector } from '../mercado-livre';
+import { MSG_FULL_OPERADOR } from '../../ml/full';
 import type { AtualizacaoCanonica, AnuncioCanonico } from '../contrato';
 import bulkCanais from '../../ml/__tests__/fixtures/bulk-canais-bulk.json' with { type: 'json' };
 import antigoCanais from '../../ml/__tests__/fixtures/bulk-canais-antigo.json' with { type: 'json' };
@@ -251,6 +252,74 @@ describe('atualizarAnuncio em item plano (ADR-0084)', () => {
     expect(res.ok).toBe(false);
     expect(res.erro?.retentavel).toBe(false);
     expect(putChamado).toBe(false);
+  });
+});
+
+describe('atualizarAnuncio em item Full (ADR-0223)', () => {
+  const FULL = { shipping: { logistic_type: 'fulfillment' } };
+  const var1 = { id: 1, seller_custom_field: 'A1', available_quantity: 3, price: 10, picture_ids: [], attribute_combinations: [{ id: 'COLOR', value_name: 'Azul' }] };
+  function stub(get: unknown) {
+    const puts: any[] = [];
+    globalThis.fetch = ((_u: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') { puts.push(JSON.parse(init.body as string)); return Promise.resolve(new Response('{"variations":[]}', { status: 200 })); }
+      return Promise.resolve(new Response(JSON.stringify(get), { status: 200 }));
+    }) as typeof fetch;
+    return puts;
+  }
+  const base: AtualizacaoCanonica = {
+    itemExternoId: 'MLB1', existentes: [{ sku: 'A1', estoque: 20, cor: 'Azul' }], novas: [],
+    capaFotoId: null, capa2FotoId: null, capa3FotoId: null, categoriaId: null,
+    marca: null, dimensoes: null, precoFamilia: 130, somenteEstoque: false,
+  };
+  const plano = { id: 'MLB1', variations: [], pictures: [], price: 100, available_quantity: 10, ...FULL };
+  const comVar = { id: 'MLB1', variations: [var1], pictures: [], ...FULL };
+
+  it('Full plano: PUT só com price', async () => {
+    const puts = stub(plano);
+    const r = await mercadoLivreConnector.atualizarAnuncio(ctxFake, base);
+    expect(r.ok).toBe(true);
+    expect(puts).toEqual([{ price: 130 }]);
+    expect(r.valor?.enviados).toBeUndefined();
+  });
+  it('Full plano somenteEstoque: nenhum PUT', async () => {
+    const puts = stub(plano);
+    const r = await mercadoLivreConnector.atualizarAnuncio(ctxFake, { ...base, somenteEstoque: true });
+    expect(r.ok).toBe(true);
+    expect(puts).toHaveLength(0);
+    expect(r.valor?.enviados).toBeUndefined();
+  });
+  it('Full variações somenteEstoque: nenhum PUT', async () => {
+    const puts = stub(comVar);
+    const r = await mercadoLivreConnector.atualizarAnuncio(ctxFake, { ...base, somenteEstoque: true });
+    expect(r.ok).toBe(true);
+    expect(puts).toHaveLength(0);
+    expect(r.valor?.enviados).toBeUndefined();
+    expect(r.valor?.variacoesExternas).toEqual({ A1: '1' });
+    expect(r.valor?.precoVivo).toBe(10);
+  });
+  it('Full variações com preço: NAO_SUPORTADO sem PUT', async () => {
+    const puts = stub(comVar);
+    const r = await mercadoLivreConnector.atualizarAnuncio(ctxFake, base);
+    expect(r.ok).toBe(false);
+    expect(r.erro).toMatchObject({ codigo: 'NAO_SUPORTADO', retentavel: false, status: 400, mensagemOperador: MSG_FULL_OPERADOR });
+    expect(puts).toHaveLength(0);
+  });
+  it('Full cor nova: NAO_SUPORTADO sem PUT', async () => {
+    const puts = stub(comVar);
+    const r = await mercadoLivreConnector.atualizarAnuncio(ctxFake, {
+      ...base, somenteEstoque: true,
+      novas: [{ sku: 'N1', cor: 'Rosa', estoque: 4, preco: 30, gtin: null, fotoId: 'P' }],
+    });
+    expect(r.ok).toBe(false);
+    expect(r.erro?.codigo).toBe('NAO_SUPORTADO');
+    expect(puts).toHaveLength(0);
+  });
+  it('item próprio com variações: corpo do PUT idêntico ao de hoje', async () => {
+    const puts = stub({ ...comVar, shipping: { logistic_type: 'xd_drop_off' } });
+    const r = await mercadoLivreConnector.atualizarAnuncio(ctxFake, base);
+    expect(r.ok).toBe(true);
+    expect(puts).toHaveLength(1);
+    expect(puts[0].variations[0]).toMatchObject({ id: 1, available_quantity: 20, price: 130 });
   });
 });
 

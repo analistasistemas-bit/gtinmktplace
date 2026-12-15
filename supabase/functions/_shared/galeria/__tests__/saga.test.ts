@@ -865,6 +865,36 @@ describe('saga — envio das fotos em lote', () => {
   })
 })
 
+describe('saga — item Full com variações (ADR-0223)', () => {
+  const full = (mlb: string) => { ml.itens.get(mlb)!.logistica = 'fulfillment' }
+
+  it('ida em item Full com variações: falhou sem PUT', async () => {
+    full('P')
+    await ticks(2)
+    expect(itemDe('P')).toMatchObject({ status: 'falhou', erro: 'item_full' })
+    expect(ml.puts).toHaveLength(0)
+  })
+
+  it('volta em item Full com variações: reversao_incompleta sem PUT', async () => {
+    montar(['P'])
+    await ticks(2)
+    expect(aplicacao().status).toBe('aplicada')
+    const antes = ml.puts.length
+    full('P')
+    iniciarReversao()
+    await tick()
+    expect(itemDe('P')).toMatchObject({ status: 'reversao_incompleta', erro: 'item_full' })
+    expect(ml.puts).toHaveLength(antes)
+  })
+
+  it('item plano Full segue normal', async () => {
+    montar(['P'], 1, { plano: true })
+    full('P')
+    await ticks(2)
+    expect(itemDe('P').status).toBe('aplicado')
+  })
+})
+
 describe('saga — reversão', () => {
   async function aplicado(mlbs = ['P']) {
     montar(mlbs)

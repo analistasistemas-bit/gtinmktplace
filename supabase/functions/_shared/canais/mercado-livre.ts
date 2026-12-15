@@ -15,7 +15,7 @@ import { montarVariacoesUpdate, montarVariacaoNova } from '../ml/atualizar.ts';
 import { montarAtributosPacote, fmt } from '../ml/pacote.ts';
 import { parseStatusML, type ItemMLStatus } from '../ml/status.ts';
 import { caminhoMultiget, comoEnvelopeAntigo } from '../ml/multiget.ts';
-import { ehFull } from '../ml/full.ts';
+import { ehFull, MSG_FULL_OPERADOR } from '../ml/full.ts';
 import { subirFotoML } from '../ml/fotos.ts';
 import { aplicarPxQ, type FaixaAtacado } from '../ml/atacado.ts';
 import { mapearVariacoesExternas, mapearVariacoesPorSku, classificarErroCanal } from './mapeamento.ts';
@@ -262,7 +262,8 @@ export const mercadoLivreConnector: ChannelConnector = {
         const precoDesejado = a.somenteEstoque
           ? undefined
           : (a.precoFamilia ?? undefined);
-        const semQuantidade = !!a.skusSemQuantidade?.includes(existente.sku);
+        // ADR-0223: item Full — o estoque é do ML, a quantidade nunca vai (como kit com variação).
+        const semQuantidade = ehFull(atual.logisticType) || !!a.skusSemQuantidade?.includes(existente.sku);
         if (!semQuantidade || precoDesejado != null) {
           if (a.antesDoPut && !(await a.antesDoPut())) return travaPerdida(a.itemExternoId);
           await atualizarItemPlanoML(token, a.itemExternoId, {
@@ -282,6 +283,17 @@ export const mercadoLivreConnector: ChannelConnector = {
             }),
           },
         };
+      }
+      // ADR-0223: item Full com variações — o PUT de variations regravaria a quantidade (estoque é do ML).
+      // Só "somente estoque" passa, sem escrita; qualquer outra coisa é recusada antes do PUT.
+      if (ehFull(atual.logisticType) && atual.variations.length > 0) {
+        if (a.somenteEstoque && a.novas.length === 0) {
+          return { ok: true, valor: {
+            variacoesExternas: mapearVariacoesPorSku(atual.variations),
+            precoVivo: atual.variations.find((v) => v.price != null)?.price ?? null,
+          } };
+        }
+        return { ok: false, erro: { codigo: 'NAO_SUPORTADO', retentavel: false, status: 400, mensagemOperador: MSG_FULL_OPERADOR } };
       }
       // ADR-0200: kit com variação só existe em user products; chegar aqui com um participante é erro.
       const participante = [...a.existentes, ...a.novas].find((v) => a.skusSemQuantidade?.includes(v.sku));
