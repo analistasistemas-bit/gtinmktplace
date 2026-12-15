@@ -1,6 +1,6 @@
 ---
 tags: [logs, changelog]
-atualizado: 2026-12-11
+atualizado: 2026-12-15
 ---
 
 # Changelog
@@ -8,6 +8,13 @@ atualizado: 2026-12-11
 Linha do tempo real, não redigida. Fonte: `docs/project-history.md` (curado até 2026-06-15) +
 `docs/project-status.md` (snapshot mais recente) + histórico de commits na `main`. Ver
 [[Sprint Atual]], [[Problemas Resolvidos]].
+
+## 2026-12-15
+
+- **Kit Virtual: lista de componentes completa** (ADR-0154 D-12; `main` `02a33cf3f`, `buscar-componentes-kit-virtual` v26, sem
+  migration). O ML só pagina com `search_after_hash` na query string; no corpo repetia a página 1 e a lista parava em 50
+  (Hairfly: 204). `lista_incompleta` + "Tentar de novo"; inelegíveis abertos ao buscar; reabrir usa o cache. Revisão
+  Codex (3 rodadas) + Fable 5.2 (aprovada). Validado na Hairfly ("defri" mostra os defrizantes).
 
 ## 2026-12-11
 
