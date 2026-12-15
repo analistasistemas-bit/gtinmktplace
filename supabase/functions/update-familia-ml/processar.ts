@@ -34,7 +34,7 @@ import { motivoMigracaoPxvEmCurso } from '../_shared/user-products/guard-migraca
 import { exigirSemReajusteAtivo } from '../_shared/publicacao/guard-reajuste.ts';
 import { marcaParaUpdate } from '../_shared/categoria/marca-org.ts';
 import { baseTemFullML } from '../_shared/ml/base-full.ts';
-import { MSG_FULL_OPERADOR } from '../_shared/ml/full.ts';
+import { AVISO_ESTOQUE_FULL, MSG_FULL_OPERADOR } from '../_shared/ml/full.ts';
 import {
   agendarConfirmacao, itemConfirmarLegacy, registrarConfirmacao, type ItemConfirmar,
 } from '../_shared/confirmacao/registrar.ts';
@@ -659,6 +659,8 @@ async function executarAtualizacaoFamilia(
     await admin.from('familias').update({
       status: 'publicado',
       publicado_em: new Date().toISOString(),
+      // ADR-0223: concluiu sem escrever a quantidade (item no Full); a tela mostra o aviso em vez de "atualizado" mudo.
+      ...(res.valor!.estoqueNoFull ? { erro_mensagem: AVISO_ESTOQUE_FULL } : {}),
     }).eq('id', job.familia_id);
 
     // Atacado (PxQ): sincroniza com o preço atual. Com faixas → reaplica; sem faixas mas já

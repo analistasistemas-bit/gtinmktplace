@@ -1,4 +1,4 @@
-import { MSG_FULL_OPERADOR } from '../../_shared/ml/full.ts';
+import { AVISO_ESTOQUE_FULL, MSG_FULL_OPERADOR } from '../../_shared/ml/full.ts';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 // Cadeia de imports reais (token/queue/espelhar) puxa jsr/QStash — mockado para o vitest.
@@ -1326,6 +1326,25 @@ describe('processarAtualizacaoFamilia — kit vinculado com base no Full (ADR-02
     const r = await processarAtualizacaoFamilia(baseDeps(admin, { baseTemFull: async () => 'erro' }), JOB, { tentativas: 0 });
     expect(fakeConnector.chamadas.some((c) => c.metodo === 'atualizarAnuncio')).toBe(false);
     expect(r.tipo).toBe('retry');
+  });
+
+  it('item no Full sem escrita de estoque: publicado com o aviso, não "atualizado" mudo (deferred 7)', async () => {
+    const { admin, writes } = fakeAdmin();
+    const spy = vi.spyOn(fakeConnector, 'atualizarAnuncio').mockResolvedValueOnce({
+      ok: true, valor: { variacoesExternas: { V1: 'MLB-EXISTENTE' }, precoVivo: 10, estoqueNoFull: true },
+    });
+    await processarAtualizacaoFamilia(baseDeps(admin), JOB, { tentativas: 0 });
+    spy.mockRestore();
+    const final = writes.filter((w) => w.table === 'familias' && w.payload.status === 'publicado');
+    expect(final).toEqual([expect.objectContaining({ payload: expect.objectContaining({ erro_mensagem: AVISO_ESTOQUE_FULL }) })]);
+  });
+
+  it('item fora do Full: publicado sem aviso', async () => {
+    const { admin, writes } = fakeAdmin();
+    await processarAtualizacaoFamilia(baseDeps(admin), JOB, { tentativas: 0 });
+    const final = writes.filter((w) => w.table === 'familias' && w.payload.status === 'publicado');
+    expect(final).toHaveLength(1);
+    expect(final[0].payload).not.toHaveProperty('erro_mensagem');
   });
 
   it('família comum não consulta a base', async () => {

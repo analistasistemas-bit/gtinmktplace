@@ -215,6 +215,8 @@ export interface ResultadoAtualizacao {
   /** ADR-0195: o que foi ao canal por SKU, depois do teto. Ausente quando a escrita não mexe em
    *  estoque (`preservarPublicadas`). */
   enviados?: Record<string, EnviadoSku>;
+  /** ADR-0223: item no Mercado Envios Full; a quantidade não foi ao canal (o estoque é do ML). */
+  estoqueNoFull?: true;
 }
 
 /** Um item que vendeu mas está fora do escopo do app (publicado direto no canal). */

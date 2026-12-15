@@ -18,6 +18,7 @@ import { familiaEhUP } from '@/lib/grupos-preco';
 import { cn } from '@/lib/utils';
 import { fmtBRLSemSimbolo } from '@/lib/formato';
 import type { Familia } from '@/lib/tipos-dominio';
+import { AVISO_ESTOQUE_FULL } from '../../supabase/functions/_shared/ml/full';
 import {
   familiaPublicavel,
   criticasVariacao,
@@ -309,6 +310,10 @@ export function FamiliaRow({ familia, selecionada, expandida, onSelecionar, onEx
                 {familia.operacao === 'UPDATE' ? '✓ atualizado' : '✓ publicado'}
               </StatusPill>
             )
+          )}
+          {/* ADR-0223: o UPDATE concluiu sem escrever o estoque (item no Mercado Envios Full). */}
+          {publicado && familia.erroMensagem === AVISO_ESTOQUE_FULL && (
+            <StatusPill tone="warning" title={AVISO_ESTOQUE_FULL}>⚠ estoque não alterado (Full)</StatusPill>
           )}
           {publicado && familia.atacado && familia.atacado.length > 0 && (
             <StatusPill

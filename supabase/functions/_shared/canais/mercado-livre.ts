@@ -276,6 +276,7 @@ export const mercadoLivreConnector: ChannelConnector = {
           valor: {
             variacoesExternas: { [existente.sku]: a.itemExternoId },
             precoVivo: atual.price,
+            ...(ehFull(atual.logisticType) ? { estoqueNoFull: true as const } : {}),
             ...(a.preservarPublicadas || semQuantidade ? {} : {
               enviados: {
                 [existente.sku]: { qtd: estoqueDesejado, anterior: atual.availableQuantity, variacao_id: null },
@@ -291,6 +292,7 @@ export const mercadoLivreConnector: ChannelConnector = {
           return { ok: true, valor: {
             variacoesExternas: mapearVariacoesPorSku(atual.variations),
             precoVivo: atual.variations.find((v) => v.price != null)?.price ?? null,
+            estoqueNoFull: true,
           } };
         }
         return { ok: false, erro: { codigo: 'NAO_SUPORTADO', retentavel: false, status: 400, mensagemOperador: MSG_FULL_OPERADOR } };

@@ -297,6 +297,16 @@ describe('atualizarAnuncio em item Full (ADR-0223)', () => {
     expect(r.valor?.variacoesExternas).toEqual({ A1: '1' });
     expect(r.valor?.precoVivo).toBe(10);
   });
+  it('Full: o resultado diz que o estoque não foi ao canal (plano e variações)', async () => {
+    stub(plano);
+    expect((await mercadoLivreConnector.atualizarAnuncio(ctxFake, base)).valor?.estoqueNoFull).toBe(true);
+    stub(plano);
+    expect((await mercadoLivreConnector.atualizarAnuncio(ctxFake, { ...base, somenteEstoque: true })).valor?.estoqueNoFull).toBe(true);
+    stub(comVar);
+    expect((await mercadoLivreConnector.atualizarAnuncio(ctxFake, { ...base, somenteEstoque: true })).valor?.estoqueNoFull).toBe(true);
+    stub({ ...plano, shipping: { logistic_type: 'xd_drop_off' } });
+    expect((await mercadoLivreConnector.atualizarAnuncio(ctxFake, base)).valor?.estoqueNoFull).toBeUndefined();
+  });
   it('Full variações com preço: NAO_SUPORTADO sem PUT', async () => {
     const puts = stub(comVar);
     const r = await mercadoLivreConnector.atualizarAnuncio(ctxFake, base);

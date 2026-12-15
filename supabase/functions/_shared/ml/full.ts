@@ -4,6 +4,10 @@ export type Logistica = 'propria' | 'fulfillment' | 'desconhecida';
 export const MSG_FULL_OPERADOR =
   'Este anúncio está no Mercado Envios Full: o estoque é do Mercado Livre e o PubliAI não altera variações, quantidade nem encerra o anúncio. Faça a mudança no painel do Mercado Livre.';
 
+/** Aviso do UPDATE que concluiu sem escrever a quantidade porque o item está no Full (familias.erro_mensagem em 'publicado'). */
+export const AVISO_ESTOQUE_FULL =
+  'Estoque não alterado: este anúncio está no Mercado Envios Full e o estoque é do Mercado Livre.';
+
 export function ehFull(logisticType: string | null | undefined): boolean {
   return logisticType === 'fulfillment';
 }

@@ -25,6 +25,8 @@ export function motivoItem(i: ItemAplicacao): string | null {
   if (e === 'final_indisponivel' || e === 'sha_divergente') return 'O arquivo aprovado não confere. Aprove a imagem de novo.';
   if (e.startsWith('mudou')) return 'As fotos do anúncio mudaram no Mercado Livre. Veja a prévia de novo.';
   if (e.startsWith('em_revisao')) return 'O anúncio está em revisão no Mercado Livre e não aceita troca de fotos agora. As imagens aprovadas continuam salvas: aplique quando ele sair da revisão.';
+  // ADR-0223: recusa do PubliAI antes do PUT, não do ML.
+  if (e === 'item_full') return 'O anúncio está no Mercado Envios Full e tem variações: o PubliAI não troca fotos nele. As fotos da cor não mudaram. Faça a troca no painel do Mercado Livre.';
   if (e.startsWith('limite')) return 'Passaria do limite de fotos da cor. Use Substituir.';
   if (e === 'put_recusado_429' || e === 'upload_429') return 'O Mercado Livre limitou as requisições. As fotos da cor não mudaram e as imagens aprovadas continuam salvas. Tente de novo em alguns minutos.';
   if (/^(put|upload)_recusado/.test(e)) return 'O Mercado Livre recusou a troca. As fotos da cor não mudaram.';
