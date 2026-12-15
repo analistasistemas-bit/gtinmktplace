@@ -64,6 +64,14 @@ describe('baseTemFullML — cópia de catálogo e locais do UP (ADR-0223 §5)', 
     expect(await baseTemFullML(base, 'o', '1', tok, f as never)).toBe('erro');
   });
 
+  it('locais do UP ilegíveis → loga stock_nao_lido com UP e HTTP e segue erro', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const f = rota((u) => (u.includes('/user-products/UP1/stock') ? { ok: false } : principal({ user_product_id: 'UP1' })));
+    expect(await baseTemFullML(base, 'o', '1', tok, f as never)).toBe('erro');
+    expect(warn).toHaveBeenCalledWith('stock_nao_lido', { up: 'UP1', http: 500 });
+    warn.mockRestore();
+  });
+
   it('cópia de catálogo ilegível → erro', async () => {
     const f = rota((u) => (u.includes('ids=MLB9') ? { ok: false } : principal({ item_relations: [{ id: 'MLB9' }] })));
     expect(await baseTemFullML(base, 'o', '1', tok, f as never)).toBe('erro');

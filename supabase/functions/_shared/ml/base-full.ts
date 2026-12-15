@@ -79,7 +79,10 @@ export async function itemNoFullML(
     if (copias !== null) return copias;
     for (const up of ups) {
       const r = await fetchLike(`${API}/user-products/${encodeURIComponent(up)}/stock`, await auth());
-      if (!r.ok) return 'erro';
+      if (!r.ok) {
+        console.warn('stock_nao_lido', { up, http: r.status });
+        return 'erro';
+      }
       const locais = (await r.json() as { locations?: unknown } | null)?.locations;
       if (!Array.isArray(locais)) return 'erro';
       if (locais.some((l) => (l as { type?: unknown } | null)?.type === 'meli_facility')) return up;
