@@ -285,10 +285,10 @@ export interface EnvioLido {
 
 /** Status do envio + geografia (cidade/UF do receiver_address) via /shipments/{id}. `transitorio`:
  *  a falha vale repetir (429, 5xx, rede) — 403/404 não melhoram com retry e iriam para a DLQ. */
-export async function lerShipment(token: string, shippingId: number | string | null): Promise<{ envio: EnvioLido | null; transitorio: boolean }> {
+export async function lerShipment(token: string, shippingId: number | string | null, f: typeof fetch = fetch): Promise<{ envio: EnvioLido | null; transitorio: boolean }> {
   if (shippingId == null) return { envio: null, transitorio: false };
   try {
-    const resp = await fetch(`${API}/shipments/${shippingId}`, {
+    const resp = await f(`${API}/shipments/${shippingId}`, {
       headers: { Authorization: `Bearer ${token}`, 'x-format-new': 'true' },
     });
     if (!resp.ok) return { envio: null, transitorio: resp.status === 429 || resp.status >= 500 };

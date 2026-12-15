@@ -56,6 +56,27 @@ describe('buscarItemML', () => {
     expect(item.variations[0].price).toBe(42.5);
   });
 
+  it('pede shipping e expõe logisticType', async () => {
+    let url = '';
+    globalThis.fetch = ((u: string) => {
+      url = u;
+      return Promise.resolve(new Response(JSON.stringify({
+        id: 'MLB1', shipping: { logistic_type: 'fulfillment' }, variations: [], pictures: [],
+      }), { status: 200 }));
+    }) as typeof fetch;
+    const item = await buscarItemML('tok', 'MLB1');
+    expect(url).toContain('shipping');
+    expect(item.logisticType).toBe('fulfillment');
+  });
+
+  it('sem shipping → logisticType null', async () => {
+    globalThis.fetch = (() => Promise.resolve(new Response(JSON.stringify({
+      id: 'MLB1', variations: [], pictures: [],
+    }), { status: 200 }))) as typeof fetch;
+    const item = await buscarItemML('tok', 'MLB1');
+    expect(item.logisticType).toBeNull();
+  });
+
   it('extrai sold_quantity', async () => {
     globalThis.fetch = (() => Promise.resolve(new Response(JSON.stringify({
       id: 'MLB1', sold_quantity: 5, variations: [], pictures: [],

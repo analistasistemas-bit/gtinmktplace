@@ -34,6 +34,8 @@ export interface ItemMLAtual {
   tags: string[];
   // ADR-0168: vendas no ML — critério de bloqueio do Remover em Publicados.
   soldQuantity: number | null;
+  // ADR-0223: shipping.logistic_type — 'fulfillment' = Mercado Envios Full (ver full.ts).
+  logisticType: string | null;
 }
 
 const SUB_STATUS_MORTO = new Set(['deleted', 'forbidden']);
@@ -64,7 +66,7 @@ export function corDaVariacaoML(attributeCombinations: unknown): string | null {
 export async function buscarItemML(accessToken: string, itemId: string): Promise<ItemMLAtual> {
   const url = `https://api.mercadolibre.com/items/${itemId}`
     + '?attributes=id,variations,pictures,price,available_quantity,status,sub_status,sold_quantity'
-    + ',family_id,family_name,seller_id,title,category_id,tags';
+    + ',family_id,family_name,seller_id,title,category_id,tags,shipping';
   const resp = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
   const json = await resp.json();
   if (!resp.ok) throw erroML(resp.status, json);
@@ -101,6 +103,7 @@ export async function buscarItemML(accessToken: string, itemId: string): Promise
       ? (json.tags as unknown[]).filter((t): t is string => typeof t === 'string')
       : [],
     soldQuantity: (json.sold_quantity as number | null | undefined) ?? null,
+    logisticType: (json.shipping?.logistic_type as string | null | undefined) ?? null,
   };
 }
 
