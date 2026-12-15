@@ -39,7 +39,12 @@ export async function baseTemFullML(
         const lt = l.body.shipping?.logistic_type;
         if (ehFull(typeof lt === 'string' ? lt : null)) achou = true;
       }
-      if (!achou && bloco.some((id) => !lidos.has(id))) return 'erro';
+      if (achou) break;
+      const ausentes = bloco.filter((id) => !lidos.has(id));
+      if (ausentes.length > 0) {
+        console.error('base_full_itens_nao_lidos', baseCodigoPai, ausentes.join(','));
+        return 'erro';
+      }
     }
     return achou;
   } catch (e) {

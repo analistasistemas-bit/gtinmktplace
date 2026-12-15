@@ -188,9 +188,9 @@ export async function processarFamiliaML(deps: ProcessarDeps, job: Job, opts: Pr
       );
       if (baseFull === 'erro') {
         throw Object.assign(new Error('Não foi possível confirmar se a base do kit está no Full. Tente de novo em instantes.'),
-          { status: 503, retentavel: true });
+          { status: 503 });
       }
-      if (baseFull) throw Object.assign(new Error(MSG_FULL_OPERADOR), { status: 400, retentavel: false });
+      if (baseFull) throw Object.assign(new Error(MSG_FULL_OPERADOR), { status: 400 });
     }
 
     const { data: variacoes } = await admin.from('variacoes')

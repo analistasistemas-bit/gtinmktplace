@@ -21,6 +21,7 @@ import type { FormatoRepo, FormatoPublicacaoML } from '../../_shared/ml/formato-
 import type { ResultadoUP } from '../../_shared/user-products/publicar-familia-up';
 import { enfileirarSincronizacaoFiscal, enfileirarPublicacoes } from '../../_shared/queue';
 import { MSG_FULL_OPERADOR } from '../../_shared/ml/full';
+import { MAX_RETRIES_TRANSIENTES } from '../../_shared/publicacao/retry';
 
 // ── Fake admin: familias/variacoes/marketplace_connections (o caminho UP é injetado, não toca DB). ──
 function fakeAdmin(over: {
@@ -215,6 +216,17 @@ describe('processarFamiliaML — roteamento CREATE + ADR-0088 (saga UP)', () => 
     const r = await processarFamiliaML(baseDeps(admin, { baseTemFull: async () => 'erro' }), JOB, { tentativas: 0 });
     expect(r.tipo).toBe('retry');
     expect(fakeConnector.chamadas.filter((c) => c.metodo === 'criarAnuncio')).toHaveLength(0);
+  });
+
+  it('leitura do Full falha na última tentativa → erro sem texto de foto e sem limpar o cache de fotos', async () => {
+    fakeConnector.reset();
+    const { admin, writes } = fakeAdmin({ familia: { ...FAMILIA_BASE, kit_base_codigo_pai: '00000082', kit_multiplicador: 2 } });
+    const r = await processarFamiliaML(baseDeps(admin, { baseTemFull: async () => 'erro' }), JOB, { tentativas: MAX_RETRIES_TRANSIENTES });
+    expect(r.tipo).toBe('erro');
+    const msg = (r as { mensagem: string }).mensagem;
+    expect(msg).not.toContain('fotos');
+    expect(writes.find((w) => w.table === 'familias' && w.payload.status === 'erro')?.payload.erro_mensagem).toBe(msg);
+    expect(writes.some((w) => 'ml_picture_id' in w.payload || 'capa_ml_picture_id' in w.payload)).toBe(false);
   });
 
   it('família comum (não-kit) não consulta o Full da base', async () => {
