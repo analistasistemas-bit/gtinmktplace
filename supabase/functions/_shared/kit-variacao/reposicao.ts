@@ -156,6 +156,8 @@ export interface DepsReposicao {
   registrarAviso(codigo: string, versao: number, resultado: ResultadoAviso): Promise<void>;
   /** Aviso enviado: a pendência sai. */
   concluirAviso(codigo: string, versao: number): Promise<void>;
+  /** ADR-0223: códigos com item no Mercado Envios Full (leitura no ML; lança em falha). */
+  comFull(codigos: string[]): Promise<string[]>;
 }
 
 const TEXTO_SOBRA: Record<ResultadoAviso, string> = {
@@ -253,18 +255,27 @@ export async function executarReposicao(deps: DepsReposicao, kitId: string): Pro
   const voltar = plano.voltarGuardado.filter((c) => componentes.has(c));
   if (voltar.length > 0) {
     const parceiros = parceirosDe(f, voltar);
-    const r = await deps.guardar(voltar, parceiros, versoesDe([...voltar, ...parceiros]));
-    if (r.ok && r.transferenciaId) await deps.enfileirarSaga(r.transferenciaId);
-    else retentar = true;
+    // ADR-0223: peça no Full não entra em transferência. Sem retentar: repetir não muda nada até o operador agir.
+    const full = await deps.comFull([...voltar, ...parceiros]);
+    if (full.length > 0) console.warn('kit_reposicao_full', kitId, full.join(','));
+    else {
+      const r = await deps.guardar(voltar, parceiros, versoesDe([...voltar, ...parceiros]));
+      if (r.ok && r.transferenciaId) await deps.enfileirarSaga(r.transferenciaId);
+      else retentar = true;
+    }
   }
 
   // 4. Reposição do kit, numa transferência só (agrupada).
   const moves = plano.moves.filter((m) => m.kitId === kitId);
   if (moves.length > 0) {
     const origens = [...new Set(moves.flatMap((m) => kit.skus.find((s) => s.codigo === m.codigo)!.componentes.map((x) => x.codigo)))];
-    const r = await deps.repor(kitId, moves.map((m) => ({ codigo: m.codigo, quantidade: m.quantidade })), versoesDe(origens));
-    if (r.ok && r.transferenciaId) await deps.enfileirarSaga(r.transferenciaId);
-    else retentar = true;
+    const full = await deps.comFull([...moves.map((m) => m.codigo), ...origens]);
+    if (full.length > 0) console.warn('kit_reposicao_full', kitId, full.join(','));
+    else {
+      const r = await deps.repor(kitId, moves.map((m) => ({ codigo: m.codigo, quantidade: m.quantidade })), versoesDe(origens));
+      if (r.ok && r.transferenciaId) await deps.enfileirarSaga(r.transferenciaId);
+      else retentar = true;
+    }
   }
   return { retentar };
 }
@@ -355,6 +366,8 @@ export function depsBanco(
 export async function reativarPausaAutomatica(admin: SupabaseClient, o: {
   orgId: string; codigo: string; itemId: string;
   lerStatus: (itemId: string) => Promise<StatusAnuncioCanal | null>;
+  /** ADR-0223: leitura do registro com `full`; sem ela, a primeira leitura usa `lerStatus` (sem Full). */
+  lerLeitura?: (itemId: string) => Promise<{ status: StatusAnuncioCanal; full: boolean } | null>;
   /** PUT `status=active` só neste item. `erro.status` ausente = sem resposta HTTP. */
   putAtivo: (itemId: string) => Promise<ResultadoPutStatus>;
   alertar: (texto: string) => Promise<unknown>;
@@ -364,12 +377,23 @@ export async function reativarPausaAutomatica(admin: SupabaseClient, o: {
   // O registro só vale para item pausado. Visto ativo (alguém reativou) ou inexistente (404, encerrado): sai sem PUT,
   // e uma pausa posterior fora do app nunca é desfeita pela automação.
   let vivo: StatusAnuncioCanal | null;
+  let full = false;
   try {
-    vivo = await o.lerStatus(o.itemId);
+    if (o.lerLeitura) {
+      const l = await o.lerLeitura(o.itemId);
+      vivo = l?.status ?? null;
+      full = !!l?.full;
+    } else vivo = await o.lerStatus(o.itemId);
   } catch {
     return 'manter';
   }
   if (vivo === null || vivo === 'encerrado') return 'inexistente';
+  // ADR-0223: item Full não é reativado pela automação; o registro sai (repetir não muda nada) e o operador é avisado.
+  if (full) {
+    await o.alertar(`Kit com variação: ${o.itemId} (${o.codigo}) está no Mercado Envios Full; a reposição não o reativa. `
+      + 'Confira o anúncio no painel do Mercado Livre.').catch((e) => console.error('kit_reposicao_alerta_falhou', String(e)));
+    return 'abandonar';
+  }
   if (vivo === 'ativo') return 'ja_ativo';
   if (vivo !== 'pausado') return 'abandonar';   // moderado/inativo: nunca desfeito
   const prep = await prepararStatusOperador(admin, {

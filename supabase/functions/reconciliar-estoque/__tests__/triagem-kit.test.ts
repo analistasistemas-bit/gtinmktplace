@@ -92,7 +92,7 @@ function deps(b: Banco, over: Partial<DepsTriagem> = {}) {
   const f = falso(b);
   const d: DepsTriagem = {
     admin: f.admin,
-    lerQuantidade: vi.fn(async (_o: string, up: string) => ML[up]),
+    lerOfertaResumo: vi.fn(async (_o: string, up: string) => ({ quantidade: ML[up], temFull: false })),
     enfileirarSaga: vi.fn(async () => {}),
     alertar: vi.fn(async () => {}),
     ...over,
@@ -109,7 +109,7 @@ describe('triarParticipantes', () => {
       p_alvos: [{ codigo: 'P1', up_id: 'UP-P1', item_ids: ['MLB-P1', 'MLB-P1C'] }],
     }]);
     expect(d.enfileirarSaga).toHaveBeenCalledWith('T-1', 'O');
-    expect(d.lerQuantidade).not.toHaveBeenCalledWith('X', expect.anything(), expect.anything());
+    expect(d.lerOfertaResumo).not.toHaveBeenCalledWith('X', expect.anything(), expect.anything());
     expect(d.alertar).toHaveBeenCalledWith('O', expect.stringContaining('P3'));
   });
 
@@ -123,10 +123,22 @@ describe('triarParticipantes', () => {
   });
 
   it('leitura do ML que falha num SKU não derruba os outros', async () => {
-    const ler = vi.fn(async (_o: string, up: string) => { if (up === 'UP-P1') throw new Error('ML 500'); return 0; });
-    const { d, rpcs } = deps(BANCO, { lerQuantidade: ler });
+    const ler = vi.fn(async (_o: string, up: string) => { if (up === 'UP-P1') throw new Error('ML 500'); return { quantidade: 0, temFull: false }; });
+    const { d, rpcs } = deps(BANCO, { lerOfertaResumo: ler });
     await triarParticipantes(d);
     expect(rpcs.map((r) => (r.p_itens as Array<{ codigo: string }>)[0].codigo)).toEqual(['K1', 'P2']);
+  });
+});
+
+describe('triarParticipantes — Full (ADR-0223)', () => {
+  it('triagem: temFull não abre transferência', async () => {
+    // P1 diverge (local 5, ML 3), mas o UP tem peça no Full: nada de transferência, um aviso com chave por SKU.
+    const ler = vi.fn(async (_o: string, up: string) => ({ quantidade: ML[up], temFull: up === 'UP-P1' }));
+    const { d, rpcs } = deps(BANCO, { lerOfertaResumo: ler });
+    expect(await triarParticipantes(d)).toBe(0);
+    expect(rpcs).toEqual([]);
+    expect(d.enfileirarSaga).not.toHaveBeenCalled();
+    expect(d.alertar).toHaveBeenCalledWith('O', expect.stringContaining('P1'), 'kit_full:P1');
   });
 });
 
@@ -148,8 +160,8 @@ describe('triarParticipantes — volume e retirados', () => {
       ...BANCO, kitSkus: [{ org_id: 'O', codigo: 'K1', encerrado: true }],
       itens: BANCO.itens.map((i) => (i.sku === 'K1' ? { ...i, retirado: true } : i)),
     };
-    const ler = vi.fn(async (_o: string, up: string) => (up === 'UP-K1' ? 0 : ML[up]));
-    const { d, rpcs } = deps(b, { lerQuantidade: ler });
+    const ler = vi.fn(async (_o: string, up: string) => ({ quantidade: up === 'UP-K1' ? 0 : ML[up], temFull: false }));
+    const { d, rpcs } = deps(b, { lerOfertaResumo: ler });
     await triarParticipantes(d);
     expect(rpcs.map((r) => (r.p_itens as Array<{ codigo: string }>)[0].codigo)).toEqual(['P1']);
     expect(d.alertar).not.toHaveBeenCalledWith('O', expect.stringMatching(/K1/));
@@ -157,8 +169,8 @@ describe('triarParticipantes — volume e retirados', () => {
 
   it('item retirado não serve de alvo: SKU só com item retirado alerta como sem UP', async () => {
     const b: Banco = { ...BANCO, itens: BANCO.itens.map((i) => (i.sku === 'P2' ? { ...i, retirado: true } : i)) };
-    const ler = vi.fn(async (_o: string, up: string) => (up === 'UP-P2' ? 0 : ML[up]));
-    const { d, rpcs } = deps(b, { lerQuantidade: ler });
+    const ler = vi.fn(async (_o: string, up: string) => ({ quantidade: up === 'UP-P2' ? 0 : ML[up], temFull: false }));
+    const { d, rpcs } = deps(b, { lerOfertaResumo: ler });
     await triarParticipantes(d);
     expect(rpcs.map((r) => (r.p_itens as Array<{ codigo: string }>)[0].codigo)).toEqual(['P1']);
     expect(d.alertar).toHaveBeenCalledWith('O', expect.stringMatching(/P2/));

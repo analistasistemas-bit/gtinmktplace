@@ -45,6 +45,8 @@ function cenario() {
     falhaLer: (_up: string): Error | null => null,
     /** ML aceita o PUT e não fecha (ignora). */
     ignora: new Set<string>(),
+    /** ADR-0223: UPs com item Full (logistic_type fulfillment). */
+    full: new Set<string>(),
   };
   const validar = (token: string) => {
     if (token !== s.token || s.agora >= s.ate || s.t.estado !== 'ativa') throw new Error('kit_execucao_vencida');
@@ -81,7 +83,7 @@ function cenario() {
         const itens = s.ups[upId];
         for (const id of esperados) if (!itens.some((i) => i.id === id)) throw new Error(`UP ${upId}: busca sem ${id}`);
         return { upId, versao: 1, locais: [{ type: 'selling_address', quantity: 0 }], quantidade: 0, somenteSellingAddress: true,
-          itens: structuredClone(itens) };
+          temFull: s.full.has(upId), itens: structuredClone(itens) };
       },
       lerItens: async () => { throw new Error('leitura direta inesperada'); },
       listarPendentes: async () => { throw new Error('pendentes inesperado'); },
@@ -123,6 +125,16 @@ function cenario() {
 }
 
 describe('Encerrar kit (saga, tipo encerrar)', () => {
+  it('avancarSaga: oferta Full para antes de qualquer PUT (encerrar)', async () => {
+    const { s, rodar } = cenario();
+    s.full.add('UP-2');
+    const r = await rodar();
+    expect(r.acao).toBe('travada');
+    expect(s.puts).toEqual([]);
+    expect(s.t.estado).toBe('travada');
+    expect(s.alertas.some((a) => a.includes('kit com peça no Mercado Envios Full'))).toBe(true);
+  });
+
   it('fecha todos os itens abertos do UP, inclusive a cópia de catálogo que só a busca mostra; confirma pela leitura', async () => {
     const { s, rodar } = cenario();
     const r1 = await rodar();

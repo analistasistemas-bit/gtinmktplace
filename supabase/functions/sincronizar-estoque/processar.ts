@@ -8,6 +8,7 @@
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { resolverConexao } from '../_shared/canais/conexao.ts';
 import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
+import { ehFull } from '../_shared/ml/full.ts';
 import { getConnector } from '../_shared/canais/registry.ts';
 import { resolverAlvosPush, type AlvoPush } from '../_shared/estoque/alvos.ts';
 import { listarKitsVivos, resolverOrigemEstoque, saldoDoKit } from '../_shared/estoque/kit.ts';
@@ -45,6 +46,8 @@ export interface DepsSincronizacao {
   notificar?: typeof notificarCategoria;
   /** ADR-0200: `enfileirarSaga` de queue.ts (injetado: o qstash não carrega no vitest). */
   enfileirarSaga: (transferenciaId: string, orgId: string) => Promise<void>;
+  /** ADR-0223: `shipping.logistic_type` do item (`buscarItemML`). Injetado: o teste não fala com o ML. */
+  lerLogisticaML: (token: string, itemId: string) => Promise<string | null>;
 }
 
 export interface RespostaSincronizacao { status: number; body: Record<string, unknown> }
@@ -97,7 +100,7 @@ async function reativarSePausado(
  */
 async function reativarKitsVirtuais(
   admin: SupabaseClient, orgId: string, conn: ChannelConnector, ctx: ContextoCanal,
-  itensRepostos: string[],
+  itensRepostos: string[], lerLogistica: DepsSincronizacao['lerLogisticaML'],
 ): Promise<{ retentavel: boolean; reativados: Origem[] }> {
   const out = { retentavel: false, reativados: [] as Origem[] };
   if (itensRepostos.length === 0) return out;
@@ -115,7 +118,7 @@ async function reativarKitsVirtuais(
     .eq('org_id', orgId).eq('status', 'publicado').in('id', kitIds);
   if (e2) throw new Error(`kits_virtuais: ${e2.message}`);
   const { data: comps, error: e3 } = await admin.from('kits_virtuais_componentes')
-    .select('kit_id, codigo, quantidade').eq('org_id', orgId).in('kit_id', kitIds);
+    .select('kit_id, codigo, quantidade, item_externo_id').eq('org_id', orgId).in('kit_id', kitIds);
   if (e3) throw new Error(`kits_virtuais_componentes: ${e3.message}`);
 
   for (const kit of kits ?? []) {
@@ -136,6 +139,15 @@ async function reativarKitsVirtuais(
       if (saldo < ((c.quantidade as number) ?? 1)) { todosComSaldo = false; break; }
     }
     if (!todosComSaldo) continue;
+
+    // ADR-0223: kit ou componente no Full não é reativado pela automação. Leitura que falha lança (retentável).
+    const ids = [kit.ml_item_id as string, ...componentes.map((c) => c.item_externo_id as string).filter(Boolean)];
+    let full = false;
+    for (const id of ids) if (ehFull(await lerLogistica(await ctx.getToken(), id))) { full = true; break; }
+    if (full) {
+      console.log('estoque_kit_virtual_full', kit.ml_item_id);
+      continue;
+    }
 
     const r = await reativarSePausado(conn, ctx, 'mercado_livre', kit.ml_item_id as string);
     if (r === 'retentavel') out.retentavel = true;
@@ -718,7 +730,7 @@ export async function processarSincronizacao(
   if (job.reativar && tokenMl && repostosMl.length > 0) {
     try {
       const k = await reativarKitsVirtuais(
-        admin, org_id, deps.getConnector('mercado_livre'), { getToken: tokenMl }, repostosMl,
+        admin, org_id, deps.getConnector('mercado_livre'), { getToken: tokenMl }, repostosMl, deps.lerLogisticaML,
       );
       if (k.retentavel) retentaveis.push('mercado_livre:kits_virtuais:status');
       for (const o of k.reativados) reativados.set(`kit:${o.codigoPai}`, o);

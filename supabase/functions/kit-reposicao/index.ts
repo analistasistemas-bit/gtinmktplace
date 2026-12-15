@@ -9,9 +9,9 @@ import { resolverConexaoEstrita } from '../_shared/canais/conexao.ts';
 import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
 import { atualizarStatusML } from '../_shared/ml/atualizar-item.ts';
 import { notificarCategoria } from '../_shared/notificacoes/config.ts';
-import { lerStatusMLEstrito } from '../_shared/operacoes/ml-status.ts';
+import { lerLeituraMLEstrita, lerStatusMLEstrito } from '../_shared/operacoes/ml-status.ts';
 import {
-  depsBanco, executarReposicao, reativarPausaAutomatica, type DepsReposicao,
+  alvosDe, depsBanco, executarReposicao, reativarPausaAutomatica, type DepsReposicao,
 } from '../_shared/kit-variacao/reposicao.ts';
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 
@@ -30,9 +30,20 @@ function deps(admin: SupabaseClient, orgId: string, kitId: string): DepsReposica
     ...depsBanco(admin, orgId, kitId),
     enfileirarSaga: (id) => enfileirarSaga(id, orgId),
     avisar: async (texto, chave) => { await notificarCategoria(admin, orgId, 'estoque', texto, { chave }); },
+    // ADR-0223: item e cópia de catálogo de cada código; leitura que falha lança (500, o QStash repete).
+    comFull: async (codigos) => {
+      const full: string[] = [];
+      for (const a of await alvosDe(admin, orgId, codigos)) {
+        for (const id of a.item_ids) {
+          if ((await lerLeituraMLEstrita(await getToken(), id))?.full) { full.push(a.codigo); break; }
+        }
+      }
+      return full;
+    },
     reativar: (codigo, itemId) => reativarPausaAutomatica(admin, {
       orgId, codigo, itemId,
       lerStatus: async (id) => lerStatusMLEstrito(await getToken(), id),
+      lerLeitura: async (id) => lerLeituraMLEstrita(await getToken(), id),
       // PUT só neste item, sem a propagação do conector aos relacionados (cópia de catálogo pausada à mão fica).
       putAtivo: async (id) => {
         try {

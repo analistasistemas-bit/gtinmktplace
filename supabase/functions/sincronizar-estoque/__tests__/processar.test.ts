@@ -118,6 +118,7 @@ function deps(db: DB, over: Partial<DepsSincronizacao> = {}): DepsSincronizacao 
     getConnector: (() => conectorFake) as unknown as DepsSincronizacao['getConnector'],
     // Idem: getValidAccessTokenConexao é específico do ML.
     fabricarToken: () => () => Promise.resolve('token-fake'),
+    lerLogisticaML: async () => 'xd_drop_off',
     ...over,
   };
 }
@@ -659,6 +660,25 @@ describe('reativação de Kit Virtual na reposição', () => {
     const r = await processarSincronizacao(
       deps({ ...comKit(3), falharKitComps: true }), { ...JOB, reativar: true },
     );
+    expect(r.status).toBe(500);
+    expect(kitReativado()).toEqual([]);
+  });
+
+  it('kit virtual com componente Full não reativa', async () => {
+    fakeConnector.statusVivo = 'pausado';
+    const lidos: string[] = [];
+    const lerLogisticaML = async (_t: string, id: string) => { lidos.push(id); return id === 'MLB-B' ? 'fulfillment' : 'xd_drop_off'; };
+    const r = await processarSincronizacao(deps(comKit(3), { notificar, lerLogisticaML }), { ...JOB, reativar: true });
+    expect(r.status).toBe(200);
+    expect(kitReativado()).toEqual([]);
+    expect(lidos).toEqual(expect.arrayContaining(['MLB-KIT', 'MLB-A', 'MLB-B']));
+    expect(enviados.some((t) => t.includes('Kit A + B'))).toBe(false);
+  });
+
+  it('kit virtual: leitura da logística que falha → 500 e nenhum PUT no kit', async () => {
+    fakeConnector.statusVivo = 'pausado';
+    const lerLogisticaML = async () => { throw new Error('ML 500'); };
+    const r = await processarSincronizacao(deps(comKit(3), { lerLogisticaML }), { ...JOB, reativar: true });
     expect(r.status).toBe(500);
     expect(kitReativado()).toEqual([]);
   });

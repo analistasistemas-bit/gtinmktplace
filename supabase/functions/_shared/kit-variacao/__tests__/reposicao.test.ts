@@ -190,6 +190,7 @@ function cenario(f: FotoKit) {
     },
     async registrarAviso(codigo, versao, resultado) { s.chamadas.push(`aviso ${codigo} ${versao} ${resultado}`); },
     async concluirAviso(codigo, versao) { s.chamadas.push(`concluir aviso ${codigo} ${versao}`); },
+    comFull: async () => [],
   };
   return { s, deps };
 }

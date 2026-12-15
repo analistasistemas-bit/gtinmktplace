@@ -412,6 +412,22 @@ describe('prepararStatusOperador (Task 6: pausar/reativar pelo operador)', () =>
     expect(f.rpcs).toEqual([]);
   });
 
+  it('reposição: item Full não reativa (ADR-0223): abandona sem PUT nem exclusão, com aviso', async () => {
+    const f = falso(banco({ politicas: [pol({ estado: 'sobra' })] }));
+    const puts: string[] = [];
+    const alertas: string[] = [];
+    const r = await reativarPausaAutomatica(f.admin, {
+      orgId: 'O', codigo: 'P1', itemId: 'MLB1', lerStatus: async () => 'pausado',
+      lerLeitura: async () => ({ status: 'pausado', full: true }),
+      putAtivo: async (id) => { puts.push(id); return { ok: true }; },
+      alertar: async (t) => { alertas.push(t); },
+    });
+    expect(r).toBe('abandonar');
+    expect(puts).toEqual([]);
+    expect(f.rpcs).toEqual([]);
+    expect(alertas.join()).toContain('Mercado Envios Full');
+  });
+
   it('Fix 1 (P1-3): pausa do operador abandona sem PUT; Guardado mantém', async () => {
     const opcoes = (puts: string[]) => ({
       orgId: 'O', codigo: 'P1', itemId: 'MLB1', lerStatus: async () => 'pausado' as const,

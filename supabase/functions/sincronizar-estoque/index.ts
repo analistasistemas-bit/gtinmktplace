@@ -7,6 +7,7 @@ import type { SincronizarEstoqueJob } from '../_shared/queue.ts';
 import { resolverConexao } from '../_shared/canais/conexao.ts';
 import { getConnector } from '../_shared/canais/registry.ts';
 import { processarSincronizacao, fabricarTokenPadrao } from './processar.ts';
+import { buscarItemML } from '../_shared/ml/atualizar-item.ts';
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return handleOptions();
@@ -25,7 +26,10 @@ Deno.serve(async (req) => {
   }
 
   const r = await processarSincronizacao(
-    { admin: adminClient(), resolverConexao, getConnector, fabricarToken: fabricarTokenPadrao, enfileirarSaga },
+    {
+      admin: adminClient(), resolverConexao, getConnector, fabricarToken: fabricarTokenPadrao, enfileirarSaga,
+      lerLogisticaML: async (token, itemId) => (await buscarItemML(token, itemId)).logisticType,
+    },
     job,
   );
   return new Response(JSON.stringify(r.body), {

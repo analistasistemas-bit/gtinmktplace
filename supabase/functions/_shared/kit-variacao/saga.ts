@@ -856,6 +856,28 @@ async function reativar(ctx: Ctx): Promise<ResultadoPasso> {
   return { passo: 'fim', acao: estado === 'concluida' ? 'concluida' : 'abortada' };
 }
 
+const MOTIVO_FULL = 'kit com peça no Mercado Envios Full: transferência parada, nada foi escrito';
+
+/**
+ * ADR-0223: lê a oferta de todos os alvos antes de qualquer passo; peça no Full trava antes de qualquer PUT. Alvo
+ * `criar` fica de fora (o item é do PubliAI e nasce fora do Full). Leitura que lança: o passo não avança (reagenda),
+ * exceto no encerrar, que tem o próprio tratamento de leitura falha e nunca fecha o UP que não leu.
+ */
+async function travaFull(ctx: Ctx): Promise<ResultadoPasso | null> {
+  for (const alvo of ctx.alvos) {
+    if (alvo.criar) continue;
+    let oferta: OfertaUP;
+    try {
+      oferta = await ler(ctx, alvo);
+    } catch (e) {
+      if (ctx.t.tipo === 'encerrar') continue;
+      throw e;
+    }
+    if (oferta.temFull) return travar(ctx, MOTIVO_FULL);
+  }
+  return null;
+}
+
 const PASSOS: Record<PassoSaga, (ctx: Ctx) => Promise<ResultadoPasso>> = {
   pausar,
   aguardar,
@@ -882,6 +904,8 @@ export async function avancarSaga(deps: DepsSaga, transferenciaId: string): Prom
     const { transferencia, alvos } = await deps.repo.carregar(transferenciaId);
     const ctx: Ctx = { deps, t: transferencia, alvos, token, limite };
     try {
+      const full = await travaFull(ctx);
+      if (full) return full;
       // Encerrar não move quantidade: passo próprio, antes do pipeline (emenda "Encerrar kit").
       if (transferencia.tipo === 'encerrar') return await passoEncerrar(ctx);
       return await PASSOS[transferencia.passo](ctx);

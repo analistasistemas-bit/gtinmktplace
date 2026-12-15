@@ -5,7 +5,7 @@ import { registrarBaixaVenda, type ResultadoBaixaVenda } from '../estoque/baixa.
 import { carregarGtinsFallback } from '../faturamento/enriquecimento.ts';
 import { buscarPedidosPeriodoEstrito, carregarCatalogo, lerShipment, TETO_PEDIDOS_JANELA } from '../faturamento/io.ts';
 import { registrarPendenciaKit } from '../faturamento/pendencias.ts';
-import { logisticaDaVenda, type Logistica } from '../ml/full.ts';
+import { logisticaDaVenda, ofertaTemFull, type Logistica } from '../ml/full.ts';
 import { ehVendaDaConta, mapearPedidoParaVenda, type PedidoML } from '../faturamento/venda.ts';
 import { MLApiError } from '../ml/erro-ml.ts';
 import { caminhoMultiget, comoEnvelopeAntigo } from '../ml/multiget.ts';
@@ -25,6 +25,8 @@ export interface OfertaUP {
   quantidade: number;
   itens: Array<{ id: string; status: string; subStatus: string[] }>;
   somenteSellingAddress: boolean;
+  /** ADR-0223: algum local `meli_facility` ou item `fulfillment`. Kit com peça no Full não recebe escrita. */
+  temFull: boolean;
 }
 
 async function getML(f: typeof fetch, token: string, caminho: string): Promise<Response> {
@@ -64,11 +66,14 @@ async function listarItensDoUp(f: typeof fetch, token: string, upId: string): Pr
   }
 }
 
-async function lerStatusItens(f: typeof fetch, token: string, upId: string, ids: string[]): Promise<OfertaUP['itens']> {
+async function lerStatusItens(
+  f: typeof fetch, token: string, upId: string, ids: string[],
+): Promise<{ itens: OfertaUP['itens']; logisticas: Array<string | null> }> {
   const itens: OfertaUP['itens'] = [];
+  const logisticas: Array<string | null> = [];
   for (let i = 0; i < ids.length; i += 20) {
     const bloco = ids.slice(i, i + 20);
-    const resp = await getML(f, token, caminhoMultiget(bloco, 'id,user_product_id,status,sub_status'));
+    const resp = await getML(f, token, caminhoMultiget(bloco, 'id,user_product_id,status,sub_status,shipping'));
     const entradas = comoEnvelopeAntigo(await resp.json(), bloco);
     if (!Array.isArray(entradas) || entradas.length !== bloco.length) throw new Error('ML /items/bulk: resposta inesperada');
     for (const { code, body } of entradas) {
@@ -76,14 +81,15 @@ async function lerStatusItens(f: typeof fetch, token: string, upId: string, ids:
       // A busca ignora em silêncio filtro que não conhece (ADR-0105): sem isto, a saga pausaria a conta.
       if (body.user_product_id !== upId) throw new Error(`UP ${upId}: busca trouxe ${body.id} de outro UP`);
       itens.push({ id: body.id, status: body.status, subStatus: body.sub_status ?? [] });
+      logisticas.push(body.shipping?.logistic_type ?? null);
     }
   }
-  return itens;
+  return { itens, logisticas };
 }
 
 /** Leitura direta dos itens (`/items/bulk`), sem a busca por UP; lança se algum não vier do UP. */
-export function lerItens(token: string, upId: string, ids: string[], f: typeof fetch = fetch): Promise<OfertaUP['itens']> {
-  return lerStatusItens(f, token, upId, ids);
+export async function lerItens(token: string, upId: string, ids: string[], f: typeof fetch = fetch): Promise<OfertaUP['itens']> {
+  return (await lerStatusItens(f, token, upId, ids)).itens;
 }
 
 /**
@@ -102,13 +108,14 @@ export async function lerOferta(
   if (!Array.isArray(locais) || locais.some((l) => typeof l?.quantity !== 'number')) {
     throw new Error(`UP ${upId}: locations inválido`);
   }
-  const itens = await lerStatusItens(f, token, upId, await listarItensDoUp(f, token, upId));
+  const { itens, logisticas } = await lerStatusItens(f, token, upId, await listarItensDoUp(f, token, upId));
   const faltando = esperados.filter((id) => !itens.some((i) => i.id === id));
   if (faltando.length > 0) throw new Error(`UP ${upId}: busca sem ${faltando.join(', ')}`);
   return {
     upId, versao, locais, itens,
     quantidade: locais.reduce((soma, l) => soma + l.quantity, 0),
     somenteSellingAddress: locais.length > 0 && locais.every((l) => l.type === 'selling_address'),
+    temFull: ofertaTemFull(locais, logisticas),
   };
 }
 

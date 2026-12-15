@@ -124,7 +124,9 @@ Deno.serve(async (req) => {
   // 3) ADR-0200: kit com variação. Transferência parada volta para a fila; todo SKU participante tem o
   //    saldo comparado com o ML (só leitura) e a diferença vira transferência `entrada`; publicação que
   //    segura a exclusão sem confirmação gera alerta.
-  const alertar = async (orgId: string, texto: string) => { await notificarCategoria(admin, orgId, 'estoque', texto); };
+  const alertar = async (orgId: string, texto: string, chave?: string) => {
+    await notificarCategoria(admin, orgId, 'estoque', texto, chave ? { chave } : undefined);
+  };
   const tokens = new Map<string, Promise<string>>();
   const token = (orgId: string) => {
     if (!tokens.has(orgId)) {
@@ -147,7 +149,10 @@ Deno.serve(async (req) => {
   try {
     triadas = await triarParticipantes({
       admin, enfileirarSaga, alertar,
-      lerQuantidade: async (orgId, upId, itemIds) => (await lerOferta(await token(orgId), upId, itemIds)).quantidade,
+      lerOfertaResumo: async (orgId, upId, itemIds) => {
+        const o = await lerOferta(await token(orgId), upId, itemIds);
+        return { quantidade: o.quantidade, temFull: o.temFull };
+      },
     });
   } catch (e) {
     console.error('reconciliar_kit_triagem_falhou', e);

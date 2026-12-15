@@ -9,7 +9,7 @@ import type { PedidoPago, PedidoPendente } from '../conciliacao.ts';
 
 // Tudo falso: banco em memória e ML em memória. `chamadas` registra cada escrita no ML, em ordem.
 interface ItemFalso { id: string; status: string; subStatus: string[] }
-interface UpFalso { quantidade: number; itens: ItemFalso[]; locais?: string[] }
+interface UpFalso { quantidade: number; itens: ItemFalso[]; locais?: string[]; full?: boolean }
 
 const T = 300;
 const INICIO = Date.parse('2026-11-07T12:00:00.000Z');
@@ -227,6 +227,7 @@ function cenario() {
           upId, versao: 1, locais, quantidade: u.quantidade,
           itens: structuredClone(u.itens),
           somenteSellingAddress: locais.every((l) => l.type === 'selling_address'),
+          temFull: !!u.full,
         };
       },
       async lerItens(upId, ids) {
@@ -322,6 +323,22 @@ const noPasso = (p: PassoSaga) => (c: Cenario) => c.s.t.passo === p;
 const qtdPuts = (c: Cenario, itemId: string) => c.s.chamadas.filter((x) => x.startsWith(`qtd ${itemId} `)).length;
 
 describe('avancarSaga', () => {
+  // ADR-0223: Full por logistic_type (locais só selling_address), para não cair na trava de somenteSellingAddress.
+  it.each<[string, PassoSaga]>([['pausar', 'pausar'], ['escrever', 'reduzir'], ['reativar', 'reativar']])(
+    'avancarSaga: oferta Full para antes de qualquer PUT (%s)', async (_nome, p) => {
+      const c = cenario();
+      await rodar(c, noPasso(p));
+      expect(c.s.t.passo).toBe(p);
+      const antes = [...c.s.chamadas];
+      c.s.ups['UP-B'].full = true;
+      const r = await avancarSaga(c.deps, 'T1');
+      expect(r.acao).toBe('travada');
+      expect(r.motivo).toBe('kit com peça no Mercado Envios Full: transferência parada, nada foi escrito');
+      expect(c.s.chamadas).toEqual(antes);
+      expect(c.s.t.estado).toBe('travada');
+      expect(c.s.alertas.some((a) => a.includes('Mercado Envios Full'))).toBe(true);
+    });
+
   it('sequência feliz: pausa, espera T, reduz, confirma, aumenta, credita e reativa', async () => {
     const c = cenario();
     await rodar(c);

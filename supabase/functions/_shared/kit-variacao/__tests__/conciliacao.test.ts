@@ -224,6 +224,7 @@ describe('lerOferta', () => {
         { id: 'MLB1C', status: 'active', subStatus: [] },
       ],
       somenteSellingAddress: true,
+      temFull: false,
     });
     expect(chamadas.some((u) => u.includes('user_product_id=MLBU1'))).toBe(true);
   });

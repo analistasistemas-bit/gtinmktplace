@@ -140,3 +140,26 @@ describe('importarPedidosDoItem: logística do envio', () => {
     expect(r.falhas).toEqual([]);
   });
 });
+
+// ADR-0223: oferta de kit com Full ⇔ algum local meli_facility OU algum item com logistic_type fulfillment.
+describe('lerOferta: temFull', () => {
+  const rotas = (locais: unknown[], shipping?: unknown) => ({
+    '/user-products/UP-N/stock': { locations: locais },
+    '/users/me': { id: 99 },
+    '/users/99/items/search': { results: ['MLB-N'], paging: { total: 1 } },
+    '/items/bulk': [{ status_code: 200, body: { id: 'MLB-N', user_product_id: 'UP-N', status: 'active', sub_status: [], shipping } }],
+  });
+
+  it('ml-oferta: temFull por meli_facility e por logistic_type', async () => {
+    const chamadas: string[] = [];
+    const sa = [{ type: 'selling_address', quantity: 1 }];
+    const porLocal = await lerOferta('tok', 'UP-N', ['MLB-N'],
+      fetchFalso(rotas([...sa, { type: 'meli_facility', quantity: 0 }], { logistic_type: 'xd_drop_off' }), chamadas));
+    expect(porLocal.temFull).toBe(true);
+    expect(chamadas.find((c) => c.startsWith('/items/bulk'))).toContain('shipping');
+    const porItem = await lerOferta('tok', 'UP-N', ['MLB-N'], fetchFalso(rotas(sa, { logistic_type: 'fulfillment' })));
+    expect(porItem.temFull).toBe(true);
+    expect((await lerOferta('tok', 'UP-N', ['MLB-N'], fetchFalso(rotas(sa, { logistic_type: 'xd_drop_off' })))).temFull).toBe(false);
+    expect((await lerOferta('tok', 'UP-N', ['MLB-N'], fetchFalso(rotas(sa)))).temFull).toBe(false);
+  });
+});

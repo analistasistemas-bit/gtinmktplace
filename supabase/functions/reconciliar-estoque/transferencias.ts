@@ -38,10 +38,11 @@ export async function retomarTransferenciasParadas(
 
 export interface DepsTriagem {
   admin: SupabaseClient;
-  /** Quantidade do UP no ML, só leitura. Lança em falha. */
-  lerQuantidade: (orgId: string, upId: string, itemIds: string[]) => Promise<number>;
+  /** Quantidade do UP no ML e se tem peça no Full (ADR-0223), só leitura. Lança em falha. */
+  lerOfertaResumo: (orgId: string, upId: string, itemIds: string[]) => Promise<{ quantidade: number; temFull: boolean }>;
   enfileirarSaga: (id: string, orgId: string) => Promise<void>;
-  alertar: (orgId: string, texto: string) => Promise<void>;
+  /** `chave`: aviso idempotente (notificação com chave). */
+  alertar: (orgId: string, texto: string, chave?: string) => Promise<void>;
 }
 
 function blocos<T>(xs: T[]): T[][] {
@@ -93,7 +94,14 @@ async function triarOrg(deps: DepsTriagem, orgId: string): Promise<number> {
     const upId = i.user_product_id as string;
     const itemIds = [i.item_externo_id as string, ...(i.catalog_listing_id ? [i.catalog_listing_id as string] : [])];
     try {
-      if (await deps.lerQuantidade(orgId, upId, itemIds) === local.estoque) continue;
+      const oferta = await deps.lerOfertaResumo(orgId, upId, itemIds);
+      if (oferta.temFull) {
+        // ADR-0223: estoque no Full é do ML; nenhuma transferência escreve nele.
+        await deps.alertar(orgId, `Kit com variação: ${codigo} tem peça no Mercado Envios Full; a triagem não ajusta o `
+          + 'estoque desse SKU. Faça a mudança no painel do Mercado Livre.', `kit_full:${codigo}`);
+        continue;
+      }
+      if (oferta.quantidade === local.estoque) continue;
       const r = await criarTransferencia(admin, {
         orgId, kitId: null, tipo: 'entrada',
         itens: [{ codigo, quantidade: 0 }], alvos: [{ codigo, upId, itemIds }],

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { lerStatusML, lerStatusMLEstrito, SemAcessoStatusML } from '../ml-status.ts';
+import { lerLeituraMLEstrita, lerStatusML, lerStatusMLEstrito, SemAcessoStatusML } from '../ml-status.ts';
 
 const API = 'https://api.mercadolibre.com';
 const resp = (status: number, corpo?: unknown) =>
@@ -64,5 +64,16 @@ describe('lerStatusMLEstrito', () => {
   });
   it('regressão: a original continua devolvendo null para envelope 500', async () => {
     expect(await lerStatusML('tok', 'MLB1', env([{ status_code: 500 }]))).toBeNull();
+  });
+});
+
+describe('lerLeituraMLEstrita (ADR-0223)', () => {
+  it('pede shipping e devolve full só com logistic_type fulfillment', async () => {
+    const corpo = (shipping?: unknown) => [{ status_code: 200, body: { id: 'MLB1', status: 'paused', sub_status: [], shipping } }];
+    const f = vi.fn().mockResolvedValue(resp(200, corpo({ logistic_type: 'fulfillment' })));
+    expect(await lerLeituraMLEstrita('tok', 'MLB1', f)).toEqual({ status: 'pausado', full: true });
+    expect(String(f.mock.calls[0][0])).toContain('body.shipping');
+    const g = vi.fn().mockResolvedValue(resp(200, corpo()));
+    expect(await lerLeituraMLEstrita('tok', 'MLB1', g)).toEqual({ status: 'pausado', full: false });
   });
 });
