@@ -51,7 +51,12 @@ function recusa(e: unknown): boolean {
   return typeof st === 'number' && st >= 400 && st < 500 && st !== 408;
 }
 
-export async function passoEncerrar(ctx: Ctx): Promise<ResultadoPasso> {
+/**
+ * `semEscrita` (ADR-0223 §5): algum UP não pôde ser lido, então não há como saber se tem peça no Full. Nenhum PUT
+ * nesta rodada (fechar os irmãos legíveis seria irreversível); todos ficam pendentes com a causa "não respondeu à
+ * leitura", e o backoff e o alerta por faixa seguem os de sempre.
+ */
+export async function passoEncerrar(ctx: Ctx, opcoes: { semEscrita?: boolean } = {}): Promise<ResultadoPasso> {
   const { deps, t } = ctx;
   const enc = deps.encerramento;
   if (!enc) throw new Error('transferência encerrar sem a porta de encerramento');
@@ -71,6 +76,11 @@ export async function passoEncerrar(ctx: Ctx): Promise<ResultadoPasso> {
   for (const alvo of ctx.alvos.filter((a) => !a.escrita_em)) {
     // Início da obrigação (backoff e faixa contam daqui), antes de qualquer efeito.
     if (!alvo.intencao_escrita_em) await salvar(alvo, { intencao_escrita_em: agora() });
+    if (opcoes.semEscrita) {
+      pendentes.push(...alvo.item_ids);
+      semLeitura = true;
+      continue;
+    }
     let abertos: string[];
     try {
       abertos = (await deps.ml.lerOferta(alvo.up_id, alvo.item_ids)).itens

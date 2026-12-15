@@ -11,8 +11,9 @@ import { atualizarStatusML } from '../_shared/ml/atualizar-item.ts';
 import { notificarCategoria } from '../_shared/notificacoes/config.ts';
 import { lerLeituraMLEstrita, lerStatusMLEstrito } from '../_shared/operacoes/ml-status.ts';
 import {
-  alvosDe, depsBanco, executarReposicao, reativarPausaAutomatica, type DepsReposicao,
+  alvosDe, codigosComFull, depsBanco, executarReposicao, reativarPausaAutomatica, type DepsReposicao,
 } from '../_shared/kit-variacao/reposicao.ts';
+import { lerOferta } from '../_shared/kit-variacao/ml-oferta.ts';
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 
 const json = (status: number, body: unknown) =>
@@ -30,16 +31,9 @@ function deps(admin: SupabaseClient, orgId: string, kitId: string): DepsReposica
     ...depsBanco(admin, orgId, kitId),
     enfileirarSaga: (id) => enfileirarSaga(id, orgId),
     avisar: async (texto, chave) => { await notificarCategoria(admin, orgId, 'estoque', texto, { chave }); },
-    // ADR-0223: item e cópia de catálogo de cada código; leitura que falha lança (500, o QStash repete).
-    comFull: async (codigos) => {
-      const full: string[] = [];
-      for (const a of await alvosDe(admin, orgId, codigos)) {
-        for (const id of a.item_ids) {
-          if ((await lerLeituraMLEstrita(await getToken(), id))?.full) { full.push(a.codigo); break; }
-        }
-      }
-      return full;
-    },
+    // ADR-0223: oferta de cada UP (meli_facility ou item fulfillment); leitura que falha lança (500, o QStash repete).
+    comFull: async (codigos) => codigosComFull(await alvosDe(admin, orgId, codigos),
+      async (upId, itemIds) => lerOferta(await getToken(), upId, itemIds)),
     reativar: (codigo, itemId) => reativarPausaAutomatica(admin, {
       orgId, codigo, itemId,
       lerStatus: async (id) => lerStatusMLEstrito(await getToken(), id),

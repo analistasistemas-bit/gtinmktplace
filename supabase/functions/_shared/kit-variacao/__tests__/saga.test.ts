@@ -333,10 +333,12 @@ describe('avancarSaga', () => {
       c.s.ups['UP-B'].full = true;
       const r = await avancarSaga(c.deps, 'T1');
       expect(r.acao).toBe('travada');
-      expect(r.motivo).toBe('kit com peça no Mercado Envios Full: transferência parada, nada foi escrito');
+      expect(r.motivo).toBe('kit com peça no Mercado Envios Full (B): transferência parada');
       expect(c.s.chamadas).toEqual(antes);
       expect(c.s.t.estado).toBe('travada');
-      expect(c.s.alertas.some((a) => a.includes('Mercado Envios Full'))).toBe(true);
+      // Texto próprio, verdadeiro em todo passo (sem "nada foi escrito" nem "fica pausado").
+      expect(c.s.alertas.at(-1)).toMatch(/^Kit parado: uma peça está no Mercado Envios Full \(B\)\. Este anúncio está no Mercado Envios Full/);
+      expect(c.s.alertas.at(-1)).not.toMatch(/nada foi escrito|fica pausado/);
     });
 
   it('sequência feliz: pausa, espera T, reduz, confirma, aumenta, credita e reativa', async () => {

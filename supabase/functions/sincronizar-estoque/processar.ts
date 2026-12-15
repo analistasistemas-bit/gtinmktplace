@@ -8,7 +8,7 @@
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { resolverConexao } from '../_shared/canais/conexao.ts';
 import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
-import { ehFull } from '../_shared/ml/full.ts';
+import { ehFull, MSG_FULL_OPERADOR } from '../_shared/ml/full.ts';
 import { getConnector } from '../_shared/canais/registry.ts';
 import { resolverAlvosPush, type AlvoPush } from '../_shared/estoque/alvos.ts';
 import { listarKitsVivos, resolverOrigemEstoque, saldoDoKit } from '../_shared/estoque/kit.ts';
@@ -66,9 +66,12 @@ export interface RespostaSincronizacao { status: number; body: Record<string, un
  */
 async function reativarSePausado(
   conn: ChannelConnector, ctx: ContextoCanal, canal: string, itemExternoId: string,
+  /** Só com o item lido pausado, antes do PUT: `true` não reativa. */
+  bloquear?: () => Promise<boolean>,
 ): Promise<'ok' | 'retentavel' | 'reativado'> {
   const vivo = await conn.lerStatus(ctx, [itemExternoId]);
   if (vivo[itemExternoId]?.status !== 'pausado') return 'ok';
+  if (bloquear && await bloquear()) return 'ok';
 
   const r = await conn.atualizarStatus(ctx, itemExternoId, 'ativo', { automatico: true });
   // ADR-0223: item Full não foi tocado — não é "voltou ao ar".
@@ -100,7 +103,7 @@ async function reativarSePausado(
  */
 async function reativarKitsVirtuais(
   admin: SupabaseClient, orgId: string, conn: ChannelConnector, ctx: ContextoCanal,
-  itensRepostos: string[], lerLogistica: DepsSincronizacao['lerLogisticaML'],
+  itensRepostos: string[], lerLogistica: DepsSincronizacao['lerLogisticaML'], notificar: typeof notificarCategoria,
 ): Promise<{ retentavel: boolean; reativados: Origem[] }> {
   const out = { retentavel: false, reativados: [] as Origem[] };
   if (itensRepostos.length === 0) return out;
@@ -140,16 +143,29 @@ async function reativarKitsVirtuais(
     }
     if (!todosComSaldo) continue;
 
-    // ADR-0223: kit ou componente no Full não é reativado pela automação. Leitura que falha lança (retentável).
+    // ADR-0223 §5: kit ou componente no Full não é reativado pela automação e o operador é avisado (chave por kit).
+    // Lido só com o kit pausado, antes do PUT. Leitura que falha segura só este kit (log); os outros seguem.
     const ids = [kit.ml_item_id as string, ...componentes.map((c) => c.item_externo_id as string).filter(Boolean)];
-    let full = false;
-    for (const id of ids) if (ehFull(await lerLogistica(await ctx.getToken(), id))) { full = true; break; }
-    if (full) {
-      console.log('estoque_kit_virtual_full', kit.ml_item_id);
-      continue;
-    }
+    const bloquear = async () => {
+      let full: string | undefined;
+      try {
+        const token = await ctx.getToken();
+        for (const id of ids) if (ehFull(await lerLogistica(token, id))) { full = id; break; }
+      } catch (e) {
+        console.error('estoque_kit_virtual_logistica_falhou', kit.ml_item_id, String(e));
+        return true;
+      }
+      if (!full) return false;
+      console.log('estoque_kit_virtual_full', kit.ml_item_id, full);
+      await notificar(admin, orgId, 'estoque',
+        `🧩 Kit virtual ${(kit.titulo as string | null) ?? kit.ml_item_id} não foi reativado: o anúncio ${full} está no `
+          + `Mercado Envios Full. ${MSG_FULL_OPERADOR}`,
+        { chave: `kit_virtual_full:${kit.id}` },
+      ).catch((e) => console.error('estoque_alerta_kit_virtual_full_falhou', kit.ml_item_id, String(e)));
+      return true;
+    };
 
-    const r = await reativarSePausado(conn, ctx, 'mercado_livre', kit.ml_item_id as string);
+    const r = await reativarSePausado(conn, ctx, 'mercado_livre', kit.ml_item_id as string, bloquear);
     if (r === 'retentavel') out.retentavel = true;
     if (r === 'reativado') {
       out.reativados.push({
@@ -730,7 +746,7 @@ export async function processarSincronizacao(
   if (job.reativar && tokenMl && repostosMl.length > 0) {
     try {
       const k = await reativarKitsVirtuais(
-        admin, org_id, deps.getConnector('mercado_livre'), { getToken: tokenMl }, repostosMl, deps.lerLogisticaML,
+        admin, org_id, deps.getConnector('mercado_livre'), { getToken: tokenMl }, repostosMl, deps.lerLogisticaML, notificar,
       );
       if (k.retentavel) retentaveis.push('mercado_livre:kits_virtuais:status');
       for (const o of k.reativados) reativados.set(`kit:${o.codigoPai}`, o);

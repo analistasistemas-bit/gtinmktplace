@@ -132,7 +132,20 @@ describe('Encerrar kit (saga, tipo encerrar)', () => {
     expect(r.acao).toBe('travada');
     expect(s.puts).toEqual([]);
     expect(s.t.estado).toBe('travada');
-    expect(s.alertas.some((a) => a.includes('kit com peça no Mercado Envios Full'))).toBe(true);
+    expect(s.alertas.some((a) => a.startsWith('Kit parado: uma peça está no Mercado Envios Full (K2)'))).toBe(true);
+  });
+
+  it('ADR-0223 §5: UP ilegível numa rodada e Full na seguinte — nenhum irmão é fechado', async () => {
+    const { s, rodar } = cenario();
+    s.falhaLer = (up) => (up === 'UP-2' ? new Error('ML 500') : null);
+    expect((await rodar()).acao).toBe('reagendada');
+    expect(s.puts).toEqual([]);
+    expect(s.t.alerta).toContain('não respondeu à leitura');
+    s.falhaLer = () => null;
+    s.full.add('UP-2');
+    s.agora += 5_000;
+    expect((await rodar()).acao).toBe('travada');
+    expect(s.puts).toEqual([]);
   });
 
   it('fecha todos os itens abertos do UP, inclusive a cópia de catálogo que só a busca mostra; confirma pela leitura', async () => {
@@ -162,19 +175,24 @@ describe('Encerrar kit (saga, tipo encerrar)', () => {
     expect(s.puts).toEqual([]);
   });
 
-  it('erro (4xx ou leitura) num item não impede fechar os outros', async () => {
+  it('erro de PUT num item não impede fechar os outros; UP ilegível segura a rodada inteira (ADR-0223 §5)', async () => {
     const { s, rodar } = cenario();
     s.falhaPut = (id) => (id === 'MLB-1' ? { erro: new MLApiError(400, 'item em revisão'), aplica: false } : null);
     s.falhaLer = (up) => (up === 'UP-2' ? new Error('ML 500') : null);
-    const r = await rodar();
-    expect(r.acao).toBe('reagendada');
-    expect(s.puts).toEqual(['MLB-1:closed', 'MLB-1C:closed']);   // a cópia fechou mesmo com o principal recusado
-    expect(s.alvos[0].recusas).toBe(1);
-    // Na releitura, o UP-2 lê e fecha; o MLB-1 recebe novo PUT (fechar é idempotente) e passa.
-    s.falhaPut = () => null; s.falhaLer = () => null;
+    // ADR-0223 §5: sem a leitura do UP-2 não se sabe se tem peça no Full; nenhum PUT, nem nos irmãos legíveis.
+    expect((await rodar()).acao).toBe('reagendada');
+    expect(s.puts).toEqual([]);
+    // UP-2 legível: a cópia fecha mesmo com o principal recusado.
+    s.falhaLer = () => null;
     s.agora += 5_000;
     await rodar();
-    expect(s.puts).toEqual(['MLB-1:closed', 'MLB-1C:closed', 'MLB-1:closed', 'MLB-2:closed']);
+    expect(s.puts).toEqual(['MLB-1:closed', 'MLB-1C:closed', 'MLB-2:closed']);
+    expect(s.alvos[0].recusas).toBe(1);
+    // Na releitura, o MLB-1 recebe novo PUT (fechar é idempotente) e passa.
+    s.falhaPut = () => null;
+    s.agora += 5_000;
+    await rodar();
+    expect(s.puts).toEqual(['MLB-1:closed', 'MLB-1C:closed', 'MLB-2:closed', 'MLB-1:closed']);
     s.agora += 5_000;
     expect((await rodar()).acao).toBe('concluida');
   });

@@ -8,6 +8,7 @@
 // - A automação só desfaz a pausa que fez (`kit_pausas_automaticas`, gravada pela saga ao finalizar).
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import type { StatusAnuncioCanal } from '../canais/contrato.ts';
+import { MSG_FULL_OPERADOR } from '../ml/full.ts';
 import {
   type Conclusao, lerPoliticas, MSG_KIT_MODERADO, podeReativar, prepararStatusOperador, type ResultadoPutStatus,
 } from './politica.ts';
@@ -206,6 +207,17 @@ export async function executarReposicao(deps: DepsReposicao, kitId: string): Pro
     return Object.fromEntries([...envolvidos].sort().map((c) => [c, estado.get(c)?.versao ?? 0]));
   };
 
+  /** ADR-0223 §5: aviso ao operador, idempotente pela chave do kit. Falha no envio repete a rodada (a chave deduplica). */
+  const avisarFull = async (codigos: string[]) => {
+    try {
+      await deps.avisar(`🧩 Reposição de kit parada: ${codigos.join(', ')} com peça no Mercado Envios Full. ${MSG_FULL_OPERADOR}`,
+        `kit_full:${kitId}`);
+    } catch (e) {
+      console.error('kit_reposicao_full_aviso_falhou', kitId, String(e));
+      retentar = true;
+    }
+  };
+
   // 1. Pausa da automação em SKU que saiu de Guardado (desligar, Sobra de rodada anterior): volta a vender.
   await desfazer(f.pausas.filter((p) => doKit.has(p.codigo) && estado.get(p.codigo)?.estado !== 'guardado'));
 
@@ -257,7 +269,7 @@ export async function executarReposicao(deps: DepsReposicao, kitId: string): Pro
     const parceiros = parceirosDe(f, voltar);
     // ADR-0223: peça no Full não entra em transferência. Sem retentar: repetir não muda nada até o operador agir.
     const full = await deps.comFull([...voltar, ...parceiros]);
-    if (full.length > 0) console.warn('kit_reposicao_full', kitId, full.join(','));
+    if (full.length > 0) await avisarFull(full);
     else {
       const r = await deps.guardar(voltar, parceiros, versoesDe([...voltar, ...parceiros]));
       if (r.ok && r.transferenciaId) await deps.enfileirarSaga(r.transferenciaId);
@@ -270,7 +282,7 @@ export async function executarReposicao(deps: DepsReposicao, kitId: string): Pro
   if (moves.length > 0) {
     const origens = [...new Set(moves.flatMap((m) => kit.skus.find((s) => s.codigo === m.codigo)!.componentes.map((x) => x.codigo)))];
     const full = await deps.comFull([...moves.map((m) => m.codigo), ...origens]);
-    if (full.length > 0) console.warn('kit_reposicao_full', kitId, full.join(','));
+    if (full.length > 0) await avisarFull(full);
     else {
       const r = await deps.repor(kitId, moves.map((m) => ({ codigo: m.codigo, quantidade: m.quantidade })), versoesDe(origens));
       if (r.ok && r.transferenciaId) await deps.enfileirarSaga(r.transferenciaId);
@@ -278,6 +290,19 @@ export async function executarReposicao(deps: DepsReposicao, kitId: string): Pro
     }
   }
   return { retentar };
+}
+
+/**
+ * ADR-0223: códigos com peça no Mercado Envios Full, pela oferta de cada UP (`temFull`: local `meli_facility` ou item
+ * `fulfillment`). Leitura que falha lança: quem chama não decide sem saber.
+ */
+export async function codigosComFull(
+  alvos: Array<{ codigo: string; up_id: string; item_ids: string[] }>,
+  lerOferta: (upId: string, itemIds: string[]) => Promise<{ temFull: boolean }>,
+): Promise<string[]> {
+  const full: string[] = [];
+  for (const a of alvos) if ((await lerOferta(a.up_id, a.item_ids)).temFull) full.push(a.codigo);
+  return full;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

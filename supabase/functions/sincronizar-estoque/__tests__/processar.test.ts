@@ -664,23 +664,35 @@ describe('reativação de Kit Virtual na reposição', () => {
     expect(kitReativado()).toEqual([]);
   });
 
-  it('kit virtual com componente Full não reativa', async () => {
+  it('kit virtual com componente Full não reativa e avisa o operador (chave por kit)', async () => {
     fakeConnector.statusVivo = 'pausado';
     const lidos: string[] = [];
     const lerLogisticaML = async (_t: string, id: string) => { lidos.push(id); return id === 'MLB-B' ? 'fulfillment' : 'xd_drop_off'; };
-    const r = await processarSincronizacao(deps(comKit(3), { notificar, lerLogisticaML }), { ...JOB, reativar: true });
+    const notif = vi.fn(async () => 1) as unknown as NonNullable<DepsSincronizacao['notificar']>;
+    const r = await processarSincronizacao(deps(comKit(3), { notificar: notif, lerLogisticaML }), { ...JOB, reativar: true });
     expect(r.status).toBe(200);
     expect(kitReativado()).toEqual([]);
-    expect(lidos).toEqual(expect.arrayContaining(['MLB-KIT', 'MLB-A', 'MLB-B']));
-    expect(enviados.some((t) => t.includes('Kit A + B'))).toBe(false);
+    expect(lidos).toEqual(['MLB-KIT', 'MLB-A', 'MLB-B']);
+    expect(notif).toHaveBeenCalledWith(expect.anything(), 'org-1', 'estoque',
+      expect.stringContaining('MLB-B está no Mercado Envios Full'), { chave: 'kit_virtual_full:k1' });
   });
 
-  it('kit virtual: leitura da logística que falha → 500 e nenhum PUT no kit', async () => {
+  it('kit virtual ativo: a logística nem é lida', async () => {
+    const lidos: string[] = [];
+    const lerLogisticaML = async (_t: string, id: string) => { lidos.push(id); return 'fulfillment'; };
+    await processarSincronizacao(deps(comKit(3), { lerLogisticaML }), { ...JOB, reativar: true });
+    expect(lidos).toEqual([]);
+  });
+
+  it('kit virtual: leitura da logística que falha num kit não impede os outros', async () => {
     fakeConnector.statusVivo = 'pausado';
-    const lerLogisticaML = async () => { throw new Error('ML 500'); };
-    const r = await processarSincronizacao(deps(comKit(3), { lerLogisticaML }), { ...JOB, reativar: true });
-    expect(r.status).toBe(500);
-    expect(kitReativado()).toEqual([]);
+    const db = comKit(3);
+    db.kits!.push({ id: 'k3', org_id: 'org-1', ml_item_id: 'MLB-KIT3', titulo: 'Kit 3', ml_permalink: null, status: 'publicado' });
+    db.kitComps!.push({ kit_id: 'k3', org_id: 'org-1', item_externo_id: 'MLB-A', codigo: 'A1', quantidade: 1 });
+    const lerLogisticaML = async (_t: string, id: string) => { if (id === 'MLB-KIT') throw new Error('ML 500'); return 'xd_drop_off'; };
+    const r = await processarSincronizacao(deps(db, { lerLogisticaML }), { ...JOB, reativar: true });
+    expect(r.status).toBe(200);
+    expect(kitReativado()).toEqual([{ itemExternoId: 'MLB-KIT3', status: 'ativo' }]);
   });
 
   it('kit já ativo → nenhum PUT de status', async () => {
