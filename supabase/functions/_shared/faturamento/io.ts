@@ -278,6 +278,8 @@ export async function buscarFreteVendedor(token: string, shippingId: number | st
   }
 }
 
+const textoLogistica = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' ? v : null);
+
 export interface EnvioLido {
   status: string | null; substatus: string | null; tracking: string | null; logistic: string | null;
   cidade: string | null; uf: string | null; receiverNome: string | null; tags: string[];
@@ -300,7 +302,8 @@ export async function lerShipment(token: string, shippingId: number | string | n
         substatus: s?.substatus ?? null,
         tracking: s?.tracking_number ?? null,
         // ADR-0223: só texto não vazio é logística; formato inválido vira null (desconhecida, obrigação durável).
-        logistic: [s?.logistic?.type, s?.logistic_type].find((v): v is string => typeof v === 'string' && v.trim() !== '') ?? null,
+        // Como antes, `logistic_type` só vale quando `logistic.type` está ausente; presente e inválido não cai nele.
+        logistic: textoLogistica(s?.logistic?.type == null ? s?.logistic_type : s.logistic.type),
         cidade: geo.cidade,
         uf: geo.uf,
         receiverNome: extrairReceiverNome(s),
