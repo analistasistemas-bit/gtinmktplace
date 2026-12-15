@@ -91,8 +91,8 @@ export interface PortasComposicao {
    *  nenhum atributo vai no PUT (nunca reescrever ficha às cegas). */
   lerFichaPublicada(): Promise<unknown>;
   /** ADR-0223: `shipping.logistic_type` por item (multiget). `'erro'` = não deu para ler (bloco falhou,
-   *  `code != 200` ou id ausente); `null` = lido sem logística. */
-  lerLogisticas(itemIds: string[]): Promise<Record<string, string | null | 'erro'>>;
+   *  `code != 200` ou id ausente); `null` = lido sem logística. `apagados` recebe os ids com 404 (seguem 'erro'). */
+  lerLogisticas(itemIds: string[], apagados?: Set<string>): Promise<Record<string, string | null | 'erro'>>;
 }
 
 const erroComStatus = (msg: string, status: number): Error => {
@@ -100,6 +100,17 @@ const erroComStatus = (msg: string, status: number): Error => {
   e.status = status;
   return e;
 };
+
+/** ADR-0223: logística ilegível = sem escrita. 404 comprovado (apagado no ML) não pede para tentar de novo. */
+function erroLeituraLogistica(ids: string[], apagados: Set<string>): Error {
+  const sumidos = ids.filter((id) => apagados.has(id));
+  const indisponiveis = ids.filter((id) => !apagados.has(id));
+  const partes = [
+    ...(sumidos.length > 0 ? [`${sumidos.join(', ')} não existe mais no Mercado Livre (anúncio apagado): nada foi enviado a esse item.`] : []),
+    ...(indisponiveis.length > 0 ? [`Não foi possível ler a logística de ${indisponiveis.join(', ')} no Mercado Livre: nada foi enviado a esse item. Tente de novo.`] : []),
+  ];
+  return erroComStatus(`${partes.join(' ')} (503)`, 503);
+}
 
 export interface EntradaComposicao {
   skusDesejados: string[];
@@ -172,6 +183,8 @@ async function atributosDaReposicao(
 async function reposicao(
   portas: PortasComposicao, entrada: EntradaComposicao, desejados: Set<string>,
   logisticas: Record<string, string | null | 'erro'>,
+  /** ADR-0223: alvos com logística ilegível ficam sem PUT; os irmãos legíveis seguem e o erro sai no fim. */
+  ilegiveis: Set<string> = new Set(), apagados: Set<string> = new Set(),
 ): Promise<string[]> {
   // Reposição de estoque/preço em TODOS os filhos que ficam ativos e não-retirados (os
   // recém-pausados/retirados já saem por retirado=true). ADR: {available_quantity, ...(somenteEstoque?{}:{price})}.
@@ -196,7 +209,9 @@ async function reposicao(
       throw e;
     }
   }
+  const naoEscritos: string[] = [];
   for (const f of alvos) {
+    if (ilegiveis.has(f.itemExternoId!)) { naoEscritos.push(f.itemExternoId!); continue; }
     const estoque = entrada.estoquePorSku[f.sku] ?? 0;
     // `numeric` do Postgres chega como string pelo supabase-js: sem Number() o PUT sairia com
     // `"price":"29.90"`.
@@ -217,6 +232,7 @@ async function reposicao(
     // valor anterior continua sendo a verdade — nada a regravar, e nenhum GET extra para descobrir.
     if (patch.price != null) await portas.confirmarPreco(f.sku, patch.price);
   }
+  if (naoEscritos.length > 0) throw erroLeituraLogistica(naoEscritos, apagados);
   return comQuantidade;
 }
 
@@ -320,13 +336,13 @@ export async function atualizarComposicao(
   const idsConhecidos = filhos
     .filter((f) => f.itemExternoId && (!f.retirado || desejadosSet.has(f.sku)))
     .map((f) => f.itemExternoId!);
-  const logisticas = idsConhecidos.length > 0 ? await portas.lerLogisticas(idsConhecidos) : {};
+  const apagados = new Set<string>();
+  const logisticas = idsConhecidos.length > 0 ? await portas.lerLogisticas(idsConhecidos, apagados) : {};
   const ilegiveis = idsConhecidos.filter((id) => logisticas[id] === undefined || logisticas[id] === 'erro');
-  if (ilegiveis.length > 0) {
-    throw erroComStatus(
-      `Não foi possível ler a logística de ${ilegiveis.join(', ')} no Mercado Livre. Nada foi alterado. Tente de novo. (503)`, 503,
-    );
-  }
+  // Mudança de composição: validação conjunta, nada é alterado com qualquer leitura ilegível. Reposição pura: a falha
+  // fica isolada no alvo ilegível (sem escrita nele), os irmãos legíveis seguem (ADR-0223 §1 UP).
+  const mudaComposicao = paraRetirar.length > 0 || paraAdicionar.length > 0;
+  if (mudaComposicao && ilegiveis.length > 0) throw erroLeituraLogistica(ilegiveis, apagados);
   const ehFullFilho = (sku: string): boolean => {
     const id = filhoPorSku.get(sku)?.itemExternoId;
     return !!id && ehFull(logisticas[id]);
@@ -337,7 +353,7 @@ export async function atualizarComposicao(
   }
 
   if (paraRetirar.length === 0 && paraAdicionar.length === 0) {
-    const skusComQuantidade = await reposicao(portas, entrada, desejadosSet, logisticas);
+    const skusComQuantidade = await reposicao(portas, entrada, desejadosSet, logisticas, new Set(ilegiveis), apagados);
     return { tipo: 'sem_mudanca', skusComQuantidade, ...comMantidos };
   }
 
@@ -403,10 +419,8 @@ export async function atualizarComposicao(
       }
       if (busca.tipo === 'um') {
         // ADR-0223: item achado por SKU é lido ANTES da pausa de staging; Full nunca é pausado.
-        const lida = (await portas.lerLogisticas([busca.itemExternoId]))[busca.itemExternoId];
-        if (lida === undefined || lida === 'erro') {
-          throw erroComStatus(`Não foi possível ler a logística de ${busca.itemExternoId} no Mercado Livre. Tente de novo. (503)`, 503);
-        }
+        const lida = (await portas.lerLogisticas([busca.itemExternoId], apagados))[busca.itemExternoId];
+        if (lida === undefined || lida === 'erro') throw erroLeituraLogistica([busca.itemExternoId], apagados);
         if (ehFull(lida)) throw erroComStatus(`${MSG_FULL_OPERADOR} (400)`, 400);
         logisticas[busca.itemExternoId] = lida;
       }

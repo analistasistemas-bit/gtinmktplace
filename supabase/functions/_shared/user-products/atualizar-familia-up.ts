@@ -451,7 +451,7 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
     },
     lerFichaPublicada: lerFichaCrua,
     // ADR-0223: multiget em blocos de 20; bloco que falha, code != 200 ou id ausente → 'erro'.
-    lerLogisticas: (itemIds) => lerLogisticasML(fetchLike, ctx.getToken, itemIds),
+    lerLogisticas: (itemIds, apagados) => lerLogisticasML(fetchLike, ctx.getToken, itemIds, apagados),
   };
 
   // ── efeitos pós-composição (Fix 5) ──────────────────────────────────────────────────────────

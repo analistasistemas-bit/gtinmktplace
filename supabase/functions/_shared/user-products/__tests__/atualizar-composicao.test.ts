@@ -26,6 +26,7 @@ function fakeMundo(opts: {
   fichaPublicada?: unknown;          // ADR-0157: ficha crua que o GET do irmão devolve
   fichaFalha?: boolean;              // ADR-0157: leitura da ficha lança
   logisticas?: Record<string, string | null | 'erro'>; // ADR-0223: logística por item (padrão 'xd_drop_off')
+  apagados?: string[]; // ADR-0223: ids que o ML respondeu 404 (lidos como 'erro')
 } = {}) {
   const db = new Map<string, FilhoComp>();
   for (const r of opts.seed ?? []) db.set(r.sku, { ...r });
@@ -97,8 +98,9 @@ function fakeMundo(opts: {
     pausar: (itemExternoId) => { chamadas.pausar.push(itemExternoId); const it = remoto.get(itemExternoId); if (it) it.status = 'paused'; return Promise.resolve(); },
     repor: (itemExternoId, patch) => { chamadas.repor.push({ id: itemExternoId, patch }); return Promise.resolve(); },
     confirmarPreco: (sku, preco) => { chamadas.confirmarPreco.push({ sku, preco }); return Promise.resolve(); },
-    lerLogisticas: (ids) => {
+    lerLogisticas: (ids, apagados) => {
       chamadas.lerLogisticas.push([...ids]);
+      for (const id of ids) if (opts.apagados?.includes(id)) apagados?.add(id);
       return Promise.resolve(Object.fromEntries(ids.map((id) => [id, opts.logisticas?.[id] ?? 'xd_drop_off'])));
     },
     lerFichaPublicada: () => {
@@ -141,9 +143,36 @@ describe('atualizarComposicao — filho Full (ADR-0223)', () => {
     ]);
   });
 
-  it('logística com erro: nenhum efeito, status 503', async () => {
+  // Revisão final (Important 5): na reposição a falha de leitura de um filho não segura os irmãos legíveis.
+  it('reposição com logística de B ilegível: A recebe o PUT, B nenhum, 503 nomeando B', async () => {
     const w = fakeMundo({ seed: [filho('A', 'MLB1'), filho('B', 'MLB2')], logisticas: { MLB2: 'erro' } });
-    await expect(atualizarComposicao(w.portas, entrada())).rejects.toMatchObject({ status: 503 });
+    await expect(atualizarComposicao(w.portas, entrada())).rejects.toMatchObject({
+      status: 503, message: expect.stringMatching(/MLB2.*Tente de novo/),
+    });
+    expect(w.chamadas.repor).toEqual([{ id: 'MLB1', patch: { available_quantity: 10, price: 29.9 } }]);
+    expect(w.chamadas.iniciarComposicao).toEqual([]);
+  });
+
+  it('somente estoque: filho fora da seleção ilegível não bloqueia o alvo', async () => {
+    const w = fakeMundo({ seed: [filho('A', 'MLB1'), filho('B', 'MLB2')], logisticas: { MLB2: 'erro' } });
+    const r = await atualizarComposicao(w.portas, entrada({ skusDesejados: ['A'], somenteEstoque: true }));
+    expect(r).toEqual({ tipo: 'sem_mudanca', skusComQuantidade: ['A'] });
+    expect(w.chamadas.repor).toEqual([{ id: 'MLB1', patch: { available_quantity: 10 } }]);
+  });
+
+  it('item apagado no ML (404): mensagem não pede para tentar de novo', async () => {
+    const w = fakeMundo({ seed: [filho('A', 'MLB1'), filho('B', 'MLB2')], logisticas: { MLB2: 'erro' }, apagados: ['MLB2'] });
+    const erro = await atualizarComposicao(w.portas, entrada()).catch((e) => e);
+    expect(erro.message).toContain('MLB2');
+    expect(erro.message).toMatch(/apagado/);
+    expect(erro.message).not.toMatch(/tente de novo/i);
+    expect(w.chamadas.repor).toEqual([{ id: 'MLB1', patch: { available_quantity: 10, price: 29.9 } }]);
+  });
+
+  it('mudança de composição com logística ilegível: validação conjunta, nenhum efeito', async () => {
+    const w = fakeMundo({ seed: [filho('A', 'MLB1'), filho('B', 'MLB2')], logisticas: { MLB1: 'erro' } });
+    await expect(atualizarComposicao(w.portas, entrada({ skusDesejados: ['B'] }))).rejects.toMatchObject({ status: 503 });
+    expect(w.chamadas.pausar).toEqual([]);
     expect(w.chamadas.repor).toEqual([]);
     expect(w.chamadas.iniciarComposicao).toEqual([]);
   });
