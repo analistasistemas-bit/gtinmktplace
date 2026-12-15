@@ -382,11 +382,13 @@ async function removerPublicadoTravado(
       return { tipo: 'em_processamento' };
     }
     // ADR-0223: item Full não é pausado nem desvinculado pelo PubliAI. Lê o `shipping` ao vivo ANTES
-    // de qualquer PUT; leitura que falha lança (fail-closed, nunca vira "não é Full").
-    if (deps.ctx && itensTrava.length > 0) {
+    // de qualquer PUT; leitura que falha lança (fail-closed, nunca vira "não é Full"). Sem conexão não há como ler: lança.
+    if (itensTrava.length > 0) {
+      if (!deps.ctx) throw new Error('Organização sem conexão com o Mercado Livre');
+      const ctx = deps.ctx;
       for (const id of itensTrava) {
         try {
-          if (ehFull((await buscarItemML(await deps.ctx.getToken(), id)).logisticType)) return { tipo: 'item_full' };
+          if (ehFull((await buscarItemML(await ctx.getToken(), id)).logisticType)) return { tipo: 'item_full' };
         } catch (e) {
           const st = (e as { status?: number } | null)?.status;
           if (st === 404 || st === 410) continue;

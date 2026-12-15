@@ -1679,6 +1679,46 @@ describe('removerPublicado — item Full recusa (ADR-0223)', () => {
     expect(rpcs).toEqual([]);
   });
 
+  // Deferred 23: MLB1 próprio + MLB2 Full na mesma família UP, nos dois modos → zero PUT e zero desvinculação.
+  for (const preservarFamilia of [false, true]) {
+    it(`${preservarFamilia ? 'republicar' : 'remover'} com MLB1 próprio e MLB2 Full: recusa inteira`, async () => {
+      const fetchFake = stubFetchML({ MLB1: { logistic: 'xd_drop_off' }, MLB2: { logistic: 'fulfillment' } });
+      vi.stubGlobal('fetch', fetchFake);
+      const { admin, deletes, updates, rpcs } = fakeAdmin({
+        familias: [FAM, []],
+        anuncios_externos: [[{ id: 'ext-1', mudando_composicao: false, item_externo_id: 'MLB1' }]],
+        anuncios_externos_itens: [[
+          { sku: 'A', item_externo_id: 'MLB1', retirado: false, status: 'ativo' },
+          { sku: 'B', item_externo_id: 'MLB2', retirado: false, status: 'ativo' },
+        ]],
+      });
+      const r = await removerPublicado(
+        { admin, ctx: CTX, conexao: CONEXAO }, { familiaId: 'fam-1', orgId: ORG, canal: CANAL, preservarFamilia },
+      );
+      vi.unstubAllGlobals();
+      expect(r).toEqual({ tipo: 'item_full' });
+      expect(fetchFake.mock.calls.filter((c) => (c[1] as { method?: string } | undefined)?.method === 'PUT')).toEqual([]);
+      expect(deletes).toEqual([]);
+      expect(updates).toEqual([]);
+      expect(rpcs).toEqual([]);
+    });
+  }
+
+  it('republicar sem ctx com itens a travar: lança antes de qualquer chamada ao ML (fail-closed)', async () => {
+    const fetchFake = stubFetchML({ MLB1: { logistic: 'fulfillment' } });
+    vi.stubGlobal('fetch', fetchFake);
+    const { admin, deletes, updates, rpcs } = fakeAdmin({
+      familias: [FAM, []], anuncios_externos: [[]], anuncios_externos_itens: [[]],
+    });
+    await expect(removerPublicado({ admin }, { familiaId: 'fam-1', orgId: ORG, canal: CANAL, preservarFamilia: true }))
+      .rejects.toThrow('Organização sem conexão com o Mercado Livre');
+    vi.unstubAllGlobals();
+    expect(fetchFake).not.toHaveBeenCalled();
+    expect(deletes).toEqual([]);
+    expect(updates).toEqual([]);
+    expect(rpcs).toEqual([]);
+  });
+
   it('republicar Full: recusa sem pausar', async () => {
     const fetchFake = stubFetchML({ MLB1: { logistic: 'fulfillment' } });
     vi.stubGlobal('fetch', fetchFake);
