@@ -9,6 +9,8 @@ export interface ItemMLStatus {
   listing_type_id?: string;
   /** Tags do item. `catalog_forewarning` = o ML sinaliza "prestes a ser pausado" por catálogo. */
   tags?: string[];
+  /** ADR-0223: só o multiget de propagação pede; 'fulfillment' = Full. */
+  shipping?: { logistic_type?: string | null };
 }
 
 export type ListingTypeCanal = 'classico' | 'premium' | null;

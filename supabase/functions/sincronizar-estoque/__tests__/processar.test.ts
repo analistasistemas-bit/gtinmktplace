@@ -784,3 +784,30 @@ describe('aviso de filho UP fora do push (vínculo local não ativo)', () => {
     erro.mockRestore();
   });
 });
+
+// ADR-0223 — item Full: o worker não retenta, não reativa e não afirma pausa.
+describe('alvo Full (ADR-0223)', () => {
+  beforeEach(() => fakeConnector.reset());
+
+  it('alvo Full: sem retry, sem reativar, SKU em semPush; aviso de zerado sem afirmar pausa', async () => {
+    fakeConnector.itensFull.add('FK1');
+    fakeConnector.statusVivo = 'pausado';
+    const enviados: string[] = [];
+    const notificar = vi.fn(async (_a: unknown, _o: string, _c: string, texto: string) => { enviados.push(texto); return 1; });
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const db: DB = {
+      familia: { id: 'f1', nome_pai: 'Sabonete Nivea 200ml' },
+      variacoes: [{ codigo: 'A1', estoque: 0 }],
+      anuncios: [{ id: 'x', canal: 'fake', item_externo_id: 'FK1', variacoes_externas: { A1: {} } }],
+      itensUP: [],
+      movimentos: [{ id: 'm1', org_id: 'org-1', codigo_pai: 'P001', codigo: 'A1', estoque_anterior: 2, estoque_resultante: 0, alertado_em: null, criado_em: '2026-12-01T10:00:00Z' }],
+    };
+    const r = await processarSincronizacao(deps(db, { notificar: notificar as never }), { ...JOB, reativar: true });
+    expect(r.status).toBe(200);
+    expect(fakeConnector.chamadas.some((c) => c.metodo === 'lerStatus' || c.metodo === 'atualizarStatus')).toBe(false);
+    expect(log).toHaveBeenCalledWith('estoque_push_full', 'FK1');
+    expect(enviados.some((t) => t.includes('Estoque zerado'))).toBe(true);
+    expect(enviados.join('\n')).not.toContain('Anúncio pausado');
+    log.mockRestore();
+  });
+});

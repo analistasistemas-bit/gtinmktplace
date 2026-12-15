@@ -15,6 +15,7 @@ import { montarVariacoesUpdate, montarVariacaoNova } from '../ml/atualizar.ts';
 import { montarAtributosPacote, fmt } from '../ml/pacote.ts';
 import { parseStatusML, type ItemMLStatus } from '../ml/status.ts';
 import { caminhoMultiget, comoEnvelopeAntigo } from '../ml/multiget.ts';
+import { ehFull } from '../ml/full.ts';
 import { subirFotoML } from '../ml/fotos.ts';
 import { aplicarPxQ, type FaixaAtacado } from '../ml/atacado.ts';
 import { mapearVariacoesExternas, mapearVariacoesPorSku, classificarErroCanal } from './mapeamento.ts';
@@ -384,7 +385,7 @@ export const mercadoLivreConnector: ChannelConnector = {
     ctx: ContextoCanal,
     itemExternoId: string,
     estoques: EstoquePorSku[],
-  ): Promise<ResultadoCanal<{ capados?: number }>> {
+  ): Promise<ResultadoCanal<{ capados?: number; full?: boolean }>> {
     if (estoques.length === 0) return { ok: true };
     const token = await ctx.getToken();
     try {
@@ -413,6 +414,9 @@ export const mercadoLivreConnector: ChannelConnector = {
           erro: { codigo: 'ESTOQUE', mensagemOperador: motivoMorto, retentavel: false, status: 400 },
         };
       }
+
+      // ADR-0223: item Full tem o estoque no ML. Nem PUT nem erro: o worker só registra e segue.
+      if (ehFull(atual.logisticType)) return { ok: true, valor: { full: true } };
 
       // Item plano (ADR-0084/0088): sem sub-recurso `variations`. Repõe na raiz do item.
       // Um item plano corresponde a exatamente 1 SKU; mais que isso é alvo mal resolvido.
@@ -491,11 +495,13 @@ export const mercadoLivreConnector: ChannelConnector = {
     return out;
   },
 
-  async atualizarStatus(ctx: ContextoCanal, itemExternoId: string, status: 'ativo' | 'pausado'): Promise<ResultadoCanal<void>> {
+  async atualizarStatus(ctx: ContextoCanal, itemExternoId: string, status: 'ativo' | 'pausado', opts?: { automatico?: boolean }): Promise<ResultadoCanal<void>> {
     const token = await ctx.getToken();
     try {
       const mlStatus = status === 'ativo' ? 'active' : 'paused';
-      await propagarStatusRelacionadosML(token, itemExternoId, mlStatus);
+      // ADR-0223: o worker nunca mexe em Full (o ML gere a disponibilidade). Manual segue sem trava.
+      if (opts?.automatico && ehFull((await buscarItemML(token, itemExternoId)).logisticType)) return { ok: true };
+      await propagarStatusRelacionadosML(token, itemExternoId, mlStatus, { pularFull: !!opts?.automatico });
       await atualizarStatusML(token, itemExternoId, mlStatus);
       return { ok: true };
     } catch (e) {

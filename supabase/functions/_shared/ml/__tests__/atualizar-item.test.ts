@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { atualizarFotosItemML, buscarItemML, excluirItemML } from '../atualizar-item';
+import { atualizarFotosItemML, buscarItemML, excluirItemML, propagarStatusRelacionadosML } from '../atualizar-item';
 
 // Galeria da cor (Task 13): PUT só de fotos, corpo medido no ensaio da Task 1.
 describe('atualizarFotosItemML', () => {
@@ -103,5 +103,45 @@ describe('excluirItemML', () => {
     }) as typeof fetch;
     await excluirItemML('tok', 'MLB1');
     expect(gets).toBeGreaterThan(1);
+  });
+});
+
+// ADR-0223 — a propagação automática não reativa catálogo em Full; a manual segue como hoje.
+describe('propagarStatusRelacionadosML e Full (ADR-0223)', () => {
+  afterEach(() => { globalThis.fetch = globalFetch; });
+
+  function stub(logistic_type: string | null) {
+    const puts: string[] = [];
+    let urlMulti = '';
+    globalThis.fetch = vi.fn(async (url: string, init?: { method?: string }) => {
+      if (init?.method === 'PUT') { puts.push(url); return new Response('{}', { status: 200 }); }
+      if (String(url).includes('item_relations')) {
+        return new Response(JSON.stringify({ id: 'MLB1', item_relations: [{ id: 'MLB9' }] }), { status: 200 });
+      }
+      urlMulti = String(url);
+      return new Response(JSON.stringify([
+        { status_code: 200, body: { id: 'MLB9', status: 'paused', sub_status: [], shipping: { logistic_type } } },
+      ]), { status: 200 });
+    }) as unknown as typeof fetch;
+    return { puts, urlMulti: () => urlMulti };
+  }
+
+  it('propagação com pularFull ignora relacionado Full', async () => {
+    const s = stub('fulfillment');
+    await propagarStatusRelacionadosML('tok', 'MLB1', 'active', { pularFull: true });
+    expect(s.puts).toEqual([]);
+    expect(decodeURIComponent(s.urlMulti())).toContain('body.shipping');
+  });
+
+  it('propagação com pularFull reativa relacionado fora do Full', async () => {
+    const s = stub('xd_drop_off');
+    await propagarStatusRelacionadosML('tok', 'MLB1', 'active', { pularFull: true });
+    expect(s.puts).toHaveLength(1);
+  });
+
+  it('propagação sem opts reativa relacionado Full (manual)', async () => {
+    const s = stub('fulfillment');
+    await propagarStatusRelacionadosML('tok', 'MLB1', 'active');
+    expect(s.puts).toHaveLength(1);
   });
 });

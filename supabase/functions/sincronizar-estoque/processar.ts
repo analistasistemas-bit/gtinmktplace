@@ -67,7 +67,7 @@ async function reativarSePausado(
   const vivo = await conn.lerStatus(ctx, [itemExternoId]);
   if (vivo[itemExternoId]?.status !== 'pausado') return 'ok';
 
-  const r = await conn.atualizarStatus(ctx, itemExternoId, 'ativo');
+  const r = await conn.atualizarStatus(ctx, itemExternoId, 'ativo', { automatico: true });
   if (r.ok) {
     console.log('estoque_reativou_anuncio', canal, itemExternoId);
     // 'reativado' só sai na transição real (leu pausado + PUT ok) — é a própria dedup do aviso de
@@ -669,6 +669,13 @@ export async function processarSincronizacao(
         continue;
       }
       const r = await conn.atualizarEstoque({ getToken }, alvo.itemExternoId, alvo.estoques);
+      // ADR-0223: item Full não recebe escrita. O zero dele não foi ao ML (semPush), então o aviso
+      // de zerado não afirma pausa; nada de reativar nem de repor kit virtual por ele.
+      if (r.ok && r.valor?.full) {
+        for (const e of alvo.estoques) semPush.add(e.sku);
+        console.log('estoque_push_full', alvo.itemExternoId);
+        continue;
+      }
       // ADR-0195: uma vez por anúncio, e falha aqui nunca vira retentativa do push.
       if (r.ok && r.valor?.capados) {
         await notificar(admin, org_id, 'estoque', montarMensagemTetoAnuncio({

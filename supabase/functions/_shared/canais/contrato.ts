@@ -258,19 +258,24 @@ export interface ChannelConnector {
    * `estoques` cobre apenas os SKUs que vivem neste item externo — quem resolve isso
    * é o worker, que conhece split (ADR-0048) e user products (ADR-0088).
    * `capados` (ADR-0195): SKUs pedidos que saíram cortados pelo teto do canal.
+   * `full` (ADR-0223): o item é Mercado Envios Full — o estoque é do canal, nada foi escrito.
    * Não lança: erros viram ResultadoCanal.erro.
    */
   atualizarEstoque(
     ctx: ContextoCanal,
     itemExternoId: string,
     estoques: EstoquePorSku[],
-  ): Promise<ResultadoCanal<{ capados?: number }>>;
+  ): Promise<ResultadoCanal<{ capados?: number; full?: boolean }>>;
   /** Sincroniza a descrição ao vivo (resolve + push). Retorna a descrição a persistir, ou null se nada mudou. */
   sincronizarDescricao(ctx: ContextoCanal, itemExternoId: string, descricaoAtual: string, cores: string[]): Promise<string | null>;
   /** Lê o status de N anúncios em lote. Lança se o token falhar (sem credencial). */
   lerStatus(ctx: ContextoCanal, itemExternoIds: string[]): Promise<Record<string, StatusCanal>>;
-  /** Pausa/reativa o anúncio (ADR-0060). Não lança: erros viram ResultadoCanal.erro. */
-  atualizarStatus(ctx: ContextoCanal, itemExternoId: string, status: 'ativo' | 'pausado'): Promise<ResultadoCanal<void>>;
+  /**
+   * Pausa/reativa o anúncio (ADR-0060). Não lança: erros viram ResultadoCanal.erro.
+   * `automatico` (ADR-0223): chamada do worker, sem operador. Item Full (e catálogo Full
+   * relacionado) fica intocado; sem `opts` é o manual de sempre.
+   */
+  atualizarStatus(ctx: ContextoCanal, itemExternoId: string, status: 'ativo' | 'pausado', opts?: { automatico?: boolean }): Promise<ResultadoCanal<void>>;
   /**
    * Agrega vendas do período (limites inclusive, ISO 8601). `totais` cobrem toda a conta do
    * vendedor; `porItem` fica restrito aos itens do escopo (anúncios gerenciados pelo app).

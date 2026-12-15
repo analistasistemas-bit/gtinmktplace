@@ -716,7 +716,7 @@ describe.each(['code', 'status_code'] as const)('atualizarStatus propaga para o 
         return json({});
       }
       if (url.includes('/items/MLB1?')) return json({ id: 'MLB1', item_relations: relacionados.map((r) => ({ id: r.id })) });
-      if (campo === 'status_code') expect(url).toMatch(/\/items\/bulk\?ids=[^&]+&attributes=status_code,body\.id,body\.status,body\.sub_status$/);
+      if (campo === 'status_code') expect(url).toMatch(/\/items\/bulk\?ids=[^&]+&attributes=status_code,body\.id,body\.status,body\.sub_status,body\.shipping$/);
       return json(relacionados.map((r) => (r.id === opts.ilegivel
         ? (campo === 'status_code' ? { status_code: 404 } : { code: 404, body: { message: 'not found' } })
         : { [campo]: 200, body: r })));
@@ -848,5 +848,62 @@ describe('atualizarEstoque com teto (ADR-0195)', () => {
     const res = await mercadoLivreConnector.atualizarEstoque(ctxFake, 'MLB1', [{ sku: 'A', estoque: 99_999 }]);
     expect(res).toEqual({ ok: true });
     expect(getPut().available_quantity).toBe(99_999);
+  });
+});
+
+// ADR-0223 — item Mercado Envios Full: o estoque é do ML; push e reativação automática não escrevem.
+describe('item Full: push e status automático (ADR-0223)', () => {
+  const itemLogistica = (logistic_type: string | null) => ({
+    id: 'MLB1', status: 'paused', sub_status: [], variations: [], pictures: [],
+    shipping: { logistic_type },
+  });
+  // Roteia por URL: PUT é capturado; GET de item_relations devolve vazio; o resto devolve o item.
+  function roteador(item: unknown) {
+    const puts: Array<{ url: string; body: unknown }> = [];
+    globalThis.fetch = ((url: string, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        puts.push({ url, body: JSON.parse(init.body as string) });
+        return Promise.resolve(new Response('{}', { status: 200 }));
+      }
+      const corpo = String(url).includes('item_relations') ? { id: 'MLB1', item_relations: [] } : item;
+      return Promise.resolve(new Response(JSON.stringify(corpo), { status: 200 }));
+    }) as typeof fetch;
+    return puts;
+  }
+
+  it('item Full: ok/full sem PUT', async () => {
+    const puts = roteador(itemLogistica('fulfillment'));
+    const res = await mercadoLivreConnector.atualizarEstoque(ctxFake, 'MLB1', [{ sku: 'A', estoque: 5 }]);
+    expect(res).toEqual({ ok: true, valor: { full: true } });
+    expect(puts).toEqual([]);
+  });
+
+  it('item que saiu do Full escreve normalmente', async () => {
+    const puts = roteador({ ...itemLogistica('xd_drop_off'), status: 'active', available_quantity: 1 });
+    const res = await mercadoLivreConnector.atualizarEstoque(ctxFake, 'MLB1', [{ sku: 'A', estoque: 5 }]);
+    expect(res.ok).toBe(true);
+    expect(res.valor?.full).toBeUndefined();
+    expect(puts).toHaveLength(1);
+    expect(puts[0].body).toEqual({ available_quantity: 5 });
+  });
+
+  it('atualizarStatus automático em item Full: sem PUT', async () => {
+    const puts = roteador(itemLogistica('fulfillment'));
+    const res = await mercadoLivreConnector.atualizarStatus(ctxFake, 'MLB1', 'ativo', { automatico: true });
+    expect(res.ok).toBe(true);
+    expect(puts).toEqual([]);
+  });
+
+  it('atualizarStatus manual em item Full: PUT como hoje', async () => {
+    const puts = roteador(itemLogistica('fulfillment'));
+    const res = await mercadoLivreConnector.atualizarStatus(ctxFake, 'MLB1', 'ativo');
+    expect(res.ok).toBe(true);
+    expect(puts).toEqual([{ url: expect.stringContaining('/items/MLB1'), body: { status: 'active' } }]);
+  });
+
+  it('atualizarStatus automático em item fora do Full: reativa', async () => {
+    const puts = roteador(itemLogistica(null));
+    await mercadoLivreConnector.atualizarStatus(ctxFake, 'MLB1', 'ativo', { automatico: true });
+    expect(puts).toHaveLength(1);
   });
 });

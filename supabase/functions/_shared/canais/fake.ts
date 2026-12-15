@@ -26,11 +26,13 @@ class FakeConnector implements ChannelConnector {
   chamadas: Array<{ metodo: string; args: unknown }> = [];
   /** Status que `lerStatus` devolve para qualquer id. Ajustável pelo teste (ADR-0111). */
   statusVivo: StatusCanal['status'] = 'ativo';
+  /** ADR-0223: itens que o push trata como Mercado Envios Full (ok/full, sem escrita). */
+  itensFull = new Set<string>();
   private falha: FalhaArmada | null = null;
   private seq = 0;
 
   /** Reseta o estado entre testes. */
-  reset(): void { this.chamadas = []; this.falha = null; this.seq = 0; this.statusVivo = 'ativo'; }
+  reset(): void { this.chamadas = []; this.falha = null; this.seq = 0; this.statusVivo = 'ativo'; this.itensFull.clear(); }
   /** Arma uma falha para o próximo criar/atualizar. */
   falharProximo(codigo: ErroCanalCodigo, retentavel: boolean, up?: FalhaArmada['up']): void {
     this.falha = { codigo, retentavel, up };
@@ -49,8 +51,9 @@ class FakeConnector implements ChannelConnector {
     _ctx: ContextoCanal,
     itemExternoId: string,
     estoques: EstoquePorSku[],
-  ): Promise<ResultadoCanal<{ capados?: number }>> {
+  ): Promise<ResultadoCanal<{ capados?: number; full?: boolean }>> {
     this.registrar('atualizarEstoque', { itemExternoId, estoques });
+    if (this.itensFull.has(itemExternoId)) return Promise.resolve({ ok: true, valor: { full: true } });
     const f = this.consumirFalha();
     if (f) {
       return Promise.resolve({
@@ -112,7 +115,7 @@ class FakeConnector implements ChannelConnector {
     return Promise.resolve(out);
   }
 
-  atualizarStatus(_ctx: ContextoCanal, itemExternoId: string, status: 'ativo' | 'pausado'): Promise<ResultadoCanal<void>> {
+  atualizarStatus(_ctx: ContextoCanal, itemExternoId: string, status: 'ativo' | 'pausado', _opts?: { automatico?: boolean }): Promise<ResultadoCanal<void>> {
     this.registrar('atualizarStatus', { itemExternoId, status });
     return Promise.resolve({ ok: true });
   }
