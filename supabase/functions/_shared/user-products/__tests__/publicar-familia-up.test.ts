@@ -259,6 +259,7 @@ describe('publicarFamiliaUP — kit com variação (saga real publicarGrupo)', (
       mudarStatus: async (id: string, st: string) => { mlStatus.push(`${id}:${st}`); remoto.set(id, st === 'ativo' ? 'active' : 'paused'); },
       salvarConfirmacao: async () => {},
       salvarEstadoDesejado: async (_id: string, e: string | null) => { eventos.push(`estado:${e}`); },
+      lerLogisticas: async (ids: string[]) => Object.fromEntries(ids.map((i) => [i, 'xd_drop_off'])),
     };
 
     const { admin, writes } = fakeAdmin([]);

@@ -9,6 +9,7 @@ import type { PortasAdocao } from './adotar-familia-migrada.ts';
 import { buscarItemPorSku, buscarItemUP, buscarItemBackfill, type FetchLike } from '../ml/buscar-item.ts';
 import { criarItemML } from '../ml/criar-item.ts';
 import { atualizarStatusML } from '../ml/atualizar-item.ts';
+import { lerLogisticasML } from '../ml/logisticas.ts';
 import type { PayloadItem } from '../ml/publicar.ts';
 
 export interface PortasSupabaseDeps {
@@ -97,6 +98,8 @@ export function criarPortasSupabase(deps: PortasSupabaseDeps): PortasSaga {
     async mudarStatus(itemExternoId, status) {
       await atualizarStatusML(await getToken(), itemExternoId, status === 'ativo' ? 'active' : 'paused');
     },
+
+    lerLogisticas: (itemIds) => lerLogisticasML(fetchLike, getToken, itemIds),
   };
 }
 

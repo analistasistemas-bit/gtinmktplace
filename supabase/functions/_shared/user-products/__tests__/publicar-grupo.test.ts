@@ -18,6 +18,7 @@ function fakeMundo(opts: {
   falharCriacaoNoSku?: string;     // simula crash na fase de criação (POST falha nesse SKU)
   falharAtivacaoNoSku?: string;    // simula ativação parcial (PUT ativo falha nesse SKU)
   confirmarInesperadoNoSku?: string; // simula estado remoto inesperado no GET de confirmação
+  logisticas?: Record<string, string | null | 'erro'>; // ADR-0223: logistic_type por item (padrão: própria)
 } = {}) {
   const db = new Map<string, FilhoRow>();
   for (const r of opts.seed ?? []) db.set(r.sku, { ...r });
@@ -87,6 +88,7 @@ function fakeMundo(opts: {
       return Promise.resolve();
     },
     salvarEstadoDesejado: (_id, estado) => { estadoDesejado = estado; return Promise.resolve(); },
+    lerLogisticas: (ids) => Promise.resolve(Object.fromEntries(ids.map((i) => [i, opts.logisticas?.[i] ?? 'xd_drop_off']))),
   };
 
   return { portas, db, remoto, chamadas, get estadoDesejado() { return estadoDesejado; } };
@@ -206,5 +208,46 @@ describe('publicarGrupo — saga "tudo ou pausa" (segura p/ retry sequencial)', 
     expect(r.estado).toBe('erro');
     expect(r.codigo).toBe('estado_remoto_inesperado');
     expect(m.chamadas.mudarStatus.some((c) => c.status === 'ativo')).toBe(false);
+  });
+});
+
+describe('publicarGrupo — item Full (ADR-0223 §4)', () => {
+  it('órfão adotado por SKU está no Full → nenhuma mudança de status nele, erro item_full', async () => {
+    const m = fakeMundo({
+      busca: (sku) => (sku === 's1' ? { tipo: 'um', itemExternoId: 'ORFAO1' } : { tipo: 'nenhum' }),
+      logisticas: { ORFAO1: 'fulfillment' },
+    });
+    m.remoto.set('ORFAO1', { status: 'ativo', existe: true, seller: 'seller-1', familyId: 'FAM-1', userProductId: 'UP-1' });
+    const r = await publicarGrupo(m.portas, { anuncioExternoId: 'p0', skusEsperados: ['s2', 's1'] });
+    expect(r).toEqual({ estado: 'erro', codigo: 'item_full' });
+    expect(m.chamadas.mudarStatus.filter((c) => c.id === 'ORFAO1')).toEqual([]);
+    expect(m.chamadas.mudarStatus.some((c) => c.status === 'ativo')).toBe(false);
+  });
+
+  it('órfão com logística ilegível → lança (retentável), sem tocar o órfão', async () => {
+    const m = fakeMundo({
+      busca: (sku) => (sku === 's1' ? { tipo: 'um', itemExternoId: 'ORFAO1' } : { tipo: 'nenhum' }),
+      logisticas: { ORFAO1: 'erro' },
+    });
+    await expect(publicarGrupo(m.portas, { anuncioExternoId: 'p0', skusEsperados: ['s1'] })).rejects.toThrow();
+    expect(m.chamadas.mudarStatus.filter((c) => c.id === 'ORFAO1')).toEqual([]);
+  });
+
+  it('retry: item já persistido que foi ao Full → nada é ativado nem pausado nele', async () => {
+    const seed: FilhoRow[] = [{ sku: 's1', status: 'criado', retirado: false, itemExternoId: 'MLB-X' }];
+    const m = fakeMundo({ seed, logisticas: { 'MLB-X': 'fulfillment' } });
+    m.remoto.set('MLB-X', { status: 'pausado', existe: true, seller: 'seller-1', familyId: 'FAM-1', userProductId: 'UP-1' });
+    const r = await publicarGrupo(m.portas, { anuncioExternoId: 'p0', skusEsperados: ['s1', 's2'] });
+    expect(r).toEqual({ estado: 'erro', codigo: 'item_full' });
+    expect(m.chamadas.mudarStatus.filter((c) => c.id === 'MLB-X')).toEqual([]);
+    expect(m.chamadas.mudarStatus.some((c) => c.status === 'ativo')).toBe(false);
+  });
+
+  it('logística ilegível antes da ativação → lança, nada ativado', async () => {
+    const seed: FilhoRow[] = [{ sku: 's1', status: 'criado', retirado: false, itemExternoId: 'MLB-X' }];
+    const m = fakeMundo({ seed, logisticas: { 'MLB-X': 'erro' } });
+    m.remoto.set('MLB-X', { status: 'pausado', existe: true, seller: 'seller-1', familyId: 'FAM-1', userProductId: 'UP-1' });
+    await expect(publicarGrupo(m.portas, { anuncioExternoId: 'p0', skusEsperados: ['s1'] })).rejects.toThrow();
+    expect(m.chamadas.mudarStatus).toEqual([]);
   });
 });

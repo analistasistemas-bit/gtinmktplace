@@ -20,7 +20,7 @@ import { enfileirarVinculacaoCatalogo } from '../queue.ts';
 import { decidirRetryTransitorio } from '../publicacao/retry.ts';
 import { ehCorIndefinida } from '../cor/indefinida.ts';
 import { resolverCorValueId } from '../cor/value-id.ts';
-import { caminhoMultiget, comoEnvelopeAntigo } from '../ml/multiget.ts';
+import { lerLogisticasML } from '../ml/logisticas.ts';
 import { atributosDeFicha, mesclarAtributos } from './atributos-irmao.ts';
 import { forcarMarcaDoProduto } from '../categoria/marca-org.ts';
 import { notificarCategoria } from '../notificacoes/config.ts';
@@ -451,26 +451,7 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
     },
     lerFichaPublicada: lerFichaCrua,
     // ADR-0223: multiget em blocos de 20; bloco que falha, code != 200 ou id ausente → 'erro'.
-    async lerLogisticas(itemIds) {
-      const out: Record<string, string | null | 'erro'> = Object.fromEntries(itemIds.map((id) => [id, 'erro' as const]));
-      for (let i = 0; i < itemIds.length; i += 20) {
-        const bloco = itemIds.slice(i, i + 20);
-        try {
-          const r = await fetchLike(`https://api.mercadolibre.com${caminhoMultiget(bloco, 'id,shipping')}`,
-            { headers: { Authorization: `Bearer ${await ctx.getToken()}` } });
-          if (!r.ok) continue;
-          const linhas = comoEnvelopeAntigo(await r.json(), bloco);
-          for (const l of (Array.isArray(linhas) ? linhas : []) as Array<{ code?: number; body?: { id?: unknown; shipping?: { logistic_type?: unknown } } }>) {
-            if (l?.code !== 200 || !l.body?.id) continue;
-            const lt = l.body.shipping?.logistic_type;
-            out[String(l.body.id)] = typeof lt === 'string' ? lt : null;
-          }
-        } catch (e) {
-          console.error(`lerLogisticas UP: bloco de ${bloco.length} falhou:`, String(e));
-        }
-      }
-      return out;
-    },
+    lerLogisticas: (itemIds) => lerLogisticasML(fetchLike, ctx.getToken, itemIds),
   };
 
   // ── efeitos pós-composição (Fix 5) ──────────────────────────────────────────────────────────

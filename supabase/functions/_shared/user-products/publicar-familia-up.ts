@@ -20,6 +20,7 @@ import {
   adquirirExclusao, kitLigado, lerPoliticas, podeReativar, skusParticipantes, soltarExclusao,
 } from '../kit-variacao/politica.ts';
 import { lerOferta } from '../kit-variacao/ml-oferta.ts';
+import { MSG_FULL_OPERADOR } from '../ml/full.ts';
 
 const CANAL = 'mercado_livre';
 
@@ -452,7 +453,9 @@ export async function publicarFamiliaUP(args: PublicarFamiliaUPArgs): Promise<Re
         ? 'Publicação bloqueada: busca por SKU ambígua/truncada ao adotar item existente. Intervenção manual necessária.'
         : resultado.codigo === 'estado_remoto_inesperado'
           ? 'Publicação bloqueada: estado remoto inesperado ao confirmar um item (deletado/404/outro vendedor). Intervenção manual necessária.'
-          : 'Publicação bloqueada por erro na saga User Products.';
+          : resultado.codigo === 'item_full'
+            ? `Publicação bloqueada: ${MSG_FULL_OPERADOR}`
+            : 'Publicação bloqueada por erro na saga User Products.';
     await admin.from('familias').update({ status: 'erro', erro_mensagem: msg }).eq('id', familia.id);
     return { estado: 'erro', codigo: resultado.codigo, mensagem: msg };
   }

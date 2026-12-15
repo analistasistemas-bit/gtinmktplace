@@ -8,6 +8,7 @@
 // etapa) — aqui só o algoritmo + a regra de agregação.
 
 import type { BuscaSku } from '../ml/buscar-item.ts';
+import { ehFull } from '../ml/full.ts';
 
 // ── Regra de agregação de estado (função TOTAL, pura) ───────────────────────────────────────
 
@@ -111,6 +112,8 @@ export interface PortasSaga {
     dados: { familyId: string; userProductId?: string; permalink?: string },
   ): Promise<void>;
   salvarEstadoDesejado(anuncioExternoId: string, estado: 'ativando' | 'pausando' | null): Promise<void>;
+  /** ADR-0223: logistic_type por item; 'erro' = ilegível. */
+  lerLogisticas(itemIds: string[]): Promise<Record<string, string | null | 'erro'>>;
 }
 
 export interface EntradaSaga {
@@ -121,7 +124,7 @@ export interface EntradaSaga {
   skusEsperados: string[];
 }
 
-export type CodigoErroSaga = 'familia_up_desagrupada' | 'estado_remoto_inesperado' | 'busca_ambigua';
+export type CodigoErroSaga = 'familia_up_desagrupada' | 'estado_remoto_inesperado' | 'busca_ambigua' | 'item_full';
 
 export interface ResultadoSaga {
   estado: EstadoParticao; // derivado de agregarEstado ao final (sucesso pleno / compensacao / erro)
@@ -134,6 +137,14 @@ async function pausarTodos(portas: PortasSaga, filhos: FilhoRow[]): Promise<void
   for (const f of filhos) {
     if (f.itemExternoId) await portas.mudarStatus(f.itemExternoId, 'pausado').catch(() => {});
   }
+}
+
+/** ADR-0223 §4: itens no Full entre `ids`. Logística ilegível lança (retentável): nunca vira "fora do Full". */
+async function itensNoFull(portas: PortasSaga, ids: string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const log = await portas.lerLogisticas(ids);
+  if (ids.some((i) => log[i] === undefined || log[i] === 'erro')) throw new Error('logística do item ilegível no Mercado Livre; tente de novo');
+  return new Set(ids.filter((i) => ehFull(log[i])));
 }
 
 export async function publicarGrupo(portas: PortasSaga, entrada: EntradaSaga): Promise<ResultadoSaga> {
@@ -162,6 +173,12 @@ export async function publicarGrupo(portas: PortasSaga, entrada: EntradaSaga): P
         return { estado: 'erro', codigo: 'busca_ambigua' };
       }
       if (busca.tipo === 'um') {
+        // ADR-0223 §4: item no Full não é adotado (a saga ativaria ou pausaria).
+        if ((await itensNoFull(portas, [busca.itemExternoId])).size > 0) {
+          await portas.salvarStatus(id, sku, 'erro');
+          await pausarTodos(portas, await portas.listar(id));
+          return { estado: 'erro', codigo: 'item_full' };
+        }
         await portas.salvarCriado(id, sku, busca.itemExternoId); // adota órfão, não duplica.
         continue;
       }
@@ -187,6 +204,15 @@ export async function publicarGrupo(portas: PortasSaga, entrada: EntradaSaga): P
   const alvos = skusEsperados
     .map((sku) => acharSku(filhos, sku))
     .filter((f): f is FilhoRow => !!f && !f.retirado && !!f.itemExternoId);
+
+  // ADR-0223 §4: antes de qualquer confirmação/ativação/compensação, nenhum alvo no Full (retry pode achar item que foi
+  // ao Full depois de criado). Full: erro, e a pausa de compensação não o toca.
+  const noFull = await itensNoFull(portas, alvos.map((f) => f.itemExternoId!));
+  if (noFull.size > 0) {
+    for (const f of alvos) if (noFull.has(f.itemExternoId!)) await portas.salvarStatus(id, f.sku, 'erro');
+    await pausarTodos(portas, filhos.filter((f) => !noFull.has(f.itemExternoId ?? '')));
+    return { estado: 'erro', codigo: 'item_full' };
+  }
 
   const familyIds = new Set<string>();
   for (const f of alvos) {
