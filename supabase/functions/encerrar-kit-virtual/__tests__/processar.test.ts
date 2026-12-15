@@ -1,6 +1,7 @@
 // ADR-0154 D-8: encerrar Kit Virtual. Vitest (não Deno test) — runner real do CI.
 import { describe, it, expect, vi } from 'vitest';
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
+import { MSG_FULL_OPERADOR } from '../../_shared/ml/full.ts';
 import { encerrarKitVirtual, type EncerrarKitVirtualDeps } from '../processar.ts';
 
 const ORG = 'org-1';
@@ -140,5 +141,18 @@ describe('encerrarKitVirtual', () => {
     const st = novoEstado();
     const r = await encerrarKitVirtual(deps(st), { kitId: 'kit-outro' });
     expect(r).toEqual({ ok: false, motivo: 'nao_encontrado' });
+  });
+
+  it('encerrar kit virtual Full: recusa sem closed', async () => {
+    const st = novoEstado();
+    const fecharItem = vi.fn();
+    const r = await encerrarKitVirtual(
+      deps(st, { buscarItem: async () => ({ status: 'active', logisticType: 'fulfillment' }), fecharItem }),
+      { kitId: 'kit-1' },
+    );
+    expect(r).toEqual({ ok: false, motivo: 'full', mensagem: MSG_FULL_OPERADOR });
+    expect(fecharItem).not.toHaveBeenCalled();
+    expect(st.kits[0].status).toEqual('publicado');
+    expect(st.ops).toEqual(['select']);
   });
 });

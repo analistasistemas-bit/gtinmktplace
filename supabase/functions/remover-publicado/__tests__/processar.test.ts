@@ -156,7 +156,7 @@ const CONEXAO = { id: 'c', contaExternaId: 'seller-1' } as never;
 
 /** Stub de fetch ML para Remover (ADR-0168): GET sold_quantity + PUT closed/deleted. */
 function stubFetchML(
-  config: Record<string, { sold_quantity?: number; status?: string; getStatus?: number }>,
+  config: Record<string, { sold_quantity?: number; status?: string; getStatus?: number; logistic?: string }>,
   opts?: { putStatus?: number; failId?: string },
 ) {
   const excluidos = new Set<string>();
@@ -180,6 +180,7 @@ function stubFetchML(
       sub_status: [],
       variations: [],
       pictures: [],
+      ...(cfg.logistic ? { shipping: { logistic_type: cfg.logistic } } : {}),
     }), { status: 200 });
   });
 }
@@ -192,6 +193,7 @@ function depsRemoverML(admin: unknown, ids: string[]) {
 
 describe('removerPublicado — família User Products (ADR-0088: mini-saga de remoção)', () => {
   it('modo republicar pausa filhos, preserva família/imagens e limpa somente vínculos ML', async () => {
+    vi.stubGlobal('fetch', stubFetchML({ MLB1: {}, MLB2: {}, MLB3: {} })); // ADR-0223: leitura prévia do shipping
     const { admin, deletes, updates, removidos, rpcs } = fakeAdmin({
       familias: [
         { id: 'fam-1', lote_id: 'lote-40', codigo_pai: '02854309', ml_item_id: 'MLB1', org_id: ORG },
@@ -252,6 +254,7 @@ describe('removerPublicado — família User Products (ADR-0088: mini-saga de re
   });
 
   it('republicar: 1+ filhos não confirmam pausado → remocao_pendente, NADA é deletado', async () => {
+    vi.stubGlobal('fetch', stubFetchML({ MLB1: {}, MLB2: {}, MLB3: {} })); // ADR-0223: leitura prévia do shipping
     const { admin, deletes } = fakeAdmin({
       familias: [
         { id: 'fam-1', codigo_pai: '00012345', ml_item_id: 'MLB1', org_id: ORG },
@@ -1633,6 +1636,7 @@ describe('removerPublicado — trava de escrita por MLB (ADR-0201)', () => {
   });
 
   it('Republicar UP com remocao_pendente → trava mantida', async () => {
+    vi.stubGlobal('fetch', stubFetchML({ MLB1: {}, MLB2: {}, MLB3: {} })); // ADR-0223: leitura prévia do shipping
     const { admin, travas } = fakeAdmin({
       familias: [{ id: 'fam-1', lote_id: 'lote-40', codigo_pai: '00012345', ml_item_id: 'MLB1', org_id: ORG }, []],
       anuncios_externos: [[{ id: 'ext-1', mudando_composicao: false, item_externo_id: 'MLB1' }]],
@@ -1654,5 +1658,42 @@ describe('removerPublicado — trava de escrita por MLB (ADR-0201)', () => {
     expect(r).toEqual({ tipo: 'tem_movimentacao' });
     expect(travas.map((t) => t.nome)).toEqual(['ml_travar_itens', 'ml_soltar_itens']);
     expect(travasDb.size).toBe(0);
+  });
+});
+
+describe('removerPublicado — item Full recusa (ADR-0223)', () => {
+  const FAM = { id: 'fam-1', codigo_pai: '00012345', ml_item_id: 'MLB1', org_id: ORG };
+
+  it('remover Full: recusa sem PUT nem corte de vínculo', async () => {
+    const fetchFake = stubFetchML({ MLB1: { logistic: 'fulfillment' } });
+    vi.stubGlobal('fetch', fetchFake);
+    const { admin, deletes, updates, rpcs } = fakeAdmin({
+      familias: [FAM, []], anuncios_externos: [[]], anuncios_externos_itens: [[]],
+    });
+    const r = await removerPublicado({ admin, ctx: CTX, conexao: CONEXAO }, { familiaId: 'fam-1', orgId: ORG, canal: CANAL });
+    vi.unstubAllGlobals();
+    expect(r).toEqual({ tipo: 'item_full' });
+    expect(fetchFake.mock.calls.filter((c) => (c[1] as { method?: string } | undefined)?.method === 'PUT')).toEqual([]);
+    expect(deletes).toEqual([]);
+    expect(updates).toEqual([]);
+    expect(rpcs).toEqual([]);
+  });
+
+  it('republicar Full: recusa sem pausar', async () => {
+    const fetchFake = stubFetchML({ MLB1: { logistic: 'fulfillment' } });
+    vi.stubGlobal('fetch', fetchFake);
+    const { admin, deletes, updates, rpcs } = fakeAdmin({
+      familias: [FAM, []], anuncios_externos: [[]], anuncios_externos_itens: [[]],
+    });
+    const r = await removerPublicado(
+      { admin, ctx: CTX, conexao: CONEXAO },
+      { familiaId: 'fam-1', orgId: ORG, canal: CANAL, preservarFamilia: true },
+    );
+    vi.unstubAllGlobals();
+    expect(r).toEqual({ tipo: 'item_full' });
+    expect(fetchFake.mock.calls.filter((c) => (c[1] as { method?: string } | undefined)?.method === 'PUT')).toEqual([]);
+    expect(deletes).toEqual([]);
+    expect(updates).toEqual([]);
+    expect(rpcs).toEqual([]);
   });
 });

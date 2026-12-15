@@ -14,6 +14,7 @@ import {
 import { STATUS_KIT_VIVO } from '../_shared/estoque/kit.ts';
 import { EMBED_MODULOS, kitLigado, skusParticipantes } from '../_shared/kit-variacao/politica.ts';
 import { estenderTrava, soltarItens, travarItens } from '../_shared/ml/trava-item.ts';
+import { ehFull } from '../_shared/ml/full.ts';
 import { idDerivado } from '../_shared/galeria/pedido.ts';
 
 export interface RemoverPublicadoInput {
@@ -65,7 +66,9 @@ export type ResultadoRemocao =
   | { tipo: 'preservada'; familiaId: string; loteId: string }
   | { tipo: 'ok'; familiasRemovidas: number; lotesRemovidos: number }
   /** ADR-0201: algum MLB do produto está travado (saga da galeria, quarentena ou outro escritor). Nada mudou. */
-  | { tipo: 'item_ocupado' };
+  | { tipo: 'item_ocupado' }
+  /** ADR-0223: algum MLB do produto está no Full — o estoque é do ML, o PubliAI não remove nem republica. Nada mudou. */
+  | { tipo: 'item_full' };
 
 interface SnapshotMLRemocao {
   id: string;
@@ -84,14 +87,14 @@ function coletarIdsMLRemover(mlItemId: string | null, filhos: FilhoComp[], idsRa
 async function verificarVendasRemocaoML(
   getToken: () => Promise<string>,
   ids: string[],
-): Promise<{ temMovimentacao: boolean; snapshots: SnapshotMLRemocao[] }> {
+): Promise<{ temMovimentacao: boolean; temFull: boolean; snapshots: SnapshotMLRemocao[] }> {
   const snapshots: SnapshotMLRemocao[] = [];
   for (const id of ids) {
     const token = await getToken();
     try {
       const item = await buscarItemML(token, id);
       if ((item.soldQuantity ?? 0) > 0) {
-        return { temMovimentacao: true, snapshots: [] };
+        return { temMovimentacao: true, temFull: false, snapshots: [] };
       }
       snapshots.push({ id, item });
     } catch (e) {
@@ -103,7 +106,7 @@ async function verificarVendasRemocaoML(
       throw new Error(`remover-publicado: consultar anúncio ${id} no ML falhou: ${(e as Error).message}`);
     }
   }
-  return { temMovimentacao: false, snapshots };
+  return { temMovimentacao: false, temFull: snapshots.some((s) => ehFull(s.item?.logisticType)), snapshots };
 }
 
 async function encerrarItensMLRemocao(
@@ -378,6 +381,19 @@ async function removerPublicadoTravado(
     if (statusVigente && ['pendente', 'processando', 'publicando'].includes(statusVigente)) {
       return { tipo: 'em_processamento' };
     }
+    // ADR-0223: item Full não é pausado nem desvinculado pelo PubliAI. Lê o `shipping` ao vivo ANTES
+    // de qualquer PUT; leitura que falha lança (fail-closed, nunca vira "não é Full").
+    if (deps.ctx && itensTrava.length > 0) {
+      for (const id of itensTrava) {
+        try {
+          if (ehFull((await buscarItemML(await deps.ctx.getToken(), id)).logisticType)) return { tipo: 'item_full' };
+        } catch (e) {
+          const st = (e as { status?: number } | null)?.status;
+          if (st === 404 || st === 410) continue;
+          throw new Error(`remover-publicado: consultar anúncio ${id} no ML falhou: ${(e as Error).message}`);
+        }
+      }
+    }
     // ADR-0088: republicar pausa todos os filhos UP no ML antes de cortar o vínculo local.
     if (filhos.length > 0) {
       if (!deps.ctx || !deps.conexao) throw new Error('Organização sem conexão com o Mercado Livre');
@@ -488,8 +504,9 @@ async function removerPublicadoTravado(
   // ADR-0168 D-1/D-2/D-5: Remover destrutivo sempre consulta o ML antes de qualquer delete local.
   if (!deps.ctx) throw new Error('Organização sem conexão com o Mercado Livre');
   const idsML = coletarIdsMLRemover(alvo.ml_item_id as string | null, filhos, idsRaizes);
-  const { temMovimentacao, snapshots } = await verificarVendasRemocaoML(deps.ctx.getToken, idsML);
+  const { temMovimentacao, temFull, snapshots } = await verificarVendasRemocaoML(deps.ctx.getToken, idsML);
   if (temMovimentacao) return { tipo: 'tem_movimentacao' };
+  if (temFull) return { tipo: 'item_full' }; // ADR-0223: antes de qualquer close/delete
   // Re-checagem ANTES do close/delete irreversível (nit Fable): composição pode ter começado
   // durante os GETs de sold_quantity — abortar aqui evita encerrar itens enquanto a saga UP
   // ainda está criando/ativando filhos. A re-checagem pós-ML (abaixo, antes do Storage) permanece.

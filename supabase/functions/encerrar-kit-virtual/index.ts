@@ -18,6 +18,7 @@ const STATUS_POR_MOTIVO: Record<MotivoEncerrarKitVirtual, number> = {
   falha_leitura: 500,
   ml_recusou: 502,
   falha_encerrar: 500,
+  full: 400,
 };
 
 Deno.serve(async (req) => {

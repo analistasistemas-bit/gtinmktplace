@@ -5,6 +5,7 @@ import { auditarOperacaoSuporte } from '../_shared/support-audit.ts';
 import { resolverConexao } from '../_shared/canais/conexao.ts';
 import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
 import { removerPublicado } from './processar.ts';
+import { MSG_FULL_OPERADOR } from '../_shared/ml/full.ts';
 import { motivoMigracaoPxvEmCurso } from '../_shared/user-products/guard-migracao-pxv.ts';
 
 Deno.serve(async (req) => {
@@ -130,6 +131,9 @@ try { ({ orgId } = context = await requireUserOrg(req, { access: 'write' })); }
           + 'Aguarde terminar e tente de novo — nada foi alterado.',
         tipo: 'item_ocupado',
       }, 409);
+    case 'item_full':
+      await auditarOperacaoSuporte(admin, context, target, 'denied');
+      return json({ erro: MSG_FULL_OPERADOR, tipo: 'item_full' }, 400);
     case 'preservada':
       await auditarOperacaoSuporte(admin, context, target, 'succeeded');
       return json({ ok: true, familia_id: r.familiaId, lote_id: r.loteId });

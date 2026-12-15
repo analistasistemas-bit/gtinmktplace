@@ -8,12 +8,13 @@
 // `remover-publicado`: aquela é inteiramente `familias`-shaped (lote, storage, saga de user
 // products) e não tem nada a fazer com um kit.
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
+import { ehFull, MSG_FULL_OPERADOR } from '../_shared/ml/full.ts';
 
 export interface EncerrarKitVirtualDeps {
   admin: SupabaseClient;
   orgId: string;
   /** `buscarItemML` — devolve o estado ao vivo; lança com `.status` anexado em erro do ML. */
-  buscarItem: (itemId: string) => Promise<{ status: string | null }>;
+  buscarItem: (itemId: string) => Promise<{ status: string | null; logisticType?: string | null }>;
   /** `atualizarStatusML(token, itemId, 'closed')`. */
   fecharItem: (itemId: string) => Promise<void>;
 }
@@ -22,7 +23,9 @@ export type MotivoEncerrarKitVirtual =
   | 'nao_encontrado'
   | 'falha_leitura'
   | 'ml_recusou'
-  | 'falha_encerrar';
+  | 'falha_encerrar'
+  /** ADR-0223: item Full — o estoque é do ML, o PubliAI não encerra. */
+  | 'full';
 
 export type ResultadoEncerrarKitVirtual =
   | {
@@ -58,8 +61,11 @@ export async function encerrarKitVirtual(
 
   if (linha.ml_item_id) {
     let statusNoMl: string | null;
+    let logisticType: string | null = null;
     try {
-      statusNoMl = (await deps.buscarItem(linha.ml_item_id)).status;
+      const item = await deps.buscarItem(linha.ml_item_id);
+      statusNoMl = item.status;
+      logisticType = item.logisticType ?? null;
     } catch (e) {
       // 404 = o item não existe mais no ML: encerrar é exatamente o estado desejado. Qualquer
       // outra recusa é opaca (token, posse, indisponibilidade) e NÃO pode virar "encerrado"
@@ -73,6 +79,8 @@ export async function encerrarKitVirtual(
     if (statusNoMl === 'closed') {
       jaEncerrado = true;
     } else {
+      // ADR-0223: recusa antes do closed.
+      if (ehFull(logisticType)) return { ok: false, motivo: 'full', mensagem: MSG_FULL_OPERADOR };
       try {
         await deps.fecharItem(linha.ml_item_id);
       } catch (e) {
