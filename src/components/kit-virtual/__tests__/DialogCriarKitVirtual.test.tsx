@@ -220,6 +220,11 @@ describe('DialogCriarKitVirtual — busca ao digitar', () => {
     fireEvent.change(screen.getByLabelText('Buscar componente'), { target: { value: 'linha' } });
     const detalhes = screen.getByText(/1 produto não pode entrar no kit/).closest('details') as HTMLDetailsElement;
     expect(detalhes.open).toBe(true);
+
+    detalhes.open = false; // operador fecha; termo novo reabre
+    fireEvent.change(screen.getByLabelText('Buscar componente'), { target: { value: 'linha var' } });
+    const reaberto = screen.getByText(/1 produto não pode entrar no kit/).closest('details') as HTMLDetailsElement;
+    expect(reaberto.open).toBe(true);
   });
 });
 
@@ -229,6 +234,16 @@ describe('DialogCriarKitVirtual — lista do ML incompleta', () => {
     renderDialog();
     await screen.findByText('Motosserra Elétrica');
     expect(screen.getByText(/lista incompleta/i)).toBeInTheDocument();
+  });
+
+  it('"Tentar de novo" refaz a busca no ML', async () => {
+    mockBusca([PRODUTO_A], [], true);
+    renderDialog();
+    await screen.findByText('Motosserra Elétrica');
+    mockBusca();
+    await userEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }));
+    expect(await screen.findByText('Canivete Retrátil')).toBeInTheDocument();
+    expect(buscarComponentesMock).toHaveBeenCalledTimes(2);
   });
 
   it('lista completa não mostra o aviso', async () => {

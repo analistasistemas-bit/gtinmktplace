@@ -113,6 +113,33 @@ describe('carregarKitVirtualParaRefazer', () => {
     expect(r.dados.componentes.map((c) => c.candidato.userProductId)).toEqual(['UP-A', 'UP-B']);
   });
 
+  it('lista incompleta e componente faltando: busca de novo uma vez e recupera', async () => {
+    mockTabelas();
+    mockInvoke
+      .mockResolvedValueOnce({ data: { elegiveis: [COMPONENTE_WIRE_A], inelegiveis: [], lista_incompleta: true }, error: null })
+      .mockResolvedValueOnce({ data: { elegiveis: [COMPONENTE_WIRE_A, COMPONENTE_WIRE_B], inelegiveis: [] }, error: null });
+
+    const r = await carregarKitVirtualParaRefazer('kit-1');
+
+    expect(mockInvoke).toHaveBeenCalledTimes(2);
+    expect(r.ok).toBe(true);
+    if (!r.ok) throw new Error('esperava ok:true');
+    expect(r.componentesNaoRecuperados).toBe(0);
+  });
+
+  it('lista completa com componente faltando não busca de novo', async () => {
+    mockTabelas({
+      componentes: [
+        { user_product_id: 'UP-A', quantidade: 1 },
+        { user_product_id: 'UP-B', quantidade: 1 },
+        { user_product_id: 'UP-REMOVIDO', quantidade: 1 },
+      ],
+    });
+    mockBuscador();
+    await carregarKitVirtualParaRefazer('kit-1');
+    expect(mockInvoke).toHaveBeenCalledTimes(1);
+  });
+
   it('menos de 2 componentes reconstruíveis: ok:false sem_componentes_suficientes', async () => {
     mockTabelas({
       componentes: [

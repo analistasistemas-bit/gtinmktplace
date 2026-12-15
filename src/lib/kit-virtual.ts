@@ -468,8 +468,15 @@ export async function carregarKitVirtualParaRefazer(kitId: string): Promise<Resu
   const componentesArmazenados = (componentesResp.data ?? []) as { user_product_id: string; quantidade: number }[];
   if (componentesArmazenados.length === 0) return { ok: false, motivo: 'sem_componentes_suficientes' };
 
-  const { elegiveis, inelegiveis } = await buscarComponentesKitVirtual();
-  const candidatoPorUserProduct = new Map([...elegiveis, ...inelegiveis].map((c) => [c.userProductId, c]));
+  let busca = await buscarComponentesKitVirtual();
+  const faltaAlgum = (b: ResultadoBuscarComponentesKitVirtual) => {
+    const ids = new Set([...b.elegiveis, ...b.inelegiveis].map((c) => c.userProductId));
+    return componentesArmazenados.some((c) => !ids.has(c.user_product_id));
+  };
+  // O kit antigo já foi encerrado no ML: lista incompleta não pode virar "componente sumiu" sem
+  // uma segunda tentativa (a paginação do ML pode ter parado por timeout).
+  if (busca.listaIncompleta && faltaAlgum(busca)) busca = await buscarComponentesKitVirtual();
+  const candidatoPorUserProduct = new Map([...busca.elegiveis, ...busca.inelegiveis].map((c) => [c.userProductId, c]));
 
   const componentes: ComponenteSelecionadoKitVirtual[] = [];
   let componentesNaoRecuperados = 0;

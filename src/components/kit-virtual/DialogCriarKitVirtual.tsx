@@ -533,8 +533,15 @@ export function DialogCriarKitVirtual({ open, onOpenChange, refazerDe }: {
         ) : etapa === 'selecionar' ? (
           <div className="flex flex-col gap-4">
             {listaIncompleta && (
-              <div role="status" className="rounded-md border border-warning/30 bg-warning/10 p-2 text-xs text-warning">
-                Lista incompleta: o Mercado Livre parou de devolver produtos antes do fim. Se faltar algum, feche e abra de novo.
+              <div role="status" className="flex items-center justify-between gap-2 rounded-md border border-warning/30 bg-warning/10 p-2 text-xs text-warning">
+                <span>Lista incompleta: o Mercado Livre parou de devolver produtos antes do fim.</span>
+                <Button
+                  type="button" variant="outline" size="sm" className="h-7 shrink-0 px-2"
+                  disabled={buscaQuery.isFetching}
+                  onClick={() => void buscaQuery.refetch()}
+                >
+                  {buscaQuery.isFetching ? 'Buscando…' : 'Tentar de novo'}
+                </Button>
               </div>
             )}
             <ListaComponentesKitVirtual

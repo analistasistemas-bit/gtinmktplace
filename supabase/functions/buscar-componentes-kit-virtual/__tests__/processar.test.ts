@@ -60,6 +60,12 @@ describe('parsePaginaML', () => {
     expect(parsePaginaML({ products: [{ id: 'A', stock: { locations: [{ quantity: 5 }, { quantity: 3 }] } }] }).produtos[0].estoque).toEqual(8);
     expect(parsePaginaML({ products: [{ id: 'B' }] }).produtos[0].estoque).toBeNull();
   });
+
+  it('resposta sem products é erro, nunca "fim da lista"', () => {
+    expect(() => parsePaginaML(null)).toThrow(/sem products/);
+    expect(() => parsePaginaML({ paging: {} })).toThrow(/sem products/);
+    expect(parsePaginaML({ products: [] })).toEqual({ produtos: [], searchAfterHash: null });
+  });
 });
 
 describe('buscarTodosComponentes — paginação', () => {
@@ -109,6 +115,32 @@ describe('buscarTodosComponentes — paginação', () => {
     const r = await buscarTodosComponentes(buscarPagina);
     expect(r.produtos.map((p) => p.userProductId)).toEqual(['A', 'B', 'C']);
     expect(r.completo).toBe(true);
+  });
+});
+
+describe('buscarTodosComponentes — falhas e prazo', () => {
+  it('falha na 1ª página sobe o erro', async () => {
+    await expect(buscarTodosComponentes(async () => { throw new Error('ML 500'); })).rejects.toThrow('ML 500');
+  });
+
+  it('falha depois da 1ª página devolve o parcial como incompleto', async () => {
+    let i = 0;
+    const r = await buscarTodosComponentes(async () => {
+      if (i++ === 0) return { produtos: [candidato({ userProductId: 'A' })], searchAfterHash: 'h1' };
+      throw new Error('timeout');
+    });
+    expect(r).toEqual({ produtos: [expect.objectContaining({ userProductId: 'A' })], completo: false });
+  });
+
+  it('para no prazo e devolve incompleto', async () => {
+    let t = 0;
+    let n = 0;
+    const r = await buscarTodosComponentes(
+      async () => { t += 60_000; n++; return { produtos: [candidato({ userProductId: `P${n}` })], searchAfterHash: `h${n}` }; },
+      110_000, () => t,
+    );
+    expect(n).toBe(2);
+    expect(r.completo).toBe(false);
   });
 });
 

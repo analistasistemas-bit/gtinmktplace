@@ -111,6 +111,9 @@ export function urlBuscaComponentes(
 // repetindo o mesmo hash, mas o inverso, nunca repetir, também é um jeito de vazar memória).
 // Hairfly (2026-12): 204 componentes = 4 páginas de 50; 40 páginas (2000) é folga generosa.
 const MAX_PAGINAS = 40;
+// A edge tem ~150 s de espera por resposta; cada página leva ~5,5 s. Parar antes e devolver o
+// parcial (lista_incompleta) em vez de estourar e perder tudo.
+const PRAZO_PAGINACAO_MS = 110_000;
 
 /**
  * Pagina o buscador do ML até o hash se repetir, faltar hash, ou uma página não trazer id novo
@@ -119,14 +122,26 @@ const MAX_PAGINAS = 40;
  */
 export async function buscarTodosComponentes(
   buscarPagina: BuscarComponentesDeps['buscarPagina'],
+  prazoMs = PRAZO_PAGINACAO_MS,
+  agora: () => number = Date.now,
 ): Promise<{ produtos: CandidatoBrutoML[]; completo: boolean }> {
   const idsVistos = new Set<string>();
   const hashesVistos = new Set<string>();
   const produtos: CandidatoBrutoML[] = [];
   let hash: string | null = null;
+  const limite = agora() + prazoMs;
 
   for (let i = 0; i < MAX_PAGINAS; i++) {
-    const pagina = await buscarPagina(hash);
+    if (i > 0 && agora() >= limite) break;
+    let pagina: PaginaComponentesML;
+    try {
+      pagina = await buscarPagina(hash);
+    } catch (e) {
+      // Sem nada lido, o erro sobe (502 para o front). Depois da 1ª página, o lido vale como parcial.
+      if (produtos.length === 0) throw e;
+      console.warn('buscar_componentes_pagina_falhou', { pagina: i + 1, erro: String(e) });
+      break;
+    }
     let novos = 0;
     for (const p of pagina.produtos) {
       if (idsVistos.has(p.userProductId)) continue;
@@ -318,7 +333,11 @@ function somarEstoque(stock: ProdutoMLRaw['stock']): number | null {
 
 /** Normaliza a resposta bruta de `POST /kits/components/search` — pura, sem I/O. */
 export function parsePaginaML(raw: unknown): PaginaComponentesML {
-  const r = (raw ?? {}) as PaginaMLRaw;
+  // Sem `products` não é "página vazia sem cursor" (= fim da lista): é resposta inválida.
+  if (!Array.isArray((raw as PaginaMLRaw | null)?.products)) {
+    throw new Error(`ML kits/components/search: resposta sem products: ${JSON.stringify(raw)?.slice(0, 200)}`);
+  }
+  const r = raw as PaginaMLRaw;
   const produtos: CandidatoBrutoML[] = (r.products ?? [])
     .filter((p): p is ProdutoMLRaw & { id: string } => typeof p?.id === 'string' && p.id.length > 0)
     .map((p) => ({

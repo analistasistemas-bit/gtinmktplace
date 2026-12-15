@@ -155,7 +155,8 @@ export function ListaComponentesKitVirtual({
 
           {inelegiveis.length > 0 && (
             // Com busca digitada abre sozinho: o produto procurado pode estar aqui, com o motivo.
-            <details className="rounded-md border" open={searchText.trim() !== ''}>
+            // `key` pelo termo: um termo novo reabre mesmo se o operador fechou no termo anterior.
+            <details key={searchText.trim()} className="rounded-md border" open={searchText.trim() !== ''}>
               <summary className="cursor-pointer select-none p-2 text-xs font-medium text-muted-foreground">
                 {inelegiveis.length} produto{inelegiveis.length > 1 ? 's' : ''} não pode{inelegiveis.length > 1 ? 'm' : ''} entrar no kit
               </summary>
