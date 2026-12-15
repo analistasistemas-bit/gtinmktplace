@@ -495,12 +495,12 @@ export const mercadoLivreConnector: ChannelConnector = {
     return out;
   },
 
-  async atualizarStatus(ctx: ContextoCanal, itemExternoId: string, status: 'ativo' | 'pausado', opts?: { automatico?: boolean }): Promise<ResultadoCanal<void>> {
+  async atualizarStatus(ctx: ContextoCanal, itemExternoId: string, status: 'ativo' | 'pausado', opts?: { automatico?: boolean }): Promise<ResultadoCanal<{ full?: true } | void>> {
     const token = await ctx.getToken();
     try {
       const mlStatus = status === 'ativo' ? 'active' : 'paused';
       // ADR-0223: o worker nunca mexe em Full (o ML gere a disponibilidade). Manual segue sem trava.
-      if (opts?.automatico && ehFull((await buscarItemML(token, itemExternoId)).logisticType)) return { ok: true };
+      if (opts?.automatico && ehFull((await buscarItemML(token, itemExternoId)).logisticType)) return { ok: true, valor: { full: true } };
       await propagarStatusRelacionadosML(token, itemExternoId, mlStatus, { pularFull: !!opts?.automatico });
       await atualizarStatusML(token, itemExternoId, mlStatus);
       return { ok: true };

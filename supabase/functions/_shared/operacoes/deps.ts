@@ -1,6 +1,7 @@
 // ADR-0174 — fiação real do motor de operações em massa (service role). Só ligação, nenhuma decisão: a regra vive
 // em decidir.ts / executar.ts / executar-status.ts / validar.ts (vitest). Service role ignora RLS → toda query filtra por org_id.
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
+import type { ResultadoCanal } from '../canais/contrato.ts';
 import { qstashClient } from '../queue.ts';
 import { buscarItensML, criarGetJson } from '../promocoes/ml.ts';
 import { carregarCadastro, criarTarifaEm, lerAliquotas, type Cx } from '../promocoes/deps.ts';
@@ -277,7 +278,8 @@ export function depsStatus(admin: SupabaseClient, cx: Cx, op: OperacaoStatusRow,
     ...depsLaco(admin, op, chave),
     lerStatus: (mlItemId) => lerStatusML(cx.token, mlItemId), // 401/403 lança SemAcessoStatusML (fatal)
     migracaoPxv: (mlItemId) => motivoMigracaoPxvPorItem(admin, op.org_id, mlItemId),
-    atualizarStatus: (mlItemId, alvo) => conn.atualizarStatus(ctx, mlItemId, alvo),
+    // Manual (sem opts): nunca devolve `full` (ADR-0223), então o valor é sempre void.
+    atualizarStatus: (mlItemId, alvo) => conn.atualizarStatus(ctx, mlItemId, alvo) as Promise<ResultadoCanal<void>>,
     prepararKit: (mlItemId, alvo) => prepararStatusOperador(admin, {
       orgId: op.org_id, mlItemId, alvo, ligado: kitLigado, origem: op.id,
       lerStatus: (id) => lerStatusMLEstrito(cx.token, id),

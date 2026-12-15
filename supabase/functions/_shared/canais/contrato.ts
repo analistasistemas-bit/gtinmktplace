@@ -275,7 +275,7 @@ export interface ChannelConnector {
    * `automatico` (ADR-0223): chamada do worker, sem operador. Item Full (e catálogo Full
    * relacionado) fica intocado; sem `opts` é o manual de sempre.
    */
-  atualizarStatus(ctx: ContextoCanal, itemExternoId: string, status: 'ativo' | 'pausado', opts?: { automatico?: boolean }): Promise<ResultadoCanal<void>>;
+  atualizarStatus(ctx: ContextoCanal, itemExternoId: string, status: 'ativo' | 'pausado', opts?: { automatico?: boolean }): Promise<ResultadoCanal<{ full?: true } | void>>;
   /**
    * Agrega vendas do período (limites inclusive, ISO 8601). `totais` cobrem toda a conta do
    * vendedor; `porItem` fica restrito aos itens do escopo (anúncios gerenciados pelo app).

@@ -28,11 +28,13 @@ class FakeConnector implements ChannelConnector {
   statusVivo: StatusCanal['status'] = 'ativo';
   /** ADR-0223: itens que o push trata como Mercado Envios Full (ok/full, sem escrita). */
   itensFull = new Set<string>();
+  /** ADR-0223: `opts` de cada atualizarStatus, em paralelo a `chamadas` (que não os grava). */
+  statusOpts: Array<{ itemExternoId: string; opts?: { automatico?: boolean } }> = [];
   private falha: FalhaArmada | null = null;
   private seq = 0;
 
   /** Reseta o estado entre testes. */
-  reset(): void { this.chamadas = []; this.falha = null; this.seq = 0; this.statusVivo = 'ativo'; this.itensFull.clear(); }
+  reset(): void { this.chamadas = []; this.falha = null; this.seq = 0; this.statusVivo = 'ativo'; this.itensFull.clear(); this.statusOpts = []; }
   /** Arma uma falha para o próximo criar/atualizar. */
   falharProximo(codigo: ErroCanalCodigo, retentavel: boolean, up?: FalhaArmada['up']): void {
     this.falha = { codigo, retentavel, up };
@@ -115,8 +117,10 @@ class FakeConnector implements ChannelConnector {
     return Promise.resolve(out);
   }
 
-  atualizarStatus(_ctx: ContextoCanal, itemExternoId: string, status: 'ativo' | 'pausado', _opts?: { automatico?: boolean }): Promise<ResultadoCanal<void>> {
+  atualizarStatus(_ctx: ContextoCanal, itemExternoId: string, status: 'ativo' | 'pausado', opts?: { automatico?: boolean }): Promise<ResultadoCanal<{ full?: true } | void>> {
     this.registrar('atualizarStatus', { itemExternoId, status });
+    this.statusOpts.push({ itemExternoId, opts });
+    if (opts?.automatico && this.itensFull.has(itemExternoId)) return Promise.resolve({ ok: true, valor: { full: true } });
     return Promise.resolve({ ok: true });
   }
 

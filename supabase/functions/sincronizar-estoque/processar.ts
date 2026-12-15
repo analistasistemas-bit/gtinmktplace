@@ -68,6 +68,11 @@ async function reativarSePausado(
   if (vivo[itemExternoId]?.status !== 'pausado') return 'ok';
 
   const r = await conn.atualizarStatus(ctx, itemExternoId, 'ativo', { automatico: true });
+  // ADR-0223: item Full não foi tocado — não é "voltou ao ar".
+  if (r.ok && r.valor && r.valor.full) {
+    console.log('estoque_status_full', canal, itemExternoId);
+    return 'ok';
+  }
   if (r.ok) {
     console.log('estoque_reativou_anuncio', canal, itemExternoId);
     // 'reativado' só sai na transição real (leu pausado + PUT ok) — é a própria dedup do aviso de
@@ -593,6 +598,8 @@ export async function processarSincronizacao(
   // SKUs cujo alvo saiu do push sem PUT (participantes e SKU comum preso no mesmo item): o zero deles não foi ao
   // ML nesta execução (ADR-0134). O do participante a saga avisa ao confirmar a redução.
   const semPush = new Set<string>();
+  // ADR-0223: SKUs de item Full. Não entram em `semPush` (o aviso de zerado deve sair), mas o texto não afirma pausa.
+  const full = new Set<string>();
   // Filho de participante fora de `ativo` no vínculo local também entra: o push o descartaria em silêncio.
   if (alvos.length + inativos.length > 0) {
     const participantes = await skusParticipantes(
@@ -634,7 +641,7 @@ export async function processarSincronizacao(
   if (alvos.length === 0) {
     await avisar();
     // Sem canal publicado o saldo não pausa anúncio nenhum: fecha os movimentos sem avisar.
-    await alertarEstoqueZerado(admin, notificar, ctxAlerta, { fora: [...semPush], pausadoConfirmado: semPush.size === 0 });
+    await alertarEstoqueZerado(admin, notificar, ctxAlerta, { fora: [...semPush], pausadoConfirmado: semPush.size === 0 && full.size === 0 });
     return { status: 200, body: { ok: true, alvos: 0 } };
   }
 
@@ -672,7 +679,7 @@ export async function processarSincronizacao(
       // ADR-0223: item Full não recebe escrita. O zero dele não foi ao ML (semPush), então o aviso
       // de zerado não afirma pausa; nada de reativar nem de repor kit virtual por ele.
       if (r.ok && r.valor?.full) {
-        for (const e of alvo.estoques) semPush.add(e.sku);
+        for (const e of alvo.estoques) full.add(e.sku);
         console.log('estoque_push_full', alvo.itemExternoId);
         continue;
       }
@@ -735,6 +742,6 @@ export async function processarSincronizacao(
   await avisar();
   if (retentaveis.length > 0) return { status: 500, body: { retry: retentaveis } };
 
-  await alertarEstoqueZerado(admin, notificar, ctxAlerta, { fora: [...semPush], pausadoConfirmado: semPush.size === 0 });
+  await alertarEstoqueZerado(admin, notificar, ctxAlerta, { fora: [...semPush], pausadoConfirmado: semPush.size === 0 && full.size === 0 });
   return { status: 200, body: { ok: true, alvos: alvos.length } };
 }

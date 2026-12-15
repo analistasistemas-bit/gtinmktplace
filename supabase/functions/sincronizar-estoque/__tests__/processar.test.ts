@@ -84,7 +84,15 @@ function fakeAdmin(db: DB) {
       is: (c: string, v: unknown) => { filtros.push((r: any) => (r[c] ?? null) === v); return api; },
       // deno-lint-ignore no-explicit-any
       in: (c: string, vs: unknown[]) => { filtros.push((r: any) => vs.includes(r[c])); return api; },
-      not: () => { buscandoKits = true; return api; },
+      not: (c: string, op: string, v: string) => {
+        if (tabela === 'estoque_movimentos' && op === 'in') {
+          const fora = v.replace(/[()"]/g, '').split(',');
+          // deno-lint-ignore no-explicit-any
+          filtros.push((r: any) => !fora.includes(r[c]));
+          return api;
+        }
+        buscandoKits = true; return api;
+      },
       order: () => api,
       range: () => api,
       limit: () => api,
@@ -808,6 +816,38 @@ describe('alvo Full (ADR-0223)', () => {
     expect(log).toHaveBeenCalledWith('estoque_push_full', 'FK1');
     expect(enviados.some((t) => t.includes('Estoque zerado'))).toBe(true);
     expect(enviados.join('\n')).not.toContain('Anúncio pausado');
+    expect(db.movimentos![0].alertado_em).not.toBeNull();
+    log.mockRestore();
+  });
+
+  it('reativação automática: o worker passa { automatico: true }', async () => {
+    fakeConnector.statusVivo = 'pausado';
+    const db: DB = {
+      familia: { id: 'f1' }, variacoes: [{ codigo: 'A1', estoque: 7 }],
+      anuncios: [{ id: 'x', canal: 'fake', item_externo_id: 'FK1', variacoes_externas: { A1: {} } }], itensUP: [],
+    };
+    await processarSincronizacao(deps(db), { ...JOB, reativar: true });
+    expect(fakeConnector.statusOpts).toEqual([{ itemExternoId: 'FK1', opts: { automatico: true } }]);
+  });
+
+  it('kit virtual Full pausado: nenhum "Voltou ao ar"', async () => {
+    fakeConnector.statusVivo = 'pausado';
+    fakeConnector.itensFull.add('MLB-KIT');
+    const enviados: string[] = [];
+    const notificar = (async (_a: unknown, _o: string, _c: string, texto: string) => { enviados.push(texto); return 1; }) as unknown as NonNullable<DepsSincronizacao['notificar']>;
+    const db: DB = {
+      familia: { id: 'f1' }, variacoes: [{ codigo: 'A1', estoque: 7 }],
+      anuncios: [{ id: 'x', canal: 'mercado_livre', item_externo_id: 'MLB-A', variacoes_externas: { A1: {} } }],
+      itensUP: [],
+      kits: [{ id: 'k1', org_id: 'org-1', ml_item_id: 'MLB-KIT', titulo: 'Kit A', ml_permalink: null, status: 'publicado' }],
+      kitComps: [{ kit_id: 'k1', org_id: 'org-1', item_externo_id: 'MLB-A', codigo: 'A1', quantidade: 1 }],
+    };
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const r = await processarSincronizacao(deps(db, { notificar }), { ...JOB, reativar: true });
+    expect(r.status).toBe(200);
+    expect(fakeConnector.statusOpts.some((s) => s.itemExternoId === 'MLB-KIT')).toBe(true);
+    expect(log).toHaveBeenCalledWith('estoque_status_full', 'mercado_livre', 'MLB-KIT');
+    expect(enviados.join('\n')).not.toContain('Kit A');
     log.mockRestore();
   });
 });

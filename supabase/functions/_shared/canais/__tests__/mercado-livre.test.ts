@@ -890,7 +890,7 @@ describe('item Full: push e status automático (ADR-0223)', () => {
   it('atualizarStatus automático em item Full: sem PUT', async () => {
     const puts = roteador(itemLogistica('fulfillment'));
     const res = await mercadoLivreConnector.atualizarStatus(ctxFake, 'MLB1', 'ativo', { automatico: true });
-    expect(res.ok).toBe(true);
+    expect(res).toEqual({ ok: true, valor: { full: true } });
     expect(puts).toEqual([]);
   });
 
