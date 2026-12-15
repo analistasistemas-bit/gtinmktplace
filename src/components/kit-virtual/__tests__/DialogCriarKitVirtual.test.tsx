@@ -273,7 +273,23 @@ describe('DialogCriarKitVirtual — cache ao reabrir', () => {
     await qc.invalidateQueries();
     await waitFor(() => expect(buscarComponentesMock).toHaveBeenCalledTimes(2));
     expect(screen.getByText('Canivete Retrátil')).toBeInTheDocument();
-    expect(screen.queryByText(/lista incompleta/i)).not.toBeInTheDocument();
+    expect(await screen.findByText(/lista incompleta/i)).toBeInTheDocument();
+
+    await qc.invalidateQueries(); // segunda parcial seguida (só A) continua somando
+    await waitFor(() => expect(buscarComponentesMock).toHaveBeenCalledTimes(3));
+    expect(screen.getByText('Canivete Retrátil')).toBeInTheDocument();
+  });
+
+  it('soma parcial não conclui categoria bloqueada', async () => {
+    const ROUPA = { ...INELEGIVEL, userProductId: 'UP-A', title: 'Motosserra Elétrica', reasons: [{ id: 'DISABLED_DOMAIN', message: 'x' }] };
+    mockBusca([PRODUTO_A], []);
+    const { qc } = renderDialog();
+    await screen.findByText('Motosserra Elétrica');
+    mockBusca([], [ROUPA], true); // parcial reclassifica o único elegível
+    await qc.invalidateQueries();
+    await waitFor(() => expect(buscarComponentesMock).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText(/lista incompleta/i)).toBeInTheDocument();
+    expect(screen.queryByText(/não aceita Kit Virtual/i)).not.toBeInTheDocument();
   });
 
   it('a chave do cache leva a organização', async () => {

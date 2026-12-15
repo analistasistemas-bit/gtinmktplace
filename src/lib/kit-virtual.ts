@@ -128,8 +128,9 @@ export async function buscarComponentesKitVirtual(searchText?: string): Promise<
   };
 }
 
-/** Lista completa anterior + atualização parcial: a nova vence onde trouxe o produto, o resto da
- *  anterior fica (é o último retrato completo). Resultado não é mais "incompleto". */
+/** Lista anterior + atualização parcial: a nova vence onde trouxe o produto, o resto da anterior
+ *  fica. Continua "incompleta" (status da busca mais recente): o aviso e o "Tentar de novo"
+ *  seguem na tela e a categoria bloqueada não é concluída sobre a soma. */
 export function somarBuscas(
   anterior: ResultadoBuscarComponentesKitVirtual, nova: ResultadoBuscarComponentesKitVirtual,
 ): ResultadoBuscarComponentesKitVirtual {
@@ -139,7 +140,7 @@ export function somarBuscas(
   return {
     elegiveis: todos.filter((c) => c.type === 'available'),
     inelegiveis: todos.filter((c) => c.type !== 'available'),
-    listaIncompleta: false,
+    listaIncompleta: true,
   };
 }
 
@@ -491,6 +492,8 @@ export async function carregarKitVirtualParaRefazer(kitId: string): Promise<Resu
   if (busca.listaIncompleta && componentesArmazenados.some((c) => !candidatoPorUserProduct.has(c.user_product_id))) {
     try {
       const segunda = await buscarComponentesKitVirtual();
+      // Completa é a verdade (componente ausente nela saiu mesmo); parcial só soma.
+      if (!segunda.listaIncompleta) candidatoPorUserProduct.clear();
       for (const c of [...segunda.elegiveis, ...segunda.inelegiveis]) candidatoPorUserProduct.set(c.userProductId, c);
     } catch (e) {
       console.warn('kit_virtual_refazer_segunda_busca_falhou', { kitId, erro: String(e) });

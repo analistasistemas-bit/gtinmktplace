@@ -164,10 +164,8 @@ export function DialogCriarKitVirtual({ open, onOpenChange, refazerDe }: {
     queryFn: async () => {
       const novo = await buscarComponentesKitVirtual();
       const anterior = qc.getQueryData<ResultadoBuscarComponentesKitVirtual>(chaveBusca);
-      // Atualização parcial não pode sumir com produto que a lista completa anterior já mostrava.
-      return novo.listaIncompleta && anterior && !anterior.listaIncompleta
-        ? somarBuscas(anterior, novo)
-        : novo;
+      // Atualização parcial não pode sumir com produto que a lista anterior já mostrava.
+      return novo.listaIncompleta && anterior ? somarBuscas(anterior, novo) : novo;
     },
     enabled: open,
     // Reabrir o diálogo em seguida não refaz a varredura inteira no ML; preço segue editável.

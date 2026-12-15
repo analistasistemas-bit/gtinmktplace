@@ -144,6 +144,19 @@ describe('carregarKitVirtualParaRefazer', () => {
     expect(r2.ok && r2.componentesNaoRecuperados).toBe(1);
   });
 
+  it('segunda busca completa substitui a primeira (componente que saiu não volta)', async () => {
+    const C = { ...COMPONENTE_WIRE_B, user_product_id: 'UP-C', title: 'Serrote' };
+    mockTabelas({ componentes: [{ user_product_id: 'UP-A', quantidade: 1 }, { user_product_id: 'UP-B', quantidade: 1 }, { user_product_id: 'UP-C', quantidade: 1 }] });
+    mockInvoke
+      .mockResolvedValueOnce({ data: { elegiveis: [COMPONENTE_WIRE_A, COMPONENTE_WIRE_B], inelegiveis: [], lista_incompleta: true }, error: null })
+      .mockResolvedValueOnce({ data: { elegiveis: [COMPONENTE_WIRE_B, C], inelegiveis: [] }, error: null });
+    const r = await carregarKitVirtualParaRefazer('kit-1');
+    expect(r.ok).toBe(true);
+    if (!r.ok) throw new Error('esperava ok:true');
+    expect(r.dados.componentes.map((c) => c.candidato.userProductId)).toEqual(['UP-B', 'UP-C']);
+    expect(r.componentesNaoRecuperados).toBe(1);
+  });
+
   it('lista completa com componente faltando não busca de novo', async () => {
     mockTabelas({
       componentes: [
