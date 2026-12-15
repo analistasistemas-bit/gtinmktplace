@@ -626,17 +626,13 @@ async function escrever(ctx: Ctx, fase: Fase, proximo: PassoSaga): Promise<Resul
 async function criarDestino(ctx: Ctx, alvo: AlvoSaga): Promise<'criou' | 'pronto' | ResultadoPasso> {
   if (alvo.item_criado && alvo.escrita_em) return 'pronto';
   let criou = false;
+  let lidoAgora = false;
   if (!alvo.item_criado) {
     const busca = await ctx.deps.ml.buscarItemCriado(alvo.codigo);
     if (busca.tipo === 'ambiguo') return travar(ctx, `${alvo.codigo}: busca por SKU ambígua; nenhum item novo é criado`);
     if (busca.tipo === 'um') {
-      // ADR-0223 §5: o item adotado pode ser antigo e estar no Full; lido antes da pausa. Busca do UP vazia = item
-      // recém-criado pelo PubliAI (o ML ainda indexa), que nasce fora do Full: segue a pausa antecipada de sempre.
-      try {
-        if ((await ctx.deps.ml.lerOferta(busca.upId, [busca.itemId])).temFull) throw new PecaNoFull(alvo.codigo);
-      } catch (e) {
-        if ((e as { buscaVazia?: unknown } | null)?.buscaVazia !== true) throw e;
-      }
+      await barrarFullAntesDaPausa(ctx, alvo.codigo, busca.upId, busca.itemId);
+      lidoAgora = true;
       await salvarAlvo(ctx, alvo, {
         item_criado: busca.itemId, up_criado: busca.upId,
         pausado_pela_saga: [...new Set([...alvo.pausado_pela_saga, busca.itemId])],
@@ -716,6 +712,13 @@ async function criarDestino(ctx: Ctx, alvo: AlvoSaga): Promise<'criou' | 'pronto
       erros.push(`${id}: ${mensagem(e)}`);
     }
   };
+  // Retomada (item gravado numa invocação anterior): pode ter ido ao Full desde então. O item é do PubliAI (criado ou
+  // adotado já lido): leitura que falha segue a pausa antecipada com backoff e alerta, como sempre.
+  // ponytail: Full só detectado com a leitura ok; a pausa de item próprio vale mais que a dúvida de deriva.
+  if (!criou && !lidoAgora) {
+    await barrarFullAntesDaPausa(ctx, alvo.codigo, alvo.up_criado!, alvo.item_criado!)
+      .catch((e) => { if (e instanceof PecaNoFull) throw e; });
+  }
   await pausar(alvo.item_criado!);
   let ainda: string[];
   try {
@@ -747,6 +750,19 @@ async function criarDestino(ctx: Ctx, alvo: AlvoSaga): Promise<'criou' | 'pronto
   if (!reg.ok) return travar(ctx, `${alvo.codigo}: item ${alvo.item_criado} criado (pausado), mas ${reg.motivo}`);
   await salvarAlvo(ctx, alvo, { escrita_em: iso(ctx) });
   return criou ? 'criou' : 'pronto';
+}
+
+/**
+ * ADR-0223 §5: item adotado pela busca por SKU, ou gravado numa invocação anterior, é lido antes da pausa; Full trava
+ * o kit. Busca do UP vazia = item recém-criado pelo PubliAI (o ML ainda indexa), que nasce fora do Full: segue a pausa
+ * antecipada de sempre. Outra falha de leitura lança (a saga reagenda).
+ */
+async function barrarFullAntesDaPausa(ctx: Ctx, codigo: string, upId: string, itemId: string): Promise<void> {
+  try {
+    if ((await ctx.deps.ml.lerOferta(upId, [itemId])).temFull) throw new PecaNoFull(codigo);
+  } catch (e) {
+    if ((e as { buscaVazia?: unknown } | null)?.buscaVazia !== true) throw e;
+  }
 }
 
 /** Backoff da pausa do item criado que o ML não aplica, pelo tempo desde a intenção: 5 s, 30 s, 60 s e 5 min (teto). */

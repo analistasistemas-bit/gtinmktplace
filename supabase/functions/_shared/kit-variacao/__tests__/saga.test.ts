@@ -1572,4 +1572,15 @@ describe('ADR-0223 §5: a leitura que decide a escrita também barra o Full', ()
     expect(c.s.t.estado).toBe('travada');
     expect(c.s.alertas.at(-1)).toMatch(/^Kit parado: uma peça está no Mercado Envios Full \(K\)/);
   });
+
+  it('criar (retomada): item já gravado de invocação anterior e hoje no Full → nenhuma pausa nele, travada', async () => {
+    const c = cenarioCriar();
+    await rodar(c, noPasso('aumentar'));
+    c.s.ups['UP-OLD'] = { quantidade: 1, itens: [ativo('MLB-OLD')], full: true };
+    Object.assign(c.s.alvos[2], { item_criado: 'MLB-OLD', up_criado: 'UP-OLD', intencao_escrita_em: new Date(c.s.agora).toISOString() });
+    await rodar(c);
+    expect(c.s.chamadas.filter((x) => x.includes('MLB-OLD'))).toEqual([]);
+    expect(c.s.t.estado).toBe('travada');
+  });
 });
+
