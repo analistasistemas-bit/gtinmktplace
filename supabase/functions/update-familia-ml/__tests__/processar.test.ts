@@ -243,6 +243,18 @@ describe('processarAtualizacaoFamilia — registra a conferência no ML (ADR-019
     expect(agendarSpy).toHaveBeenCalledWith('fam-1', conferencia().enviadoEm);
   });
 
+  it('N4: UP em retry com enviados (irmão escrito antes da falha de leitura) registra a conferência', async () => {
+    const { admin } = fakeAdmin({ raizUP: { id: 'root-1', titulo: 'T', criado_em: null }, itensUP: [{ id: 'it-1', item_externo_id: 'MLB-IT1' }] });
+    const enviados = [
+      { itemExternoId: 'MLB-IT1', modelo: 'item' as const, capados: 0, enviado: { V1: { qtd: 5, anterior: null, variacao_id: null } } },
+    ];
+    const r = await processarAtualizacaoFamilia(baseDeps(admin, {
+      atualizarUP: async (): Promise<ResultadoAtualizarUP> => ({ estado: 'retry', mensagem: 'x (503)', enviados }),
+    }), JOB, { tentativas: 0 });
+    expect(r.tipo).toBe('retry');
+    expect(conferencia().itens).toEqual(enviados);
+  });
+
   it('UP em retry ou erro não registra', async () => {
     const { admin } = fakeAdmin({ raizUP: { id: 'root-1', titulo: 'T', criado_em: null }, itensUP: [{ id: 'it-1', item_externo_id: 'MLB-IT1' }] });
     await processarAtualizacaoFamilia(baseDeps(admin, {

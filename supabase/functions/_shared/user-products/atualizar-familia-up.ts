@@ -108,8 +108,9 @@ export interface AtualizarFamiliaUPArgs {
 
 export type ResultadoAtualizarUP =
   | { estado: 'ok'; adicionadas: number; enviados?: ItemConfirmar[] }  // enviados: ADR-0195, para a conferência
-  | { estado: 'retry'; mensagem: string }
-  | { estado: 'erro'; mensagem: string; semItem?: number };  // semItem: ADR-0195, cores sem anúncio
+  // enviados em retry/erro (ADR-0223): irmãos escritos antes de um filho ilegível — a conferência não os perde.
+  | { estado: 'retry'; mensagem: string; enviados?: ItemConfirmar[] }
+  | { estado: 'erro'; mensagem: string; semItem?: number; enviados?: ItemConfirmar[] };  // semItem: ADR-0195, cores sem anúncio
 
 const num = (v: number | string | null | undefined): number | null =>
   v == null ? null : Number(v);
@@ -695,6 +696,16 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
     throw e;
   }
 
+  if (resultado.tipo === 'sem_mudanca' && resultado.falhaLeitura) {
+    // ADR-0223: filho ilegível (ou 404) na reposição pura: os irmãos já foram escritos e seguem para a conferência; a
+    // família não vira `publicado` — retentável enquanto houver orçamento, depois erro (mesma regra do 503 lançado).
+    const mensagem = resultado.falhaLeitura.message;
+    const enviados = args.preservarPublicadas ? undefined : await itensEnviados(resultado.skusComQuantidade);
+    const extra = enviados?.length ? { enviados } : {};
+    if (decidirRetryTransitorio(resultado.falhaLeitura, args.tentativas) === 'retentar') return { estado: 'retry', mensagem, ...extra };
+    await admin.from('familias').update({ status: 'erro', erro_mensagem: mensagem }).eq('id', familia.id);
+    return { estado: 'erro', mensagem, ...extra };
+  }
   if (resultado.tipo === 'sem_mudanca' || resultado.tipo === 'concluido') {
     const criadas = resultado.tipo === 'concluido' ? resultado.criadas : [];
     // Fix 5: efeitos que o UPDATE Legacy já faz — best-effort, não derrubam o desfecho ok.

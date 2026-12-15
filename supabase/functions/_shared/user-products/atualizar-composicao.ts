@@ -144,7 +144,9 @@ export type ResultadoComposicao =
   // `mantidosKit` (ADR-0200): participantes ausentes do conjunto desejado que NÃO foram retirados (aviso ao lote).
   // `skusComQuantidade` (ADR-0223): SKUs cujo PUT levou `available_quantity` (fora kit participante e filho Full).
   // `estoqueNoFull` (ADR-0223): algum filho Full ficou sem a quantidade (o estoque é do ML) — aviso ao lote.
-  | { tipo: 'sem_mudanca'; skusComQuantidade: string[]; mantidosKit?: string[]; estoqueNoFull?: true } // nenhuma mudança de composição — só reposição rodou
+  // `falhaLeitura` (ADR-0223): reposição pura com filho de logística ilegível/404 — sem PUT nele, irmãos escritos
+  // (em `skusComQuantidade`); quem chama conclui como retentável/erro sem perder a conferência dos irmãos.
+  | { tipo: 'sem_mudanca'; skusComQuantidade: string[]; mantidosKit?: string[]; estoqueNoFull?: true; falhaLeitura?: Error } // nenhuma mudança de composição — só reposição rodou
   | { tipo: 'concluido'; criadas: string[]; skusComQuantidade: string[]; mantidosKit?: string[]; estoqueNoFull?: true } // composição aplicada; `criadas` = cores GENUINAMENTE
                                         // novas (POST/adoção, não readd) — base do reenfileirar catálogo
   | { tipo: 'incompleto' }              // transiente (confirmação não obtida) — flag persiste, retoma depois
@@ -186,7 +188,7 @@ async function reposicao(
   logisticas: Record<string, string | null | 'erro'>,
   /** ADR-0223: alvos com logística ilegível ficam sem PUT; os irmãos legíveis seguem e o erro sai no fim. */
   ilegiveis: Set<string> = new Set(), apagados: Set<string> = new Set(),
-): Promise<{ skusComQuantidade: string[]; estoqueNoFull?: true }> {
+): Promise<{ skusComQuantidade: string[]; estoqueNoFull?: true; falhaLeitura?: Error }> {
   // Reposição de estoque/preço em TODOS os filhos que ficam ativos e não-retirados (os
   // recém-pausados/retirados já saem por retirado=true). ADR: {available_quantity, ...(somenteEstoque?{}:{price})}.
   const filhos = await portas.listar();
@@ -234,8 +236,10 @@ async function reposicao(
     // valor anterior continua sendo a verdade — nada a regravar, e nenhum GET extra para descobrir.
     if (patch.price != null) await portas.confirmarPreco(f.sku, patch.price);
   }
-  if (naoEscritos.length > 0) throw erroLeituraLogistica(naoEscritos, apagados);
-  return { skusComQuantidade: comQuantidade, ...(noFull ? { estoqueNoFull: true as const } : {}) };
+  return {
+    skusComQuantidade: comQuantidade, ...(noFull ? { estoqueNoFull: true as const } : {}),
+    ...(naoEscritos.length > 0 ? { falhaLeitura: erroLeituraLogistica(naoEscritos, apagados) } : {}),
+  };
 }
 
 /**

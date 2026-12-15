@@ -151,10 +151,13 @@ describe('atualizarComposicao — filho Full (ADR-0223)', () => {
   });
 
   // Revisão final (Important 5): na reposição a falha de leitura de um filho não segura os irmãos legíveis.
-  it('reposição com logística de B ilegível: A recebe o PUT, B nenhum, 503 nomeando B', async () => {
+  // N4: não lança depois do PUT dos irmãos — devolve o parcial (skusComQuantidade de A) e a falha de B (503).
+  it('reposição com logística de B ilegível: A recebe o PUT, B nenhum, resultado parcial com 503 nomeando B', async () => {
     const w = fakeMundo({ seed: [filho('A', 'MLB1'), filho('B', 'MLB2')], logisticas: { MLB2: 'erro' } });
-    await expect(atualizarComposicao(w.portas, entrada())).rejects.toMatchObject({
-      status: 503, message: expect.stringMatching(/MLB2.*Tente de novo/),
+    const r = await atualizarComposicao(w.portas, entrada());
+    expect(r).toMatchObject({
+      tipo: 'sem_mudanca', skusComQuantidade: ['A'],
+      falhaLeitura: { status: 503, message: expect.stringMatching(/MLB2.*Tente de novo/) },
     });
     expect(w.chamadas.repor).toEqual([{ id: 'MLB1', patch: { available_quantity: 10, price: 29.9 } }]);
     expect(w.chamadas.iniciarComposicao).toEqual([]);
@@ -169,7 +172,9 @@ describe('atualizarComposicao — filho Full (ADR-0223)', () => {
 
   it('item apagado no ML (404): mensagem não pede para tentar de novo', async () => {
     const w = fakeMundo({ seed: [filho('A', 'MLB1'), filho('B', 'MLB2')], logisticas: { MLB2: 'erro' }, apagados: ['MLB2'] });
-    const erro = await atualizarComposicao(w.portas, entrada()).catch((e) => e);
+    const r = await atualizarComposicao(w.portas, entrada());
+    const erro = (r as { falhaLeitura: Error }).falhaLeitura;
+    expect(r).toMatchObject({ tipo: 'sem_mudanca', skusComQuantidade: ['A'] });
     expect(erro.message).toContain('MLB2');
     expect(erro.message).toMatch(/apagado/);
     expect(erro.message).not.toMatch(/tente de novo/i);

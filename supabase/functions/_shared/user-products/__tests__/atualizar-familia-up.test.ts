@@ -883,6 +883,20 @@ describe('atualizarFamiliaUP — devolve o que enviou para a conferência (ADR-0
     expect((r as { enviados?: Array<{ itemExternoId: string }> }).enviados?.map((e) => e.itemExternoId)).toEqual(['MLB-B']);
   });
 
+  // N4: B com 404/ilegível depois do PUT de A — A segue em `enviados`; a família fica retentável e, esgotada, em erro.
+  const falha = Object.assign(new Error('MLB-B não existe mais no Mercado Livre (anúncio apagado): nada foi enviado a esse item. (503)'), { status: 503 });
+  it.each([[0, 'retry'], [10, 'erro']] as const)('falha de leitura parcial (tentativas %i) → %s com enviados de A', async (tentativas, estado) => {
+    const { admin, writes } = fakeAdmin(filhos);
+    const r = await atualizarFamiliaUP(args({
+      admin, variacoes, somenteEstoque: true, tentativas,
+      executarSaga: async () => ({ tipo: 'sem_mudanca', skusComQuantidade: ['A'], falhaLeitura: falha }),
+    }));
+    expect(r).toMatchObject({ estado, mensagem: falha.message });
+    expect((r as { enviados?: Array<{ itemExternoId: string }> }).enviados?.map((e) => e.itemExternoId)).toEqual(['MLB-A']);
+    expect(writes.some((w) => w.table === 'familias' && w.payload.status === 'publicado')).toBe(false);
+    expect(writes.some((w) => w.table === 'familias' && w.payload.status === 'erro')).toBe(estado === 'erro');
+  });
+
   it('Adicionar variação não registra', async () => {
     const { admin } = fakeAdmin(filhos);
     const r = await atualizarFamiliaUP(args({

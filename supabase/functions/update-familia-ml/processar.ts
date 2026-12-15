@@ -311,8 +311,9 @@ async function executarAtualizacaoFamilia(
         admin, conn, ctx, conexao, familia, raiz: raiz as never, variacoes: variacoes as never,
         somenteEstoque: !!job.somenteEstoque, preservarPublicadas, tentativas, marcaProduto: (familia.marca as string | null) ?? null,
       });
+      // ADR-0223: retry/erro também podem trazer irmãos já escritos (filho ilegível na reposição).
+      if (r.enviados) await conferir(enviadoEm, r.enviados);
       if (r.estado === 'retry') return { tipo: 'retry', mensagem: r.mensagem };
-      if (r.estado === 'ok' && r.enviados) await conferir(enviadoEm, r.enviados);
       await finalizarLote(job.lote_id);
       if (r.estado === 'ok') {
         // ADR-0135 (fix round 1): rota UP também enfileira — o ML replica fiscal_information
