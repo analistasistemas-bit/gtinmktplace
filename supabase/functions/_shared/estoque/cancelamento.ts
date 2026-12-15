@@ -13,6 +13,7 @@ import { refBaixa, selecionarBaixas, type ItemVendaBaixa, type MovimentoPendente
 import type { CategoriaNotificacao } from '../notificacoes/categorias.ts';
 import { urlVendaML } from '../notificacoes/telegram.ts';
 import { criarTransferencia } from '../kit-variacao/saga.ts';
+import { alvosDe, codigosDosKits } from '../kit-variacao/reposicao.ts';
 import type { BaixasAbertas, ProvaNuncaSaiu } from './nunca-saiu.ts';
 import type { classificarItensKit, gravarIdentidades } from '../kit-variacao/venda.ts';
 
@@ -467,15 +468,22 @@ export async function agendarCancelamentoKit(
     porKit.set(s.kit_id as string, alvos);
   }
 
+  // ADR-0223 §5: todas as peças do kit (não só os SKUs creditados) contam para o Full.
+  const pecas = temFull ? await codigosDosKits(admin, p.orgId, [...porKit.keys()]) : new Map<string, string[]>();
   const cobertos: string[] = [];
   for (const [kitId, alvos] of porKit) {
     // ADR-0223 §5: kit com peça no Full (ou ilegível) não abre transferência; o estorno segue no outbox e o push
     // avisa ou repete.
     if (temFull) {
+      const outras = (pecas.get(kitId) ?? []).filter((c) => !alvos.some((a) => a.codigo === c));
+      const ofertas = [
+        ...alvos.map((a) => ({ codigo: a.codigo, up_id: a.upId, item_ids: a.itemIds })),
+        ...await alvosDe(admin, p.orgId, outras),
+      ];
       let barrar = false;
-      for (const a of alvos) {
+      for (const a of ofertas) {
         try {
-          if (await temFull(a.upId, a.itemIds)) barrar = true;
+          if (await temFull(a.up_id, a.item_ids)) barrar = true;
         } catch (e) {
           console.error('kit_cancelamento_oferta_falhou', p.orgId, a.codigo, String(e));
           barrar = true;

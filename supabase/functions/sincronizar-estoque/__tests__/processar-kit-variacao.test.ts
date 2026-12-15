@@ -25,6 +25,9 @@ interface Banco {
   saldos?: { P1: number; P2: number };
   /** Movimentos zerados de P1 ainda sem alerta, antes de z2 (pendentes deliberados da saga). */
   pendentesP1?: number;
+  /** ADR-0223 §5 (I2/N5): kits (SKUs de kit e componentes) e itens de peças que não estão no job. */
+  kits?: { skus: Array<{ id: string; kit_id: string; codigo: string }>; comps: Array<{ kit_sku_id: string; codigo: string }> };
+  itensExtra?: Array<Record<string, unknown>>;
 }
 
 const ITENS = [
@@ -78,12 +81,14 @@ function fakeAdmin(b: Banco) {
             : { id: 'A', canal: 'fake', item_externo_id: null, variacoes_externas: null, status: 'publicado' }], error: null };
         case 'anuncios_externos_itens':
           if (b.mesmoItem) return { data: [], error: null };
-          return { data: ITENS.map((r) => (b.semUp ? { ...r, user_product_id: null } : r))
+          return { data: [...ITENS, ...(b.itensExtra ?? [])].map((r) => (b.semUp ? { ...r, user_product_id: null } : r))
             .map((r) => (b.p1Pausado && r.sku === 'P1' ? { ...r, status: 'pausado' } : r))
             .filter((r) => filtros.every((f) => f(r))), error: null };
-        case 'kit_variacao_skus': return { data: [], error: null };
+        case 'kit_variacao_skus':
+          return { data: (b.kits?.skus ?? []).map((r) => ({ ...r, org_id: 'O' })).filter((r) => filtros.every((f) => f(r))), error: null };
         case 'kit_variacao_componentes':
-          return { data: b.componentes.map((codigo) => ({ codigo, org_id: 'O' })).filter((r) => filtros.every((f) => f(r))), error: null };
+          return { data: [...b.componentes.map((codigo) => ({ codigo, org_id: 'O' })),
+            ...(b.kits?.comps ?? []).map((r) => ({ ...r, org_id: 'O' }))].filter((r) => filtros.every((f) => f(r))), error: null };
         case 'estoque_movimentos': {
           const alvo = movs.filter((r) => filtros.every((f) => f(r))).slice(faixa[0], faixa[1] + 1);
           if (patch) alvo.forEach((r) => Object.assign(r, patch));
@@ -235,6 +240,44 @@ describe('sincronizar-estoque × kit com variação', () => {
     expect(r.status).toBe(500);
     expect(m.rpcs.some((x) => x.nome === 'kit_criar_transferencia')).toBe(false);
     expect(m.movs.find((x) => x.id === 'm2')?.push_enfileirado_em).toBeNull();
+  });
+
+  // K1: KX = P1 + Q (Q fora do job); K2: KY = P2.
+  const KITS = {
+    skus: [{ id: 'sx', kit_id: 'K1', codigo: 'KX' }, { id: 'sy', kit_id: 'K2', codigo: 'KY' }],
+    comps: [{ kit_sku_id: 'sx', codigo: 'P1' }, { kit_sku_id: 'sx', codigo: 'Q' }, { kit_sku_id: 'sy', codigo: 'P2' }],
+  };
+  const ITEM_Q = { anuncio_externo_id: 'B', sku: 'Q', item_externo_id: 'MLB-Q', user_product_id: 'UP-Q', catalog_listing_id: null, retirado: false, status: 'ativo', org_id: 'O' };
+
+  it('ADR-0223 §5 (I2): outra peça do kit (fora do job) no Full → nenhuma transferência, aviso deduplicado', async () => {
+    const m = montar({ modulos: ['kit_variacao'], componentes: ['P1'], kits: KITS, itensExtra: [ITEM_Q] });
+    m.deps.temFullKit = vi.fn(async (_o: string, up: string) => up === 'UP-Q');
+    const r = await processarSincronizacao(m.deps, JOB);
+    expect(r.status).toBe(200);
+    expect(m.deps.temFullKit).toHaveBeenCalledWith('O', 'UP-Q', ['MLB-Q']);
+    expect(m.rpcs.some((x) => x.nome === 'kit_criar_transferencia')).toBe(false);
+    expect(m.notificar).toHaveBeenCalledWith(expect.anything(), 'O', 'estoque', expect.stringContaining('Mercado Envios Full'), { chave: 'kit_full:P1' });
+  });
+
+  it('ADR-0223 §5 (I2): outra peça do kit ilegível → nenhuma transferência, outbox devolvido, 500', async () => {
+    const m = montar({ modulos: ['kit_variacao'], componentes: ['P1'], kits: KITS, itensExtra: [ITEM_Q] });
+    m.deps.temFullKit = vi.fn(async (_o: string, up: string) => { if (up === 'UP-Q') throw new Error('ML 500'); return false; });
+    const r = await processarSincronizacao(m.deps, JOB);
+    expect(r.status).toBe(500);
+    expect(m.rpcs.some((x) => x.nome === 'kit_criar_transferencia')).toBe(false);
+    expect(m.movs.find((x) => x.id === 'm2')?.push_enfileirado_em).toBeNull();
+  });
+
+  it('ADR-0223 §5 (N5): leitura ilegível isola o kit — o alvo de outro kit segue para a RPC', async () => {
+    const m = montar({ modulos: ['kit_variacao'], componentes: ['P1', 'P2'], kits: KITS, itensExtra: [ITEM_Q] });
+    m.deps.temFullKit = vi.fn(async (_o: string, up: string) => { if (up === 'UP-Q') throw new Error('ML 500'); return false; });
+    const r = await processarSincronizacao(m.deps, JOB);
+    expect(r.status).toBe(500);
+    expect(m.rpcs.find((x) => x.nome === 'kit_criar_transferencia')?.args.p_alvos)
+      .toEqual([{ codigo: 'P2', up_id: 'UP-P2', item_ids: ['MLB-P2'] }]);
+    // Só o alvo do kit ilegível (P1) volta ao outbox; o de P2 virou transferência.
+    expect(m.movs.find((x) => x.id === 'm2')?.push_enfileirado_em).toBeNull();
+    expect(m.movs.find((x) => x.id === 'm9')?.push_enfileirado_em).toBe('m9-marcado');
   });
 
   it('transferência criada: o outbox não é tocado', async () => {

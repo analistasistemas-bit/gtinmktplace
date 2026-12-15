@@ -342,6 +342,52 @@ export async function alvosDe(
   return [...out.values()];
 }
 
+/** ADR-0223 §5: todos os códigos de cada kit (SKUs de kit e seus componentes), para ler a oferta do kit inteiro. */
+export async function codigosDosKits(admin: SupabaseClient, orgId: string, kitIds: string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (kitIds.length === 0) return out;
+  const { data: skus, error } = await admin.from('kit_variacao_skus').select('id, kit_id, codigo')
+    .eq('org_id', orgId).in('kit_id', kitIds);
+  if (error) throw new Error(`kit_variacao_skus: ${error.message}`);
+  const kitDoSku = new Map((skus ?? []).map((s) => [s.id as string, s.kit_id as string]));
+  const add = (kit: string | undefined, codigo: string) => {
+    if (kit && !(out.get(kit) ?? []).includes(codigo)) out.set(kit, [...(out.get(kit) ?? []), codigo]);
+  };
+  for (const s of skus ?? []) add(s.kit_id as string, s.codigo as string);
+  const ids = [...kitDoSku.keys()].filter(Boolean);
+  if (ids.length > 0) {
+    const { data: comps, error: e2 } = await admin.from('kit_variacao_componentes').select('kit_sku_id, codigo')
+      .eq('org_id', orgId).in('kit_sku_id', ids);
+    if (e2) throw new Error(`kit_variacao_componentes: ${e2.message}`);
+    for (const c of comps ?? []) add(kitDoSku.get(c.kit_sku_id as string), c.codigo as string);
+  }
+  return out;
+}
+
+/** ADR-0223 §5: kits de cada código (como SKU de kit ou como componente). */
+export async function kitsDosCodigos(admin: SupabaseClient, orgId: string, codigos: string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (codigos.length === 0) return out;
+  const add = (codigo: string, kit: string | undefined) => {
+    if (kit && !(out.get(codigo) ?? []).includes(kit)) out.set(codigo, [...(out.get(codigo) ?? []), kit]);
+  };
+  const { data: skus, error } = await admin.from('kit_variacao_skus').select('kit_id, codigo')
+    .eq('org_id', orgId).in('codigo', codigos);
+  if (error) throw new Error(`kit_variacao_skus: ${error.message}`);
+  for (const s of skus ?? []) add(s.codigo as string, s.kit_id as string);
+  const { data: comps, error: e2 } = await admin.from('kit_variacao_componentes').select('kit_sku_id, codigo')
+    .eq('org_id', orgId).in('codigo', codigos);
+  if (e2) throw new Error(`kit_variacao_componentes: ${e2.message}`);
+  const ids = [...new Set((comps ?? []).map((c) => c.kit_sku_id as string).filter(Boolean))];
+  if (ids.length > 0) {
+    const { data: donos, error: e3 } = await admin.from('kit_variacao_skus').select('id, kit_id').eq('org_id', orgId).in('id', ids);
+    if (e3) throw new Error(`kit_variacao_skus: ${e3.message}`);
+    const kitDoSku = new Map((donos ?? []).map((d) => [d.id as string, d.kit_id as string]));
+    for (const c of comps ?? []) add(c.codigo as string, kitDoSku.get(c.kit_sku_id as string));
+  }
+  return out;
+}
+
 async function rpc<T>(admin: SupabaseClient, nome: string, args: Record<string, unknown>): Promise<T> {
   const { data, error } = await admin.rpc(nome, args);
   if (error) throw new Error(`${nome}: ${error.message}`);

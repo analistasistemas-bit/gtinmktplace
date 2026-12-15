@@ -184,6 +184,16 @@ describe('gerenciarKit', () => {
       expect(await gerenciarKit(c.deps, montar)).toMatchObject({ ok: false, motivo: 'leitura_ml' });
       expect(c.log).toEqual([]);
     });
+    it('montar KPB-M com peça de OUTRA combinação do mesmo kit no Full (B-G): recusa antes da RPC (I2)', async () => {
+      const c = cenario([], { 'UP-B-G': true });
+      expect(await gerenciarKit(c.deps, montar)).toMatchObject({ ok: false, motivo: 'base_full' });
+      expect(c.log).toEqual([]);
+    });
+    it('montar KPB-M com SKU de kit KPB-G ilegível: recusa retentável antes da RPC (I2)', async () => {
+      const c = cenario([], { 'UP-KPB-G': 'erro' });
+      expect(await gerenciarKit(c.deps, montar)).toMatchObject({ ok: false, motivo: 'leitura_ml' });
+      expect(c.log).toEqual([]);
+    });
     it('ligar "Vender só em kit" com peça no Full: recusa antes da RPC', async () => {
       const c = cenario([], { 'UP-P-G': true });
       expect(await gerenciarKit(c.deps, pedido({ acao: 'ligar_so_em_kit' }))).toMatchObject({ ok: false, motivo: 'base_full' });

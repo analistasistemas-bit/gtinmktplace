@@ -127,8 +127,11 @@ export async function gerenciarKit(deps: DepsGerenciarKit, input: GerenciarKitIn
     if (transfere && faltando.length > 0) {
       return recusa('sku_sem_anuncio', `Sem anúncio no Mercado Livre: ${faltando.join(', ')}. Combinação nova vai por "Combinação ou tamanho novo".`);
     }
-    // ADR-0223 §5: kit com peça no Full para inteiro, antes da RPC (que abre a transferência e pega a exclusão).
-    for (const a of alvos) {
+    // ADR-0223 §5: kit com peça no Full para inteiro, antes da RPC (que abre a transferência e pega a exclusão). Todas
+    // as peças do kit contam, não só as da operação.
+    const outras = [...new Set(skus.flatMap((s) => [s.codigo, ...s.componentes.map((c) => c.codigo)]))]
+      .filter((c) => !alvos.some((a) => a.codigo === c));
+    for (const a of [...alvos, ...(outras.length > 0 ? await deps.alvosDe(outras) : [])]) {
       let full: boolean;
       try {
         full = (await deps.lerOferta(a.up_id, a.item_ids)).temFull;

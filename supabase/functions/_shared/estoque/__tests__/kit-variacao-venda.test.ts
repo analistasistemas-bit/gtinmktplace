@@ -522,6 +522,23 @@ describe('agendarCancelamentoKit', () => {
     expect(chamadas.some((c) => c.op === 'update')).toBe(false);
   });
 
+  it.each<[string, (up: string) => Promise<boolean>]>([
+    ['outra peça do kit no Full', async (up) => up === 'UP-B'],
+    ['outra peça do kit ilegível', async (up) => { if (up === 'UP-B') throw new Error('ML 500'); return false; }],
+  ])('ADR-0223 §5 (I2): %s → nenhuma transferência', async (_n, temFull) => {
+    const lidos: string[] = [];
+    const { admin, rpcChamadas } = fakeAdmin({
+      kit_variacao_skus: [{ id: 's1', codigo: 'KIT-PB-M', kit_id: 'kit-1' }],
+      kit_variacao_componentes: [{ kit_sku_id: 's1', codigo: 'COMP-B' }],
+      anuncios_externos_itens: [...ITENS, { sku: 'COMP-B', item_externo_id: 'MLB-B', user_product_id: 'UP-B', catalog_listing_id: null }],
+    }, { kit_criar_transferencia: () => ({ ok: true, id: 't-1' }) });
+    expect(await agendarCancelamentoKit(admin, () => Promise.resolve(), {
+      orgId: 'org-1', canal: 'mercado_livre', orderId: 77, codigos: ['KIT-PB-M'],
+    }, undefined, async (up, ids) => { lidos.push(up); return temFull(up); })).toEqual([]);
+    expect(lidos).toContain('UP-B');
+    expect(rpcChamadas.filter((r) => r.fn === 'kit_criar_transferencia')).toEqual([]);
+  });
+
   it('SKU retirado (sem item vivo): sem transferência, o estorno fica no push', async () => {
     const { admin, rpcChamadas } = fakeAdmin({
       kit_variacao_skus: [{ codigo: 'KIT-PB-M', kit_id: 'kit-1' }],

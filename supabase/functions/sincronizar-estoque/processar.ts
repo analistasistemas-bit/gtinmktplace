@@ -15,6 +15,7 @@ import { resolverAlvosPush, type AlvoPush } from '../_shared/estoque/alvos.ts';
 import { listarKitsVivos, resolverOrigemEstoque, saldoDoKit } from '../_shared/estoque/kit.ts';
 import { EMBED_MODULOS, kitLigado, podeEscreverQuantidade, skusParticipantes } from '../_shared/kit-variacao/politica.ts';
 import { criarTransferencia } from '../_shared/kit-variacao/saga.ts';
+import { codigosDosKits, kitsDosCodigos } from '../_shared/kit-variacao/reposicao.ts';
 import type { SincronizarEstoqueJob } from '../_shared/queue.ts';
 import type { ChannelConnector, ContextoCanal } from '../_shared/canais/contrato.ts';
 import { notificarCategoria } from '../_shared/notificacoes/config.ts';
@@ -505,24 +506,55 @@ async function transferirParaSaga(
   }
   if (alvos.length === 0) return null;
 
-  // ADR-0223 §5: SKU com peça no Full não vira transferência (zero reserva, zero exclusão): só o aviso, deduplicado
-  // pela mesma chave da triagem. Oferta ilegível: nada é criado e a intenção volta ao outbox (a fila repete).
-  const semFull: typeof alvos = [];
-  for (const a of alvos) {
-    let full: boolean;
-    try {
-      full = await deps.temFullKit(orgId, a.upId, a.itemIds);
-    } catch (e) {
-      console.error('kit_entrada_oferta_falhou', orgId, a.codigo, String(e));
-      await devolverAoOutbox(deps.admin, orgId, alvos.map((x) => x.codigo));
-      return 'kit:leitura_oferta';
+  // ADR-0223 §5: SKU com peça no Full — em qualquer peça do kit, não só nos alvos do job — não vira transferência
+  // (zero reserva, zero exclusão): só o aviso, deduplicado pela mesma chave da triagem. Oferta ilegível isola o kit:
+  // só os alvos dele ficam sem transferência e voltam ao outbox (a fila repete); os de outros kits seguem.
+  const kitsDe = await kitsDosCodigos(deps.admin, orgId, alvos.map((a) => a.codigo));
+  const pecasDoKit = await codigosDosKits(deps.admin, orgId, [...new Set([...kitsDe.values()].flat())]);
+  const pecasDe = (codigo: string) => [...new Set([codigo, ...(kitsDe.get(codigo) ?? []).flatMap((k) => pecasDoKit.get(k) ?? [])])];
+  const ofertas = new Map(alvos.map((a) => [a.codigo, { upId: a.upId, itemIds: a.itemIds }]));
+  const outras = [...new Set(alvos.flatMap((a) => pecasDe(a.codigo)))].filter((c) => !ofertas.has(c));
+  if (outras.length > 0) {
+    const { data: irmaos, error: e3 } = await deps.admin.from('anuncios_externos_itens')
+      .select('sku, item_externo_id, user_product_id, catalog_listing_id').eq('org_id', orgId).in('sku', outras);
+    if (e3) throw new Error(`anuncios_externos_itens: ${e3.message}`);
+    for (const i of irmaos ?? []) {
+      if (!i.user_product_id || !i.item_externo_id || ofertas.has(i.sku as string)) continue;
+      ofertas.set(i.sku as string, {
+        upId: i.user_product_id as string,
+        itemIds: [i.item_externo_id as string, ...(i.catalog_listing_id ? [i.catalog_listing_id as string] : [])],
+      });
     }
-    if (!full) { semFull.push(a); continue; }
-    await alertar(`Kit com variação: ${a.codigo} tem peça no Mercado Envios Full; o PubliAI não ajusta o estoque desse `
-      + `SKU. ${MSG_FULL_OPERADOR}`, `kit_full:${a.codigo}`);
   }
+  const full = new Map<string, boolean | 'erro'>();
+  const lerFull = async (codigo: string) => {
+    const o = ofertas.get(codigo);
+    if (!o) return false;   // sem user product: não há oferta de kit com variação a ler
+    if (!full.has(codigo)) {
+      try {
+        full.set(codigo, await deps.temFullKit(orgId, o.upId, o.itemIds));
+      } catch (e) {
+        console.error('kit_entrada_oferta_falhou', orgId, codigo, String(e));
+        full.set(codigo, 'erro');
+      }
+    }
+    return full.get(codigo)!;
+  };
+  const semFull: typeof alvos = [];
+  const ilegiveis: string[] = [];
+  for (const a of alvos) {
+    const lidos = [];
+    for (const c of pecasDe(a.codigo)) lidos.push(await lerFull(c));
+    if (lidos.includes(true)) {
+      await alertar(`Kit com variação: ${a.codigo} tem peça no Mercado Envios Full; o PubliAI não ajusta o estoque desse `
+        + `SKU. ${MSG_FULL_OPERADOR}`, `kit_full:${a.codigo}`);
+    } else if (lidos.includes('erro')) ilegiveis.push(a.codigo);
+    else semFull.push(a);
+  }
+  if (ilegiveis.length > 0) await devolverAoOutbox(deps.admin, orgId, ilegiveis);
+  const leitura = ilegiveis.length > 0 ? 'kit:leitura_oferta' : null;
   alvos.splice(0, alvos.length, ...semFull);
-  if (alvos.length === 0) return null;
+  if (alvos.length === 0) return leitura;
 
   let r: Awaited<ReturnType<typeof criarTransferencia>>;
   try {
@@ -537,7 +569,7 @@ async function transferirParaSaga(
   }
   if ('id' in r) {
     await deps.enfileirarSaga(r.id, orgId);
-    return null;
+    return leitura;
   }
   console.error('kit_transferencia_entrada_recusada', orgId, r.motivo);
   if (r.motivo !== 'alvos_invalidos') {
@@ -546,7 +578,7 @@ async function transferirParaSaga(
   }
   await alertar(`Kit com variação: a entrada de ${alvos.map((a) => a.codigo).join(', ')} não virou transferência `
     + '(alvos inválidos). O saldo não foi ao Mercado Livre.');
-  return null;
+  return leitura;
 }
 
 export async function processarSincronizacao(
