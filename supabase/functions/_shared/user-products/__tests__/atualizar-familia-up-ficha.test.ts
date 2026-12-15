@@ -97,7 +97,15 @@ function atributosEnviados(): Array<{ id: string; value_id?: string; value_name?
 
 beforeEach(() => {
   enfileirarSpy.mockReset(); notificarSpy.mockReset(); criarItemSpy.mockReset();
-  globalThis.fetch = (async () => new Response(JSON.stringify({ attributes: ATRIBUTOS_DO_IRMAO }), { status: 200 })) as typeof fetch;
+  // ADR-0223: o multiget de logística responde igual em todo teste; o resto vai para o stub do teste.
+  let stub: typeof fetch = (async () => new Response(JSON.stringify({ attributes: ATRIBUTOS_DO_IRMAO }), { status: 200 })) as typeof fetch;
+  Object.defineProperty(globalThis, 'fetch', {
+    configurable: true,
+    get: () => ((url: string, init?: RequestInit) => (String(url).includes('body.shipping')
+      ? Promise.resolve(new Response(JSON.stringify([{ status_code: 200, body: { id: 'MLB-IRMAO', shipping: { logistic_type: 'xd_drop_off' } } }]), { status: 200 }))
+      : stub(url, init))) as typeof fetch,
+    set: (f: typeof fetch) => { stub = f; },
+  });
 });
 
 describe('atualizarFamiliaUP — cor nova herda a ficha do irmão (incidente do lote 54)', () => {

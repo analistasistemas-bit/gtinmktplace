@@ -20,6 +20,7 @@ import { enfileirarVinculacaoCatalogo } from '../queue.ts';
 import { decidirRetryTransitorio } from '../publicacao/retry.ts';
 import { ehCorIndefinida } from '../cor/indefinida.ts';
 import { resolverCorValueId } from '../cor/value-id.ts';
+import { caminhoMultiget, comoEnvelopeAntigo } from '../ml/multiget.ts';
 import { atributosDeFicha, mesclarAtributos } from './atributos-irmao.ts';
 import { forcarMarcaDoProduto } from '../categoria/marca-org.ts';
 import { notificarCategoria } from '../notificacoes/config.ts';
@@ -449,6 +450,27 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
       if (error) console.error(`confirmarPreco UP (${familia.id}/${sku}):`, error.message);
     },
     lerFichaPublicada: lerFichaCrua,
+    // ADR-0223: multiget em blocos de 20; bloco que falha, code != 200 ou id ausente → 'erro'.
+    async lerLogisticas(itemIds) {
+      const out: Record<string, string | null | 'erro'> = Object.fromEntries(itemIds.map((id) => [id, 'erro' as const]));
+      for (let i = 0; i < itemIds.length; i += 20) {
+        const bloco = itemIds.slice(i, i + 20);
+        try {
+          const r = await fetchLike(`https://api.mercadolibre.com${caminhoMultiget(bloco, 'id,shipping')}`,
+            { headers: { Authorization: `Bearer ${await ctx.getToken()}` } });
+          if (!r.ok) continue;
+          const linhas = comoEnvelopeAntigo(await r.json(), bloco);
+          for (const l of (Array.isArray(linhas) ? linhas : []) as Array<{ code?: number; body?: { id?: unknown; shipping?: { logistic_type?: unknown } } }>) {
+            if (l?.code !== 200 || !l.body?.id) continue;
+            const lt = l.body.shipping?.logistic_type;
+            out[String(l.body.id)] = typeof lt === 'string' ? lt : null;
+          }
+        } catch (e) {
+          console.error(`lerLogisticas UP: bloco de ${bloco.length} falhou:`, String(e));
+        }
+      }
+      return out;
+    },
   };
 
   // ── efeitos pós-composição (Fix 5) ──────────────────────────────────────────────────────────
@@ -637,12 +659,13 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
 
   // ADR-0195: cada filho ativo é um item, sem teto e sem GET pré-PUT (`anterior` null). A saga já
   // terminou: falha aqui só perde a conferência, nunca a publicação.
-  const itensEnviados = async (): Promise<ItemConfirmar[] | undefined> => {
+  const itensEnviados = async (comQuantidade: readonly string[]): Promise<ItemConfirmar[] | undefined> => {
     try {
       const { data, error } = await admin.from(ITENS)
         .select('sku, item_externo_id, retirado, status').eq('anuncio_externo_id', rootId);
       if (error) throw new Error(error.message);
-      const desejados = new Set(skusDesejados);
+      // ADR-0223: só o que o PUT levou com quantidade (filho Full e participante de kit ficam de fora).
+      const desejados = new Set(skusDesejados.filter((sku) => comQuantidade.includes(sku)));
       return ((data ?? []) as Array<Record<string, unknown>>)
         .filter((f) => !f.retirado && f.status === 'ativo' && f.item_externo_id && desejados.has(f.sku as string)
           && !participantes.has(f.sku as string))
@@ -702,7 +725,7 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
         ? { erro_mensagem: `SKU em kit com variação (${mantidos.join(', ')}) ficou no anúncio mesmo fora da planilha: remova pelo Gerenciar kit.` }
         : {}),
     }).eq('id', familia.id);
-    const enviados = args.preservarPublicadas ? undefined : await itensEnviados();
+    const enviados = args.preservarPublicadas ? undefined : await itensEnviados(resultado.skusComQuantidade);
     return { estado: 'ok', adicionadas, ...(enviados?.length ? { enviados } : {}) };
   }
   if (resultado.tipo === 'incompleto') {

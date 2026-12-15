@@ -25,6 +25,7 @@ function fakeMundo(opts: {
   reagruparAoAtivar?: Record<string, string>;
   fichaPublicada?: unknown;          // ADR-0157: ficha crua que o GET do irmão devolve
   fichaFalha?: boolean;              // ADR-0157: leitura da ficha lança
+  logisticas?: Record<string, string | null | 'erro'>; // ADR-0223: logística por item (padrão 'xd_drop_off')
 } = {}) {
   const db = new Map<string, FilhoComp>();
   for (const r of opts.seed ?? []) db.set(r.sku, { ...r });
@@ -43,6 +44,7 @@ function fakeMundo(opts: {
     confirmarPreco: [] as Array<{ sku: string; preco: number }>,
     iniciarComposicao: [] as string[][], limparComposicao: 0,
     lerFichaPublicada: 0,
+    lerLogisticas: [] as string[][],
   };
   let raizSkusEsperados: string[] | null = null;
   let raizMudandoComposicao = false;
@@ -95,6 +97,10 @@ function fakeMundo(opts: {
     pausar: (itemExternoId) => { chamadas.pausar.push(itemExternoId); const it = remoto.get(itemExternoId); if (it) it.status = 'paused'; return Promise.resolve(); },
     repor: (itemExternoId, patch) => { chamadas.repor.push({ id: itemExternoId, patch }); return Promise.resolve(); },
     confirmarPreco: (sku, preco) => { chamadas.confirmarPreco.push({ sku, preco }); return Promise.resolve(); },
+    lerLogisticas: (ids) => {
+      chamadas.lerLogisticas.push([...ids]);
+      return Promise.resolve(Object.fromEntries(ids.map((id) => [id, opts.logisticas?.[id] ?? 'xd_drop_off'])));
+    },
     lerFichaPublicada: () => {
       chamadas.lerFichaPublicada += 1;
       if (opts.fichaFalha) return Promise.reject(new Error('GET item irmão 500'));
@@ -123,6 +129,60 @@ function entrada(over: Partial<EntradaComposicao> = {}): EntradaComposicao {
     ...over,
   };
 }
+
+describe('atualizarComposicao — filho Full (ADR-0223)', () => {
+  it('família mista: só o próprio recebe available_quantity; preço vai aos dois', async () => {
+    const w = fakeMundo({ seed: [filho('A', 'MLB1'), filho('B', 'MLB2')], logisticas: { MLB1: 'fulfillment' } });
+    const r = await atualizarComposicao(w.portas, entrada());
+    expect(r).toEqual({ tipo: 'sem_mudanca', skusComQuantidade: ['B'] });
+    expect(w.chamadas.repor).toEqual([
+      { id: 'MLB1', patch: { price: 29.9 } },
+      { id: 'MLB2', patch: { available_quantity: 20, price: 29.9 } },
+    ]);
+  });
+
+  it('logística com erro: nenhum efeito, status 503', async () => {
+    const w = fakeMundo({ seed: [filho('A', 'MLB1'), filho('B', 'MLB2')], logisticas: { MLB2: 'erro' } });
+    await expect(atualizarComposicao(w.portas, entrada())).rejects.toMatchObject({ status: 503 });
+    expect(w.chamadas.repor).toEqual([]);
+    expect(w.chamadas.iniciarComposicao).toEqual([]);
+  });
+
+  it('adição com logística ilegível: nada criado', async () => {
+    const w = fakeMundo({ seed: [filho('A', 'MLB1')], logisticas: { MLB1: 'erro' } });
+    await expect(atualizarComposicao(w.portas, entrada({ skusDesejados: ['A', 'C'], estoquePorSku: { A: 1, C: 2 }, precoPorSku: { A: 1, C: 2 } })))
+      .rejects.toMatchObject({ status: 503 });
+    expect(w.chamadas.criarPlano).toEqual([]);
+    expect(w.chamadas.pausar).toEqual([]);
+    expect(w.chamadas.iniciarComposicao).toEqual([]);
+  });
+
+  it('retirada de filho Full: recusa antes de pausar', async () => {
+    const w = fakeMundo({ seed: [filho('A', 'MLB1'), filho('B', 'MLB2')], logisticas: { MLB2: 'fulfillment' } });
+    await expect(atualizarComposicao(w.portas, entrada({ skusDesejados: ['A'] })))
+      .rejects.toMatchObject({ status: 400, message: expect.stringContaining('Mercado Envios Full') });
+    expect(w.chamadas.pausar).toEqual([]);
+    expect(w.chamadas.iniciarComposicao).toEqual([]);
+    expect(w.chamadas.repor).toEqual([]);
+  });
+
+  it('ID achado por SKU que é Full: recusa antes da pausa de staging', async () => {
+    const w = fakeMundo({
+      seed: [filho('A', 'MLB1')], busca: () => ({ tipo: 'um', itemExternoId: 'MLB9' }), logisticas: { MLB9: 'fulfillment' },
+    });
+    await expect(atualizarComposicao(w.portas, entrada({ skusDesejados: ['A', 'C'], estoquePorSku: { A: 1, C: 2 }, precoPorSku: { A: 1, C: 2 } })))
+      .rejects.toMatchObject({ status: 400 });
+    expect(w.chamadas.pausar).toEqual([]);
+  });
+
+  it('skusComQuantidade só os escritos', async () => {
+    const w = fakeMundo({ seed: [filho('A', 'MLB1'), filho('B', 'MLB2')] });
+    const r = await atualizarComposicao(w.portas, entrada({ participantes: new Set(['A']) }));
+    expect(r).toMatchObject({ skusComQuantidade: ['B'] });
+    const so = await atualizarComposicao(fakeMundo({ seed: [filho('A', 'MLB1')] }).portas, entrada({ skusDesejados: ['A'], somenteEstoque: true }));
+    expect(so).toMatchObject({ skusComQuantidade: ['A'] });
+  });
+});
 
 describe('atualizarComposicao — kit com variação (ADR-0200)', () => {
   it('SKU participante não leva available_quantity; o comum segue igual', async () => {
@@ -156,7 +216,7 @@ describe('atualizarComposicao — kit com variação (ADR-0200)', () => {
     const r = await atualizarComposicao(w.portas, entrada({
       skusDesejados: ['A'], estoquePorSku: { A: 10 }, participantes: new Set(['B']),
     }));
-    expect(r).toEqual({ tipo: 'sem_mudanca', mantidosKit: ['B'] });
+    expect(r).toEqual({ tipo: 'sem_mudanca', skusComQuantidade: ['A'], mantidosKit: ['B'] });
     expect(w.chamadas.pausar).toEqual([]);
     expect(w.chamadas.iniciarComposicao).toEqual([]);
     expect(w.db.get('B')!.retirado).toBe(false);
@@ -728,13 +788,13 @@ describe('atualizarComposicao — concluido reporta cores criadas', () => {
       skusDesejados: ['A', 'B', 'C'], estoquePorSku: { A: 1, B: 1, C: 1 },
       precoPorSku: { A: 29.9, B: 29.9, C: 29.9 },
     }));
-    expect(r).toEqual({ tipo: 'concluido', criadas: ['B'] });   // B nova; C readd (não conta)
+    expect(r).toEqual({ tipo: 'concluido', criadas: ['B'], skusComQuantidade: ['A', 'C', 'B'] });   // B nova; C readd (não conta)
   });
 
   it('sem_mudanca não expõe criadas', async () => {
     const w = fakeMundo({ seed: [filho('A', 'MLB1'), filho('B', 'MLB2')] });
     const r = await atualizarComposicao(w.portas, entrada());
-    expect(r).toEqual({ tipo: 'sem_mudanca' });
+    expect(r).toEqual({ tipo: 'sem_mudanca', skusComQuantidade: ['A', 'B'] });
   });
 });
 

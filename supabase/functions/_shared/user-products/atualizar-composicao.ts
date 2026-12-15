@@ -19,6 +19,7 @@ import type { StatusFilho } from './publicar-grupo.ts';
 import type { BuscaSku } from '../ml/buscar-item.ts';
 import type { AtributoItem } from '../canais/contrato.ts';
 import { atributosDivergentes } from './atributos-divergentes.ts';
+import { ehFull, MSG_FULL_OPERADOR } from '../ml/full.ts';
 
 export type { StatusFilho };
 
@@ -89,7 +90,16 @@ export interface PortasComposicao {
    *  delta calculado sobre um deles vale para todos. null = não deu para ler; nesse caso
    *  nenhum atributo vai no PUT (nunca reescrever ficha às cegas). */
   lerFichaPublicada(): Promise<unknown>;
+  /** ADR-0223: `shipping.logistic_type` por item (multiget). `'erro'` = não deu para ler (bloco falhou,
+   *  `code != 200` ou id ausente); `null` = lido sem logística. */
+  lerLogisticas(itemIds: string[]): Promise<Record<string, string | null | 'erro'>>;
 }
+
+const erroComStatus = (msg: string, status: number): Error => {
+  const e = new Error(msg) as Error & { status?: number };
+  e.status = status;
+  return e;
+};
 
 export interface EntradaComposicao {
   skusDesejados: string[];
@@ -121,8 +131,9 @@ export interface EntradaComposicao {
 
 export type ResultadoComposicao =
   // `mantidosKit` (ADR-0200): participantes ausentes do conjunto desejado que NÃO foram retirados (aviso ao lote).
-  | { tipo: 'sem_mudanca'; mantidosKit?: string[] } // nenhuma mudança de composição — só reposição rodou
-  | { tipo: 'concluido'; criadas: string[]; mantidosKit?: string[] } // composição aplicada; `criadas` = cores GENUINAMENTE
+  // `skusComQuantidade` (ADR-0223): SKUs cujo PUT levou `available_quantity` (fora kit participante e filho Full).
+  | { tipo: 'sem_mudanca'; skusComQuantidade: string[]; mantidosKit?: string[] } // nenhuma mudança de composição — só reposição rodou
+  | { tipo: 'concluido'; criadas: string[]; skusComQuantidade: string[]; mantidosKit?: string[] } // composição aplicada; `criadas` = cores GENUINAMENTE
                                         // novas (POST/adoção, não readd) — base do reenfileirar catálogo
   | { tipo: 'incompleto' }              // transiente (confirmação não obtida) — flag persiste, retoma depois
   // 3 membros separados (não `codigo: 'a' | 'b' | 'c'` num só) — com um `codigo` de tipo união dentro
@@ -158,12 +169,16 @@ async function atributosDaReposicao(
   return atributosDivergentes(entrada.atributosFamilia, publicada);
 }
 
-async function reposicao(portas: PortasComposicao, entrada: EntradaComposicao, desejados: Set<string>): Promise<void> {
+async function reposicao(
+  portas: PortasComposicao, entrada: EntradaComposicao, desejados: Set<string>,
+  logisticas: Record<string, string | null | 'erro'>,
+): Promise<string[]> {
   // Reposição de estoque/preço em TODOS os filhos que ficam ativos e não-retirados (os
   // recém-pausados/retirados já saem por retirado=true). ADR: {available_quantity, ...(somenteEstoque?{}:{price})}.
   const filhos = await portas.listar();
   const alvos = filhos.filter((f) => !f.retirado && f.itemExternoId && desejados.has(f.sku));
-  if (alvos.length === 0) return;
+  const comQuantidade: string[] = [];
+  if (alvos.length === 0) return comQuantidade;
   // Só paga o GET da ficha quando há filho para repor (ADR-0157).
   const attrs = await atributosDaReposicao(portas, entrada);
   // I6 — checa TODOS os alvos antes de qualquer PUT. Validar dentro do laço deixaria os primeiros
@@ -193,12 +208,16 @@ async function reposicao(portas: PortasComposicao, entrada: EntradaComposicao, d
         : { available_quantity: estoque, price: preco };
     if (attrs.length > 0) patch.attributes = attrs;
     if (entrada.participantes?.has(f.sku)) delete patch.available_quantity;
+    // ADR-0223: o estoque do filho Full é do ML; preço e ficha seguem. Item criado nesta chamada não está no mapa (não é Full).
+    if (ehFull(logisticas[f.itemExternoId!])) delete patch.available_quantity;
     if (Object.keys(patch).length === 0) continue;
     await portas.repor(f.itemExternoId!, patch);
+    if (patch.available_quantity != null) comQuantidade.push(f.sku);
     // I4/I8: só confirma o que ACABOU de subir. Em `somenteEstoque` (preço ausente do patch) o
     // valor anterior continua sendo a verdade — nada a regravar, e nenhum GET extra para descobrir.
     if (patch.price != null) await portas.confirmarPreco(f.sku, patch.price);
   }
+  return comQuantidade;
 }
 
 /**
@@ -296,9 +315,30 @@ export async function atualizarComposicao(
     throw e;
   }
 
+  // ADR-0223: logística de todo item conhecido antes de qualquer criação, ativação, pausa ou PUT. Cor retirada
+  // que volta (readd) também entra: ativá-la mexeria no status do item.
+  const idsConhecidos = filhos
+    .filter((f) => f.itemExternoId && (!f.retirado || desejadosSet.has(f.sku)))
+    .map((f) => f.itemExternoId!);
+  const logisticas = idsConhecidos.length > 0 ? await portas.lerLogisticas(idsConhecidos) : {};
+  const ilegiveis = idsConhecidos.filter((id) => logisticas[id] === undefined || logisticas[id] === 'erro');
+  if (ilegiveis.length > 0) {
+    throw erroComStatus(
+      `Não foi possível ler a logística de ${ilegiveis.join(', ')} no Mercado Livre. Nada foi alterado. Tente de novo. (503)`, 503,
+    );
+  }
+  const ehFullFilho = (sku: string): boolean => {
+    const id = filhoPorSku.get(sku)?.itemExternoId;
+    return !!id && ehFull(logisticas[id]);
+  };
+  // Retirar pausa o item; readd/retomada o ativa. Nenhum dos dois vale para Full (ADR-0223).
+  if (paraRetirar.some((f) => ehFullFilho(f.sku)) || paraAdicionar.some(ehFullFilho)) {
+    throw erroComStatus(`${MSG_FULL_OPERADOR} (400)`, 400);
+  }
+
   if (paraRetirar.length === 0 && paraAdicionar.length === 0) {
-    await reposicao(portas, entrada, desejadosSet);
-    return { tipo: 'sem_mudanca', ...comMantidos };
+    const skusComQuantidade = await reposicao(portas, entrada, desejadosSet, logisticas);
+    return { tipo: 'sem_mudanca', skusComQuantidade, ...comMantidos };
   }
 
   // 1. persistir o novo conjunto + ligar o marcador transitório ANTES de qualquer chamada remota.
@@ -361,6 +401,15 @@ export async function atualizarComposicao(
         await portas.limparComposicao();
         return { tipo: 'erro', codigo: 'busca_ambigua' };
       }
+      if (busca.tipo === 'um') {
+        // ADR-0223: item achado por SKU é lido ANTES da pausa de staging; Full nunca é pausado.
+        const lida = (await portas.lerLogisticas([busca.itemExternoId]))[busca.itemExternoId];
+        if (lida === undefined || lida === 'erro') {
+          throw erroComStatus(`Não foi possível ler a logística de ${busca.itemExternoId} no Mercado Livre. Tente de novo. (503)`, 503);
+        }
+        if (ehFull(lida)) throw erroComStatus(`${MSG_FULL_OPERADOR} (400)`, 400);
+        logisticas[busca.itemExternoId] = lida;
+      }
       itemId = busca.tipo === 'um' ? busca.itemExternoId : (await portas.criarPlano(sku)).itemExternoId;
       await portas.salvarCriado(sku, itemId);   // tira de criacao_incerta (status=criado + id)
       await portas.pausar(itemId);              // staging (ML cria ativo por padrão)
@@ -420,6 +469,6 @@ export async function atualizarComposicao(
   for (const sku of retiradosConfirmados) await portas.marcarRetirado(sku);
   await portas.limparComposicao();
 
-  await reposicao(portas, entrada, desejadosSet);
-  return { tipo: 'concluido', criadas, ...comMantidos };
+  const skusComQuantidade = await reposicao(portas, entrada, desejadosSet, logisticas);
+  return { tipo: 'concluido', criadas, skusComQuantidade, ...comMantidos };
 }

@@ -401,7 +401,7 @@ describe('atualizarFamiliaUP — Fix 5: efeitos pós-composição', () => {
       const r = await atualizarFamiliaUP(args({
         admin: kitAdmin as never, variacoes: variacoes as never,
         familia: { ...FAMILIA, organizations: { modulos_habilitados: modulos } } as never,
-        executarSaga: async (_p, e) => { entradaVista = e; return { tipo: 'sem_mudanca' }; },
+        executarSaga: async (_p, e) => { entradaVista = e; return { tipo: 'sem_mudanca', skusComQuantidade: modulos.length > 0 ? ['B'] : ['A', 'B'] }; },
       }));
       return { r, entradaVista: entradaVista!, lidas };
     };
@@ -512,6 +512,7 @@ describe('atualizarFamiliaUP — Fix 5: efeitos pós-composição', () => {
       marcarAtivo: async (sku: string) => { Object.assign(filhos.find((f) => f.sku === sku)!, { status: 'ativo', retirado: false }); },
       confirmar: async () => ({ ok: true, status: 'active', familyId: 'F' }),
       repor: async (id: string, patch: { price?: number }) => { repostos[id] = patch; },
+      lerLogisticas: async (ids: string[]) => Object.fromEntries(ids.map((i) => [i, 'xd_drop_off'])),
     } as unknown as PortasComposicao;
     const cor = (codigo: string, preco_publicacao: number) => ({ codigo, cor: codigo, estoque: 1, preco_publicacao, gtin: null, imagem_path: null, ml_picture_id: null });
     const { admin } = fakeAdmin(filhos.map((f) => ({ sku: f.sku, status: f.status, retirado: f.retirado, item_externo_id: f.itemExternoId, family_id: f.familyId })));
@@ -837,7 +838,7 @@ describe('atualizarFamiliaUP — devolve o que enviou para a conferência (ADR-0
     const { admin } = fakeAdmin(filhos);
     const r = await atualizarFamiliaUP(args({
       admin, variacoes, somenteEstoque: true,
-      executarSaga: async () => (tipo === 'concluido' ? { tipo, criadas: [] } : { tipo }),
+      executarSaga: async () => (tipo === 'concluido' ? { tipo, criadas: [], skusComQuantidade: ['A', 'B'] } : { tipo, skusComQuantidade: ['A', 'B'] }),
     }));
     expect(r).toMatchObject({
       estado: 'ok',
@@ -846,6 +847,15 @@ describe('atualizarFamiliaUP — devolve o que enviou para a conferência (ADR-0
         { itemExternoId: 'MLB-B', modelo: 'item', capados: 0, enviado: { B: { qtd: 0, anterior: null, variacao_id: null } } },
       ],
     });
+  });
+
+  it('enviados exclui filho Full', async () => {
+    const { admin } = fakeAdmin(filhos);
+    const r = await atualizarFamiliaUP(args({
+      admin, variacoes, somenteEstoque: true,
+      executarSaga: async () => ({ tipo: 'sem_mudanca', skusComQuantidade: ['B'] }),
+    }));
+    expect((r as { enviados?: Array<{ itemExternoId: string }> }).enviados?.map((e) => e.itemExternoId)).toEqual(['MLB-B']);
   });
 
   it('Adicionar variação não registra', async () => {
