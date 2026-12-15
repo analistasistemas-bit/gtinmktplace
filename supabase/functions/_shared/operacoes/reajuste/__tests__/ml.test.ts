@@ -5,7 +5,7 @@ import { SemAcessoStatusML } from '../../ml-status.ts';
 const API = 'https://api.mercadolibre.com';
 const resp = (status: number, corpo?: unknown) =>
   new Response(corpo === undefined ? null : JSON.stringify(corpo), { status });
-const URL_VIVO = `${API}/items/bulk?ids=MLB1&attributes=status_code,body.id,body.price,body.status,body.sub_status,body.variations,body.catalog_listing,body.item_relations`;
+const URL_VIVO = `${API}/items/bulk?ids=MLB1&attributes=status_code,body.id,body.price,body.status,body.sub_status,body.variations,body.catalog_listing,body.item_relations,body.shipping`;
 
 describe('lerVivo', () => {
   it('Legacy com variações → VivoItem; URL do bulk e Bearer', async () => {
@@ -28,6 +28,14 @@ describe('lerVivo', () => {
     expect(await criarClienteReajusteML('tok', f).lerVivo('MLB1')).toEqual({
       preco: 50, variacoes: null, status: 'paused', sub_status: ['out_of_stock'], catalog_listing: true, relacoes: [],
     });
+  });
+
+  it('ADR-0223: shipping.logistic_type fulfillment → full: true (estrito)', async () => {
+    const corpo = (lt: unknown) => [{ status_code: 200, body: { id: 'MLB1', price: 50, status: 'active', shipping: { logistic_type: lt } } }];
+    const ler = (lt: unknown) => criarClienteReajusteML('tok', vi.fn().mockResolvedValue(resp(200, corpo(lt)))).lerVivo('MLB1');
+    expect((await ler('fulfillment')).full).toBe(true);
+    expect((await ler('xd_drop_off')).full).toBeUndefined();
+    expect((await ler(null)).full).toBeUndefined();
   });
 
   it('item_relations malformado → lança (inconclusivo), nunca vira "sem par"', async () => {

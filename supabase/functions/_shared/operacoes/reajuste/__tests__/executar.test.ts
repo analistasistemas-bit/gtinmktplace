@@ -10,6 +10,7 @@ import type { FaixaAtacado } from '../../../canais/contrato.ts';
 import { SemAcessoStatusML } from '../../ml-status.ts';
 import type { ResultadoPut } from '../ml.ts';
 import { oferta } from '../ofertas.ts';
+import { MSG_FULL_OPERADOR } from '../../../ml/full.ts';
 import type { CorAvaliada, EntradaRestauracao, EstadoPasso, FaixaPreco, OfertaVigente, Passo, PrecoAvaliado, VivoItem } from '../tipos.ts';
 import type { ItemRow } from '../../tipos.ts';
 import type { DepsPedidoML } from '../../../agentes/pedido-preco-deps.ts';
@@ -1772,5 +1773,37 @@ describe('executarReajuste — pedido de agente antes do PUT (ADR-0214 §5)', ()
     expect(deps.ml.putPreco).not.toHaveBeenCalled();
     expect(itens[0].status).toBe('mudou');
     expect(itens[0].mensagem).toBe(MSG_PEDIDO_NAO_APROVADO);
+  });
+});
+
+describe('executarReajuste — item Full (ADR-0223)', () => {
+  const full = (v: VivoItem): VivoItem => ({ ...v, full: true });
+
+  it('Legacy no Full: nenhum PUT de variações; bloqueado com a mensagem do Full', async () => {
+    const itens = [item('A', { variacoes_ml: ['1', '2'] })];
+    const deps = montar(itens, { A: full(legacy(100, 100)) });
+    await executarReajuste(OP, deps, OPTS);
+    expect(deps.ml.putPreco).not.toHaveBeenCalled();
+    expect(resumo(itens[0])).toEqual({ status: 'bloqueado', etapa: null, mensagem: MSG_FULL_OPERADOR });
+  });
+
+  it('plano no Full: {price} segue (ADR-0223 §1, item plano)', async () => {
+    const itens = [item('A')];
+    const deps = montar(itens, { A: full(plano(100)) });
+    await executarReajuste(OP, deps, OPTS);
+    expect(deps.ml.putPreco).toHaveBeenCalledWith('A', 110, null);
+    expect(itens[0].status).toBe('aplicado');
+  });
+
+  it('compensação: base Legacy que virou Full não recebe PUT de volta', async () => {
+    const itens = [item('A', { variacoes_ml: ['1', '2'], etapa: 'escrita_pedida', passos: [base(100, 110, 'volta_pendente')] })];
+    const deps = montar(itens, { A: legacy(100, 100) });
+    // 1ª leitura (prova do anterior) e depois o passo lido no alvo, já no Full.
+    deps.ml.lerVivo.mockResolvedValueOnce(legacy(100, 100)).mockResolvedValue(full(legacy(110, 110)));
+    itens[0].status = 'conferindo';
+    itens[0].proxima_conferencia = PASSADO;
+    await executarReajuste(OP, deps, OPTS);
+    expect(deps.ml.putPreco).not.toHaveBeenCalled();
+    expect(resumo(itens[0])).toEqual({ status: 'erro', etapa: null, mensagem: MSG_FULL_OPERADOR });
   });
 });

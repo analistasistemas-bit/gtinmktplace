@@ -1,5 +1,6 @@
 // I5 — cliente ML do reajuste de preço em massa. Escritas: o PUT de preço (Legacy: mesmo preço em todas as
 // variações; plano/UP: {price}) e o POST das faixas de atacado. 401/403 → SemAcessoStatusML (reconectar a conta).
+import { ehFull } from '../../ml/full.ts';
 import { caminhoMultiget, comoEnvelopeAntigo } from '../../ml/multiget.ts';
 import { SemAcessoStatusML } from '../ml-status.ts';
 import { oferta } from './ofertas.ts';
@@ -30,7 +31,7 @@ const semAcesso = (s: number) => s === 401 || s === 403;
 
 type ItemML = {
   price?: unknown; status?: unknown; sub_status?: unknown; catalog_listing?: unknown;
-  variations?: { id: unknown; price: unknown }[]; item_relations?: unknown[];
+  variations?: { id: unknown; price: unknown }[]; item_relations?: unknown[]; shipping?: { logistic_type?: unknown };
 };
 type PromoML = {
   id?: unknown; type?: unknown; status?: unknown; price?: unknown; offer_id?: unknown; ref_id?: unknown;
@@ -145,7 +146,7 @@ export function criarClienteReajusteML(token: string, f: typeof fetch = fetch): 
 
   return {
     async lerVivo(itemId) {
-      const r = await get(caminhoMultiget([itemId], 'id,price,status,sub_status,variations,catalog_listing,item_relations'));
+      const r = await get(caminhoMultiget([itemId], 'id,price,status,sub_status,variations,catalog_listing,item_relations,shipping'));
       if (semAcesso(r.status)) throw new SemAcessoStatusML(`ML ${r.status} ao ler o anúncio`);
       if (!r.ok) throw new Error(`ML ${r.status} ao ler o anúncio ${itemId}`);
       const lote = comoEnvelopeAntigo(await r.json(), [itemId]);
@@ -161,6 +162,7 @@ export function criarClienteReajusteML(token: string, f: typeof fetch = fetch): 
         sub_status: Array.isArray(b.sub_status) ? b.sub_status.map(String) : [],
         catalog_listing: b.catalog_listing === true,
         relacoes: relacoesDe(b.item_relations),
+        ...(ehFull(typeof b.shipping?.logistic_type === 'string' ? b.shipping.logistic_type : null) ? { full: true as const } : {}),
       };
     },
 

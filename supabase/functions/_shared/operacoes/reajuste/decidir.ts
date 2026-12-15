@@ -3,7 +3,7 @@ import { centavos } from './alvo.ts';
 import { mesmasFaixas } from './faixas.ts';
 import type { Etapa, FaixaPreco, Passo } from './tipos.ts';
 
-export type Vivo = { kind: 'ok'; preco: number; todasIguais: boolean; composicao: string[] | null } | { kind: 'falhou' };
+export type Vivo = { kind: 'ok'; preco: number; todasIguais: boolean; composicao: string[] | null; full?: true } | { kind: 'falhou' };
 export type DecisaoReajuste = { tipo: 'persistir' } | { tipo: 'escrever' } | { tipo: 'voltar_pendente' }
   | { tipo: 'fim'; status: 'mudou' | 'erro' | 'conferindo'; mensagem: string };
 

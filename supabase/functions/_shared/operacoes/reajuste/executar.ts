@@ -6,6 +6,7 @@
 import { FalhaPosEscrita, laco, mensagemDe, type DepsLaco } from '../laco.ts';
 import { MSG_RECONECTAR } from '../falhas.ts';
 import { SemAcessoStatusML } from '../ml-status.ts';
+import { MSG_FULL_OPERADOR } from '../../ml/full.ts';
 import type { CamposItem, StatusItem } from '../tipos.ts';
 import { centavos, reais } from './alvo.ts';
 import { avaliarPassos, mudouPrecos, resumirPrecos } from './avaliacao.ts';
@@ -102,7 +103,10 @@ function cent(x: number | null): number | null {
 function vivoDe(v: VivoItem): Vivo {
   const cs = (v.variacoes ? v.variacoes.map((x) => x.preco) : [v.preco]).map(cent);
   if (!cs.length || cs.some((c) => c === null)) return FALHOU;
-  return { kind: 'ok', preco: reais(cs[0]!), todasIguais: cs.every((c) => c === cs[0]), composicao: v.variacoes?.map((x) => x.id) ?? null };
+  return {
+    kind: 'ok', preco: reais(cs[0]!), todasIguais: cs.every((c) => c === cs[0]), composicao: v.variacoes?.map((x) => x.id) ?? null,
+    ...(v.full ? { full: true as const } : {}),
+  };
 }
 
 async function processar(op: OperacaoReajusteRow, ml: string, token: string, deps: DepsReajuste): Promise<void> {
@@ -206,7 +210,12 @@ async function processar(op: OperacaoReajusteRow, ml: string, token: string, dep
           continue;
         }
         const acao = operar(p);
-        let onde = reconciliarPasso(p, await acao.ler(), composicao);
+        const lido = await acao.ler();
+        let onde = reconciliarPasso(p, lido, composicao);
+        // ADR-0223: PUT de variações em item Full é recusado também na volta.
+        if (onde === 'alvo' && p.tipo === 'base' && composicao && (lido as Vivo).kind === 'ok' && (lido as Extract<Vivo, { kind: 'ok' }>).full) {
+          return gravar({ status: 'erro', etapa: null, mensagem: MSG_FULL_OPERADOR });
+        }
         if (onde === 'alvo') {
           const desistiu = () => (p.recusas_volta ?? 0) >= TENTATIVAS_REAJUSTE;
           const desistir = () => gravar({ status: 'erro', etapa: null, mensagem: MSG_FAIXAS_NAO_RESTAURADAS });
@@ -276,6 +285,8 @@ async function processar(op: OperacaoReajusteRow, ml: string, token: string, dep
     // Par de catálogo: o vínculo tem de ser o do preview, e a linha-par só escreve com o normal no preço desta operação.
     const irmao = item.par_irmao ?? null;
     let precoNormal: number | null = null;
+    // ADR-0223: item Full com variações não recebe PUT de variações (só o plano leva {price}).
+    if (passos[indice].tipo === 'base' && composicao && atual.full) return { status: 'bloqueado', mensagem: MSG_FULL_OPERADOR };
     if (passos[indice].tipo === 'base') {
       const rels = atual.relacoes.map((r) => r.id).sort().join('\u0000');
       if (rels !== (irmao ?? '') || (item.par_de && !atual.catalog_listing)) return { status: 'mudou', mensagem: MSG_PAR_MUDOU };

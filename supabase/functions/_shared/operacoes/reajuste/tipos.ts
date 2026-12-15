@@ -42,4 +42,6 @@ export interface VivoItem {
   sub_status: string[]; catalog_listing: boolean;
   /** `item_relations` do ML (par de catálogo). `variation_id` null = relação do item inteiro. */
   relacoes: { id: string; variation_id: string | null }[];
+  /** ADR-0223: só presente (true) em item Mercado Envios Full. */
+  full?: true;
 }
