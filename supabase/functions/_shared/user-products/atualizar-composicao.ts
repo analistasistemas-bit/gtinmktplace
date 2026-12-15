@@ -143,8 +143,9 @@ export interface EntradaComposicao {
 export type ResultadoComposicao =
   // `mantidosKit` (ADR-0200): participantes ausentes do conjunto desejado que NÃO foram retirados (aviso ao lote).
   // `skusComQuantidade` (ADR-0223): SKUs cujo PUT levou `available_quantity` (fora kit participante e filho Full).
-  | { tipo: 'sem_mudanca'; skusComQuantidade: string[]; mantidosKit?: string[] } // nenhuma mudança de composição — só reposição rodou
-  | { tipo: 'concluido'; criadas: string[]; skusComQuantidade: string[]; mantidosKit?: string[] } // composição aplicada; `criadas` = cores GENUINAMENTE
+  // `estoqueNoFull` (ADR-0223): algum filho Full ficou sem a quantidade (o estoque é do ML) — aviso ao lote.
+  | { tipo: 'sem_mudanca'; skusComQuantidade: string[]; mantidosKit?: string[]; estoqueNoFull?: true } // nenhuma mudança de composição — só reposição rodou
+  | { tipo: 'concluido'; criadas: string[]; skusComQuantidade: string[]; mantidosKit?: string[]; estoqueNoFull?: true } // composição aplicada; `criadas` = cores GENUINAMENTE
                                         // novas (POST/adoção, não readd) — base do reenfileirar catálogo
   | { tipo: 'incompleto' }              // transiente (confirmação não obtida) — flag persiste, retoma depois
   // 3 membros separados (não `codigo: 'a' | 'b' | 'c'` num só) — com um `codigo` de tipo união dentro
@@ -185,13 +186,14 @@ async function reposicao(
   logisticas: Record<string, string | null | 'erro'>,
   /** ADR-0223: alvos com logística ilegível ficam sem PUT; os irmãos legíveis seguem e o erro sai no fim. */
   ilegiveis: Set<string> = new Set(), apagados: Set<string> = new Set(),
-): Promise<string[]> {
+): Promise<{ skusComQuantidade: string[]; estoqueNoFull?: true }> {
   // Reposição de estoque/preço em TODOS os filhos que ficam ativos e não-retirados (os
   // recém-pausados/retirados já saem por retirado=true). ADR: {available_quantity, ...(somenteEstoque?{}:{price})}.
   const filhos = await portas.listar();
   const alvos = filhos.filter((f) => !f.retirado && f.itemExternoId && desejados.has(f.sku));
   const comQuantidade: string[] = [];
-  if (alvos.length === 0) return comQuantidade;
+  let noFull = false;
+  if (alvos.length === 0) return { skusComQuantidade: comQuantidade };
   // Só paga o GET da ficha quando há filho para repor (ADR-0157).
   const attrs = await atributosDaReposicao(portas, entrada);
   // I6 — checa TODOS os alvos antes de qualquer PUT. Validar dentro do laço deixaria os primeiros
@@ -224,7 +226,7 @@ async function reposicao(
     if (attrs.length > 0) patch.attributes = attrs;
     if (entrada.participantes?.has(f.sku)) delete patch.available_quantity;
     // ADR-0223: o estoque do filho Full é do ML; preço e ficha seguem. Item criado nesta chamada não está no mapa (não é Full).
-    if (ehFull(logisticas[f.itemExternoId!])) delete patch.available_quantity;
+    if (ehFull(logisticas[f.itemExternoId!])) { delete patch.available_quantity; noFull = true; }
     if (Object.keys(patch).length === 0) continue;
     await portas.repor(f.itemExternoId!, patch);
     if (patch.available_quantity != null) comQuantidade.push(f.sku);
@@ -233,7 +235,7 @@ async function reposicao(
     if (patch.price != null) await portas.confirmarPreco(f.sku, patch.price);
   }
   if (naoEscritos.length > 0) throw erroLeituraLogistica(naoEscritos, apagados);
-  return comQuantidade;
+  return { skusComQuantidade: comQuantidade, ...(noFull ? { estoqueNoFull: true as const } : {}) };
 }
 
 /**
@@ -353,8 +355,8 @@ export async function atualizarComposicao(
   }
 
   if (paraRetirar.length === 0 && paraAdicionar.length === 0) {
-    const skusComQuantidade = await reposicao(portas, entrada, desejadosSet, logisticas, new Set(ilegiveis), apagados);
-    return { tipo: 'sem_mudanca', skusComQuantidade, ...comMantidos };
+    const rep = await reposicao(portas, entrada, desejadosSet, logisticas, new Set(ilegiveis), apagados);
+    return { tipo: 'sem_mudanca', ...rep, ...comMantidos };
   }
 
   // 1. persistir o novo conjunto + ligar o marcador transitório ANTES de qualquer chamada remota.
@@ -483,6 +485,6 @@ export async function atualizarComposicao(
   for (const sku of retiradosConfirmados) await portas.marcarRetirado(sku);
   await portas.limparComposicao();
 
-  const skusComQuantidade = await reposicao(portas, entrada, desejadosSet, logisticas);
-  return { tipo: 'concluido', criadas, skusComQuantidade, ...comMantidos };
+  const rep = await reposicao(portas, entrada, desejadosSet, logisticas);
+  return { tipo: 'concluido', criadas, ...rep, ...comMantidos };
 }

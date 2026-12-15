@@ -136,11 +136,18 @@ describe('atualizarComposicao — filho Full (ADR-0223)', () => {
   it('família mista: só o próprio recebe available_quantity; preço vai aos dois', async () => {
     const w = fakeMundo({ seed: [filho('A', 'MLB1'), filho('B', 'MLB2')], logisticas: { MLB1: 'fulfillment' } });
     const r = await atualizarComposicao(w.portas, entrada());
-    expect(r).toEqual({ tipo: 'sem_mudanca', skusComQuantidade: ['B'] });
+    expect(r).toEqual({ tipo: 'sem_mudanca', skusComQuantidade: ['B'], estoqueNoFull: true });
     expect(w.chamadas.repor).toEqual([
       { id: 'MLB1', patch: { price: 29.9 } },
       { id: 'MLB2', patch: { available_quantity: 20, price: 29.9 } },
     ]);
+  });
+
+  it('somente estoque com filho Full: quantidade dele não sai e o resultado sinaliza estoqueNoFull', async () => {
+    const w = fakeMundo({ seed: [filho('A', 'MLB1'), filho('B', 'MLB2')], logisticas: { MLB1: 'fulfillment' } });
+    const r = await atualizarComposicao(w.portas, entrada({ somenteEstoque: true }));
+    expect(r).toEqual({ tipo: 'sem_mudanca', skusComQuantidade: ['B'], estoqueNoFull: true });
+    expect(w.chamadas.repor).toEqual([{ id: 'MLB2', patch: { available_quantity: 20 } }]);
   });
 
   // Revisão final (Important 5): na reposição a falha de leitura de um filho não segura os irmãos legíveis.

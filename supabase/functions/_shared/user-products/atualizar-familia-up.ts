@@ -21,6 +21,7 @@ import { decidirRetryTransitorio } from '../publicacao/retry.ts';
 import { ehCorIndefinida } from '../cor/indefinida.ts';
 import { resolverCorValueId } from '../cor/value-id.ts';
 import { lerLogisticasML } from '../ml/logisticas.ts';
+import { AVISO_ESTOQUE_FULL } from '../ml/full.ts';
 import { atributosDeFicha, mesclarAtributos } from './atributos-irmao.ts';
 import { forcarMarcaDoProduto } from '../categoria/marca-org.ts';
 import { notificarCategoria } from '../notificacoes/config.ts';
@@ -701,10 +702,11 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
     const mantidos = resultado.mantidosKit ?? [];
     await admin.from('familias').update({
       status: 'publicado', publicado_em: now(),
-      // ADR-0200: aviso no lote (Relatório), não erro — a publicação seguiu.
+      // ADR-0200: aviso no lote (Relatório), não erro — a publicação seguiu. ADR-0223: filho Full sem quantidade
+      // escrita também avisa; um só aviso por coluna, e o do kit (pede ação) tem precedência.
       ...(mantidos.length > 0
         ? { erro_mensagem: `SKU em kit com variação (${mantidos.join(', ')}) ficou no anúncio mesmo fora da planilha: remova pelo Gerenciar kit.` }
-        : {}),
+        : resultado.estoqueNoFull ? { erro_mensagem: AVISO_ESTOQUE_FULL } : {}),
     }).eq('id', familia.id);
     const enviados = args.preservarPublicadas ? undefined : await itensEnviados(resultado.skusComQuantidade);
     return { estado: 'ok', adicionadas, ...(enviados?.length ? { enviados } : {}) };

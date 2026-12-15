@@ -9,6 +9,7 @@ const { notificarSpy } = vi.hoisted(() => ({ notificarSpy: vi.fn() }));
 vi.mock('../../notificacoes/config.ts', () => ({ notificarCategoria: notificarSpy }));
 
 import { atualizarFamiliaUP, type AtualizarFamiliaUPArgs } from '../atualizar-familia-up';
+import { AVISO_ESTOQUE_FULL } from '../../ml/full';
 import { atualizarComposicao, type FilhoComp, type PortasComposicao, type ResultadoComposicao } from '../atualizar-composicao';
 
 type Write = { table: string; payload: Record<string, unknown> };
@@ -454,6 +455,30 @@ describe('atualizarFamiliaUP — Fix 5: efeitos pós-composição', () => {
 
     const sem = await rodar([]);
     expect(sem.fam.every((p) => p.erro_mensagem === undefined)).toBe(true);
+  });
+
+  it('ADR-0223: filho Full sem quantidade escrita → aviso de estoque Full; com aviso de kit, só o do kit', async () => {
+    const filhos = [
+      { sku: 'A', status: 'ativo', retirado: false, item_externo_id: 'MLB1', family_id: 'F' },
+      { sku: 'B', status: 'ativo', retirado: false, item_externo_id: 'MLB2', family_id: 'F' },
+    ];
+    const variacoes = [{ codigo: 'A', cor: 'A', estoque: 3, preco_publicacao: 10, gtin: null, imagem_path: null, ml_picture_id: null }];
+    const rodar = async (res: ResultadoComposicao) => {
+      const { admin, writes } = fakeAdmin(filhos);
+      await atualizarFamiliaUP(args({ admin, variacoes: variacoes as never, executarSaga: async () => res }));
+      return writes.filter((w) => w.table === 'familias').map((w) => w.payload);
+    };
+
+    const soFull = await rodar({ tipo: 'sem_mudanca', skusComQuantidade: [], estoqueNoFull: true });
+    expect(soFull).toContainEqual(expect.objectContaining({ status: 'publicado', erro_mensagem: AVISO_ESTOQUE_FULL }));
+
+    const comKit = await rodar({ tipo: 'concluido', criadas: [], skusComQuantidade: [], mantidosKit: ['B'], estoqueNoFull: true });
+    const pub = comKit.find((p) => p.status === 'publicado')!;
+    expect(pub.erro_mensagem).toMatch(/kit com variação \(B\).*Gerenciar kit/);
+    expect(pub.erro_mensagem).not.toContain('Full');
+
+    const semFull = await rodar({ tipo: 'sem_mudanca', skusComQuantidade: ['A'] });
+    expect(semFull.every((p) => p.erro_mensagem === undefined)).toBe(true);
   });
 
   it('Fix round 2: retomada da convergência (override = skus_esperados sem o participante) ainda o reconhece', async () => {
