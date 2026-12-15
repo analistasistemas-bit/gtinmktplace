@@ -1,5 +1,14 @@
 # PubliAI — Tasks
 
+## Proteção do estoque Mercado Envios Full (ADR-0223, branch 1) — 2026-12-15
+
+- [x] Item Full (`shipping.logistic_type === 'fulfillment'`, lido no GET) não recebe quantidade nem status automático: push, reativação, UP, UPDATE e galeria; conferência fecha como inconclusiva.
+- [x] Venda Full não baixa o saldo da casa; logística desconhecida vira obrigação durável (`reconciliar-faturamento` retoma de toda org).
+- [x] Kit com peça Full para inteiro (saga, `reconciliar-estoque`, `kit-reposicao`, kit vinculado); remover/encerrar recusam item Full.
+- [ ] Deploy: sem migration. Redeployar 63 edges (alteradas + importadoras de `_shared/` tocado, fecho por imports locais): `acompanhar-migracao-pxv`, `adicionar-variacoes-familia`, `ads-campanhas`, `ads-metricas`, `agentes`, `analisar-viabilidade`, `atributos-familia`, `atualizar-status-publicado`, `backfill-faturamento`, `calcular-tarifa-ml`, `coletar-ads-ml`, `coletar-trafego-ml`, `confirmar-publicacao-ml`, `criar-kit-variacao`, `criar-kit-vinculado`, `criar-kit-virtual`, `definir-categoria-familia`, `encerrar-kit-virtual`, `extensao`, `fotos-base-kit`, `fotos-pecas-kit`, `galeria-aplicar`, `galeria-aplicar-worker`, `galeria-aprovar`, `galeria-gerar`, `galeria-worker`, `gerar-capa-kit-unidades`, `gerar-capa-kit-virtual`, `gerar-foto-kit`, `gerar-texto-kit`, `gerenciar-kit-variacao`, `ingest-lote`, `kit-reposicao`, `kit-transferencia`, `metricas-vendas`, `migrar-preco-por-variacao`, `ml-webhook`, `monitorar-moderados`, `operacoes-massa`, `preco-avulso-kit`, `process-familia`, `publicar-anuncio`, `publicar-familias`, `publicar-split-ml`, `publish-familia-ml`, `pulse-coletar`, `reconciliar-convergencia-up`, `reconciliar-estoque`, `reconciliar-faturamento`, `remover-publicado`, `resumo-diario`, `sincronizar-estoque`, `sincronizar-promocoes`, `status-publicados`, `subir-foto-kit-virtual`, `sync-devolucao`, `sync-mensagem`, `sync-pergunta`, `sync-venda`, `tabela-frete-ml`, `telegram-bot`, `update-familia-ml`, `vincular-catalogo`. Conferir versão ativa de cada uma.
+- [ ] Aceite real na org piloto (item Full de teste: push, UPDATE de preço, pausar/reativar manual) e fechar os "Não confirmado" do ADR.
+- [ ] Branch 2 / ADR seguinte: espelho casa × CD (`inbound_reception`, `fbm_stock_operations`); destravar kit com variação travado por Full na etapa `encerrar`.
+
 ## Kit Virtual: lista de componentes completa (ADR-0154 D-12) — 2026-12-15
 
 - [x] Cursor `search_after_hash` na query string (no corpo o ML repetia a página 1: lista parava em 50 de 204 na Hairfly)

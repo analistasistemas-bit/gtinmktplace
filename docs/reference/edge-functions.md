@@ -2559,6 +2559,18 @@ Guia de uso: [acesso-de-agentes.md](acesso-de-agentes.md). Tabelas: `agente_cone
 
 ---
 
+## Proteção do estoque Full (ADR-0223) — 2026-12-15
+
+Item Full = `shipping.logistic_type === 'fulfillment'` no GET do item (nada guardado no banco). Edges alteradas:
+
+- **sincronizar-estoque** — não escreve quantidade nem status em item Full (plano ou filho UP); item Full entra em `semPush`.
+- **sync-venda** / **reconciliar-faturamento** — `logistica: 'propria' | 'fulfillment' | 'desconhecida'` na baixa; Full não baixa, desconhecida vira obrigação durável retomada por toda org.
+- **reconciliar-estoque** (+`transferencias.ts`) / **kit-reposicao** / **encerrar-kit-virtual** — kit com peça Full para inteiro (zero PUT, reserva ou transferência).
+- **criar-kit-vinculado** / **publish-familia-ml** / **confirmar-publicacao-ml** — kit vinculado com base Full recusado; conferência fecha item Full como inconclusiva.
+- **remover-publicado** — recusa item Full antes de qualquer PUT.
+
+Redeploy: 63 edges (alteradas + importadoras dos `_shared/` tocados); lista em `docs/TASKS.md`.
+
 ## Padrões transversais
 
 - **Identidade por organização (ADR-0027, E7):** funções autenticadas resolvem `requireUserOrg(req)`

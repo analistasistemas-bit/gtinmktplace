@@ -87,6 +87,14 @@ não é Full. A logística é lida no GET que cada fluxo já faz, e não é guar
   ficam fora até o ADR do espelho casa × CD (`inbound_reception` por webhook `fbm_stock_operations` + `operations/search`
   de retaguarda).
 - Uma venda Full feita antes do deploy não é corrigida automaticamente. A org piloto não tinha nenhuma em 2026-12-15.
+- **Kit com variação travado por Full na etapa `encerrar`:** a transferência fica `travada`, nenhum item é fechado e o kit
+  permanece em `encerrando`. `retomarTransferenciasParadas` só pega transferências ativas, e hoje não há caminho para
+  destravar ou cancelar. Fica para a branch 2 ou decisão futura.
+- **Pedido sem `shipping.id`** (ex.: envio "a combinar"): logística `desconhecida`, obrigação `manter` indefinidamente,
+  nunca baixa. Vigiar.
+- **Item publicado localmente e apagado no ML:** a leitura da logística vira `erro` de forma permanente (UP: 503; kit
+  vinculado: 503/500 até a DLQ). O log `base_full_itens_nao_lidos` ajuda o diagnóstico.
+- **Custo de leituras ao ML:** multiget de logística no UP por bloco de 20; a saga de kit lê a oferta duas vezes por passo.
 
 ## Não confirmado (vigiar no primeiro uso real)
 

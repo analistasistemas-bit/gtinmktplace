@@ -2,7 +2,13 @@
 
 > Documento vivo. Este e o retrato curto do estado atual do projeto. Historico detalhado fica em `project-history.md`.
 
-**Ultima atualizacao:** 2026-12-14
+**Ultima atualizacao:** 2026-12-15
+
+## Proteção do estoque Mercado Envios Full (ADR-0223, branch 1): implementada, deploy e aceite pendentes
+
+- **Regra:** item Full (`logistic_type = fulfillment`, lido no GET) nunca recebe quantidade nem status automático do app; venda Full não baixa o saldo da casa; logística ilegível vira obrigação durável; kit com peça Full para inteiro; remover e encerrar recusam item Full. Pausar e reativar manual seguem permitidos.
+- **Deploy:** sem migration; 63 edges a redeployar (lista em `docs/TASKS.md`). ADR em "Proposto" até o aceite real.
+- **Fora desta branch:** espelho casa × CD (reposição e inventário fiscal enxergam só o estoque da casa); kit com variação travado por Full na etapa `encerrar` sem caminho de destravar.
 
 ## Permissão "Criar kits" sem ser admin (ADR-0222): no ar desde 2026-12-14, aceite real pendente
 
