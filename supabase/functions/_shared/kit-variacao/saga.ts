@@ -145,6 +145,8 @@ export interface DepsSaga {
     lerOferta(upId: string, esperados: string[]): Promise<OfertaUP>;
     /** Leitura direta dos itens (`GET /items`), sem a busca por UP; lança se algum não for do UP. */
     lerItens(upId: string, ids: string[]): Promise<OfertaUP['itens']>;
+    /** ADR-0223 §5: `itemNoFullML` do item (logística, cópias de catálogo e `/stock` do UP): id no Full, null, 'erro'. */
+    itemNoFull(itemId: string): Promise<string | null | 'erro'>;
     listarPendentes(): Promise<PedidoPendente[]>;
     /** `antesDeBaixar` roda logo antes de cada baixa e lança se o prazo venceu. */
     importarPedidos(itemIds: string[], desde: string, idsPasso1: string[], antesDeBaixar: () => void): Promise<ResultadoImportacao>;
@@ -758,14 +760,17 @@ async function criarDestino(ctx: Ctx, alvo: AlvoSaga): Promise<'criou' | 'pronto
 
 /**
  * ADR-0223 §5: item adotado pela busca por SKU, ou gravado numa invocação anterior, é lido antes da pausa; Full trava
- * o kit. Busca do UP vazia = item recém-criado pelo PubliAI (o ML ainda indexa), que nasce fora do Full: segue a pausa
- * antecipada de sempre. Outra falha de leitura lança (a saga reagenda).
+ * o kit. Busca do UP vazia (o ML ainda indexa, ou o item foi adotado): o próprio item é conferido direto (logística,
+ * cópias de catálogo e `/stock`). Fora do Full segue a pausa; leitura inconclusiva ou outra falha lança (sem pausa).
  */
 async function barrarFullAntesDaPausa(ctx: Ctx, codigo: string, upId: string, itemId: string): Promise<void> {
   try {
     if ((await ctx.deps.ml.lerOferta(upId, [itemId])).temFull) throw new PecaNoFull(codigo);
   } catch (e) {
     if ((e as { buscaVazia?: unknown } | null)?.buscaVazia !== true) throw e;
+    const full = await ctx.deps.ml.itemNoFull(itemId);
+    if (full === 'erro') throw new Error(`${codigo}: busca do UP vazia e Full do item ${itemId} não conferido`);
+    if (full) throw new PecaNoFull(codigo);
   }
 }
 

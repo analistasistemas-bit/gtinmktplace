@@ -86,6 +86,7 @@ function cenario() {
           temFull: s.full.has(upId), itens: structuredClone(itens) };
       },
       lerItens: async () => { throw new Error('leitura direta inesperada'); },
+      itemNoFull: async () => { throw new Error('conferência de Full inesperada'); },
       listarPendentes: async () => { throw new Error('pendentes inesperado'); },
       importarPedidos: async () => { throw new Error('importação inesperada'); },
       putQuantidade: async () => { throw new Error('PUT de quantidade inesperado'); },

@@ -98,6 +98,8 @@ function cenario() {
     buscaVazia: {} as Record<string, number>,
     /** Itens lidos direto (`GET /items`), sem a busca por UP. */
     lidosDireto: [] as string[],
+    /** ADR-0223: conferência de Full do próprio item (busca do UP vazia). Padrão: o `full` do UP do item. */
+    itemNoFull: undefined as undefined | ((itemId: string) => string | null | 'erro'),
     criados: {} as Record<string, { itemId: string; upId: string }>,
     /** Ledger falso: só o que a marca d'água olha. */
     movs: [] as Array<{ codigo: string; ordem: number; qtd: number; motivo: string; transf: string | null }>,
@@ -229,6 +231,10 @@ function cenario() {
           somenteSellingAddress: locais.every((l) => l.type === 'selling_address'),
           temFull: !!u.full,
         };
+      },
+      async itemNoFull(itemId) {
+        if (s.itemNoFull) return s.itemNoFull(itemId);
+        return upDoItem(itemId)?.full ? itemId : null;
       },
       async lerItens(upId, ids) {
         s.lidosDireto.push(...ids);
@@ -1581,6 +1587,33 @@ describe('ADR-0223 §5: a leitura que decide a escrita também barra o Full', ()
     await rodar(c);
     expect(c.s.chamadas.filter((x) => x.includes('MLB-OLD'))).toEqual([]);
     expect(c.s.t.estado).toBe('travada');
+  });
+
+  // Busca do UP vazia: o item (criado ou adotado) é conferido direto (logística, cópias e /stock) antes da pausa.
+  const retomadaBuscaVazia = async (ajuste: (c: ReturnType<typeof cenarioCriar>) => void) => {
+    const c = cenarioCriar();
+    await rodar(c, noPasso('aumentar'));
+    c.s.ups['UP-OLD'] = { quantidade: 1, itens: [ativo('MLB-OLD')], full: false };
+    Object.assign(c.s.alvos[2], { item_criado: 'MLB-OLD', up_criado: 'UP-OLD', intencao_escrita_em: new Date(c.s.agora).toISOString() });
+    c.s.buscaVazia['UP-OLD'] = Infinity;
+    ajuste(c);
+    const r = await passo(c);
+    return { c, r, pausas: c.s.chamadas.filter((x) => x.includes('MLB-OLD')) };
+  };
+  it('busca do UP vazia + item no Full → nenhuma pausa, travada com o alerta Full', async () => {
+    const { c, pausas } = await retomadaBuscaVazia((x) => { x.s.ups['UP-OLD'].full = true; });
+    expect(pausas).toEqual([]);
+    expect(c.s.t.estado).toBe('travada');
+    expect(c.s.alertas.at(-1)).toMatch(/^Kit parado: uma peça está no Mercado Envios Full \(K\)/);
+  });
+  it('busca do UP vazia + conferência inconclusiva → nenhuma pausa, reagenda', async () => {
+    const { c, pausas } = await retomadaBuscaVazia((x) => { x.s.itemNoFull = () => 'erro'; });
+    expect(pausas).toEqual([]);
+    expect(c.s.t.estado).toBe('ativa');
+  });
+  it('busca do UP vazia + item fora do Full → pausa como hoje', async () => {
+    const { pausas } = await retomadaBuscaVazia(() => {});
+    expect(pausas).toContain('paused MLB-OLD');
   });
 
   it('criar (retomada): pré-leitura do item gravado falha (não Full, não busca vazia) → nenhuma pausa/escrita, reagenda (C2)', async () => {
