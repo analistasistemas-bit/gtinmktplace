@@ -9,6 +9,11 @@ const L = (o: Partial<LinhaSaldo>): LinhaSaldo => ({
 });
 const E = (id: string, linhas: LinhaSaldo[], vs: Vinculo[] = []) => estoqueProduto(id, linhas, { vinculos: async () => vs });
 describe('estoqueProduto: nome do produto (aceite 16/12)', () => {
+  it('codigo_pai com 265 variações vem inteiro (sem corte)', async () => {
+    const ls = Array.from({ length: 265 }, (_, i) => L({ codigo: `S${i}` }));
+    const r = await E('P1', ls);
+    expect(r.estado === 'ok' && [r.linhas.length, r.lista_cortada]).toEqual([265, false]);
+  });
   it('codigo_pai do candidato devolve o produto inteiro numa chamada', async () => {
     const r = await E('P1', [L({}), L({ codigo: '002', cor: 'Preta' }), L({ codigo: '009', codigoPai: 'P2' })]);
     expect(r.estado === 'ok' && r.linhas.map((l) => l.codigo)).toEqual(['001', '002']);

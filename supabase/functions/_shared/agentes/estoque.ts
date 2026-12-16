@@ -26,7 +26,9 @@ const MAX_IDENTIFICADOR = 200;
 const MIN_TEXTO = 3;
 const MAX_CANDIDATOS = 10;
 const MAX_SKUS = 20;
-const MAX_LINHAS = 60;
+// ponytail: cobre a maior família real (265 variações em 16/12); acima disso lista_cortada avisa.
+const MAX_LINHAS = 300;
+const MAX_MLBS = 60;
 const NADA: RespostaProduto = { estado: 'nao_encontrado' };
 
 /** Saldo mostrado: simples e kit com variação, o do SKU; kit vinculado, floor(base / multiplicador), nunca abaixo de 0. */
@@ -41,7 +43,7 @@ function linhaProduto(l: LinhaSaldo, porCodigo: Map<string, LinhaSaldo>): LinhaP
   const saldo = saldoDe(l, porCodigo);
   return {
     codigo: l.codigo, codigo_pai: l.codigoPai, nome: l.nome, produto: l.produto, cor: l.cor, tamanho: l.tamanho, tipo: l.tipo, saldo,
-    mlbs: l.mlbs.slice(0, MAX_LINHAS),
+    mlbs: l.mlbs.slice(0, MAX_MLBS),
     ...(saldo != null && saldo < 0 ? { anomalia: 'saldo_negativo' as const } : {}),
     ...(l.tipo === 'kit_vinculado' && l.base ? { compartilhado_com: l.base } : {}),
   };
