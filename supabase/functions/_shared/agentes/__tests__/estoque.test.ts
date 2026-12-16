@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { estoqueAcabando, estoqueProduto, type RespostaAcabando, type RespostaProduto } from '../estoque.ts';
+import { estoqueAcabando, estoqueProduto, estoqueValor, type RespostaAcabando, type RespostaProduto } from '../estoque.ts';
 import type { Vinculo } from '../alvo.ts';
 import type { LinhaSaldo } from '../estoque-io.ts';
 
@@ -138,7 +138,7 @@ describe('estoqueAcabando', () => {
   it('sem venda na janela → fora, contado em sem_giro', () => {
     const r = okA(A([L({ codigo: 'a', saldo: 1 }), L({ codigo: 'b', saldo: 1 })], { b: 0 }));
     expect(r.itens).toEqual([]);
-    expect(r.excluidos).toEqual({ kit_compartilhado: 0, sku_ambiguo: 0, sem_giro: 2 });
+    expect(r.excluidos).toEqual({ kit_compartilhado: 0, sku_ambiguo: 0, sem_giro: 2, sem_saldo: 0 });
   });
 
   it('saldo <= 0 com giro → 0 dias', () => {
@@ -155,7 +155,7 @@ describe('estoqueAcabando', () => {
   it('SKU em dois codigo_pai → fora, contado uma vez em sku_ambiguo', () => {
     const r = okA(A([L({ codigo: 'x', saldo: 1 }), L({ codigo: 'x', codigoPai: 'P2', saldo: 1 }), L({ codigo: 'x', codigoPai: 'P3', saldo: 1 })], { x: 30 }));
     expect(r.itens).toEqual([]);
-    expect(r.excluidos).toEqual({ kit_compartilhado: 0, sku_ambiguo: 1, sem_giro: 0 });
+    expect(r.excluidos).toEqual({ kit_compartilhado: 0, sku_ambiguo: 1, sem_giro: 0, sem_saldo: 0 });
   });
 
   it('pagina de 50 com cursor ligado à organização; cursor ruim → cursor_invalido', () => {
@@ -175,5 +175,91 @@ describe('estoqueAcabando', () => {
     const c1 = okA(A(linhas, u)).proximo_cursor!;
     expect(estoqueAcabando(linhas, new Map(Object.entries(u)), c1, { orgId: 'outra', agora: AGORA })).toEqual({ estado: 'cursor_invalido' });
     for (const ruim of ['xyz', '', '!!', btoa('{"o":"org-1","d":99,"c":"a"}')]) expect(A(linhas, u, ruim)).toEqual({ estado: 'cursor_invalido' });
+  });
+  it('com venda e saldo desconhecido → fora, contado em sem_saldo (não some em silêncio)', () => {
+    const r = okA(A([L({ codigo: 'a', saldo: null, tipo: 'kit_variacao' }), L({ codigo: 'b', saldo: 3 })], { a: 30, b: 30 }));
+    expect(r.itens.map((i) => i.codigo)).toEqual(['b']);
+    expect(r.excluidos).toEqual({ kit_compartilhado: 0, sku_ambiguo: 0, sem_giro: 0, sem_saldo: 1 });
+  });
+});
+
+describe('estoqueValor', () => {
+  const AGORA = new Date('2026-12-16T15:00:00.000Z');
+  const dias = (n: number) => new Date(AGORA.getTime() - n * 86_400_000).toISOString();
+  const V = (linhas: LinhaSaldo[], u: Record<string, string> = {}) => estoqueValor(linhas, new Map(Object.entries(u)), AGORA);
+
+  it('total = soma saldo x custo, só saldo > 0 e custo não nulo; arredonda no fim', () => {
+    const r = V([
+      L({ codigo: 'a', saldo: 3, custo: 0.333 }), L({ codigo: 'b', saldo: 3, custo: 0.333 }),
+      L({ codigo: 'neg', saldo: -4, custo: 50 }), L({ codigo: 'zero', saldo: 0, custo: 50 }),
+    ]);
+    expect(r.valor_total_brl).toBe(2); // 1.998 → 2
+    expect(r.parcial).toBe(false);
+    expect(r.nao_avaliado).toEqual({ skus: 0, unidades: 0 });
+  });
+
+  it('arredonda só no fim, não por item', () => {
+    // 3 x 0.004 = 0.012 por item; por item arredondaria para 0.01 cada (0.03); no fim 0.036 → 0.04
+    const r = V([L({ codigo: 'a', saldo: 3, custo: 0.004 }), L({ codigo: 'b', saldo: 3, custo: 0.004 }), L({ codigo: 'c', saldo: 3, custo: 0.004 })]);
+    expect(r.valor_total_brl).toBe(0.04);
+  });
+
+  it('custo nulo com saldo 5 → nao_avaliado e parcial; custo nulo nunca vale 0 nem entra em parados', () => {
+    const r = V([L({ codigo: 'a', saldo: 5, custo: null }), L({ codigo: 'b', saldo: 2, custo: 10 })], { a: dias(90), b: dias(1) });
+    expect(r.valor_total_brl).toBe(20);
+    expect(r.parcial).toBe(true);
+    expect(r.nao_avaliado).toEqual({ skus: 1, unidades: 5 });
+    expect(r.parados).toEqual([]);
+  });
+
+  it('saldo null (sem saldo conhecido) não conta em nada', () => {
+    const r = V([L({ codigo: 'a', saldo: null, tipo: 'kit_variacao', custo: 10 })]);
+    expect(r).toMatchObject({ valor_total_brl: 0, parcial: false, nao_avaliado: { skus: 0, unidades: 0 } });
+  });
+
+  it('parado = última venda antes de agora − 30 dias; exatamente 30 dias não é parado', () => {
+    const r = V(
+      [L({ codigo: 'velho', saldo: 2, custo: 10 }), L({ codigo: 'limite', saldo: 1, custo: 7 }), L({ codigo: 'novo', saldo: 1, custo: 5 })],
+      { velho: dias(31), limite: dias(30), novo: dias(2) },
+    );
+    expect(r.valor_total_brl).toBe(32);
+    expect(r.valor_parado_brl).toBe(20);
+    expect(r.parados).toEqual([{ codigo: 'velho', nome: 'Camiseta Lisa', saldo: 2, custo_brl: 10, valor_brl: 20, ultima_venda: dias(31) }]);
+  });
+
+  it('sem venda registrada: fora de parados e do valor parado, em sem_venda_registrada', () => {
+    const r = V([L({ codigo: 'a', saldo: 4, custo: 2.5 }), L({ codigo: 'b', saldo: 1, custo: 1 })], { b: dias(1) });
+    expect(r.parados).toEqual([]);
+    expect(r.valor_parado_brl).toBe(0);
+    expect(r.sem_venda_registrada).toEqual({ skus: 1, valor_brl: 10 });
+  });
+
+  it('kit vinculado não soma (a base já conta); kit com variação soma o próprio saldo', () => {
+    const r = V([
+      L({ codigo: 'base', saldo: 10, custo: 3 }),
+      L({ codigo: 'kit2', codigoPai: 'K', saldo: null, custo: 6, tipo: 'kit_vinculado', base: 'base', multiplicador: 2 }),
+      L({ codigo: 'kv', codigoPai: 'KV', saldo: 4, custo: 5, tipo: 'kit_variacao' }),
+    ]);
+    expect(r.valor_total_brl).toBe(50);
+  });
+
+  it('SKU em 2+ codigo_pai conta uma vez (a primeira linha, a da família mais nova)', () => {
+    const r = V([L({ codigo: 'x', codigoPai: 'NOVO', saldo: 2, custo: 10 }), L({ codigo: 'x', codigoPai: 'VELHO', saldo: 9, custo: 99 })]);
+    expect(r.valor_total_brl).toBe(20);
+  });
+
+  it('linhas repetidas do mesmo SKU/pai (uma por anúncio) contam uma vez', () => {
+    const r = V([L({ codigo: 'x', saldo: 2, custo: 10, mlbs: ['MLB1'] }), L({ codigo: 'x', saldo: 2, custo: 10, mlbs: ['MLB1'] })]);
+    expect(r.valor_total_brl).toBe(20);
+  });
+
+  it('parados: top 20 por valor, desempate por SKU', () => {
+    const linhas = Array.from({ length: 25 }, (_, i) => L({ codigo: `s${String(i).padStart(2, '0')}`, saldo: 1, custo: i + 1 }));
+    const u = Object.fromEntries(linhas.map((l) => [l.codigo, dias(60)]));
+    const r = V(linhas, u);
+    expect(r.parados).toHaveLength(20);
+    expect(r.parados[0].codigo).toBe('s24');
+    expect(r.parados[19].codigo).toBe('s05');
+    expect(r.valor_parado_brl).toBe(325); // soma de todos (1..25), não só dos 20 listados
   });
 });

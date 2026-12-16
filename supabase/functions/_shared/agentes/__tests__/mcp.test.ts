@@ -748,3 +748,32 @@ describe('estoque acabando (Emenda 9)', () => {
     expect(texto(await tratarMcp(chamar('publiai_estoque_acabando', {}), f, vi.fn(async () => {}), ['estoque_leitura'])).isError).toBe(true);
   });
 });
+
+describe('estoque valor (Emenda 9)', () => {
+  const fsVal = (o: Partial<Ferramentas> = {}) => fs({
+    estoqueValor: vi.fn(async () => ({ valor_total_brl: 0, valor_parado_brl: 0, parcial: false })),
+    ...o,
+  });
+  it('exige estoque_leitura; descrição sem duplicar o aviso', async () => {
+    expect(FERRAMENTAS.publiai_estoque_valor.permissao).toEqual(['estoque_leitura']);
+    const f = fsVal();
+    const auditar = vi.fn(async () => {});
+    expect(texto(await tratarMcp(chamar('publiai_estoque_valor', {}), f, auditar, ['margens'])))
+      .toEqual({ isError: true, json: { estado: 'sem_permissao' } });
+    expect(f.estoqueValor).not.toHaveBeenCalled();
+    const t = ((await tratarMcp(rpc('tools/list'), f, vi.fn(), ['estoque_leitura'])).corpo as { result: { tools: { name: string; description: string }[] } })
+      .result.tools.find((x) => x.name === 'publiai_estoque_valor')!;
+    expect(t.description.startsWith('Quanto dinheiro está em estoque (saldo × custo)')).toBe(true);
+    expect(t.description.endsWith(AVISO)).toBe(true);
+    expect(t.description.split(AVISO)).toHaveLength(2);
+  });
+  it('chama sem argumentos e audita ok; indisponivel sai com isError', async () => {
+    const f = fsVal();
+    const auditar = vi.fn(async () => {});
+    expect(texto(await tratarMcp(chamar('publiai_estoque_valor', {}), f, auditar, ['estoque_leitura'])).isError).toBe(false);
+    expect(f.estoqueValor).toHaveBeenCalledTimes(1);
+    expect(auditar).toHaveBeenLastCalledWith('publiai_estoque_valor', null, 'ok');
+    const g = fsVal({ estoqueValor: vi.fn(async () => ({ estado: 'indisponivel' })) });
+    expect(texto(await tratarMcp(chamar('publiai_estoque_valor', {}), g, vi.fn(async () => {}), ['estoque_leitura'])).isError).toBe(true);
+  });
+});

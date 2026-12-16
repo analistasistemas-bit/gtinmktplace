@@ -19,9 +19,9 @@ import { reservarLeituras, reservarPedidoPreco, reservarRecalculoVendas, reserva
 import { permissoesEfetivas } from '../_shared/agentes/credencial.ts';
 import { cacheVendas, type DepsVendas, diaDeOntem, GRAVAR, LIBERAR, meuDia, vendas } from '../_shared/agentes/vendas.ts';
 import { adsAbaixoDoMinimo, adsAnuncio, adsPeriodo, type DepsAds, PRAZO_ADS_MS } from '../_shared/agentes/ads.ts';
-import { estoqueAcabando, estoqueProduto } from '../_shared/agentes/estoque.ts';
+import { estoqueAcabando, estoqueProduto, estoqueValor } from '../_shared/agentes/estoque.ts';
 import { VolumeAcimaDoLimite } from '../_shared/platform-admin/metrics-repository.ts';
-import { comPrazo, lerSaldos, lerUnidades30, PRAZO_ESTOQUE_MS } from '../_shared/agentes/estoque-io.ts';
+import { comPrazo, lerSaldos, lerUltimaVenda, lerUnidades30, PRAZO_ESTOQUE_MS } from '../_shared/agentes/estoque-io.ts';
 import { redisEvalInteiro, redisGet, redisSetNX } from '../_shared/redis/client.ts';
 import { lerSecoesResumo } from '../_shared/notificacoes/gerencial/resumo-io.ts';
 import { consultarHoje, consultarMes } from '../_shared/notificacoes/gerencial/consultas.ts';
@@ -208,6 +208,9 @@ Deno.serve((req) => {
               if (!(e instanceof VolumeAcimaDoLimite)) throw e;
               return { estado: 'indisponivel' };
             }),
+          agora.getTime() + PRAZO_ESTOQUE_MS),
+        estoqueValor: () => comPrazo(
+          Promise.all([lerSaldos(db, orgId), lerUltimaVenda(db, orgId)]).then(([linhas, ult]) => estoqueValor(linhas, ult, agora)),
           agora.getTime() + PRAZO_ESTOQUE_MS),
       };
       return await tratarMcp(corpo, ferramentas, (ferramenta, alvo, resultado) =>

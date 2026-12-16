@@ -109,7 +109,7 @@ export type ItemAcabando = { codigo: string; nome: string | null; saldo: number;
 export type RespostaAcabando =
   | {
     estado: 'ok'; itens: ItemAcabando[]; proximo_cursor: string | null;
-    excluidos: { kit_compartilhado: number; sku_ambiguo: number; sem_giro: number };
+    excluidos: { kit_compartilhado: number; sku_ambiguo: number; sem_giro: number; sem_saldo: number };
     janela: { inicio: string; fim: string };
   }
   | { estado: 'cursor_invalido' };
@@ -139,7 +139,7 @@ export function estoqueAcabando(
   if (cursor != null && !depois) return { estado: 'cursor_invalido' };
   const paisPorCodigo = new Map<string, Set<string>>();
   for (const l of linhas) paisPorCodigo.set(l.codigo, (paisPorCodigo.get(l.codigo) ?? new Set()).add(l.codigoPai));
-  const excluidos = { kit_compartilhado: 0, sku_ambiguo: 0, sem_giro: 0 };
+  const excluidos = { kit_compartilhado: 0, sku_ambiguo: 0, sem_giro: 0, sem_saldo: 0 };
   const itens: ItemAcabando[] = [];
   const vistos = new Set<string>();
   for (const l of linhas) {
@@ -149,7 +149,7 @@ export function estoqueAcabando(
     if (l.tipo === 'kit_vinculado') { excluidos.kit_compartilhado++; continue; }
     const u30 = unidades30.get(l.codigo) ?? 0;
     if (u30 <= 0) { excluidos.sem_giro++; continue; }
-    if (l.saldo == null) continue; // sem saldo conhecido: não há conta honesta a fazer
+    if (l.saldo == null) { excluidos.sem_saldo++; continue; } // sem saldo conhecido: não há conta honesta a fazer
     const dias = l.saldo <= 0 ? 0 : Math.floor(l.saldo / (u30 / JANELA_DIAS));
     if (dias < COBERTURA_MIN_DIAS) itens.push({ codigo: l.codigo, nome: l.nome, saldo: l.saldo, unidades_30d: u30, dias_restantes: dias });
   }
@@ -161,5 +161,50 @@ export function estoqueAcabando(
     proximo_cursor: resto.length > POR_PAGINA ? cursorDe(ctx.orgId, pagina[pagina.length - 1]) : null,
     excluidos,
     janela: { inicio: new Date(janela30Dias(diaBrt(ctx.agora)).desde).toISOString(), fim: ctx.agora.toISOString() },
+  };
+}
+
+// ---- Valor em estoque ----
+const DIAS_PARADO = 30;
+const MAX_PARADOS = 20;
+const brl = (x: number) => Math.round(x * 100) / 100;
+
+export type ItemParado = { codigo: string; nome: string | null; saldo: number; custo_brl: number; valor_brl: number; ultima_venda: string };
+export type RespostaValor = {
+  valor_total_brl: number; valor_parado_brl: number; parcial: boolean;
+  nao_avaliado: { skus: number; unidades: number };
+  sem_venda_registrada: { skus: number; valor_brl: number };
+  parados: ItemParado[];
+};
+
+/** Mesma conta do KPI da tela Estoque (`produtos_estoque_resumo`): Σ custo × estoque com estoque > 0 e custo não nulo.
+ *  Custo nulo nunca vale 0: o SKU vai para `nao_avaliado`. Kit vinculado não soma (a base já conta). SKU em mais de um
+ *  `codigo_pai` conta uma vez, pela primeira linha (a da família mais nova, ordem de `lerSaldos`). Arredonda só no fim. */
+export function estoqueValor(linhas: LinhaSaldo[], ultimaVenda: Map<string, string>, agora: Date): RespostaValor {
+  const corte = agora.getTime() - DIAS_PARADO * 86_400_000;
+  let total = 0, parado = 0, semVendaValor = 0;
+  const nao_avaliado = { skus: 0, unidades: 0 };
+  const sem_venda_registrada = { skus: 0, valor_brl: 0 };
+  const parados: ItemParado[] = [];
+  const vistos = new Set<string>();
+  for (const l of linhas) {
+    if (vistos.has(l.codigo)) continue;
+    vistos.add(l.codigo);
+    if (l.tipo === 'kit_vinculado' || l.saldo == null || l.saldo <= 0) continue;
+    if (l.custo == null) { nao_avaliado.skus++; nao_avaliado.unidades += l.saldo; continue; }
+    const valor = l.saldo * l.custo;
+    total += valor;
+    const venda = ultimaVenda.get(l.codigo);
+    if (!venda) { sem_venda_registrada.skus++; semVendaValor += valor; continue; }
+    if (new Date(venda).getTime() < corte) {
+      parado += valor;
+      parados.push({ codigo: l.codigo, nome: l.nome, saldo: l.saldo, custo_brl: brl(l.custo), valor_brl: brl(valor), ultima_venda: venda });
+    }
+  }
+  parados.sort((a, b) => b.valor_brl - a.valor_brl || (a.codigo < b.codigo ? -1 : a.codigo > b.codigo ? 1 : 0));
+  return {
+    valor_total_brl: brl(total), valor_parado_brl: brl(parado), parcial: nao_avaliado.skus > 0, nao_avaliado,
+    sem_venda_registrada: { skus: sem_venda_registrada.skus, valor_brl: brl(semVendaValor) },
+    parados: parados.slice(0, MAX_PARADOS),
   };
 }

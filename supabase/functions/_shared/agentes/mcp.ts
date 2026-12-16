@@ -24,6 +24,7 @@ export interface Ferramentas {
   /** Emenda 9: saldo de estoque da casa (só banco). */
   estoqueProduto(identificador: string): Promise<unknown>;
   estoqueAcabando(cursor: string | null): Promise<unknown>;
+  estoqueValor(): Promise<unknown>;
 }
 export type Auditar = (ferramenta: string, alvo: string | null, resultado: string) => Promise<void>;
 type Resposta = { status: number; corpo: unknown | null };
@@ -75,7 +76,8 @@ const INSTRUCOES = [
     'Livre até um administrador aprovar no app; diga isso. Estado depois: `publiai_pedido_preco`.',
   '"Quanto tem de X em estoque": publiai_estoque_produto (saldo da casa; texto devolve candidatos para o usuário escolher). ' +
     'saldo negativo é anomalia do cadastro: avise. Kit com compartilhado_com divide o saldo da peça base.',
-  '"O que está acabando": publiai_estoque_acabando; siga proximo_cursor até vir nulo e cite excluidos (kit compartilhado, SKU ambíguo, sem giro).',
+  '"O que está acabando": publiai_estoque_acabando; siga proximo_cursor até vir nulo e cite excluidos (kit compartilhado, SKU ambíguo, sem giro, sem saldo).',
+  '"Quanto dinheiro tem em estoque / parado": publiai_estoque_valor. Se parcial for verdadeiro, diga quantos SKUs e unidades ficaram de fora (nao_avaliado, sem custo); sem_venda_registrada não entra no parado: cite à parte.',
   AVISO,
 ].join('\n');
 
@@ -268,6 +270,13 @@ export const FERRAMENTAS: Record<string, Ferramenta> = {
       properties: { cursor: { type: 'string', description: 'proximo_cursor da página anterior.' } },
     },
     preparar: (a, f) => (a.cursor == null || typeof a.cursor === 'string' ? () => f.estoqueAcabando((a.cursor as string | undefined) ?? null) : null),
+  },
+  publiai_estoque_valor: {
+    descricao: 'Quanto dinheiro está em estoque (saldo × custo) e quanto está parado (sem venda há mais de 30 dias). ' +
+      'SKUs sem custo ficam de fora e aparecem em nao_avaliado.',
+    permissao: ['estoque_leitura'],
+    schema: { type: 'object', properties: {} },
+    preparar: (_a, f) => () => f.estoqueValor(),
   },
 };
 
