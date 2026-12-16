@@ -50,6 +50,7 @@ describe('lerSaldos', () => {
       expect(cs.length, t).toBeGreaterThan(0);
       for (const c of cs) expect(tem(c, 'eq', 'org_id', ORG), t).toBe(true);
     }
+    expect(tem(daTabela(chamadas, 'anuncios_externos_itens')[0], 'eq', 'anuncios_externos.org_id', ORG)).toBe(true);
   });
 
   it('duas famílias do mesmo codigo_pai: só a mais nova (primeira na ordem criado_em desc)', async () => {
@@ -154,6 +155,7 @@ describe('lerUltimaVenda', () => {
     expect(tem(c, 'eq', 'ml_vendas.org_id', ORG)).toBe(true);
     expect(tem(c, 'in', 'ml_vendas.status', ['paid', 'partially_refunded', 'refunded'])).toBe(true);
     expect(tem(c, 'neq', 'codigo', '')).toBe(true);
+    expect(tem(c, 'not', 'ml_vendas.date_closed', 'is', null)).toBe(true);
   });
 });
 

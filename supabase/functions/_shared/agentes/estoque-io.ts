@@ -44,8 +44,9 @@ export async function lerSaldos(admin: SupabaseClient, orgId: string): Promise<L
     ler<{ codigo: string }>('kit_variacao_skus', (de, ate) => admin.from('kit_variacao_skus')
       .select('codigo').eq('org_id', orgId).order('id').range(de, ate)),
     ler<{ sku: string; item_externo_id: string }>('anuncios_externos_itens', (de, ate) => admin.from('anuncios_externos_itens')
-      .select('sku, item_externo_id, anuncios_externos!inner(canal, status)').eq('org_id', orgId)
+      .select('sku, item_externo_id, anuncios_externos!inner(canal, status, org_id)').eq('org_id', orgId)
       .eq('retirado', false).not('item_externo_id', 'is', null)
+      .eq('anuncios_externos.org_id', orgId)
       .eq('anuncios_externos.canal', 'mercado_livre').eq('anuncios_externos.status', 'publicado')
       .order('id').range(de, ate)),
     ler<{ item_externo_id: string; codigo_pai: string; variacoes_externas: Record<string, unknown> | null }>('anuncios_externos', (de, ate) =>
