@@ -16,36 +16,44 @@ o que fica em casa fica parado até o próximo envio e o produto só vende pelo 
 
 ## Decisão
 
-1. **Saldo do CD guardado no app, sempre copiado do ML** (`/inventories/{id}/stock/fulfillment`), em tabela própria por SKU.
-   O app nunca calcula nem escreve o saldo do CD.
-2. **Operações do CD registradas** em tabela própria, uma por `operation_id` do ML (fonte de idempotência), e **foto diária**
-   do saldo do CD por SKU (fonte do saldo por data para reposição e inventário). O espelho guarda seu próprio vínculo
-   SKU ↔ `inventory_id`; o push continua lendo a logística ao vivo (ADR-0223 intocado).
-   Recepção anterior à última contagem/ajuste do SKU é gravada sem baixar a casa (evita baixa dupla na carga inicial).
-3. **Casa baixa na recepção do CD**, pela RPC de estoque, motivo `envio_cd`, referência `ml:fbm:<operation_id>`.
-4. **Divergência na recepção** (enviado > recebido, só quando o ML informar o enviado): a diferença sai da casa como
-   `perda_envio_cd`, com aviso. Sem o dado do enviado, fica em casa até a próxima contagem de inventário.
-5. **Retirada do CD** volta para a casa quando o ML registra a retirada (`retirada_cd`), com aviso.
-6. Venda Full, devolução ao CD e ajustes do ML não mexem na casa; só relêem o saldo do CD.
-7. Entradas: webhook `fbm_stock_operations` (rota nova) + conferência diária por `operations/search`, que também faz a carga
-   inicial no deploy.
-8. Reposição soma casa + CD (separados na tela) e conta vendas Full na demanda; inventário fiscal mostra o CD como linha
-   separada.
-9. Casa nunca negativa: aplica no máximo o saldo, registra pedido × aplicado e avisa.
+Revisada em 2026-12-16 após revisão independente (Codex gpt-6.3-astra high e Grok 4.7 xhigh: "aprovar com ajustes").
+
+1. **Saldo do CD guardado no app, sempre copiado do ML** (`/inventories/{id}/stock/fulfillment`), com o vínculo
+   SKU ↔ `inventory_id` próprio do espelho. O push continua lendo a logística ao vivo (ADR-0223 intocado). Leitura só grava se
+   for mais nova que a gravada.
+2. **Foto diária do saldo do CD por SKU**: única fonte do saldo do CD por data (reposição e inventário).
+3. **Operações do CD** em tabela própria, uma por `operation_id`, com estado `pendente`/`aplicado`/`sem_efeito`/
+   `sem_efeito_contagem`. Uma **RPC transacional** grava a operação e aplica todos os movimentos da casa de uma vez; o que não
+   puder ser aplicado (SKU não resolvido, tipo desconhecido) fica `pendente` e a conferência reprocessa.
+4. **Casa baixa na recepção do CD** (motivo `envio_cd`), **inclusive** unidades recebidas avariadas. Uma referência por
+   movimento: `ml:fbm:<operation_id>:envio|:perda|:retirada`.
+5. **Perda no envio** (`perda_envio_cd`, com aviso) só no encerramento da remessa e só se o ML informar o enviado; recepções
+   parciais não geram perda. Sem esses dados, a diferença fica em casa até a próxima contagem.
+6. **Retirada do CD** volta para a casa só no evento de **entrega** da retirada (`retirada_cd`, com aviso).
+7. **Contagem sobreposta:** se o SKU teve contagem ou ajuste dentro da janela de dúvida da recepção, a casa não baixa
+   (`sem_efeito_contagem`) e há aviso. Pedido operacional: não contar os SKUs do Full entre o 1º envio e a entrada no ar.
+8. Venda Full, devolução ao CD e ajustes do ML não mexem na casa; só relêem o saldo do CD.
+9. Entradas: webhook `fbm_stock_operations` (rota nova, reprocessa no duplicado) + conferência diária + descoberta dos itens Full
+   independente de vínculo (resolve o 1º envio anterior ao código). A carga inicial roda em modo ensaio antes de aplicar.
+10. **Reposição separa** total da org (casa + CD, base da compra) de vendável (CD disponível para SKU no Full; casa para os
+    demais; base de ruptura e demanda). Demanda Full vem de `ml_vendas_itens` pagos, nunca de `baixar_estoque`.
+11. **Inventário fiscal:** `envio_cd`/`retirada_cd` são transferência, não saída; a parte com nota acompanha a unidade. O CD é
+    linha separada (estoque em poder de terceiros).
+12. Casa nunca negativa: aplica no máximo o saldo, registra pedido × aplicado e avisa.
 
 Abordagens descartadas (estoque genérico por local; leitura do ML sob demanda): ver o desenho.
 
 ## Consequências
 
-- Org sem Full: nada muda (sem `inventory_id`, nada é lido nem escrito).
-- O deploy precisa sair em até 60 dias da 1ª recepção no CD (janela do `operations/search`), senão a 1ª recepção não é
-  recuperada automaticamente.
+- Org sem Full: nada muda além da descoberta (sem item Full, nenhuma leitura de CD).
 - A perda no envio fica como movimento interno com custo; não entra no pacote do contador nesta entrega.
-- Tabelas novas com RLS e motivos novos no CHECK de `estoque_movimentos` (migration).
+- Tabelas novas com RLS, RPC nova e motivos novos no CHECK de `estoque_movimentos` (migration). `inventario_calcular` muda para
+  tratar transferência.
+- Prazo do deploy: se o `operations/search` só cobrir 60 dias, o deploy precisa sair em até 60 dias da 1ª recepção (o revisor
+  Codex cita 12 meses de histórico; não conferido).
 
-## Não confirmado (o 1º envio real responde antes do código)
+## Não confirmado (o 1º envio real e a documentação oficial respondem antes do código)
 
-- Payload do webhook e busca da operação por id; nomes dos tipos de operação.
-- Se a recepção traz a quantidade enviada (decide se o item 4 é automático).
-- `inventory_id` por item ou por variação, e ligação com o SKU.
-- Tag `warehouse_management` na conta (se houver, rever o ADR-0223 antes).
+Lista completa no desenho. Principais: payload do webhook e tipos de operação; se a recepção traz o enviado e o encerramento da
+remessa; data de despacho ou tempo de trânsito; `inventory_id` por variação; estados do "não disponível"; tag
+`warehouse_management` na conta (se houver, rever o ADR-0223 antes).

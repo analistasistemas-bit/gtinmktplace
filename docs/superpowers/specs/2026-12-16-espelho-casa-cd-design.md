@@ -55,75 +55,111 @@ reposição e o inventário veem casa + CD separados.
 
 ## Como funciona (abordagem A)
 
+Revisado em 2026-12-16 após revisão independente (Codex gpt-6.3-astra high e Grok 4.7 xhigh, ambos "aprovar com ajustes").
+
 ### Dados
 
-- **Saldo do CD** (tabela nova, por org + SKU): `inventory_id`, `item_id` (e variação, se houver), quantidade disponível e não
-  disponível como o ML devolve, `lido_em`. Só é escrito a partir de leitura do ML (`/inventories/{id}/stock/fulfillment`).
-- **Operações do CD** (tabela nova): uma linha por operação do ML (`operation_id` único por org), tipo, quantidade,
-  `inventory_id`, data do ML, corpo bruto e o movimento de casa que ela gerou (se gerou). É a fonte de idempotência e o
-  histórico do CD por data (inventário fiscal).
+- **Vínculo e saldo do CD** (tabela nova, por org + `inventory_id`): SKU canônico (`variacoes.codigo`), `item_id` e variação,
+  quantidade disponível, não disponível **com a composição por estado** como o ML devolve, `lido_em`. Só é escrito a partir de
+  leitura do ML (`/inventories/{id}/stock/fulfillment`). Uma leitura só grava se for mais nova que a gravada (ver Concorrência).
+- **Foto diária do CD** (tabela nova, por org + SKU + dia BRT): último saldo lido do dia. É a **única** fonte do saldo do CD por
+  data (reposição e inventário). Dia sem leitura repete o último saldo conhecido, marcado como "sem leitura".
+- **Operações do CD** (tabela nova): uma linha por `operation_id` do ML (único por org), tipo, quantidade, `inventory_id`, data
+  do ML, corpo bruto e **estado**: `pendente` | `aplicado` | `sem_efeito` | `sem_efeito_contagem`. Serve para idempotência e
+  auditoria; não é fonte de saldo.
 - **Casa:** continua `variacoes.estoque`, escrita só por RPC. Motivos novos em `estoque_movimentos`: `envio_cd`,
-  `perda_envio_cd`, `retirada_cd`. `referencia_externa` = `ml:fbm:<operation_id>` (o índice único já existente impede duplicar).
+  `perda_envio_cd`, `retirada_cd`. **Uma referência por movimento:** `ml:fbm:<operation_id>:envio`, `:perda`, `:retirada`
+  (o índice único `(org_id, referencia_externa)` aceita só um movimento por referência).
 - RLS: leitura para membros da org; escrita só `service_role`. Migrations pelo caminho do ADR-0043.
 
-### Entradas (de onde vêm os eventos)
+### Aplicação atômica (uma RPC nova)
 
-1. **Webhook** `fbm_stock_operations`: nova rota em `ml-webhook` (hoje o tópico não é roteado) para um worker novo. O worker
-   busca a operação, grava em "Operações do CD", aplica o efeito na casa e relê o saldo do CD daquele `inventory_id`.
-2. **Conferência diária** por org com Full: `operations/search` (janela de 60 dias do ML) para cada `inventory_id` conhecido,
-   processando o que o webhook perdeu, e releitura de todos os saldos do CD. Segue o fan-out por org (ADR-0173).
-3. **Carga inicial no deploy:** a mesma conferência cobre as operações já ocorridas. **Restrição:** o 1º envio acontece antes do
-   código; o deploy precisa sair em até 60 dias da 1ª recepção, senão ela sai da janela do ML.
-   - *Decisão do agente:* recepção com data do ML **anterior** ao último movimento de inventário/contagem ou ajuste do SKU é
-     gravada mas **não** baixa a casa (a contagem já refletiu a saída). Evita baixa dupla se houver contagem entre o envio e o
-     deploy. A carga inicial roda primeiro em modo ensaio (só relatório) e aplica depois.
+Uma única RPC transacional recebe a operação já lida do ML e, na mesma transação: grava (ou relê) a linha da operação, trava a
+variação canônica, aplica todos os movimentos da casa daquela operação e marca o estado final. Assim não existe "operação
+gravada sem efeito aplicado".
 
-### Descoberta dos itens Full (decisão do agente)
+- Operação sem SKU canônico resolvido (vínculo ainda não descoberto ou ambíguo) ou de tipo desconhecido: fica `pendente`, sem
+  mexer na casa. A conferência diária reprocessa todo `pendente`. Tipo desconhecido gera log/aviso para análise.
+- Operação já `aplicado` / `sem_efeito*`: a RPC devolve duplicata sem efeito.
+- A releitura do saldo do CD fica **fora** da transação, com retentativa própria.
 
-- O push continua lendo a logística ao vivo (ADR-0223 intocado). O espelho mantém **seu próprio** vínculo SKU ↔ `inventory_id`
-  na tabela do saldo do CD, aprendido (a) dos eventos do webhook e (b) de uma descoberta diária dos itens Full da conta.
-- O meio da descoberta (filtro de busca por logística, se o ML aceitar, ou leitura dos itens publicados em lote) fica em
-  "Não confirmado". Org sem nenhum vínculo não dispara leitura alguma.
+### Entradas
+
+1. **Webhook** `fbm_stock_operations`: nova rota em `ml-webhook` para um worker novo, que lê a operação no ML e chama a RPC.
+   O tópico entra na lista de reprocessar-no-duplicado (`reenfileirar-mensagens.ts`), para não repetir o bug de `orders_v2`
+   (08/12/2026), e de todo modo a conferência cobre o que se perder.
+2. **Conferência diária** (fan-out por org, ADR-0173): `operations/search` dos `inventory_id` vinculados desde a última
+   conferência (com folga), reprocesso dos `pendente`, releitura de todos os saldos e gravação da foto do dia.
+3. **Descoberta dos itens Full**, independente de vínculo já existir (resolve o 1º envio, que acontece antes do código):
+   - na carga inicial, varre os anúncios ML publicados da org e lê `shipping.logistic_type` e `inventory_id` (por variação,
+     quando houver) em lote;
+   - depois, roda de novo quando chega evento de `inventory_id` desconhecido e numa passada semanal.
+   - Org sem nenhum item Full não dispara mais nenhuma leitura além da descoberta.
+   - O push continua lendo a logística ao vivo (ADR-0223 intocado); o vínculo é só do espelho.
+4. **Carga inicial no deploy:** descoberta + conferência cobrindo desde o 1º envio. Roda primeiro em **modo ensaio** (só
+   relatório para o Diego), depois aplica.
 
 ### Efeito de cada operação na casa
 
 | Operação do ML | Casa | Aviso |
 |---|---|---|
-| Recepção no CD | − quantidade recebida (`envio_cd`) | não |
-| Recepção com enviado > recebido (só se o ML informar o enviado) | − diferença (`perda_envio_cd`) | sim |
-| Retirada do CD (registrada pelo ML) | + quantidade (`retirada_cd`) | sim |
+| Recepção no CD (inclusive unidades recebidas avariadas ou sem cobertura fiscal: saíram de casa) | − recebido (`:envio`) | não |
+| Remessa encerrada com enviado > total recebido (só se o ML informar enviado **e** encerramento da remessa) | − diferença (`:perda`) | sim |
+| Retirada **entregue** (só o evento de entrega; reserva e cancelamento de retirada não mexem) | + quantidade (`:retirada`) | sim |
 | Venda Full, devolução de cliente ao CD, ajuste interno do ML, outras | nenhum (só relê o saldo do CD) | não |
 
-- A casa nunca fica negativa: a RPC aplica no máximo o saldo existente, grava `quantidade_pedida` × `quantidade` e avisa a
-  diferença (ex.: casa estava com saldo menor que o recebido).
+- **Recepções parciais** (30 enviadas chegando como 20 + 10): perda só é calculada no encerramento da remessa, nunca por
+  recepção.
+- **Contagem sobreposta** (evita baixa dupla): se o SKU teve contagem de inventário ou ajuste manual dentro da janela de dúvida
+  da recepção, a operação fica `sem_efeito_contagem`, a casa não baixa e o Diego recebe aviso. A falha é para o lado seguro já
+  aceito ("fica em casa até a próxima contagem"). A janela começa na data de criação/despacho do envio se o ML informar; se não,
+  num prazo de trânsito medido no 1º envio real (Não confirmado). **Pedido operacional:** não fazer contagem de inventário dos
+  SKUs do Full entre o 1º envio e a entrada no ar.
+- A casa nunca fica negativa: a RPC aplica no máximo o saldo, grava `quantidade_pedida` × `quantidade` e avisa a diferença.
 - Esses movimentos não geram push útil: o produto só vende pelo Full e o push já pula item Full (ADR-0223).
-- Operação de tipo desconhecido: grava, não mexe na casa, relê o saldo do CD e registra log para análise.
+
+### Concorrência
+
+- Leituras de saldo do CD são serializadas por org + `inventory_id` (trava no banco) e só gravam se `lido_em` for mais novo que
+  o gravado: uma resposta atrasada da conferência não sobrescreve a leitura mais nova do webhook.
+- A foto do dia é o último saldo gravado até 23:59 BRT.
 
 ### Leitores
 
-- **Foto diária do CD** (decisão do agente): a conferência diária grava o saldo lido de cada SKU por dia. É a fonte do saldo
-  do CD por data (inventário e reposição), mais simples e robusta que somar operações.
-- **Reposição** (`_shared/reposicao/dados.ts`, `calculo.ts`): estoque de hoje = casa + CD disponível (corrige a `ruptura`
-  falsa quando tudo está no CD); série diária = casa + foto do CD do dia (corrige o descarte de dias "sem estoque" em
-  `calculo.ts:100`). Dias antes da 1ª foto: CD = 0, distorção aceita até a janela encher. As duas partes visíveis separadas.
-  Vendas Full contam na demanda.
-- **Inventário fiscal** (ADR-0181): CD aparece como linha separada (estoque em poder de terceiros), com saldo da foto da data.
-  Conta as unidades que continuam da org (disponível + não disponível), excluindo as que o ML declarar perdidas/indenizadas;
-  a lista exata de estados entra em "Não confirmado".
+- **Reposição** (`_shared/reposicao/dados.ts`, `calculo.ts`) separa dois números:
+  - **Total da org** = casa + CD (todas as unidades que ainda são da org): base da **sugestão de compra**.
+  - **Vendável** = o que o canal consegue vender: para SKU no Full, é o CD disponível (a casa está parada, não vende); para os
+    demais, a casa como hoje. Base da **ruptura** (`calculo.ts:415`) e dos dias "com estoque" da demanda (`calculo.ts:100`),
+    usando a foto diária para os dias passados.
+  - Casa > 0 com CD vendável = 0 aparece como ruptura comercial com indicação "estoque parado em casa" (sinal para o próximo
+    envio), não como necessidade de compra.
+  - **Demanda Full** vem de `ml_vendas_itens` de pedidos pagos e não cancelados, deduplicada por pedido + SKU. **Nunca** por
+    `baixar_estoque` (gravaria `venda` e baixaria a casa, contra o ADR-0223).
+  - Dias antes da 1ª foto: CD = 0, distorção aceita até a janela encher.
+- **Inventário fiscal** (ADR-0181): `envio_cd` e `retirada_cd` são **transferência**, não saída: o cálculo do inventário
+  (`inventario_calcular`, replay do ledger) carrega a parte "com nota" junto da unidade para o CD e de volta, em vez de cortá-la.
+  O CD aparece como linha separada (estoque em poder de terceiros), com quantidade da foto da data e a parte com nota que
+  acompanhou. Conta disponível + não disponível, exceto estados que o ML declare perdidos/indenizados.
 - **Tela de estoque:** saldo do CD só leitura ao lado da casa, com "lido em".
 
-## Não confirmado (o 1º envio real responde antes do código)
+## Não confirmado (o 1º envio real e a documentação oficial respondem antes do código)
 
-- Formato do payload do webhook `fbm_stock_operations` e como buscar a operação por id.
-- Nomes exatos dos tipos de operação (recepção, retirada, venda, ajuste).
-- Se a recepção traz a quantidade **enviada** (declarada) além da recebida.
-- Se o `inventory_id` é por item ou por variação no catálogo da org piloto, e como ligá-lo ao SKU.
-- Como descobrir os itens Full da conta (filtro de busca por logística ou leitura em lote).
-- Estados do "não disponível" do ML e quais significam unidade perdida/indenizada (fora do inventário).
+Itens marcados (Astra) foram citados pelo revisor Codex com link para a documentação oficial; a página bloqueou leitura
+automatizada (HTTP 403) e **não foram conferidos**.
+
+- Payload do webhook `fbm_stock_operations` e GET da operação por id (Astra: documentado na página de notificações).
+- Tipos de operação. Astra: `withdrawal_reservation`, `withdrawal_cancelation`, `withdrawal_delivery`; recepções de unidades
+  danificadas ou sem cobertura fiscal.
+- Histórico do `operations/search`. Astra: 12 meses de histórico, no máximo 60 dias por consulta, vários `inventory_id` por
+  vírgula. Se confirmado, **não há prazo de 60 dias para o deploy**; senão, o deploy precisa sair em até 60 dias da 1ª recepção.
+- Se a recepção traz a quantidade **enviada** e um sinal de remessa encerrada (decide se a perda é automática).
+- Data de criação/despacho do envio ao CD, ou o tempo real de trânsito (define a janela de dúvida da contagem).
+- `inventory_id` por variação (Astra: sim, quando há variações) e ligação com o SKU no catálogo da org piloto.
+- Estados do "não disponível" e quais significam unidade perdida/indenizada.
 - Se a conta tem a tag `warehouse_management` (multi-origem; se tiver, o ADR-0223 precisa ser revisto antes).
 
 ## Deixado para o construtor
 
-- Nomes de tabelas, colunas e worker; forma do aviso (usar o mecanismo de alerta ao operador que já existe).
+- Nomes de tabelas, colunas, RPC e worker; forma do aviso (usar o mecanismo de alerta ao operador que já existe).
 - Detalhe de UI da coluna CD (seguir o padrão de tabela do ADR-0218).
-- Ordem das fatias, desde que a carga inicial rode antes de a reposição passar a somar o CD.
+- Ordem das fatias, desde que a carga inicial (ensaio + aplicação) rode antes de a reposição passar a somar o CD.
