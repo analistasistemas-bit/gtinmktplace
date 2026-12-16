@@ -1,5 +1,12 @@
 # PubliAI — Tasks
 
+## Kit Virtual na adesão a promoção: preço de cada peça avulsa — 2026-12-16
+
+- [x] Etapa `unitario_kit` (`operacoes-massa`) devolve, para Kit Virtual publicado, quantidade × preço de hoje de cada peça (`kits_virtuais_componentes.item_externo_id`, `/sale_price` vivo); kit vinculado tem prioridade e segue igual.
+- [x] Tela de adesão mostra "Comprando separado": uma linha por peça (com o "de" se em promoção) e a soma contra o preço do kit (verde/vermelho). Peça sem leitura → "indisponível" e sem soma.
+- [ ] Merge + deploy de `operacoes-massa`.
+- [ ] Aceite real: aderir um Kit Virtual de 4 peças e conferir as linhas e a soma.
+
 ## Estoque: ordenar pela coluna — 2026-12-16
 
 - [x] Título de Produto, SKUs, Saldo e Canais vira botão de ordenar (↑/↓, direção no nome acessível); Disponibilidade fica fora (mesma ordem do Saldo).
