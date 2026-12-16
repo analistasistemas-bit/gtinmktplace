@@ -204,6 +204,16 @@ describe('gerenciarKit', () => {
       expect(await gerenciarKit(c.deps, montar)).toMatchObject({ ok: false, motivo: 'base_full' });
       expect(c.log).toEqual([]);
     });
+    it('cada UP é lido uma vez só (alvos, vivos e outras repetem os mesmos UPs, F)', async () => {
+      const c = cenario([], {}, ['P-M']);
+      const lidos: string[] = [];
+      const lerOferta = c.deps.lerOferta;
+      c.deps.lerOferta = async (up, ids) => { lidos.push(up); return lerOferta(up, ids); };
+      expect(await gerenciarKit(c.deps, montar)).toMatchObject({ ok: true });
+      expect(lidos.length).toBeGreaterThan(0);
+      expect(lidos).toEqual([...new Set(lidos)]);
+      expect(lidos).toContain('UP2-P-M');
+    });
     it('montar: peça com dois UPs vivos fora do Full → RPC com o alvo de sempre (I2)', async () => {
       const c = cenario([], {}, ['P-M']);
       expect(await gerenciarKit(c.deps, montar)).toMatchObject({ ok: true });

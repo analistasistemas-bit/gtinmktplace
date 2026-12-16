@@ -139,6 +139,13 @@ describe('alvosDe × dois UPs vivos no mesmo SKU (I2)', () => {
     expect(await alvosDe(admin, 'O', ['P'])).toEqual([{ codigo: 'P', up_id: 'UP1', item_ids: ['MLB1'] }]);
   });
 
+  it('codigosComFull: lista repetida lê cada UP uma vez só (org sem Full, F)', async () => {
+    const lidos: string[] = [];
+    const a = { codigo: 'P', up_id: 'UP-A', item_ids: ['MLB-A'] };
+    const b = { codigo: 'B', up_id: 'UP-B', item_ids: ['MLB-B'] };
+    expect(await codigosComFull([a, b, a, b], async (u) => { lidos.push(u); return { temFull: false }; })).toEqual([]);
+    expect(lidos).toEqual(['UP-A', 'UP-B']);
+  });
   it.each([['UP1'], ['UP2']])('codigosComFull com os dois UPs: Full em %s → código Full uma vez só', async (up) => {
     const alvos = [...await alvosDe(admin, 'O', ['P']), ...await alvosDe(admin, 'O', ['P'], true)];
     expect(await codigosComFull(alvos, async (u) => ({ temFull: u === up }))).toEqual(['P']);

@@ -133,7 +133,10 @@ export async function gerenciarKit(deps: DepsGerenciarKit, input: GerenciarKitIn
       .filter((c) => !alvos.some((a) => a.codigo === c));
     // Todos os UPs vivos de cada código (um SKU pode ter um vínculo próprio e outro Full), não só o alvo da RPC.
     const vivos = await deps.alvosDe(codigos, { soVivos: true });
+    const lidos = new Set<string>();   // cada UP uma vez só, como o push
     for (const a of [...alvos, ...vivos, ...(outras.length > 0 ? await deps.alvosDe(outras, { soVivos: true }) : [])]) {
+      if (lidos.has(a.up_id)) continue;
+      lidos.add(a.up_id);
       let full: boolean;
       try {
         full = (await deps.lerOferta(a.up_id, a.item_ids)).temFull;

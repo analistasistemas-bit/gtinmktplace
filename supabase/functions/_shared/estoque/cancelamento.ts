@@ -484,7 +484,10 @@ export async function agendarCancelamentoKit(
         ...await alvosDe(admin, p.orgId, outras, true),
       ];
       let barrar = false;
+      const lidos = new Set<string>();   // cada UP uma vez só, como o push
       for (const a of ofertas) {
+        if (lidos.has(a.up_id)) continue;
+        lidos.add(a.up_id);
         try {
           if (await temFull(a.up_id, a.item_ids)) barrar = true;
         } catch (e) {

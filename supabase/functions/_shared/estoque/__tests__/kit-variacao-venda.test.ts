@@ -551,6 +551,20 @@ describe('agendarCancelamentoKit', () => {
     }, undefined, async (up) => up === upFull)).toEqual([]);
     expect(rpcChamadas.filter((r) => r.fn === 'kit_criar_transferencia')).toEqual([]);
   });
+  it('ADR-0223 §5 (F): vários itens vivos no mesmo UP leem a oferta uma vez só por UP', async () => {
+    const lidos: string[] = [];
+    const { admin } = fakeAdmin({
+      kit_variacao_skus: [{ id: 's1', codigo: 'KIT-PB-M', kit_id: 'kit-1' }],
+      kit_variacao_componentes: [{ kit_sku_id: 's1', codigo: 'COMP-B' }],
+      anuncios_externos_itens: [...ITENS, { sku: 'KIT-PB-M', item_externo_id: 'MLB1b', user_product_id: 'UP1', catalog_listing_id: null },
+        { sku: 'COMP-B', item_externo_id: 'MLB-B', user_product_id: 'UP-B', catalog_listing_id: null },
+        { sku: 'COMP-B', item_externo_id: 'MLB-Bb', user_product_id: 'UP-B', catalog_listing_id: null }],
+    }, { kit_criar_transferencia: () => ({ ok: true, id: 't-1' }) });
+    await agendarCancelamentoKit(admin, () => Promise.resolve(), {
+      orgId: 'org-1', canal: 'mercado_livre', orderId: 77, codigos: ['KIT-PB-M'],
+    }, undefined, async (up) => { lidos.push(up); return false; });
+    expect([...lidos].sort()).toEqual(['UP-B', 'UP1']);
+  });
   it('ADR-0223 §5 (I2): SKU com dois UPs vivos fora do Full → transferência com o alvo de sempre', async () => {
     const lidos: string[] = [];
     const { admin, rpcChamadas } = fakeAdmin({

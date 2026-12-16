@@ -315,8 +315,11 @@ export async function codigosComFull(
   lerOferta: (upId: string, itemIds: string[]) => Promise<{ temFull: boolean }>,
 ): Promise<string[]> {
   const full: string[] = [];
+  const lidos = new Map<string, boolean>();   // por UP: lista repetida não relê a oferta
   for (const a of alvos) {
-    if (!full.includes(a.codigo) && (await lerOferta(a.up_id, a.item_ids)).temFull) full.push(a.codigo);
+    if (full.includes(a.codigo)) continue;
+    if (!lidos.has(a.up_id)) lidos.set(a.up_id, (await lerOferta(a.up_id, a.item_ids)).temFull);
+    if (lidos.get(a.up_id)) full.push(a.codigo);
   }
   return full;
 }
