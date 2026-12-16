@@ -84,8 +84,8 @@ export async function itemNoFullML(
         return 'erro';
       }
       const locais = (await r.json() as { locations?: unknown } | null)?.locations;
-      // 200 com estrutura ilegível (sem array ou local sem `type` texto) é leitura inconclusiva, não "fora do Full".
-      if (!Array.isArray(locais) || locais.some((l) => typeof (l as { type?: unknown } | null)?.type !== 'string')) {
+      // 200 com estrutura ilegível (sem array ou local sem `type` texto não vazio) é leitura inconclusiva, não "fora do Full".
+      if (!Array.isArray(locais) || locais.some((l) => !tipoLegivel((l as { type?: unknown } | null)?.type))) {
         console.warn('stock_nao_lido', { up, http: r.status });
         return 'erro';
       }
@@ -97,3 +97,5 @@ export async function itemNoFullML(
     return 'erro';
   }
 }
+
+const tipoLegivel = (t: unknown) => typeof t === 'string' && t.trim() !== '';

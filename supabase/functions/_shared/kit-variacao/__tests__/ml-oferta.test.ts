@@ -173,4 +173,9 @@ describe('lerOferta: temFull', () => {
     expect((await lerOferta('tok', 'UP-N', ['MLB-N'], fetchFalso(rotas(sa, { logistic_type: 'xd_drop_off' })))).temFull).toBe(false);
     expect((await lerOferta('tok', 'UP-N', ['MLB-N'], fetchFalso(rotas(sa)))).temFull).toBe(false);
   });
+
+  it.each(['', '   '])('ml-oferta: /stock 200 com type %j → inconclusivo, lança (N3)', async (tipo) => {
+    await expect(lerOferta('tok', 'UP-N', ['MLB-N'], fetchFalso(rotas([{ type: tipo, quantity: 2 }], { logistic_type: 'xd_drop_off' }))))
+      .rejects.toThrow('locations inválido');
+  });
 });

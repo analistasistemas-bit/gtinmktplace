@@ -72,7 +72,8 @@ describe('baseTemFullML — cópia de catálogo e locais do UP (ADR-0223 §5)', 
     warn.mockRestore();
   });
 
-  it.each([[{ locations: [{}] }], [{ locations: [{ type: 7 }] }], [{ locations: [null] }], [{ locations: {} }]])(
+  it.each([[{ locations: [{}] }], [{ locations: [{ type: 7 }] }], [{ locations: [null] }], [{ locations: {} }],
+    [{ locations: [{ type: '', quantity: 2 }] }], [{ locations: [{ type: '   ', quantity: 2 }] }]])(
     '/stock 200 com estrutura ilegível %j → erro + stock_nao_lido (N3)', async (corpo) => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       const f = rota((u) => (u.includes('/user-products/UP1/stock') ? { ok: true, corpo } : principal({ user_product_id: 'UP1' })));

@@ -105,7 +105,7 @@ export async function lerOferta(
   const versao = Number(resp.headers.get('x-version') ?? NaN);
   if (!Number.isFinite(versao)) throw new Error(`UP ${upId}: sem x-version`);
   const locais = (await resp.json())?.locations;
-  if (!Array.isArray(locais) || locais.some((l) => typeof l?.quantity !== 'number' || typeof l?.type !== 'string')) {
+  if (!Array.isArray(locais) || locais.some((l) => typeof l?.quantity !== 'number' || typeof l?.type !== 'string' || !l.type.trim())) {
     throw new Error(`UP ${upId}: locations inválido`);
   }
   const { itens, logisticas } = await lerStatusItens(f, token, upId, await listarItensDoUp(f, token, upId));
