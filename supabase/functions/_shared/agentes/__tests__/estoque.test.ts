@@ -4,10 +4,21 @@ import type { Vinculo } from '../alvo.ts';
 import type { LinhaSaldo } from '../estoque-io.ts';
 
 const L = (o: Partial<LinhaSaldo>): LinhaSaldo => ({
-  codigo: '001', codigoPai: 'P1', nome: 'Camiseta Lisa', cor: 'Azul', tamanho: 'M', saldo: 5, custo: 10,
+  codigo: '001', codigoPai: 'P1', nome: 'Camiseta Lisa', produto: null, cor: 'Azul', tamanho: 'M', saldo: 5, custo: 10,
   tipo: 'simples', base: null, baseCodigoPai: null, multiplicador: null, mlbs: [], ...o,
 });
 const E = (id: string, linhas: LinhaSaldo[], vs: Vinculo[] = []) => estoqueProduto(id, linhas, { vinculos: async () => vs });
+describe('estoqueProduto: nome do produto (aceite 16/12)', () => {
+  it('texto casa com o nome do produto quando a variação tem nome próprio (cor)', async () => {
+    const r = await E('blusa poliamida', [L({ nome: 'Preto', cor: 'Preto', produto: 'Blusa Feminina Poliamida' })]);
+    expect(r).toEqual({ estado: 'candidatos', lista_cortada: false, candidatos: [{ codigo_pai: 'P1', nome: 'Blusa Feminina Poliamida', skus: ['001'] }] });
+  });
+  it('linha do saldo traz o produto', async () => {
+    const r = await E('001', [L({ nome: 'Preto', produto: 'Blusa' })]);
+    expect(r.estado === 'ok' && r.linhas[0].produto).toBe('Blusa');
+  });
+});
+
 const ok = (r: RespostaProduto) => {
   if (r.estado !== 'ok') throw new Error(`esperava ok, veio ${r.estado}`);
   return r;
@@ -18,7 +29,7 @@ describe('estoqueProduto', async () => {
     const r = ok(await E('001', [L({ mlbs: ['MLB1'] }), L({ codigo: '002', cor: 'Preta' })]));
     expect(r.saldo_origem).toBe('casa');
     expect(r.linhas).toEqual([{
-      codigo: '001', codigo_pai: 'P1', nome: 'Camiseta Lisa', cor: 'Azul', tamanho: 'M', tipo: 'simples', saldo: 5, mlbs: ['MLB1'],
+      codigo: '001', codigo_pai: 'P1', nome: 'Camiseta Lisa', produto: null, cor: 'Azul', tamanho: 'M', tipo: 'simples', saldo: 5, mlbs: ['MLB1'],
     }]);
     expect(JSON.stringify(r)).not.toMatch(/custo|full/i);
   });
@@ -146,7 +157,7 @@ describe('estoqueAcabando', () => {
     // u30 = 30 → 1/dia → dias = saldo
     const r = okA(A([L({ codigo: 'a', saldo: 14 }), L({ codigo: 'b', saldo: 15 }), L({ codigo: 'c', saldo: 3 })], { a: 30, b: 30, c: 30 }));
     expect(r.itens.map((i) => [i.codigo, i.dias_restantes])).toEqual([['c', 3], ['a', 14]]);
-    expect(r.itens[0]).toEqual({ codigo: 'c', nome: 'Camiseta Lisa', saldo: 3, unidades_30d: 30, dias_restantes: 3 });
+    expect(r.itens[0]).toEqual({ codigo: 'c', nome: 'Camiseta Lisa', produto: null, saldo: 3, unidades_30d: 30, dias_restantes: 3 });
     expect(r.janela).toEqual({ inicio: '2026-11-16T15:00:00.000Z', fim: '2026-12-16T15:00:00.000Z' }); // fim − 30×24 h, como a tela
     expect(r.saldo_origem).toBe('casa');
     expect(r.proximo_cursor).toBeNull();
@@ -254,7 +265,7 @@ describe('estoqueValor', () => {
     );
     expect(r.valor_total_brl).toBe(32);
     expect(r.valor_parado_brl).toBe(20);
-    expect(r.parados).toEqual([{ codigo: 'velho', nome: 'Camiseta Lisa', saldo: 2, custo_brl: 10, valor_brl: 20, ultima_venda: dias(31) }]);
+    expect(r.parados).toEqual([{ codigo: 'velho', nome: 'Camiseta Lisa', produto: null, saldo: 2, custo_brl: 10, valor_brl: 20, ultima_venda: dias(31) }]);
   });
 
   it('sem venda registrada: fora de parados e do valor parado, em sem_venda_registrada', () => {

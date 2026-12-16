@@ -9,7 +9,7 @@ import type { PedidoDTO } from '../reposicao/tipos.ts';
 import { montarVisao, ORDEM_URGENCIA } from '../reposicao/visao.ts';
 
 export type LinhaProduto = {
-  codigo: string; codigo_pai: string; nome: string | null; cor: string | null; tamanho: string | null;
+  codigo: string; codigo_pai: string; nome: string | null; produto: string | null; cor: string | null; tamanho: string | null;
   tipo: LinhaSaldo['tipo']; saldo: number | null; mlbs: string[];
   anomalia?: 'saldo_negativo';
   /** Kit vinculado: o saldo vem da base (SKU) e é compartilhado com ela. */
@@ -40,7 +40,7 @@ function saldoDe(l: LinhaSaldo, porCodigo: Map<string, LinhaSaldo>): number | nu
 function linhaProduto(l: LinhaSaldo, porCodigo: Map<string, LinhaSaldo>): LinhaProduto {
   const saldo = saldoDe(l, porCodigo);
   return {
-    codigo: l.codigo, codigo_pai: l.codigoPai, nome: l.nome, cor: l.cor, tamanho: l.tamanho, tipo: l.tipo, saldo,
+    codigo: l.codigo, codigo_pai: l.codigoPai, nome: l.nome, produto: l.produto, cor: l.cor, tamanho: l.tamanho, tipo: l.tipo, saldo,
     mlbs: l.mlbs.slice(0, MAX_LINHAS),
     ...(saldo != null && saldo < 0 ? { anomalia: 'saldo_negativo' as const } : {}),
     ...(l.tipo === 'kit_vinculado' && l.base ? { compartilhado_com: l.base } : {}),
@@ -58,7 +58,7 @@ function responder(achadas: LinhaSaldo[], todas: LinhaSaldo[], sempreCandidatos 
     return {
       estado: 'candidatos',
       candidatos: lista.slice(0, MAX_CANDIDATOS).map(([codigo_pai, ls]) => ({
-        codigo_pai, nome: ls[0].nome, skus: ls.slice(0, MAX_SKUS).map((l) => l.codigo),
+        codigo_pai, nome: ls[0].produto ?? ls[0].nome, skus: ls.slice(0, MAX_SKUS).map((l) => l.codigo),
       })),
       lista_cortada: lista.length > MAX_CANDIDATOS || lista.some(([, ls]) => ls.length > MAX_SKUS),
     };
@@ -98,7 +98,7 @@ export async function estoqueProduto(
   const ps = palavras(s);
   if (!ps.length) return NADA;
   return responder(linhas.filter((l) => {
-    const casa = casador([l.nome, l.cor, l.tamanho]);
+    const casa = casador([l.produto, l.nome, l.cor, l.tamanho]);
     return ps.every(casa);
   }), linhas, true);
 }
@@ -110,7 +110,7 @@ const COBERTURA_MIN_DIAS = 15;
 const JANELA_DIAS = 30;
 const POR_PAGINA = 50;
 
-export type ItemAcabando = { codigo: string; nome: string | null; saldo: number; unidades_30d: number; dias_restantes: number };
+export type ItemAcabando = { codigo: string; nome: string | null; produto: string | null; saldo: number; unidades_30d: number; dias_restantes: number };
 export type RespostaAcabando =
   | {
     estado: 'ok'; saldo_origem: 'casa'; itens: ItemAcabando[]; proximo_cursor: string | null;
@@ -158,7 +158,7 @@ export function estoqueAcabando(
     if (u30 <= 0) { excluidos.sem_giro++; continue; }
     if (l.saldo == null) { excluidos.sem_saldo++; continue; } // sem saldo conhecido: não há conta honesta a fazer
     const dias = l.saldo <= 0 ? 0 : Math.floor(l.saldo / (u30 / JANELA_DIAS));
-    if (dias < COBERTURA_MIN_DIAS) itens.push({ codigo: l.codigo, nome: l.nome, saldo: l.saldo, unidades_30d: u30, dias_restantes: dias });
+    if (dias < COBERTURA_MIN_DIAS) itens.push({ codigo: l.codigo, nome: l.nome, produto: l.produto, saldo: l.saldo, unidades_30d: u30, dias_restantes: dias });
   }
   itens.sort((a, b) => a.dias_restantes - b.dias_restantes || (a.codigo < b.codigo ? -1 : a.codigo > b.codigo ? 1 : 0));
   const resto = depois ? itens.filter((i) => i.dias_restantes > depois.d || (i.dias_restantes === depois.d && i.codigo > depois.c)) : itens;
@@ -176,7 +176,7 @@ const DIAS_PARADO = 30;
 const MAX_PARADOS = 20;
 const brl = (x: number) => Math.round(x * 100) / 100;
 
-export type ItemParado = { codigo: string; nome: string | null; saldo: number; custo_brl: number; valor_brl: number; ultima_venda: string };
+export type ItemParado = { codigo: string; nome: string | null; produto: string | null; saldo: number; custo_brl: number; valor_brl: number; ultima_venda: string };
 export type RespostaValor = {
   estado: 'ok'; saldo_origem: 'casa';
   valor_total_brl: number; valor_parado_brl: number; parcial: boolean;
@@ -206,7 +206,7 @@ export function estoqueValor(linhas: LinhaSaldo[], ultimaVenda: Map<string, stri
     if (!venda) { sem_venda_registrada.skus++; semVendaValor += valor; continue; }
     if (new Date(venda).getTime() < corte) {
       parado += valor;
-      parados.push({ codigo: l.codigo, nome: l.nome, saldo: l.saldo, custo_brl: brl(l.custo), valor_brl: brl(valor), ultima_venda: venda });
+      parados.push({ codigo: l.codigo, nome: l.nome, produto: l.produto, saldo: l.saldo, custo_brl: brl(l.custo), valor_brl: brl(valor), ultima_venda: venda });
     }
   }
   parados.sort((a, b) => b.valor_brl - a.valor_brl || (a.codigo < b.codigo ? -1 : a.codigo > b.codigo ? 1 : 0));

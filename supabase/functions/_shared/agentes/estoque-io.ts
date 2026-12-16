@@ -12,7 +12,9 @@ export const janela30DiasAte = (agora: Date) => new Date(agora.getTime() - 30 * 
 export const PRAZO_ESTOQUE_MS = 45_000;
 
 export type LinhaSaldo = {
-  codigo: string; codigoPai: string; nome: string | null; cor: string | null; tamanho: string | null;
+  codigo: string; codigoPai: string; nome: string | null;
+  /** Nome do produto (`familias.nome_pai`): a variação costuma ter nome próprio (a cor). */
+  produto: string | null; cor: string | null; tamanho: string | null;
   /** `null` no kit vinculado: não tem saldo próprio (a conta floor(base / multiplicador) é da camada acima). */
   saldo: number | null; custo: number | null;
   tipo: 'simples' | 'kit_vinculado' | 'kit_variacao';
@@ -96,7 +98,7 @@ export async function lerSaldos(admin: SupabaseClient, orgId: string, porSku = f
       }
       const tipo = ehKitVariacao.has(v.codigo) ? 'kit_variacao' : kitVinculado ? 'kit_vinculado' : 'simples';
       linhas.push({
-        codigo: v.codigo, codigoPai: f.codigo_pai, nome: v.nome ?? f.nome_pai, cor: v.cor, tamanho: v.tamanho,
+        codigo: v.codigo, codigoPai: f.codigo_pai, nome: v.nome ?? f.nome_pai, produto: f.nome_pai, cor: v.cor, tamanho: v.tamanho,
         saldo: tipo === 'kit_vinculado' ? null : num(v.estoque), custo: num(v.custo), tipo,
         base: tipo === 'kit_vinculado' ? base : null, baseCodigoPai: tipo === 'kit_vinculado' && base ? f.kit_base_codigo_pai : null,
         multiplicador: tipo === 'kit_vinculado' ? Number(f.kit_multiplicador) : null,

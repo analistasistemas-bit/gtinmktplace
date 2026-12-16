@@ -81,10 +81,10 @@ describe('lerSaldos', () => {
     }));
     const [a, b] = await lerSaldos(admin, ORG);
     expect(a).toEqual({
-      codigo: 'A', codigoPai: 'P1', nome: 'Nome P1', cor: 'Azul', tamanho: 'M', saldo: 5, custo: 12.5,
+      codigo: 'A', codigoPai: 'P1', nome: 'Nome P1', produto: 'Nome P1', cor: 'Azul', tamanho: 'M', saldo: 5, custo: 12.5,
       tipo: 'simples', base: null, baseCodigoPai: null, multiplicador: null, mlbs: ['MLB1', 'MLB2'],
     });
-    expect(b).toMatchObject({ codigo: 'B', nome: 'Var B', saldo: null, custo: null, mlbs: ['MLB9'] });
+    expect(b).toMatchObject({ codigo: 'B', nome: 'Var B', produto: 'Nome P1', saldo: null, custo: null, mlbs: ['MLB9'] });
   });
 
   it('kit vinculado: base é o SKU único da família base; saldo fica nulo (Task 3 calcula)', async () => {
