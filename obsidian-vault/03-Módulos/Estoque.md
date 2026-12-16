@@ -1,6 +1,6 @@
 ---
 tags: [modulo, estoque]
-atualizado: 2026-10-15
+atualizado: 2026-12-16
 ---
 
 # Estoque
@@ -223,6 +223,11 @@ no caminho — `<table>` dentro de `<TableCell>` forçava scroll horizontal estr
 - Saldo por produto, entrada, canais publicados e ledger paginado com filtros (tipo, período, SKU).
 - Busca acha também GTIN e fornecedor; filtro "não publicado" deriva de `familias.ml_item_id`
   (fonte canônica), não de `anuncios_externos` (espelho que pode ficar furado sem erro).
+- **Ordenar pela coluna (2026-12-16, main `b75323420`):** clicar no título de Produto, SKUs, Saldo
+  ou Canais ordena crescente; de novo, decrescente (mesmo desenho de Ads › Campanhas). Canais
+  ordena pela quantidade de canais; empate cai no nome. Disponibilidade não ordena (é a pílula do
+  saldo, daria a ordem do Saldo). Ordem na URL `ord=campo|-campo` e nas views (ADR-0219); o valor
+  antigo `saldo-asc` é lido como `saldo`. O seletor "Ordenar por" segue para "Mais recente".
 - **Foto:** produto de planilha nasce sem capa própria (na AVIL, 1 de 147 famílias tem
   `capa_storage_path`), então a tela cai para a foto do anúncio no ML
   (`https://http2.mlstatic.com/D_{ml_picture_id}-V.jpg`), preferindo capa da família → variação

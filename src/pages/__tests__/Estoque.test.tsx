@@ -261,6 +261,28 @@ describe('Estoque — filtros na URL, Exibição e views (ADR-0219 F2)', () => {
     } finally { resumoMock.produtos = original; }
   });
 
+  it('clicar no título da coluna ordena; clicar de novo inverte (direção no nome do botão)', async () => {
+    const user = userEvent.setup();
+    const original = resumoMock.produtos;
+    const p = (codigoPai: string, nomePai: string, saldoTotal: number) => ({ ...produto, codigoPai, nomePai, saldoTotal });
+    resumoMock.produtos = [p('A', 'Alfa', 9), p('B', 'Beta', 1), p('C', 'Gama', 3)];
+    try {
+      renderEstoque();
+      await screen.findByText('Gama');
+      const nomes = () => screen.getAllByText(/^(Alfa|Beta|Gama)$/).map((e) => e.textContent);
+      expect(nomes()).toEqual(['Alfa', 'Beta', 'Gama']);
+      expect(screen.getByRole('button', { name: 'Produto, ordem crescente' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Disponibilidade/ })).toBeNull(); // mesma ordem do Saldo
+      await user.click(screen.getByRole('button', { name: 'Saldo' }));
+      expect(nomes()).toEqual(['Beta', 'Gama', 'Alfa']);
+      await user.click(screen.getByRole('button', { name: 'Saldo, ordem crescente' }));
+      expect(nomes()).toEqual(['Alfa', 'Gama', 'Beta']);
+      await user.click(screen.getByRole('button', { name: 'Produto' }));
+      await user.click(screen.getByRole('button', { name: 'Produto, ordem crescente' }));
+      expect(nomes()).toEqual(['Gama', 'Beta', 'Alfa']);
+    } finally { resumoMock.produtos = original; }
+  });
+
   it('canais em erro com produto publicado: ele volta à lista (filtro suspenso), URL intacta', async () => {
     const original = resumoMock.produtos;
     resumoMock.produtos = [produto, { ...produto, codigoPai: '00000009', nomePai: 'Publicado X', mlItemId: 'MLB9' }];

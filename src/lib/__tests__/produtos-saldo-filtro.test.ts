@@ -200,8 +200,8 @@ describe('filtrarProdutos — ordenação', () => {
     expect(filtrarProdutos([a, b], { ...base, termo: '', ordem: 'nome' }).map((p) => p.nomePai)).toEqual(['Abacate', 'Zinco']);
   });
 
-  it('saldo-asc põe o menor saldo primeiro', () => {
-    expect(filtrarProdutos([b, a], { ...base, termo: '', ordem: 'saldo-asc' }).map((p) => p.saldoTotal)).toEqual([1, 9]);
+  it('saldo põe o menor saldo primeiro', () => {
+    expect(filtrarProdutos([b, a], { ...base, termo: '', ordem: 'saldo' }).map((p) => p.saldoTotal)).toEqual([1, 9]);
   });
 
   it('recente põe o mais novo primeiro', () => {

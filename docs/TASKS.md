@@ -6,6 +6,19 @@
 - [ ] Branch `worktree-agentes-estoque`, aguardando merge e deploy. Há uma migration (`20261216123220_agente_permissao_estoque_leitura`). Ordem: `supabase db push` → `agentes` → `agente-conexoes`. `reposicao` e `reposicao-diaria` também redeployam (filtro de `org_id` no embed de `ml_vendas_itens` em `_shared/reposicao/dados.ts`); conferir a versão ativa de cada uma depois.
 - [ ] Aceite de paridade 10/10 por loja com as telas Estoque, Vendas SKU e Reposição, pela edge real com chave temporária revogada no fim.
 
+## Kit Virtual na adesão a promoção: preço de cada peça avulsa — 2026-12-16
+
+- [x] Etapa `unitario_kit` (`operacoes-massa`) devolve, para Kit Virtual publicado, quantidade × preço de hoje de cada peça (`kits_virtuais_componentes.item_externo_id`, `/sale_price` vivo); kit vinculado tem prioridade e segue igual.
+- [x] Tela de adesão mostra "Comprando separado": uma linha por peça (com o "de" se em promoção) e a soma contra o preço do kit (verde/vermelho). Peça sem leitura → "indisponível" e sem soma.
+- [ ] Merge + deploy de `operacoes-massa`.
+- [ ] Aceite real: aderir um Kit Virtual de 4 peças e conferir as linhas e a soma.
+
+## Estoque: ordenar pela coluna — 2026-12-16
+
+- [x] Título de Produto, SKUs, Saldo e Canais vira botão de ordenar (↑/↓, direção no nome acessível); Disponibilidade fica fora (mesma ordem do Saldo).
+- [x] Ordem na URL (`ord=saldo` / `ord=-saldo`) e nas views salvas (ADR-0219); `saldo-asc` antigo continua lido. Seletor "Ordenar por" mostra a ordem vinda do cabeçalho.
+- [x] Main `b75323420` (CI verde, revisão Grok 4.7 sem bug de ordenação). Só frontend: sem edge nem migration.
+
 ## Proteção do estoque Mercado Envios Full (ADR-0223, branch 1) — 2026-12-15
 
 - [x] Item Full (`shipping.logistic_type === 'fulfillment'`, lido no GET) não recebe quantidade nem status automático: push, reativação, UP, UPDATE e galeria; conferência fecha como inconclusiva.

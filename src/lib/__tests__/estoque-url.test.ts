@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ProdutoEstoqueResumo } from '@/lib/produtos-saldo';
 import {
   CONFIG_PADRAO_ESTOQUE, casaProdutoEstoque, chaveConfigEstoque, contagensEstoque, escreverEstadoEstoque,
-  lerEstadoEstoque, normalizarConfigEstoque, type CtxEstoque, type EstadoEstoque,
+  alternarOrdem, lerEstadoEstoque, normalizarConfigEstoque, ordenarProdutos, type CtxEstoque, type EstadoEstoque,
 } from '@/lib/estoque-url';
 
 function produto(codigoPai: string, o: Partial<ProdutoEstoqueResumo> = {}): ProdutoEstoqueResumo {
@@ -72,5 +72,26 @@ describe('estoque-url', () => {
     expect(a.q).toBe('fornecedor=B&fornecedor=A');
     expect(chaveConfigEstoque(a)).toBe(chaveConfigEstoque({ ...a, q: 'fornecedor=A&fornecedor=B' }));
     expect(chaveConfigEstoque(a)).not.toBe(chaveConfigEstoque(CONFIG_PADRAO_ESTOQUE));
+  });
+
+  it('ordenação por coluna: asc/desc, empate pelo nome, canais pela quantidade; saldo-asc antigo vira saldo', () => {
+    const l = [
+      produto('X', { nomePai: 'Beta', saldoTotal: 3, qtdSkus: 2 }),
+      produto('Y', { nomePai: 'Alfa', saldoTotal: 3, qtdSkus: 5 }),
+      produto('Z', { nomePai: 'Gama', saldoTotal: 1, qtdSkus: 1 }),
+    ];
+    const cods = (o: Parameters<typeof ordenarProdutos>[1], canais?: (p: ProdutoEstoqueResumo) => string[]) =>
+      ordenarProdutos(l, o, canais).map((p) => p.codigoPai);
+    expect(cods('saldo')).toEqual(['Z', 'Y', 'X']); // 3 = 3 → Alfa antes de Beta
+    expect(cods('-saldo')).toEqual(['Y', 'X', 'Z']);
+    expect(cods('-skus')).toEqual(['Y', 'X', 'Z']);
+    expect(cods('-nome')).toEqual(['Z', 'X', 'Y']);
+    expect(cods('-canais', (p) => (p.codigoPai === 'Z' ? ['ml', 'shopee'] : []))).toEqual(['Z', 'Y', 'X']);
+    expect(alternarOrdem('saldo', 'saldo')).toBe('-saldo');
+    expect(alternarOrdem('-saldo', 'saldo')).toBe('saldo');
+    expect(alternarOrdem('-saldo', 'skus')).toBe('skus');
+    expect(est('ord=saldo-asc').ord).toBe('saldo');
+    expect(est('ord=-canais').ord).toBe('-canais');
+    expect(est('ord=-recente').ord).toBe('nome');
   });
 });
