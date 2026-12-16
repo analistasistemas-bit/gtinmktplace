@@ -1616,6 +1616,22 @@ describe('ADR-0223 §5: a leitura que decide a escrita também barra o Full', ()
     expect(pausas).toContain('paused MLB-OLD');
   });
 
+  it('criar já criado numa rodada anterior e hoje no Full → a trava inicial para antes de criar/pausar o próximo (C2)', async () => {
+    const c = cenarioCriar();
+    c.s.saldo.L = 0;
+    c.s.alvos.push({ ...alvo('criar:L', 'L', 'destino', 1, []), criar: true });
+    await rodar(c, (x) => !!x.s.alvos[2].escrita_em);
+    expect(criacoes(c)).toBe(1);
+    const k = c.s.alvos[2].up_criado!;
+    c.s.ups[k].full = true;
+    const antes = c.s.chamadas.length;
+    const r = await passo(c);
+    expect(c.s.chamadas.slice(antes)).toEqual([]);
+    expect(criacoes(c)).toBe(1);
+    expect(r.acao).toBe('travada');
+    expect(c.s.alertas.at(-1)).toMatch(/^Kit parado: uma peça está no Mercado Envios Full \(K\)/);
+  });
+
   it('criar (retomada): pré-leitura do item gravado falha (não Full, não busca vazia) → nenhuma pausa/escrita, reagenda (C2)', async () => {
     const c = cenarioCriar();
     await rodar(c, noPasso('aumentar'));

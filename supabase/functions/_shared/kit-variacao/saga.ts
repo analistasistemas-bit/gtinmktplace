@@ -909,17 +909,22 @@ async function travarFull(ctx: Ctx, codigo: string): Promise<ResultadoPasso> {
 
 /**
  * ADR-0223 §5: lê a oferta de todos os alvos antes de qualquer passo; peça no Full trava antes de qualquer PUT. Alvo
- * `criar` fica de fora (o item é do PubliAI e nasce fora do Full). Leitura que lança não deixa a saga avançar: no
+ * `criar` ainda sem item fica de fora (nasce fora do Full); com item (criado ou adotado numa rodada anterior) é lido
+ * como os demais, pela conferência de `barrarFullAntesDaPausa` (busca do UP vazia incluída). Pausa do item criado
+ * ainda pendente (`escrita_em` nulo) com leitura inconclusiva segue para `criarDestino`, que relê e fica no backoff
+ * com alerta antes de qualquer outro CREATE (o loop processa os alvos na ordem). Leitura que lança não deixa a saga avançar: no
  * pipeline, reagenda; no encerrar, devolve os alvos ilegíveis e o passo roda sem nenhum PUT nesta rodada (backoff e
  * alerta por faixa do próprio encerrar). Alvo do encerrar já confirmado fechado não é relido.
  */
 async function travaFull(ctx: Ctx): Promise<number> {
   let ilegiveis = 0;
   for (const alvo of ctx.alvos) {
-    if (alvo.criar || (ctx.t.tipo === 'encerrar' && alvo.escrita_em)) continue;
+    if ((alvo.criar && !alvo.item_criado) || (ctx.t.tipo === 'encerrar' && alvo.escrita_em)) continue;
     try {
-      await ler(ctx, alvo);
+      if (alvo.criar) await barrarFullAntesDaPausa(ctx, alvo.codigo, alvo.up_criado!, alvo.item_criado!);
+      else await ler(ctx, alvo);
     } catch (e) {
+      if (alvo.criar && !alvo.escrita_em && !(e instanceof PecaNoFull)) continue;
       if (e instanceof PecaNoFull || ctx.t.tipo !== 'encerrar') throw e;
       ilegiveis++;
     }
