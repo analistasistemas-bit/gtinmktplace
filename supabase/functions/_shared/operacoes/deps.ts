@@ -104,6 +104,20 @@ export function criarDepsUnitario(admin: SupabaseClient, cx: Cx): DepsUnitario {
       // ponytail: base com mais de um anúncio (UP por SKU, partição) → sem bloco; escolher qual exigiria regra nova.
       return itens.size === 1 ? { item_id: [...itens][0], unidades: Number(kit.kit_multiplicador) } : null;
     },
+    async componentesDoKitVirtual(kitItemId) {
+      const { data: kit, error } = await admin.from('kits_virtuais').select('id')
+        .eq('org_id', cx.orgId).eq('ml_item_id', kitItemId).eq('status', 'publicado')
+        .order('criado_em', { ascending: false }).limit(1).maybeSingle();
+      falhou('kits_virtuais', error);
+      if (!kit) return null;
+      const { data: comps, error: e2 } = await admin.from('kits_virtuais_componentes')
+        .select('item_externo_id, quantidade, codigo')
+        .eq('org_id', cx.orgId).eq('kit_id', kit.id).order('ordem');
+      falhou('kits_virtuais_componentes', e2);
+      // ponytail: peça sem anúncio local (família legada) → sem bloco; soma parcial daria veredito falso.
+      if (!comps?.length || comps.some((c) => !c.item_externo_id)) return null;
+      return comps.map((c) => ({ item_id: String(c.item_externo_id), quantidade: Number(c.quantidade), codigo: c.codigo ?? null }));
+    },
     async precoAtual(itemId) {
       const v = await lerSalePriceML(cx.token, itemId);
       return v ? { preco: v.preco, precoRegular: v.precoRegular } : null;

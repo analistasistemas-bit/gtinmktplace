@@ -187,16 +187,21 @@ export interface UnitarioKit {
   /** O que o comprador paga hoje pelo avulso; `preco_regular` = o "de" se em promoção (null = sem promoção). */
   preco_atual: number; preco_regular: number | null;
 }
-/** Kit vinculado na adesão: preço de hoje do avulso da base (null = não é kit ou sem leitura). Só leitura. */
+/** Kit Virtual: preço de hoje de cada peça avulsa; `preco_atual` null = peça sem leitura (não somar). */
+export interface AvulsosKitVirtual {
+  ml_item_id: string;
+  pecas: { item_id: string; codigo: string | null; quantidade: number; preco_atual: number | null; preco_regular: number | null }[];
+}
+/** Kit na adesão: vinculado → avulso da base; virtual → cada peça (null = não é kit ou sem leitura). Só leitura. */
 export function useUnitarioKit(mlItemId: string | null) {
   return useQuery({
     queryKey: ['promocoes', 'unitario-kit', mlItemId],
     enabled: !!mlItemId,
     staleTime: 60_000, retry: false, refetchOnWindowFocus: false,
-    queryFn: async (): Promise<UnitarioKit | null> => {
+    queryFn: async (): Promise<UnitarioKit | AvulsosKitVirtual | null> => {
       const { data, error } = await supabase.functions.invoke('operacoes-massa', { body: { etapa: 'unitario_kit', itens: [{ ml_item_id: mlItemId }] } });
       if (error) throw await lerErroEdge(error, 'Não foi possível ler o anúncio unitário.');
-      return (data as { itens: UnitarioKit[] }).itens[0] ?? null;
+      return (data as { itens: (UnitarioKit | AvulsosKitVirtual)[] }).itens[0] ?? null;
     },
   });
 }

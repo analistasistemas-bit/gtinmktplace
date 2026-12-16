@@ -1,7 +1,7 @@
 // ADR-0174 — operações em massa (aderir/sair de promoções DEAL/SMART, pausar/reativar e reajustar preço — ADR-0178). Modos:
 //  - Usuário (admin ou suporte full): cria a operação a partir da Central e publica { etapa: 'executar' }.
 //  - Usuário, simulação: { etapa: 'simular' } (qualquer membro) devolve o líquido exato num preço escolhido (só leitura).
-//    { etapa: 'unitario_kit' } (qualquer membro): kit vinculado → avulso da base com o mesmo desconto % (só leitura).
+//    { etapa: 'unitario_kit' } (qualquer membro): kit vinculado → avulso da base; Kit Virtual → preço de hoje de cada peça (só leitura).
 //  - Usuário, reajuste: { etapa: 'preview' } (qualquer membro) grava o rascunho; { etapa: 'confirmar' } (admin/suporte full) publica;
 //    { etapa: 'retomar' } (admin/suporte full) republica a execução de um reajuste executando parado (dedup novo).
 //  - Usuário, pedido de preço de agente (ADR-0214), só administrador sem sessão de suporte: { etapa: 'listar_pedidos' },

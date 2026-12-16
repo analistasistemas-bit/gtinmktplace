@@ -151,6 +151,44 @@ describe('Você recebe por venda ao aderir', () => {
     vi.mocked(useUnitarioKit).mockReturnValue({ data: null, isLoading: false } as never);
   });
 
+  // Kit Virtual a R$ 134,45: 2× A (R$ 30, de R$ 40) + 1× B (R$ 50) = R$ 110 separado.
+  const virtual = (pecas: Record<string, unknown>[]) =>
+    vi.mocked(useUnitarioKit).mockReturnValue({ data: { ml_item_id: 'MLB1', pecas }, isLoading: false } as never);
+  const pA = { item_id: 'MLBA', codigo: '001', quantidade: 2, preco_atual: 30, preco_regular: 40 };
+  const pB = { item_id: 'MLBB', codigo: null, quantidade: 1, preco_atual: 50, preco_regular: null };
+
+  it('kit virtual: cada peça com o preço de hoje e a soma separada contra o kit', () => {
+    virtual([pA, { ...pB, preco_atual: 80 }]); // 2×30 + 80 = 140 > 134,45
+    renderPreview({ acao: 'aderir', tipo: 'DEAL', itens: [tarifado()] });
+    const bloco = screen.getByTestId('unitario-kit');
+    expect(bloco).toHaveTextContent(/Comprando separado/);
+    expect(bloco).toHaveTextContent(/2× 001.*R\$\s30,00 em promoção \(de R\$\s40,00\)/);
+    expect(bloco).toHaveTextContent(/1× MLBB.*R\$\s80,00 \(sem promoção\)/);
+    const linha = screen.getByText(/mais barato/).closest('p');
+    expect(linha).toHaveTextContent(/separado = R\$\s140,00.*kit R\$\s134,45.*4% mais barato/);
+    expect(linha).toHaveClass('text-success');
+    expect(bloco).not.toHaveTextContent(/\/un/);
+    vi.mocked(useUnitarioKit).mockReturnValue({ data: null, isLoading: false } as never);
+  });
+
+  it('kit virtual: kit acima da soma separada → "não compensa" em vermelho', () => {
+    virtual([pA, pB]);
+    renderPreview({ acao: 'aderir', tipo: 'DEAL', itens: [tarifado()] });
+    const linha = screen.getByText(/não compensa/);
+    expect(linha).toHaveTextContent(/kit não compensa: separado sai por R\$\s110,00/);
+    expect(linha).toHaveClass('text-destructive');
+    vi.mocked(useUnitarioKit).mockReturnValue({ data: null, isLoading: false } as never);
+  });
+
+  it('kit virtual: peça sem leitura → "indisponível" e nenhuma soma nem veredito', () => {
+    virtual([pA, { ...pB, preco_atual: null }]);
+    renderPreview({ acao: 'aderir', tipo: 'DEAL', itens: [tarifado()] });
+    const bloco = screen.getByTestId('unitario-kit');
+    expect(bloco).toHaveTextContent(/1× MLBB.*indisponível/);
+    expect(bloco).not.toHaveTextContent(/compensa|mais barato|separado =/);
+    vi.mocked(useUnitarioKit).mockReturnValue({ data: null, isLoading: false } as never);
+  });
+
   it('anúncio premium mostra Premium', () => {
     renderPreview({ acao: 'aderir', tipo: 'DEAL', itens: [tarifado({ listing_type_id: 'gold_pro' })] });
     expect(screen.getByText('Premium')).toBeInTheDocument();
