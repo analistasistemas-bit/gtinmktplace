@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { estoqueAcabando, estoqueProduto, estoqueValor, type RespostaAcabando, type RespostaProduto } from '../estoque.ts';
+import { estoqueAcabando, estoqueProduto, estoqueReposicao, estoqueValor, type RespostaAcabando, type RespostaProduto } from '../estoque.ts';
 import type { Vinculo } from '../alvo.ts';
 import type { LinhaSaldo } from '../estoque-io.ts';
 
@@ -261,5 +261,119 @@ describe('estoqueValor', () => {
     expect(r.parados[0].codigo).toBe('s24');
     expect(r.parados[19].codigo).toBe('s05');
     expect(r.valor_parado_brl).toBe(325); // soma de todos (1..25), não só dos 20 listados
+  });
+});
+
+// ---- Reposição (Emenda 9) ----
+import type { DadosReposicao } from '../../reposicao/dados.ts';
+import type { PedidoDTO } from '../../reposicao/tipos.ts';
+import type { SugestaoSku } from '../../reposicao/calculo.ts';
+
+const HOJE = '2026-12-16';
+const sug = (o: Partial<SugestaoSku> & { codigo: string; codigoPai: string }): SugestaoSku => ({
+  propria: 1, diasDisponiveis: 30, unidades: 10, w: 1, usada: 1, picoLimitadoEm: [], vendasEmOferta: 0,
+  estoqueHoje: 5, v: 1, aCaminho: 0, chegaEm: null, diasDeEstoque: 5, pedirAntesMultiplo: 0, pedir: 0,
+  urgencia: 'em_dia', poucoHistorico: false, completarGrade: 0, ...o,
+});
+const ped = (o: Partial<PedidoDTO>): PedidoDTO => ({
+  id: 'x', fornecedor: { id: 'f1', nome: 'Fornecedor Secreto', cnpj: '12345678000199' }, status: 'enviado', previstoPara: '2026-12-10',
+  atrasado: true, salvoPor: 'u1', salvoEm: null, aprovadoPor: 'u2', enviadoEm: null, alteradoPor: 'u3', alteradoEm: null,
+  itens: [{ codigo: 'A1', codigoPai: 'A', quantidade: 10, sugerida: null, recebida: 0, encerrado: false, codigoFornecedor: 'CPROD-9' }], ...o,
+});
+/** Famílias: A ruptura pedir 5; B pedir_agora pedir 3 (valor maior); C em_dia sem pedir; D vai_faltar pedir 2; kit sem tela. */
+const dados = (pedidos: PedidoDTO[] = [ped({})]): DadosReposicao => {
+  const skus = [
+    sug({ codigo: 'A1', codigoPai: 'A', urgencia: 'ruptura', pedir: 5, aCaminho: 10, chegaEm: '2026-12-20', poucoHistorico: true, estoqueHoje: 0 }),
+    sug({ codigo: 'B1', codigoPai: 'B', urgencia: 'pedir_agora', pedir: 3 }),
+    sug({ codigo: 'C1', codigoPai: 'C', urgencia: 'em_dia', pedir: 0 }),
+    sug({ codigo: 'D1', codigoPai: 'D', urgencia: 'vai_faltar', pedir: 2 }),
+    sug({ codigo: 'KIT', codigoPai: 'A', urgencia: 'ruptura', pedir: 9 }),
+  ];
+  const pais = ['A', 'B', 'C', 'D'];
+  return {
+    config: { prazo: 20, cobertura: 45 },
+    entrada: {} as never,
+    skus: [...skus.slice(0, 4)].map((x) => ({ codigo: x.codigo, codigoPai: x.codigoPai, cor: 'Azul', corHex: null, tamanho: 'M', custo: 10, preco: 50, naoReporId: null })),
+    familias: pais.map((p) => ({ codigoPai: p, nome: `Fam ${p}`, fornecedor: { id: 'f1', nome: 'Fornecedor Secreto' }, multiplo: 1 })),
+    naoRepor: [], pedidos,
+    // resultado vem à parte (calcularReposicao); o teste injeta
+    ...({ __skus: skus } as object),
+  } as DadosReposicao;
+};
+const resultadoDe = (d: DadosReposicao) => {
+  const skus = (d as unknown as { __skus: SugestaoSku[] }).__skus;
+  const pais = [...new Set(skus.map((x) => x.codigoPai))];
+  return {
+    skus, pctEstimadoPelaFamilia: 0,
+    familias: pais.map((p) => ({
+      codigoPai: p, tendencia: null, urgencia: 'em_dia' as const,
+      pedir: skus.filter((x) => x.codigoPai === p && x.codigo !== 'KIT').reduce((a, x) => a + x.pedir, 0), pedirAntesMultiplo: 0,
+    })),
+  };
+};
+const rep = (o: { modulo?: boolean; d?: DadosReposicao | { semConfig: true }; cursor?: string | null; urgencia?: string | null; org?: string } = {}) => {
+  const lerDados = vi.fn(async () => o.d ?? dados());
+  const r = estoqueReposicao(o.cursor ?? null, o.urgencia ?? null, {
+    moduloLigado: async () => o.modulo ?? true, lerDados, calcular: (d) => resultadoDe(d),
+  }, { orgId: o.org ?? 'org-1', hoje: HOJE });
+  return { r, lerDados };
+};
+
+describe('estoqueReposicao', () => {
+  it('ordem da tela; por padrão só famílias com pedir > 0; kit fora', async () => {
+    const r = await rep().r;
+    expect(r).toMatchObject({ estado: 'ok', proximo_cursor: null });
+    const f = (r as { familias: { codigo_pai: string; urgencia: string; skus: { codigo: string }[] }[] }).familias;
+    expect(f.map((x) => x.codigo_pai)).toEqual(['A', 'D', 'B']); // ruptura, vai_faltar, pedir_agora; C (pedir 0) fora
+    expect(f[0].skus.map((x) => x.codigo)).toEqual(['A1']);
+  });
+  it('campos do SKU mapeados; atrasado vem do pedido enviado/parcial vencido', async () => {
+    const r = await rep().r as { familias: { skus: Record<string, unknown>[] }[] };
+    expect(r.familias[0].skus[0]).toEqual({
+      codigo: 'A1', cor: 'Azul', tamanho: 'M', saldo: 0, pedir: 5, cobertura_alvo_dias: 45,
+      a_caminho: 10, proxima_chegada: '2026-12-20', atrasado: true, pouco_historico: true,
+    });
+    expect(r.familias[1].skus[0]).toMatchObject({ codigo: 'D1', atrasado: false, a_caminho: 0, proxima_chegada: null });
+  });
+  it('pedido não atrasado (ou item encerrado/recebido) não marca atrasado', async () => {
+    const enc = ped({ itens: [{ codigo: 'A1', codigoPai: 'A', quantidade: 10, sugerida: null, recebida: 10, encerrado: false, codigoFornecedor: null }] });
+    for (const p of [ped({ atrasado: false }), enc]) {
+      const r = await rep({ d: dados([p]) }).r as { familias: { skus: { atrasado: boolean }[] }[] };
+      expect(r.familias[0].skus[0].atrasado).toBe(false);
+    }
+  });
+  it('urgencia filtra (inclui família sem pedir); desconhecida → argumento_invalido', async () => {
+    const c = await rep({ urgencia: 'em_dia' }).r as { familias: { codigo_pai: string }[] };
+    expect(c.familias.map((x) => x.codigo_pai)).toEqual(['C']);
+    const { r, lerDados } = rep({ urgencia: 'urgentissimo' });
+    expect(await r).toEqual({ estado: 'argumento_invalido' });
+    expect(lerDados).not.toHaveBeenCalled();
+  });
+  it('sem módulo → modulo_desligado sem chamar lerDados; semConfig → sem_configuracao', async () => {
+    const a = rep({ modulo: false });
+    expect(await a.r).toEqual({ estado: 'modulo_desligado' });
+    expect(a.lerDados).not.toHaveBeenCalled();
+    expect(await rep({ d: { semConfig: true } }).r).toEqual({ estado: 'sem_configuracao' });
+  });
+  it('nada sensível na resposta', async () => {
+    const t = JSON.stringify(await rep().r);
+    expect(t).not.toMatch(/cnpj|cprod|criado_por|salvo|aprovado|alterado|fornecedor|12345678000199|Secreto|CPROD/i);
+  });
+  it('cursor: paginação por posição, amarrado à org e à urgência; inválido → cursor_invalido', async () => {
+    // 25 famílias com pedir
+    const skus = Array.from({ length: 25 }, (_, i) => sug({ codigo: `S${i}`, codigoPai: `P${String(i).padStart(2, '0')}`, urgencia: 'pedir_agora', pedir: 1 }));
+    const d = {
+      ...dados(), skus: skus.map((x) => ({ codigo: x.codigo, codigoPai: x.codigoPai, cor: null, corHex: null, tamanho: null, custo: 1, preco: 1, naoReporId: null })),
+      familias: skus.map((x) => ({ codigoPai: x.codigoPai, nome: x.codigoPai, fornecedor: { id: null, nome: '' }, multiplo: 1 })), __skus: skus,
+    } as unknown as DadosReposicao;
+    const p1 = await rep({ d }).r as { familias: unknown[]; proximo_cursor: string };
+    expect(p1.familias).toHaveLength(20);
+    expect(p1.proximo_cursor).toEqual(expect.any(String));
+    const p2 = await rep({ d, cursor: p1.proximo_cursor }).r as { familias: unknown[]; proximo_cursor: string | null };
+    expect(p2.familias).toHaveLength(5);
+    expect(p2.proximo_cursor).toBeNull();
+    expect(await rep({ d, cursor: p1.proximo_cursor, org: 'outra' }).r).toEqual({ estado: 'cursor_invalido' });
+    expect(await rep({ d, cursor: p1.proximo_cursor, urgencia: 'ruptura' }).r).toEqual({ estado: 'cursor_invalido' });
+    expect(await rep({ d, cursor: 'lixo!' }).r).toEqual({ estado: 'cursor_invalido' });
   });
 });

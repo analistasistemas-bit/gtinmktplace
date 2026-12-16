@@ -777,3 +777,37 @@ describe('estoque valor (Emenda 9)', () => {
     expect(texto(await tratarMcp(chamar('publiai_estoque_valor', {}), g, vi.fn(async () => {}), ['estoque_leitura'])).isError).toBe(true);
   });
 });
+
+describe('reposição (Emenda 9)', () => {
+  const fsRep = (o: Partial<Ferramentas> = {}) => fs({
+    estoqueReposicao: vi.fn(async () => ({ estado: 'ok', familias: [], proximo_cursor: null })),
+    ...o,
+  });
+  it('exige estoque_leitura; descrição sem duplicar o aviso', async () => {
+    expect(FERRAMENTAS.publiai_reposicao.permissao).toEqual(['estoque_leitura']);
+    const f = fsRep();
+    expect(texto(await tratarMcp(chamar('publiai_reposicao', {}), f, vi.fn(async () => {}), ['margens'])))
+      .toEqual({ isError: true, json: { estado: 'sem_permissao' } });
+    expect(f.estoqueReposicao).not.toHaveBeenCalled();
+    const t = ((await tratarMcp(rpc('tools/list'), f, vi.fn(), ['estoque_leitura'])).corpo as { result: { tools: { name: string; description: string }[] } })
+      .result.tools.find((x) => x.name === 'publiai_reposicao')!;
+    expect(t.description.startsWith('O que comprar e quanto, por família, na ordem de urgência da tela Reposição')).toBe(true);
+    expect(t.description.endsWith(AVISO)).toBe(true);
+    expect(t.description.split(AVISO)).toHaveLength(2);
+  });
+  it('repassa cursor e urgencia; tipo errado → argumento_invalido; audita ok', async () => {
+    const f = fsRep();
+    const auditar = vi.fn(async () => {});
+    await tratarMcp(chamar('publiai_reposicao', {}), f, auditar, ['estoque_leitura']);
+    await tratarMcp(chamar('publiai_reposicao', { cursor: 'abc', urgencia: 'ruptura' }), f, auditar, ['estoque_leitura']);
+    expect(f.estoqueReposicao).toHaveBeenNthCalledWith(1, null, null);
+    expect(f.estoqueReposicao).toHaveBeenNthCalledWith(2, 'abc', 'ruptura');
+    expect(auditar).toHaveBeenLastCalledWith('publiai_reposicao', null, 'ok');
+    expect(texto(await tratarMcp(chamar('publiai_reposicao', { urgencia: 5 }), f, auditar, ['estoque_leitura'])))
+      .toEqual({ isError: true, json: { erro: 'argumento_invalido' } });
+  });
+  it('indisponivel sai com isError', async () => {
+    const f = fsRep({ estoqueReposicao: vi.fn(async () => ({ estado: 'indisponivel' })) });
+    expect(texto(await tratarMcp(chamar('publiai_reposicao', {}), f, vi.fn(async () => {}), ['estoque_leitura'])).isError).toBe(true);
+  });
+});

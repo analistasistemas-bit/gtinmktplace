@@ -25,6 +25,7 @@ export interface Ferramentas {
   estoqueProduto(identificador: string): Promise<unknown>;
   estoqueAcabando(cursor: string | null): Promise<unknown>;
   estoqueValor(): Promise<unknown>;
+  estoqueReposicao(cursor: string | null, urgencia: string | null): Promise<unknown>;
 }
 export type Auditar = (ferramenta: string, alvo: string | null, resultado: string) => Promise<void>;
 type Resposta = { status: number; corpo: unknown | null };
@@ -78,6 +79,7 @@ const INSTRUCOES = [
     'saldo negativo é anomalia do cadastro: avise. Kit com compartilhado_com divide o saldo da peça base.',
   '"O que está acabando": publiai_estoque_acabando; siga proximo_cursor até vir nulo e cite excluidos (kit compartilhado, SKU ambíguo, sem giro, sem saldo).',
   '"Quanto dinheiro tem em estoque / parado": publiai_estoque_valor. Se parcial for verdadeiro, diga quantos SKUs e unidades ficaram de fora (nao_avaliado, sem custo); sem_venda_registrada não entra no parado: cite à parte.',
+  '"O que comprar / repor e quanto": publiai_reposicao, na ordem de urgência da tela Reposição; siga proximo_cursor até vir nulo. modulo_desligado ou sem_configuracao: diga que a Reposição não está disponível, sem estimar. atrasado = pedido de compra vencido; pouco_historico = sugestão menos confiável.',
   AVISO,
 ].join('\n');
 
@@ -277,6 +279,21 @@ export const FERRAMENTAS: Record<string, Ferramenta> = {
     permissao: ['estoque_leitura'],
     schema: { type: 'object', properties: {} },
     preparar: (_a, f) => () => f.estoqueValor(),
+  },
+  publiai_reposicao: {
+    descricao: 'O que comprar e quanto, por família, na ordem de urgência da tela Reposição, com o que já está a caminho e o que ' +
+      'atrasou. 20 famílias por página.',
+    permissao: ['estoque_leitura'],
+    schema: {
+      type: 'object',
+      properties: {
+        cursor: { type: 'string', description: 'proximo_cursor da página anterior.' },
+        urgencia: { type: 'string', enum: ['ruptura', 'vai_faltar', 'pedir_agora', 'em_dia'], description: 'Só famílias dessa urgência (inclui as sem compra a fazer). Sem ela: só as com algo a pedir.' },
+      },
+    },
+    preparar: (a, f) => (
+      (a.cursor == null || typeof a.cursor === 'string') && (a.urgencia == null || typeof a.urgencia === 'string')
+        ? () => f.estoqueReposicao((a.cursor as string | undefined) ?? null, (a.urgencia as string | undefined) ?? null) : null),
   },
 };
 

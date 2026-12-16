@@ -4,6 +4,10 @@ import { casador, palavras } from './busca.ts';
 import { classificarIdentificador, type DepsAlvo } from './alvo.ts';
 import type { LinhaSaldo } from './estoque-io.ts';
 import { diaBrt, janela30Dias } from '../notificacoes/gerencial/janelas.ts';
+import type { DadosReposicao } from '../reposicao/dados.ts';
+import type { ResultadoReposicao } from '../reposicao/calculo.ts';
+import type { PedidoDTO } from '../reposicao/tipos.ts';
+import { montarVisao, ORDEM_URGENCIA } from '../reposicao/visao.ts';
 
 export type LinhaProduto = {
   codigo: string; codigo_pai: string; nome: string | null; cor: string | null; tamanho: string | null;
@@ -206,5 +210,69 @@ export function estoqueValor(linhas: LinhaSaldo[], ultimaVenda: Map<string, stri
     valor_total_brl: brl(total), valor_parado_brl: brl(parado), parcial: nao_avaliado.skus > 0, nao_avaliado,
     sem_venda_registrada: { skus: sem_venda_registrada.skus, valor_brl: brl(semVendaValor) },
     parados: parados.slice(0, MAX_PARADOS),
+  };
+}
+
+// ---- Reposição: o que comprar e quanto ----
+// Mesma conta e mesma ordem da tela Reposição (`montarVisao`). Lista em branco: nada de fornecedor, CNPJ, código do
+// fornecedor ou autoria de pedido sai daqui (lista explícita de campos, nunca espalhar objeto).
+const FAMILIAS_POR_PAGINA = 20;
+
+export type SkuReposicao = {
+  codigo: string; cor: string | null; tamanho: string | null; saldo: number; pedir: number; cobertura_alvo_dias: number;
+  a_caminho: number; proxima_chegada: string | null; atrasado: boolean; pouco_historico: boolean;
+};
+export type RespostaReposicao =
+  | { estado: 'ok'; familias: { codigo_pai: string; nome: string; urgencia: string; skus: SkuReposicao[] }[]; proximo_cursor: string | null }
+  | { estado: 'cursor_invalido' | 'argumento_invalido' | 'modulo_desligado' | 'sem_configuracao' };
+
+const cursorRep = (orgId: string, urgencia: string | null, n: number) => b64url(JSON.stringify({ o: orgId, u: urgencia, n }));
+function lerCursorRep(c: unknown, orgId: string, urgencia: string | null): number | null {
+  if (typeof c !== 'string' || !/^[A-Za-z0-9_-]+$/.test(c)) return null;
+  try {
+    const v: unknown = JSON.parse(atob(c.replace(/-/g, '+').replace(/_/g, '/')));
+    if (typeof v !== 'object' || v === null || Array.isArray(v)) return null;
+    const { o, u, n } = v as Record<string, unknown>;
+    if (o !== orgId || u !== urgencia || !Number.isInteger(n) || (n as number) < 1) return null;
+    return n as number;
+  } catch {
+    return null;
+  }
+}
+
+/** SKUs com pedido de compra atrasado: usa o `atrasado` do próprio pedido (a regra da aba Pedidos, calculada em
+ *  `dados.ts`: enviado/parcial com data prevista vencida), restrito a item ainda aberto. */
+const skusAtrasados = (pedidos: PedidoDTO[]): Set<string> => new Set(pedidos
+  .filter((p) => p.atrasado)
+  .flatMap((p) => p.itens.filter((i) => !i.encerrado && i.quantidade - i.recebida > 0).map((i) => i.codigo)));
+
+export async function estoqueReposicao(
+  cursor: string | null, urgencia: string | null,
+  deps: { moduloLigado: () => Promise<boolean>; lerDados: () => Promise<DadosReposicao | { semConfig: true }>; calcular: (d: DadosReposicao) => ResultadoReposicao },
+  ctx: { orgId: string; hoje: string },
+): Promise<RespostaReposicao> {
+  if (urgencia != null && !(ORDEM_URGENCIA as string[]).includes(urgencia)) return { estado: 'argumento_invalido' };
+  const inicio = cursor == null ? 0 : lerCursorRep(cursor, ctx.orgId, urgencia);
+  if (inicio == null) return { estado: 'cursor_invalido' };
+  if (!(await deps.moduloLigado())) return { estado: 'modulo_desligado' };
+  const d = await deps.lerDados();
+  if ('semConfig' in d) return { estado: 'sem_configuracao' };
+  const visao = montarVisao({
+    config: d.config, resultado: deps.calcular(d), skus: d.skus, familias: d.familias, naoRepor: d.naoRepor, rascunhos: [], pedidos: d.pedidos,
+  }, ctx.hoje);
+  const atrasados = skusAtrasados(d.pedidos);
+  const lista = visao.familias.filter((f) => (urgencia ? f.urgencia === urgencia : f.skus.some((s) => s.sug.pedir > 0)));
+  const pagina = lista.slice(inicio, inicio + FAMILIAS_POR_PAGINA);
+  return {
+    estado: 'ok',
+    familias: pagina.map((f) => ({
+      codigo_pai: f.codigoPai, nome: f.nome, urgencia: f.urgencia,
+      skus: f.skus.map((s) => ({
+        codigo: s.tela.codigo, cor: s.tela.cor, tamanho: s.tela.tamanho, saldo: s.sug.estoqueHoje, pedir: s.sug.pedir,
+        cobertura_alvo_dias: d.config.cobertura, a_caminho: s.sug.aCaminho, proxima_chegada: s.sug.chegaEm,
+        atrasado: atrasados.has(s.tela.codigo), pouco_historico: s.sug.poucoHistorico,
+      })),
+    })),
+    proximo_cursor: inicio + FAMILIAS_POR_PAGINA < lista.length ? cursorRep(ctx.orgId, urgencia, inicio + FAMILIAS_POR_PAGINA) : null,
   };
 }
