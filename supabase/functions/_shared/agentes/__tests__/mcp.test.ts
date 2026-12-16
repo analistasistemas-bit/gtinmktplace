@@ -666,3 +666,52 @@ describe('pedido de preço (ADR-0214)', () => {
       .toEqual({ isError: true, json: { estado: 'nao_encontrado' } });
   });
 });
+
+describe('estoque do produto (Emenda 9)', () => {
+  const fsEst = (o: Partial<Ferramentas> = {}) => fs({
+    estoqueProduto: vi.fn(async () => ({ estado: 'ok', saldo_origem: 'casa', linhas: [] })),
+    ...o,
+  });
+  const lista = async (p: readonly Permissao[]) =>
+    ((await tratarMcp(rpc('tools/list'), fsEst(), vi.fn(), p)).corpo as { result: { tools: { name: string; description: string }[] } })
+      .result.tools;
+
+  it('sem estoque_leitura a ferramenta some do tools/list e o tools/call responde sem_permissao', async () => {
+    expect((await lista(['margens', 'catalogo'])).map((t) => t.name)).not.toContain('publiai_estoque_produto');
+    const f = fsEst();
+    const auditar = vi.fn(async () => {});
+    expect(texto(await tratarMcp(chamar('publiai_estoque_produto', { identificador: 'X1' }), f, auditar, ['margens'])))
+      .toEqual({ isError: true, json: { estado: 'sem_permissao' } });
+    expect(f.estoqueProduto).not.toHaveBeenCalled();
+    expect(auditar).toHaveBeenCalledWith('publiai_estoque_produto', null, 'sem_permissao');
+  });
+
+  it('com estoque_leitura aparece, com a descrição e o aviso uma vez só no fim', async () => {
+    const t = (await lista(['estoque_leitura'])).find((x) => x.name === 'publiai_estoque_produto')!;
+    expect(FERRAMENTAS.publiai_estoque_produto.permissao).toEqual(['estoque_leitura']);
+    expect(t.description.startsWith('Quanto tem em estoque de um produto (saldo da casa).')).toBe(true);
+    expect(t.description.endsWith(AVISO)).toBe(true);
+    expect(t.description.split(AVISO)).toHaveLength(2);
+  });
+
+  it('chama com o identificador; ok audita o SKU resolvido; sem identificador é argumento_invalido', async () => {
+    const f = fsEst();
+    const auditar = vi.fn(async () => {});
+    expect(texto(await tratarMcp(chamar('publiai_estoque_produto', { identificador: 'SKU-1' }), f, auditar, ['estoque_leitura'])).isError).toBe(false);
+    expect(f.estoqueProduto).toHaveBeenCalledWith('SKU-1');
+    expect(auditar).toHaveBeenLastCalledWith('publiai_estoque_produto', 'SKU-1', 'ok');
+    expect(texto(await tratarMcp(chamar('publiai_estoque_produto', {}), f, auditar, ['estoque_leitura'])))
+      .toEqual({ isError: true, json: { erro: 'argumento_invalido' } });
+  });
+
+  it('initialize orienta a escolha da ferramenta de estoque', async () => {
+    const txt = ((await tratarMcp(rpc('initialize'), fsEst(), vi.fn(), ['estoque_leitura'])).corpo as { result: { instructions: string } }).result.instructions;
+    expect(txt).toContain('publiai_estoque_produto');
+    expect(txt).toContain('compartilhado_com');
+  });
+
+  it('indisponivel (prazo) sai com isError', async () => {
+    const f = fsEst({ estoqueProduto: vi.fn(async () => ({ estado: 'indisponivel' })) });
+    expect(texto(await tratarMcp(chamar('publiai_estoque_produto', { identificador: 'SKU-1' }), f, vi.fn(async () => {}), ['estoque_leitura'])).isError).toBe(true);
+  });
+});

@@ -21,6 +21,8 @@ export interface Ferramentas {
   /** ADR-0214: prepara o pedido (nunca escreve no ML); lê os pedidos da própria conexão. */
   pedirPreco(mlb: string, preco: number): Promise<unknown>;
   pedidoPreco(id: string | null, temMargens: boolean): Promise<unknown>;
+  /** Emenda 9: saldo de estoque da casa (só banco). */
+  estoqueProduto(identificador: string): Promise<unknown>;
 }
 export type Auditar = (ferramenta: string, alvo: string | null, resultado: string) => Promise<void>;
 type Resposta = { status: number; corpo: unknown | null };
@@ -70,6 +72,8 @@ const INSTRUCOES = [
     'classe, sem misturar.',
   "'Deixe este anúncio a R$ X' ou 'prepare o preço': `publiai_pedir_preco` com o MLB escolhido. Nada muda no Mercado " +
     'Livre até um administrador aprovar no app; diga isso. Estado depois: `publiai_pedido_preco`.',
+  '"Quanto tem de X em estoque": publiai_estoque_produto (saldo da casa; texto devolve candidatos para o usuário escolher). ' +
+    'saldo negativo é anomalia do cadastro: avise. Kit com compartilhado_com divide o saldo da peça base.',
   AVISO,
 ].join('\n');
 
@@ -244,6 +248,14 @@ export const FERRAMENTAS: Record<string, Ferramenta> = {
       const id = (a.pedido_id as string | undefined) ?? null;
       return () => f.pedidoPreco(id, permissoes.includes('margens'));
     },
+  },
+  publiai_estoque_produto: {
+    descricao: 'Quanto tem em estoque de um produto (saldo da casa). Aceita SKU, MLB, MLBU ou palavras do nome, cor ou ' +
+      'tamanho; texto devolve candidatos para o usuário escolher. Requer permissão de leitura de estoque.',
+    permissao: ['estoque_leitura'],
+    schema: { type: 'object', properties: { identificador: str }, required: ['identificador'] },
+    comIdentificador: true,
+    preparar: (a, f) => (typeof a.identificador === 'string' ? () => f.estoqueProduto(a.identificador as string) : null),
   },
 };
 

@@ -19,6 +19,8 @@ import { reservarLeituras, reservarPedidoPreco, reservarRecalculoVendas, reserva
 import { permissoesEfetivas } from '../_shared/agentes/credencial.ts';
 import { cacheVendas, type DepsVendas, diaDeOntem, GRAVAR, LIBERAR, meuDia, vendas } from '../_shared/agentes/vendas.ts';
 import { adsAbaixoDoMinimo, adsAnuncio, adsPeriodo, type DepsAds, PRAZO_ADS_MS } from '../_shared/agentes/ads.ts';
+import { estoqueProduto } from '../_shared/agentes/estoque.ts';
+import { comPrazo, lerSaldos, PRAZO_ESTOQUE_MS } from '../_shared/agentes/estoque-io.ts';
 import { redisEvalInteiro, redisGet, redisSetNX } from '../_shared/redis/client.ts';
 import { lerSecoesResumo } from '../_shared/notificacoes/gerencial/resumo-io.ts';
 import { consultarHoje, consultarMes } from '../_shared/notificacoes/gerencial/consultas.ts';
@@ -195,6 +197,8 @@ Deno.serve((req) => {
           itemDaOperacao: (op, mlb) => itemDaOperacao(db, orgId, op, mlb),
           agora,
         }),
+        // Só banco; prazo contado da entrada. Estourou → `indisponivel` (falha para o agente).
+        estoqueProduto: (id) => comPrazo(lerSaldos(db, orgId).then((linhas) => estoqueProduto(id, linhas)), agora.getTime() + PRAZO_ESTOQUE_MS),
       };
       return await tratarMcp(corpo, ferramentas, (ferramenta, alvo, resultado) =>
         gravarChamada(db, { orgId, conexaoId, ferramenta, alvo, resultado }), efetivas);

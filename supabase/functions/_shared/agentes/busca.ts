@@ -49,7 +49,7 @@ function formas(p: string): string[] {
 }
 
 /** Palavra com número, de até 2 letras ou com cara de tamanho só casa inteira; o resto casa pelo começo da palavra. */
-function casador(textos: (string | null)[]) {
+export function casador(textos: (string | null)[]) {
   const ps = textos.flatMap((t) => (t ? partes(t) : []));
   const inteiras = new Set(ps);
   return (p: string) => inteiras.has(p)
