@@ -104,7 +104,8 @@ não é Full. A logística é lida no GET que cada fluxo já faz, e não é guar
   e escala o alerta ao operador se a falta de folga persistir. Também vale para org sem Full quando o preparo das fotos é lento.
 - **`/stock` do UP ilegível é fail-closed:** HTTP de erro ou corpo sem `locations[].type` em texto conta como leitura
   inconclusiva (log `stock_nao_lido`). Se uma conta sem Full não suportar `/stock`, kit vinculado e reativação de kit
-  virtual ficam em retentativa.
+  virtual ficam em retentativa. Medido em 2026-12-15 (só leitura, mesmas consultas do código): 132 itens de kit vinculado e
+  kit virtual de todas as orgs que os têm, todos com UP e `/stock` HTTP 200 legível; nenhum no Full.
 - **Corrida aceita:** uma peça que entra no Full entre a pré-leitura do kit inteiro e o PUT de outra peça, na mesma rodada,
   pode deixar 1 escrita de quantidade na peça própria. A API do ML não oferece escrita condicional.
 
