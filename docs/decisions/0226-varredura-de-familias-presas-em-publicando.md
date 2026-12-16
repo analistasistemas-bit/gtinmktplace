@@ -1,6 +1,6 @@
 # ADR-0226 — Varredura de famílias presas em `publicando`
 
-**Status:** Proposto
+**Status:** Aceito (no ar em 2026-12-16, main `a7fa874c0`)
 **Data:** 2026-12-16
 **Decisor:** Diego
 **Relacionado:** [ADR-0006](0006-qstash-em-vez-de-postgres-queue.md) (QStash), [ADR-0034](0034-serializacao-publicacao-ml.md) (fila serial por

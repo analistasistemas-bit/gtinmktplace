@@ -8,7 +8,8 @@
 - [x] Main `732ec0ce2` (CI verde, Vercel Production, revisão Grok 4.7 com 2 achados corrigidos). Só frontend.
 - [ ] `publicar-familias` grava `qstash_message_id` família a família (152 updates sequenciais) — lento em lote grande; não mexido.
 - [x] 2 famílias ficaram presas em `publicando` (worker escreveu no ML, não gravou o status com o banco fora): destravadas à mão; estoque conferido no ML (igual à planilha).
-- [ ] ADR-0226 — varredura `varrer-familias-presas` (a cada 10 min marca `erro` a família presa, sem tocar o ML). Retry do UPDATE reprovado pelo Codex (estoque absoluto). Branch `worktree-varrer-familias-presas`: falta revisão final, merge, `db push`, deploy e schedule QStash.
+- [x] ADR-0226 — varredura `varrer-familias-presas` (a cada 10 min marca `erro` a família presa, sem tocar o ML). Retry do UPDATE reprovado pelo Codex (estoque absoluto). NO AR 16/12 16:40 BRT: main `a7fa874c0`, migration `20261216185051`, edge v1, schedule `scd_51E1tWKw7TRcDTB8SqJT6ke7oc9H` (1ª rodada 200). Revisão: Codex 3 rodadas + Fable 5.2 aprovado.
+- [ ] Aceite real: 1ª família presa marcada sozinha (só acontece em nova instabilidade).
 
 ## API de agentes: leitura de estoque (Emenda 9 do ADR-0210) — 2026-12-16
 
