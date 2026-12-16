@@ -58,6 +58,12 @@ export async function itemNoFullML(
         for (const l of linhas as Linha[]) {
           if (l?.code !== 200 || !l.body?.id) continue;
           lidos.add(String(l.body.id));
+          // UP do item divergente do conhecido não prova nada sobre o kit: reagenda antes de decidir pelo Full (R2).
+          const upItem = l.body.user_product_id;
+          if (upConhecido && typeof upItem === 'string' && upItem && upItem !== upConhecido) {
+            console.warn('itens_full_up_divergente', { rotulo, upConhecido, doItem: [upItem] });
+            return 'erro';
+          }
           const lt = l.body.shipping?.logistic_type;
           if (ehFull(typeof lt === 'string' ? lt : null)) return String(l.body.id);
           if (typeof l.body.user_product_id === 'string' && l.body.user_product_id) ups.add(l.body.user_product_id);

@@ -115,6 +115,11 @@ describe('itemNoFullML com o UP conhecido (ADR-0223 §5, R2)', () => {
     const f = rota((u) => (u.includes('/stock') ? stock(['selling_address']) : item({ user_product_id: 'UP2' })));
     expect(await itemNoFullML(['MLB1'], tok, f as never, 'MLB1', 'UP1')).toBe('erro');
   });
+  it('UP do item diferente do conhecido e item fulfillment → erro (reagenda), não Full', async () => {
+    const f = rota((u) => (u.includes('/stock') ? stock(['selling_address'])
+      : { ok: true, corpo: [{ code: 200, body: { id: 'MLB1', shipping: { logistic_type: 'fulfillment' }, user_product_id: 'UP2' } }] }));
+    expect(await itemNoFullML(['MLB1'], tok, f as never, 'MLB1', 'UP1')).toBe('erro');
+  });
   it('UP do item igual ao conhecido, só selling_address → null', async () => {
     const f = rota((u) => (u.includes('/user-products/UP1/stock') ? stock(['selling_address']) : item({ user_product_id: 'UP1' })));
     expect(await itemNoFullML(['MLB1'], tok, f as never, 'MLB1', 'UP1')).toBe(null);
