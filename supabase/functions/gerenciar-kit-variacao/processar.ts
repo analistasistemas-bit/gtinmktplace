@@ -131,7 +131,9 @@ export async function gerenciarKit(deps: DepsGerenciarKit, input: GerenciarKitIn
     // as peças do kit contam, não só as da operação.
     const outras = [...new Set(skus.flatMap((s) => [s.codigo, ...s.componentes.map((c) => c.codigo)]))]
       .filter((c) => !alvos.some((a) => a.codigo === c));
-    for (const a of [...alvos, ...(outras.length > 0 ? await deps.alvosDe(outras, { soVivos: true }) : [])]) {
+    // Todos os UPs vivos de cada código (um SKU pode ter um vínculo próprio e outro Full), não só o alvo da RPC.
+    const vivos = await deps.alvosDe(codigos, { soVivos: true });
+    for (const a of [...alvos, ...vivos, ...(outras.length > 0 ? await deps.alvosDe(outras, { soVivos: true }) : [])]) {
       let full: boolean;
       try {
         full = (await deps.lerOferta(a.up_id, a.item_ids)).temFull;

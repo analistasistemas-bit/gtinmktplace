@@ -3,7 +3,7 @@ import { gerenciarKit, type DepsGerenciarKit, type GerenciarKitInput, type Respo
 
 // Kit "Preto e Branco" em M e G; cada SKU de kit usa 1 Preto + 1 Branco do mesmo tamanho. A RPC (CAS + efeito numa
 // transação) é coberta por supabase/tests/kit_variacao_gerenciar.sql; aqui, o que a edge monta e dispara.
-function cenario(semAnuncio: string[] = [], full: Record<string, boolean | 'erro'> = {}) {
+function cenario(semAnuncio: string[] = [], full: Record<string, boolean | 'erro'> = {}, segundoUp: string[] = []) {
   const log: string[] = [];
   const s = {
     chamadas: [] as Array<Parameters<DepsGerenciarKit['rpc']>[0]>,
@@ -18,8 +18,10 @@ function cenario(semAnuncio: string[] = [], full: Record<string, boolean | 'erro
         { codigo: 'KPB-G', componentes: [{ codigo: 'P-G', quantidade: 1 }, { codigo: 'B-G', quantidade: 1 }] },
       ];
     },
-    async alvosDe(codigos) {
-      return codigos.filter((c) => !semAnuncio.includes(c)).map((c) => ({ codigo: c, up_id: `UP-${c}`, item_ids: [`MLB-${c}`] }));
+    async alvosDe(codigos, o) {
+      // `segundoUp`: código com um 2º vínculo vivo em outro UP (só aparece na leitura de vivos, como no banco).
+      return codigos.filter((c) => !semAnuncio.includes(c)).flatMap((c) => [{ codigo: c, up_id: `UP-${c}`, item_ids: [`MLB-${c}`] },
+        ...(o?.soVivos && segundoUp.includes(c) ? [{ codigo: c, up_id: `UP2-${c}`, item_ids: [`MLB2-${c}`] }] : [])]);
     },
     async lerOferta(upId) {
       const f = full[upId];
@@ -196,6 +198,16 @@ describe('gerenciarKit', () => {
       c.deps.alvosDe = async (codigos, o) => { pedidos.push([codigos, o]); return alvosDe(codigos, o); };
       await gerenciarKit(c.deps, montar);
       expect(pedidos).toContainEqual([['KPB-G', 'P-G', 'B-G'], { soVivos: true }]);
+    });
+    it.each([['UP-P-M'], ['UP2-P-M']])('montar: peça da operação com dois UPs vivos, Full em %s → recusa antes da RPC (I2)', async (up) => {
+      const c = cenario([], { [up]: true }, ['P-M']);
+      expect(await gerenciarKit(c.deps, montar)).toMatchObject({ ok: false, motivo: 'base_full' });
+      expect(c.log).toEqual([]);
+    });
+    it('montar: peça com dois UPs vivos fora do Full → RPC com o alvo de sempre (I2)', async () => {
+      const c = cenario([], {}, ['P-M']);
+      expect(await gerenciarKit(c.deps, montar)).toMatchObject({ ok: true });
+      expect(c.s.chamadas[0].alvos.filter((a) => a.codigo === 'P-M')).toEqual([{ codigo: 'P-M', up_id: 'UP-P-M', item_ids: ['MLB-P-M'] }]);
     });
     it('montar KPB-M com SKU de kit KPB-G ilegível: recusa retentável antes da RPC (I2)', async () => {
       const c = cenario([], { 'UP-KPB-G': 'erro' });

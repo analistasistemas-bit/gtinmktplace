@@ -476,8 +476,11 @@ export async function agendarCancelamentoKit(
     // avisa ou repete.
     if (temFull) {
       const outras = (pecas.get(kitId) ?? []).filter((c) => !alvos.some((a) => a.codigo === c));
+      // Todos os vínculos vivos de cada SKU creditado (um próprio e outro Full no mesmo SKU), não só o alvo.
       const ofertas = [
-        ...alvos.map((a) => ({ codigo: a.codigo, up_id: a.upId, item_ids: a.itemIds })),
+        ...(itens ?? []).filter((x) => alvos.some((a) => a.codigo === x.sku) && x.user_product_id && x.item_externo_id)
+          .map((x) => ({ codigo: x.sku as string, up_id: x.user_product_id as string,
+            item_ids: [x.item_externo_id as string, ...(x.catalog_listing_id ? [x.catalog_listing_id as string] : [])] })),
         ...await alvosDe(admin, p.orgId, outras, true),
       ];
       let barrar = false;

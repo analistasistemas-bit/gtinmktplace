@@ -539,6 +539,32 @@ describe('agendarCancelamentoKit', () => {
     expect(rpcChamadas.filter((r) => r.fn === 'kit_criar_transferencia')).toEqual([]);
   });
 
+  // I2: o mesmo SKU com dois vínculos vivos em UPs diferentes (um próprio, um Full) — a ordem não decide.
+  const DOIS_UPS = [...ITENS, { sku: 'KIT-PB-M', item_externo_id: 'MLB2', user_product_id: 'UP2', catalog_listing_id: null }];
+  it.each([['UP1'], ['UP2']])('ADR-0223 §5 (I2): SKU com dois UPs vivos, Full em %s → nenhuma transferência', async (upFull) => {
+    const { admin, rpcChamadas } = fakeAdmin({
+      kit_variacao_skus: [{ codigo: 'KIT-PB-M', kit_id: 'kit-1' }],
+      anuncios_externos_itens: DOIS_UPS,
+    }, { kit_criar_transferencia: () => ({ ok: true, id: 't-1' }) });
+    expect(await agendarCancelamentoKit(admin, () => Promise.resolve(), {
+      orgId: 'org-1', canal: 'mercado_livre', orderId: 77, codigos: ['KIT-PB-M'],
+    }, undefined, async (up) => up === upFull)).toEqual([]);
+    expect(rpcChamadas.filter((r) => r.fn === 'kit_criar_transferencia')).toEqual([]);
+  });
+  it('ADR-0223 §5 (I2): SKU com dois UPs vivos fora do Full → transferência com o alvo de sempre', async () => {
+    const lidos: string[] = [];
+    const { admin, rpcChamadas } = fakeAdmin({
+      kit_variacao_skus: [{ codigo: 'KIT-PB-M', kit_id: 'kit-1' }],
+      anuncios_externos_itens: DOIS_UPS,
+    }, { kit_criar_transferencia: () => ({ ok: true, id: 't-1' }) });
+    await agendarCancelamentoKit(admin, () => Promise.resolve(), {
+      orgId: 'org-1', canal: 'mercado_livre', orderId: 77, codigos: ['KIT-PB-M'],
+    }, undefined, async (up) => { lidos.push(up); return false; });
+    expect(lidos).toEqual(expect.arrayContaining(['UP1', 'UP2']));
+    expect(rpcChamadas.find((r) => r.fn === 'kit_criar_transferencia')?.args.p_alvos)
+      .toEqual([{ codigo: 'KIT-PB-M', up_id: 'UP1', item_ids: ['MLB1', 'MLB9'] }]);
+  });
+
   it('SKU retirado (sem item vivo): sem transferência, o estorno fica no push', async () => {
     const { admin, rpcChamadas } = fakeAdmin({
       kit_variacao_skus: [{ codigo: 'KIT-PB-M', kit_id: 'kit-1' }],

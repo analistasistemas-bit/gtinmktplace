@@ -1,7 +1,7 @@
 // ADR-0223 §5: kit com peça no Mercado Envios Full não abre transferência de reposição (guardar nem repor) e avisa.
 import { describe, it, expect } from 'vitest';
 import {
-  codigosComFull, executarReposicao, type DepsReposicao, type FotoKit, type KitFoto, type SkuFoto,
+  alvosDe, codigosComFull, executarReposicao, type DepsReposicao, type FotoKit, type KitFoto, type SkuFoto,
 } from '../reposicao.ts';
 import { lerOferta } from '../ml-oferta.ts';
 
@@ -112,3 +112,35 @@ describe('executarReposicao com peça Full', () => {
   });
 });
 
+
+// I2: um SKU com vínculos vivos em dois UPs (um próprio, um Full). A leitura de Full (`soVivos`) devolve os dois; o alvo
+// da RPC (padrão) segue um por código.
+describe('alvosDe × dois UPs vivos no mesmo SKU (I2)', () => {
+  const linhas = [
+    { sku: 'P', item_externo_id: 'MLB1', user_product_id: 'UP1', catalog_listing_id: null, retirado: false },
+    { sku: 'P', item_externo_id: 'MLB2', user_product_id: 'UP2', catalog_listing_id: 'MLB2C', retirado: false },
+    { sku: 'P', item_externo_id: 'MLB3', user_product_id: 'UP3', catalog_listing_id: null, retirado: true },
+  ];
+  const admin = {
+    from: () => {
+      const f: Array<(r: Record<string, unknown>) => boolean> = [];
+      const api: Record<string, unknown> = {
+        select: () => api, not: () => api,
+        eq: (c: string, v: unknown) => { f.push((r) => c === 'org_id' || r[c] === v); return api; },
+        in: (c: string, vs: unknown[]) => { f.push((r) => vs.includes(r[c])); return api; },
+        then: (res: (v: unknown) => unknown) => Promise.resolve({ data: linhas.filter((r) => f.every((x) => x(r))), error: null }).then(res),
+      };
+      return api;
+    },
+  } as never;
+
+  it('soVivos devolve todos os UPs vivos; padrão, um alvo por código', async () => {
+    expect((await alvosDe(admin, 'O', ['P'], true)).map((a) => a.up_id)).toEqual(['UP1', 'UP2']);
+    expect(await alvosDe(admin, 'O', ['P'])).toEqual([{ codigo: 'P', up_id: 'UP1', item_ids: ['MLB1'] }]);
+  });
+
+  it.each([['UP1'], ['UP2']])('codigosComFull com os dois UPs: Full em %s → código Full uma vez só', async (up) => {
+    const alvos = [...await alvosDe(admin, 'O', ['P']), ...await alvosDe(admin, 'O', ['P'], true)];
+    expect(await codigosComFull(alvos, async (u) => ({ temFull: u === up }))).toEqual(['P']);
+  });
+});

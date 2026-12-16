@@ -315,7 +315,9 @@ export async function codigosComFull(
   lerOferta: (upId: string, itemIds: string[]) => Promise<{ temFull: boolean }>,
 ): Promise<string[]> {
   const full: string[] = [];
-  for (const a of alvos) if ((await lerOferta(a.up_id, a.item_ids)).temFull) full.push(a.codigo);
+  for (const a of alvos) {
+    if (!full.includes(a.codigo) && (await lerOferta(a.up_id, a.item_ids)).temFull) full.push(a.codigo);
+  }
   return full;
 }
 
@@ -323,7 +325,8 @@ export async function codigosComFull(
 // Adaptadores do banco. Ligar e desligar são do operador (admin, ADR-0060): a tela Gerenciar kit (Task 13) chama.
 
 /** Alvos da saga (UP + item e cópia de catálogo), como `transferirParaSaga`. Código sem user product fica de fora.
- *  `soVivos` (ADR-0223, leitura de Full das outras peças do kit): ignora linha retirada, como a triagem. */
+ *  `soVivos` (ADR-0223, leitura de Full): ignora linha retirada, como a triagem, e devolve TODOS os UPs vivos de cada
+ *  código (um SKU pode ter vínculos vivos em UPs diferentes, um próprio e um Full). Sem ele, um alvo por código. */
 export async function alvosDe(
   admin: SupabaseClient, orgId: string, codigos: string[], soVivos = false,
 ): Promise<Array<{ codigo: string; up_id: string; item_ids: string[] }>> {
@@ -336,8 +339,9 @@ export async function alvosDe(
   if (error) throw new Error(`anuncios_externos_itens: ${error.message}`);
   const out = new Map<string, { codigo: string; up_id: string; item_ids: string[] }>();
   for (const i of data ?? []) {
-    if (out.has(i.sku as string)) continue;
-    out.set(i.sku as string, {
+    const chave = soVivos ? `${i.sku}|${i.user_product_id}` : i.sku as string;
+    if (out.has(chave)) continue;
+    out.set(chave, {
       codigo: i.sku as string, up_id: i.user_product_id as string,
       item_ids: [i.item_externo_id as string, ...(i.catalog_listing_id ? [i.catalog_listing_id as string] : [])],
     });

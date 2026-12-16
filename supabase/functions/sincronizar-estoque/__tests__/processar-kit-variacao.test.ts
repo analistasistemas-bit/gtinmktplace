@@ -295,6 +295,25 @@ describe('sincronizar-estoque × kit com variação', () => {
     expect(m.rpcs.some((x) => x.nome === 'kit_criar_transferencia')).toBe(true);
   });
 
+  // I2: P1 com um 2º vínculo vivo noutro UP (anúncio B). A ordem das linhas não pode decidir.
+  const ITEM_P1_B = { anuncio_externo_id: 'B', sku: 'P1', item_externo_id: 'MLB-P1B', user_product_id: 'UP-P1B', catalog_listing_id: null, retirado: false, status: 'ativo', org_id: 'O' };
+  it.each([['UP-P1'], ['UP-P1B']])('ADR-0223 §5 (I2): SKU do job com dois UPs vivos, Full em %s → nenhuma transferência', async (upFull) => {
+    const m = montar({ modulos: ['kit_variacao'], componentes: ['P1'], itensExtra: [ITEM_P1_B] });
+    m.deps.temFullKit = vi.fn(async (_o: string, up: string) => up === upFull);
+    const r = await processarSincronizacao(m.deps, JOB);
+    expect(r.status).toBe(200);
+    expect(m.rpcs.some((x) => x.nome === 'kit_criar_transferencia')).toBe(false);
+    expect(m.notificar).toHaveBeenCalledWith(expect.anything(), 'O', 'estoque', expect.stringContaining('Mercado Envios Full'), { chave: 'kit_full:P1' });
+  });
+  it('ADR-0223 §5 (I2): SKU do job com dois UPs vivos fora do Full → transferência com o alvo de sempre', async () => {
+    const m = montar({ modulos: ['kit_variacao'], componentes: ['P1'], itensExtra: [ITEM_P1_B] });
+    const r = await processarSincronizacao(m.deps, JOB);
+    expect(r.status).toBe(200);
+    expect(m.deps.temFullKit).toHaveBeenCalledWith('O', 'UP-P1B', ['MLB-P1B']);
+    expect(m.rpcs.find((x) => x.nome === 'kit_criar_transferencia')?.args.p_alvos)
+      .toEqual([{ codigo: 'P1', up_id: 'UP-P1', item_ids: ['MLB-P1', 'MLB-P1C'] }]);
+  });
+
   it('ADR-0223 §5 (N5): leitura ilegível isola o kit — o alvo de outro kit segue para a RPC', async () => {
     const m = montar({ modulos: ['kit_variacao'], componentes: ['P1', 'P2'], kits: KITS, itensExtra: [ITEM_Q] });
     m.deps.temFullKit = vi.fn(async (_o: string, up: string) => { if (up === 'UP-Q') throw new Error('ML 500'); return false; });

@@ -512,34 +512,36 @@ async function transferirParaSaga(
   const kitsDe = await kitsDosCodigos(deps.admin, orgId, alvos.map((a) => a.codigo));
   const pecasDoKit = await codigosDosKits(deps.admin, orgId, [...new Set([...kitsDe.values()].flat())]);
   const pecasDe = (codigo: string) => [...new Set([codigo, ...(kitsDe.get(codigo) ?? []).flatMap((k) => pecasDoKit.get(k) ?? [])])];
-  const ofertas = new Map(alvos.map((a) => [a.codigo, { upId: a.upId, itemIds: a.itemIds }]));
-  const outras = [...new Set(alvos.flatMap((a) => pecasDe(a.codigo)))].filter((c) => !ofertas.has(c));
-  if (outras.length > 0) {
-    const { data: irmaos, error: e3 } = await deps.admin.from('anuncios_externos_itens')
-      .select('sku, item_externo_id, user_product_id, catalog_listing_id').eq('org_id', orgId).in('sku', outras)
-      .eq('retirado', false);
-    if (e3) throw new Error(`anuncios_externos_itens: ${e3.message}`);
-    for (const i of irmaos ?? []) {
-      if (!i.user_product_id || !i.item_externo_id || ofertas.has(i.sku as string)) continue;
-      ofertas.set(i.sku as string, {
-        upId: i.user_product_id as string,
-        itemIds: [i.item_externo_id as string, ...(i.catalog_listing_id ? [i.catalog_listing_id as string] : [])],
-      });
-    }
+  // Todos os UPs vivos de cada código (inclusive os do job): um SKU pode ter um vínculo próprio e outro Full.
+  const ofertas = new Map(alvos.map((a) => [a.codigo, [{ upId: a.upId, itemIds: a.itemIds }]]));
+  const codigosLidos = [...new Set(alvos.flatMap((a) => pecasDe(a.codigo)))];
+  const { data: irmaos, error: e3 } = await deps.admin.from('anuncios_externos_itens')
+    .select('sku, item_externo_id, user_product_id, catalog_listing_id').eq('org_id', orgId).in('sku', codigosLidos)
+    .eq('retirado', false);
+  if (e3) throw new Error(`anuncios_externos_itens: ${e3.message}`);
+  for (const i of irmaos ?? []) {
+    const lista = ofertas.get(i.sku as string) ?? [];
+    if (!i.user_product_id || !i.item_externo_id || lista.some((o) => o.upId === i.user_product_id)) continue;
+    ofertas.set(i.sku as string, [...lista, {
+      upId: i.user_product_id as string,
+      itemIds: [i.item_externo_id as string, ...(i.catalog_listing_id ? [i.catalog_listing_id as string] : [])],
+    }]);
   }
-  const full = new Map<string, boolean | 'erro'>();
+  const full = new Map<string, boolean | 'erro'>();   // por UP
   const lerFull = async (codigo: string) => {
-    const o = ofertas.get(codigo);
-    if (!o) return false;   // sem user product: não há oferta de kit com variação a ler
-    if (!full.has(codigo)) {
-      try {
-        full.set(codigo, await deps.temFullKit(orgId, o.upId, o.itemIds));
-      } catch (e) {
-        console.error('kit_entrada_oferta_falhou', orgId, codigo, String(e));
-        full.set(codigo, 'erro');
+    const lidos: Array<boolean | 'erro'> = [];   // sem user product: não há oferta de kit com variação a ler
+    for (const o of ofertas.get(codigo) ?? []) {
+      if (!full.has(o.upId)) {
+        try {
+          full.set(o.upId, await deps.temFullKit(orgId, o.upId, o.itemIds));
+        } catch (e) {
+          console.error('kit_entrada_oferta_falhou', orgId, codigo, String(e));
+          full.set(o.upId, 'erro');
+        }
       }
+      lidos.push(full.get(o.upId)!);
     }
-    return full.get(codigo)!;
+    return lidos.includes(true) ? true : lidos.includes('erro') ? 'erro' : false;
   };
   const semFull: typeof alvos = [];
   const ilegiveis: string[] = [];

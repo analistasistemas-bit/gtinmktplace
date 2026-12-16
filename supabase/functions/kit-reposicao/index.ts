@@ -32,7 +32,8 @@ function deps(admin: SupabaseClient, orgId: string, kitId: string): DepsReposica
     enfileirarSaga: (id) => enfileirarSaga(id, orgId),
     avisar: async (texto, chave) => { await notificarCategoria(admin, orgId, 'estoque', texto, { chave }); },
     // ADR-0223: oferta de cada UP (meli_facility ou item fulfillment); leitura que falha lança (500, o QStash repete).
-    comFull: async (codigos) => codigosComFull(await alvosDe(admin, orgId, codigos),
+    // Todos os UPs vivos de cada código, além do alvo de sempre: um SKU com vínculo próprio e outro Full é Full.
+    comFull: async (codigos) => codigosComFull([...await alvosDe(admin, orgId, codigos), ...await alvosDe(admin, orgId, codigos, true)],
       async (upId, itemIds) => lerOferta(await getToken(), upId, itemIds)),
     reativar: (codigo, itemId) => reativarPausaAutomatica(admin, {
       orgId, codigo, itemId,
