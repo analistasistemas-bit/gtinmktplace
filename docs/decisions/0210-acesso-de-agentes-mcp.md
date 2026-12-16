@@ -1185,3 +1185,34 @@ Feito pelo Diego, numa conversa nova do Claude Desktop, com a pergunta "o que me
   - os cartões "estoque acabando" (7) e "abaixo do mínimo" (2), na ordem recebida. O agente avisou que o primeiro lista só 3 nomes (limite de 3 por cartão, como no Telegram);
   - as seções zeradas, citadas sem seção nova.
 - **Inferência:** a falha de 30/11 (catálogo chamado duas vezes) veio do aplicativo ainda com as instruções antigas. A amostra é de 1 contra 1, sem prova; a trava no servidor não é necessária por ora.
+
+## Emenda 9 — leitura de estoque, permissão `estoque_leitura` (2026-12-16)
+
+**Status:** **Aprovada pelo Diego em 2026-12-16** (formato A e desenho). Implementação a seguir; deploy e merge com OK.
+**Desenho completo:** [`docs/superpowers/specs/2026-12-16-api-agentes-estoque-design.md`](../superpowers/specs/2026-12-16-api-agentes-estoque-design.md).
+**Não confundir** com a [ADR-0225](0225-api-de-saldo-de-estoque.md) (escrita de saldo pelo sistema do cliente, proposta guardada),
+que reserva o nome de permissão `estoque`.
+
+### Decisão
+
+1. **Quatro ferramentas de leitura**, uma por pergunta, sem chamada ao Mercado Livre:
+   - `publiai_estoque_produto` — quanto tem (SKU, MLB/MLBU ou palavras; texto devolve candidatos). Paridade: tela Estoque.
+   - `publiai_estoque_acabando` — cobertura crescente, corte 15 dias, janela 30 dias. Paridade: Vendas SKU.
+   - `publiai_reposicao` — o que comprar e quanto, com "a caminho" e "atrasado". Exige o módulo `reposicao`. Paridade: Reposição.
+   - `publiai_estoque_valor` — valor em estoque e valor parado, com SKUs sem custo como "não avaliado". Paridade: KPI da tela Estoque.
+2. **Permissão `estoque_leitura`**, fora do padrão (desmarcada), revalidada a cada requisição como `vendas` (Emenda 7):
+   expõe custo de aquisição e plano de compra. Filtra `tools/list` e `tools/call`.
+3. **Custo:** só `variacoes.custo`; sem custo nunca vale zero.
+4. **Org:** só da chave; toda leitura e join filtram `org_id` em `deps-banco.ts`, com teste por consulta (a edge roda com service role).
+5. **Full:** todo saldo é o da casa; o do CD fica indisponível até a ADR-0224.
+6. **Prazo:** 45 s por chamada; estourou → `indisponivel`, nunca parcial. Cache por org só se a medição pedir, com OK do Diego.
+7. **Reposição** não devolve CNPJ, código de fornecedor nem autoria.
+
+### Fora desta emenda
+
+Histórico de movimentos, completar grade, "não repor" com saldo, saldo no CD, conferência ao vivo no ML e qualquer escrita.
+
+### Aceite
+
+Paridade 10/10 por loja (Zaven e Avil) em cada ferramenta, com SKUs fixos que incluem kit vinculado, kit com variação,
+saldo negativo, sem custo, Full e SKU ambíguo; pela edge real, com chave temporária revogada no fim.
