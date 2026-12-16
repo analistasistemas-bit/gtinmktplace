@@ -3,8 +3,8 @@
 ## API de agentes: leitura de estoque (Emenda 9 do ADR-0210) — 2026-12-16
 
 - [x] Tasks 1 a 7 na branch `worktree-agentes-estoque`: permissão `estoque_leitura`, ferramentas `publiai_estoque_produto`, `publiai_estoque_acabando`, `publiai_estoque_valor` e `publiai_reposicao`, checkbox na tela de conexões, instructions do `initialize` e guia.
-- [ ] Branch `worktree-agentes-estoque`, aguardando merge e deploy. Há uma migration (`20261216123220_agente_permissao_estoque_leitura`). Ordem: `supabase db push` → `agentes` → `agente-conexoes`. `reposicao` e `reposicao-diaria` também redeployam (filtro de `org_id` no embed de `ml_vendas_itens` em `_shared/reposicao/dados.ts`); conferir a versão ativa de cada uma depois.
-- [ ] Aceite de paridade 10/10 por loja com as telas Estoque, Vendas SKU e Reposição, pela edge real com chave temporária revogada no fim.
+- [x] NO AR 16/12 11h42 BRT (main `a2772a80a`): migration `20261216123220_agente_permissao_estoque_leitura` aplicada; `agentes` v31, `agente-conexoes` v9, `reposicao` e `reposicao-diaria` v6 (filtro de `org_id` no embed de `ml_vendas_itens`). Aceite pela edge real na Zaven com chave temporária só `estoque_leitura` (revogada): tools/list, SKU, texto → candidatos com o nome do produto (corrigido no aceite: antes casava só o nome da variação), acabando, reposição, `sem_permissao` na margem; valor total igual ao banco (R$ 15.510,53).
+- [ ] Avil: módulo `agentes` desligado — paridade nela só quando o módulo for ligado (decisão do Diego). Aceite no Claude Desktop (conversa nova) pendente.
 
 ## Kit Virtual na adesão a promoção: preço de cada peça avulsa — 2026-12-16
 
