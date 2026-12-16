@@ -11,6 +11,7 @@ Linha do tempo real, não redigida. Fonte: `docs/project-history.md` (curado at�
 
 ## 2026-12-16
 
+- **Família presa em "publicando" vira erro sozinha** (ADR-0226; `main` `a7fa874c0`, migration `20261216185051`, edge `varrer-familias-presas` v1, schedule QStash a cada 10 min). Após o incidente, 2 famílias ficaram em `publicando` (ML recebeu, banco não gravou o status). A varredura marca `erro` quando a família está há 30 min em `publicando` e todas as filas `publish-ml` da org estão paradas há 15 min; nunca toca o ML. Retry automático do UPDATE descartado (estoque absoluto desfaria vendas). Revisão: Codex 3 rodadas + Fable 5.2 aprovado. Ver [[Problemas Resolvidos]].
 - **Tela do lote não derruba mais o banco; erro fica até o OK** (`main` `732ec0ce2`, só front). Ação em massa de 152 famílias gerava um refetch pesado por evento realtime (~136 simultâneos → 504 no sistema todo por ~10 min). `useLoteRealtime` agrupa em 1 s e não sobrepõe consulta em voo; `toast.error` persistente com botão OK.
 - **Kit Virtual na adesão a promoção: preço de cada peça avulsa** (`main` `184f2afc2`, `operacoes-massa` v78): bloco "Comprando separado" com quantidade × preço de hoje de cada peça e soma contra o preço do kit; peça sem leitura não soma. Kit vinculado intacto.
 
