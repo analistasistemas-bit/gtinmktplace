@@ -349,6 +349,12 @@ describe('Kit Virtual', () => {
     expect(resolverPack(c, q, null)).toMatchObject({ origem: null });
   });
 
+  it('todas as peças sem origem → sem origem', () => {
+    const sem = { ...fam(), origem: null };
+    const c = montarCadastro([{ ...creme, familias: sem }, { ...neutro, familias: sem }], [], 'liquido', new Map(), dois);
+    expect(resolverPack(c, q, null)).toMatchObject({ origem: null });
+  });
+
   it('peça fora do cadastro → sem cadastro, sem cair na peça principal', () => {
     const c = montarCadastro([creme], [], 'liquido', new Map(), dois);
     expect(resolverPack(c, q, null)).toBeNull();

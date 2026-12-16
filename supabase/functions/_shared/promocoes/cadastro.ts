@@ -108,7 +108,7 @@ export function montarCadastro(
     if (val.kit > 1 && fam?.kit_base_codigo_pai) kitsPubliai.push({ val, base: fam.kit_base_codigo_pai.trim() });
     else if (val.kit === 1 && fam?.codigo_pai) maisNova(basePorPai, fam.codigo_pai.trim(), famChave, cod, val);
     if (r.codigo?.trim()) maisNova(exato, cod, famChave, cod, val);
-    if (r.codigo?.trim() && fam?.codigo_pai?.trim()) maisNova(porPaiCodigo, `${fam.codigo_pai.trim()}|${cod}`, famChave, cod, val);
+    if (r.codigo?.trim() && fam?.codigo_pai?.trim()) maisNova(porPaiCodigo, `${fam.codigo_pai.trim()}\u0000${cod}`, famChave, cod, val);
     c.porId.set(r.id, val);
     if (r.ml_variation_id != null) recente(c.porVariacaoMl, String(r.ml_variation_id), val);
     if (r.codigo) recente(c.porCodigo, normGtin(r.codigo.trim()), val);
@@ -143,7 +143,7 @@ export function montarCadastro(
   for (const [item, p] of kitsVirtuais) {
     const k = kitVirtual(item, p.map((x) => {
       const pai = x.codigo_pai.trim(), cod = x.codigo.trim();
-      return { q: x.quantidade, v: pai && cod ? porPaiCodigo.get(`${pai}|${cod}`)?.m.get(cod) : undefined };
+      return { q: x.quantidade, v: pai && cod ? porPaiCodigo.get(`${pai}\u0000${cod}`)?.m.get(cod) : undefined };
     }));
     c.porKitVirtual.set(item, k);
     if (k && typeof k !== 'string') c.porId.set(k.variacao_id, k);
