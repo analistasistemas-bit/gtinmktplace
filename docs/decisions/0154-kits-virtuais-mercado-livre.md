@@ -368,12 +368,15 @@ casava o kit inteiro com a peça 0: custo R$ 13,69 em vez de R$ 24,15, mínimo R
 **Decisão (Diego, 2026-12-16).** Anúncio de Kit Virtual com `ml_item_id` (qualquer status: kit no ar preso em
 `publicando`, ou encerrado consultado pelo MLB, também) resolve por um cadastro composto, consultado antes de
 qualquer outro elo do `resolverPack` — inclusive quando o anúncio consultado é o par de catálogo do kit
-(`relacionados`; par com mais de um kit → sem cadastro):
+(`relacionados` sem variação, só em anúncio sem variação; par com mais de um kit → sem cadastro):
 
 - **Custo** = Σ quantidade × custo de cada peça; **mínimo** = Σ quantidade × `PRECO` de cada peça (o
   `PRECO` segue o modo da org, ADR-0212: na Hairfly é o preço mínimo de venda). Mesma regra do kit com
   variação (item 6 do ADR-0212). Peça por `(codigo_pai, codigo)` do componente (o SKU sozinho existe em
-  famílias diferentes); dentro do mesmo PAI vale a família mais recente. Valores arredondados a centavos.
+  famílias diferentes), procurada na família **vigente** do PAI (a mais recente); código que saiu do PAI
+  reenviado → sem cadastro. Peça que é ela mesma kit vinculado → sem cadastro (o custo gravado no kit não
+  acompanha a base, ADR-0151). Custo exato (sem escala fixa, `dinheiro.ts`); mínimo em centavos
+  decimal-seguros (`centavosExatos`). Simulado nos 63 kits reais em 2026-12-16: todos resolvem.
 - **Origem**: a mesma de todas as peças; origens diferentes ou peça sem origem → sem origem (⚪), nunca
   presumida (ADR-0107).
 - **Medidas do frete (estimativa)**: Σ peso e Σ altura (quantidade × peça), maior largura e maior
