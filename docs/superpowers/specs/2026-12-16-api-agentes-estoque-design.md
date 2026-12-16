@@ -1,6 +1,6 @@
 # API de agentes — leitura de estoque (desenho)
 
-**Data:** 2026-12-16 · **Status:** desenho aprovado no formato; aguarda aprovação do documento
+**Data:** 2026-12-16 · **Status:** formato aprovado (A); builder check feito; aguarda aprovação do documento
 **Vira:** Emenda 9 da [ADR-0210](../../decisions/0210-acesso-de-agentes-mcp.md), escrita antes do código.
 **Não é:** a [ADR-0225](../../decisions/0225-api-de-saldo-de-estoque.md) (escrita de saldo pelo sistema do cliente,
 branch `worktree-adr-0225-estoque-api`, guardada para depois).
@@ -107,10 +107,40 @@ conforme regra do projeto. Frases-alvo: "quanto tem de X", "o que está acabando
   (Codex Sol high), até sem achado alto.
 - Deploy: migration (se houver) → `agentes` → `agente-conexoes` → merge, na mesma ordem da Emenda 6.
 
+## Fonte de verdade por ferramenta (lido no código em 16/12)
+
+As telas não usam a mesma seleção, então cada ferramenta tem **uma** tela de referência para a paridade.
+As RPCs das telas usam `current_org_id()` (sessão do usuário) e não servem à edge: a edge porta a consulta
+com `org_id` explícito, e um teste de paridade importa a função pura do front (padrão já usado em
+`_shared/platform-admin/__tests__/monthly-report-paridade.test.ts` e `notificacoes/gerencial/__tests__/estoque-acabando.test.ts`).
+
+| Ferramenta | Tela de referência | Fonte |
+|---|---|---|
+| `publiai_estoque_produto` | Estoque | `produtos_estoque_resumo` / `variacoes_estoque_produto` (`20261019190219_adr187_ncm_oficial.sql:10579`): família canônica = `distinct on (codigo_pai)` por `criado_em desc`; saldo `variacoes.estoque` |
+| `publiai_estoque_valor` | Estoque (KPI) | mesma RPC, `:10695`: `sum(custo × estoque) filter (estoque > 0 and custo is not null)` |
+| `publiai_estoque_acabando` | Vendas SKU | `vendas_sku_catalogo` (`20260927045118_vendas_sku_dossie.sql:97`): canônica por `codigo`, `criado_em desc, id desc`; vendas de `ml_vendas` faturáveis = `paid, partially_refunded, refunded` (`_shared/platform-admin/sales-summary.ts:14`); `coberturaDias` de `src/lib/vendas-sku.ts` |
+| `publiai_reposicao` | Reposição | `calcularReposicao` já roda no servidor (edge `reposicao`, `index.ts:52`); `montarVisao` (`src/hooks/useReposicao.ts:145`) é pura e vai para `_shared/reposicao/` com o front passando a importá-la de lá ou com teste de paridade |
+
+O "parado" de `publiai_estoque_valor` usa a `ultima_venda` de `vendas_sku_catalogo` (mesma regra de faturável).
+
+## Decisões minhas (o Diego pode corrigir)
+
+- **Janela:** termina agora; limites de dia em BRT (a tela usa o fuso do navegador, que no Brasil é o mesmo).
+- **Kit vinculado em "acabando":** fica fora da lista, como na tela (cobertura `compartilhado`), contado em
+  `excluidos` com motivo `kit_compartilhado`. A base aparece com o próprio número.
+- **Kit com variação (ADR-0200):** cada combinação é um SKU próprio (`kit_variacao_skus.codigo`, linha em
+  `variacoes`); entra como uma linha a mais, marcada `kit_variacao`, nunca somada às peças.
+- **`publiai_reposicao`, contrato:** lista por família na ordem do `montarVisao` (urgência, venda perdida/dia,
+  valor, nome), com os SKUs dentro; por padrão só famílias com `pedir > 0`; filtro opcional `urgencia`; cursor
+  por família. Sem configuração → `sem_configuracao`.
+- **Prazo:** 45 s por chamada, como o Ads. Estourou → erro explícito `indisponivel`, nunca resultado parcial.
+  Cache por org só se a medição pedir (aí volta para o Diego, como no Ads).
+- **Aceite de paridade:** por org (Zaven e Avil), 10 SKUs fixos escolhidos por mim, incluindo os casos difíceis
+  (kit vinculado, kit com variação, saldo negativo, sem custo, Full, SKU ambíguo), comparados com a tela;
+  chamada pela edge real com chave temporária revogada no fim. Funções puras com testes de unidade.
+
 ## Deixado para quem constrói
 
-- Como levar a lógica de `src/lib/vendas-sku.ts` para a edge: mover para `_shared` ou copiar com teste de
-  paridade (padrão de `estoque-acabando.ts`).
 - Tamanho de página e top N; cache (só se a medição pedir).
 - Formato exato dos campos, seguindo os nomes das ferramentas atuais.
 
