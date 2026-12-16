@@ -32,7 +32,7 @@ import { canaisEfetivos, produtoFiscalPendente } from '@/lib/produtos-saldo-filt
 import {
   CONFIG_PADRAO_ESTOQUE, PARAMS_DE_ESTADO_ESTOQUE, ROTULO_SITUACAO, SITUACOES, TELA_ESTOQUE, casaBuscaEstoque,
   casaProdutoEstoque, chaveConfigEstoque, situacaoEfetiva, configDoEstadoEstoque, contagensEstoque, escreverEstadoEstoque,
-  lerEstadoEstoque, normalizarConfigEstoque, ordenarProdutos, situacaoDisponivel, type CtxEstoque, type EstadoEstoque,
+  alternarOrdem, lerEstadoEstoque, normalizarConfigEstoque, ordenarProdutos, situacaoDisponivel, type CtxEstoque, type EstadoEstoque,
   type FacetaEstoque,
 } from '@/lib/estoque-url';
 import { CHAVE_EXIBICAO_ESTOQUE, REGISTRO_ESTOQUE, type ColunaEstoque } from '@/lib/estoque-colunas';
@@ -184,8 +184,8 @@ export default function Estoque() {
     return produtos.filter((p) => casaBuscaEstoque(p, q));
   }, [produtos, busca]);
   const lista = useMemo(
-    () => ordenarProdutos(porBusca.filter((p) => casaProdutoEstoque(p, estado, ctx)), estado.ord),
-    [porBusca, estado, ctx],
+    () => ordenarProdutos(porBusca.filter((p) => casaProdutoEstoque(p, estado, ctx)), estado.ord, (p) => canaisEfetivos(p, canaisPorProduto)),
+    [porBusca, estado, ctx, canaisPorProduto],
   );
   const contagens = useMemo(() => contagensEstoque(porBusca, estado, ctx), [porBusca, estado, ctx]);
   // Fiscal pendente sem o módulo: opção oculta. Valor oculto na URL é preservado ao mexer nas outras opções.
@@ -331,7 +331,7 @@ export default function Estoque() {
                   ? `${lista.length} ${lista.length === 1 ? 'produto' : 'produtos'}`
                   : `${lista.length} de ${produtos.length} produtos`}
               </p>
-              <CabecalhoProdutos colunas={colunas} />
+              <CabecalhoProdutos colunas={colunas} ordem={estado.ord} onOrdenar={(c) => mudar((e) => ({ ...e, ord: alternarOrdem(e.ord, c) }))} />
             </>
           )}
           <div className="flex flex-col gap-1.5">

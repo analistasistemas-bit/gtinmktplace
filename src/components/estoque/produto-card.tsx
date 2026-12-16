@@ -5,7 +5,7 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { Ban, ChevronRight, ClipboardCheck, ExternalLink, MoreVertical, PackageMinus, PackagePlus, Plus, Receipt, Tag, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Ban, ChevronRight, ChevronsUpDown, ClipboardCheck, ExternalLink, MoreVertical, PackageMinus, PackagePlus, Plus, Receipt, Tag, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import {
@@ -36,6 +36,7 @@ import { atualizarMarcaFamilia, fetchMarcaProduto } from '@/lib/marca-produto';
 import { urlAnuncioML } from '@/lib/ml-status';
 import { cn } from '@/lib/utils';
 import { REGISTRO_ESTOQUE, estiloGridProduto, type ColunaEstoque } from '@/lib/estoque-colunas';
+import { campoDaOrdem, type CampoOrdemEstoque, type OrdemEstoque } from '@/lib/estoque-url';
 import { QK } from '@/lib/queries';
 import {
   fetchVariacoesProduto, itemParaVerAnuncio, mergeProdutoComVariacoes,
@@ -132,7 +133,38 @@ const CELULA_MD = 'hidden md:block';
 /** Cabeçalho de colunas da lista — é o que faz a lista ler como planilha de conferência. */
 const DIREITA: Partial<Record<ColunaEstoque, boolean>> = { skus: true, saldo: true };
 
-export function CabecalhoProdutos({ colunas = PADRAO }: { colunas?: readonly ColunaEstoque[] }) {
+/** Coluna → campo de ordenação. Disponibilidade é a pílula do saldo: ordena pelo saldo. */
+const CAMPO_DA_COLUNA: Record<ColunaEstoque, CampoOrdemEstoque> = {
+  skus: 'skus', saldo: 'saldo', disponibilidade: 'saldo', canais: 'canais',
+};
+
+function TituloOrdenavel({ rotulo, campo, ordem, onOrdenar, className }: {
+  rotulo: string; campo: CampoOrdemEstoque; ordem?: OrdemEstoque;
+  onOrdenar?: (c: CampoOrdemEstoque) => void; className?: string;
+}) {
+  if (!onOrdenar || !ordem) return <span className={className}>{rotulo}</span>;
+  const atual = campoDaOrdem(ordem);
+  const ativa = atual?.campo === campo;
+  const Icone = !ativa ? ChevronsUpDown : atual.desc ? ArrowDown : ArrowUp;
+  return (
+    <span role="columnheader" className={className}
+      aria-sort={ativa ? (atual.desc ? 'descending' : 'ascending') : 'none'}>
+      <button type="button" onClick={() => onOrdenar(campo)}
+        className={cn('-mx-1 inline-flex items-center gap-1 rounded px-1 py-0.5 uppercase tracking-wider transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          ativa && 'text-foreground')}>
+        {rotulo}
+        <Icone aria-hidden className={cn('h-3 w-3 shrink-0', ativa ? 'opacity-100' : 'opacity-50')} />
+      </button>
+    </span>
+  );
+}
+
+export function CabecalhoProdutos({ colunas = PADRAO, ordem, onOrdenar }: {
+  colunas?: readonly ColunaEstoque[];
+  /** Com os dois, cada título vira botão de ordenar (clicar de novo inverte). */
+  ordem?: OrdemEstoque;
+  onOrdenar?: (c: CampoOrdemEstoque) => void;
+}) {
   return (
     <div
       className={cn(
@@ -141,11 +173,10 @@ export function CabecalhoProdutos({ colunas = PADRAO }: { colunas?: readonly Col
       )}
       style={estiloGridProduto(colunas)}
     >
-      <span className="pl-7">Produto</span>
+      <TituloOrdenavel rotulo="Produto" campo="nome" ordem={ordem} onOrdenar={onOrdenar} className="pl-7" />
       {colunas.map((c) => (
-        <span key={c} className={cn(REGISTRO_ESTOQUE.def(c).soMd && CELULA_MD, DIREITA[c] && 'text-right')}>
-          {REGISTRO_ESTOQUE.def(c).rotulo}
-        </span>
+        <TituloOrdenavel key={c} rotulo={REGISTRO_ESTOQUE.def(c).rotulo} campo={CAMPO_DA_COLUNA[c]} ordem={ordem} onOrdenar={onOrdenar}
+          className={cn(REGISTRO_ESTOQUE.def(c).soMd && CELULA_MD, DIREITA[c] && 'text-right')} />
       ))}
       <span aria-hidden />
     </div>

@@ -261,6 +261,28 @@ describe('Estoque — filtros na URL, Exibição e views (ADR-0219 F2)', () => {
     } finally { resumoMock.produtos = original; }
   });
 
+  it('clicar no título da coluna ordena; clicar de novo inverte (aria-sort acompanha)', async () => {
+    const user = userEvent.setup();
+    const original = resumoMock.produtos;
+    const p = (codigoPai: string, nomePai: string, saldoTotal: number) => ({ ...produto, codigoPai, nomePai, saldoTotal });
+    resumoMock.produtos = [p('A', 'Alfa', 9), p('B', 'Beta', 1), p('C', 'Gama', 3)];
+    try {
+      renderEstoque();
+      await screen.findByText('Gama');
+      const nomes = () => screen.getAllByText(/^(Alfa|Beta|Gama)$/).map((e) => e.textContent);
+      expect(nomes()).toEqual(['Alfa', 'Beta', 'Gama']);
+      await user.click(screen.getByRole('button', { name: 'Saldo' }));
+      expect(nomes()).toEqual(['Beta', 'Gama', 'Alfa']);
+      expect(screen.getByRole('button', { name: 'Saldo' }).parentElement).toHaveAttribute('aria-sort', 'ascending');
+      await user.click(screen.getByRole('button', { name: 'Saldo' }));
+      expect(nomes()).toEqual(['Alfa', 'Gama', 'Beta']);
+      expect(screen.getByRole('button', { name: 'Saldo' }).parentElement).toHaveAttribute('aria-sort', 'descending');
+      await user.click(screen.getByRole('button', { name: 'Produto' }));
+      await user.click(screen.getByRole('button', { name: 'Produto' }));
+      expect(nomes()).toEqual(['Gama', 'Beta', 'Alfa']);
+    } finally { resumoMock.produtos = original; }
+  });
+
   it('canais em erro com produto publicado: ele volta à lista (filtro suspenso), URL intacta', async () => {
     const original = resumoMock.produtos;
     resumoMock.produtos = [produto, { ...produto, codigoPai: '00000009', nomePai: 'Publicado X', mlItemId: 'MLB9' }];

@@ -10,7 +10,9 @@ import { REGISTRO_ESTOQUE, type ColunaEstoque } from '@/lib/estoque-colunas';
 
 export type SituacaoEstoque = 'sem-estoque' | 'nao-publicado' | 'fiscal-pendente';
 export type FacetaEstoque = 'situacao' | 'fornecedor';
-export type OrdemEstoque = 'nome' | 'saldo-asc' | 'recente';
+/** Colunas ordenáveis pelo cabeçalho. `campo` = crescente, `-campo` = decrescente. */
+export type CampoOrdemEstoque = 'nome' | 'skus' | 'saldo' | 'canais';
+export type OrdemEstoque = CampoOrdemEstoque | `-${CampoOrdemEstoque}` | 'recente';
 
 export interface EstadoEstoque {
   filtros: Partial<Record<FacetaEstoque, FiltroValores | null>>;
@@ -29,7 +31,8 @@ export const SITUACOES: readonly SituacaoEstoque[] = ['sem-estoque', 'nao-public
 export const ROTULO_SITUACAO: Record<SituacaoEstoque, string> = {
   'sem-estoque': 'Sem estoque', 'nao-publicado': 'Não publicado', 'fiscal-pendente': 'Fiscal pendente',
 };
-const ORDENS: readonly OrdemEstoque[] = ['nome', 'saldo-asc', 'recente'];
+const CAMPOS_ORDEM: readonly CampoOrdemEstoque[] = ['nome', 'skus', 'saldo', 'canais'];
+const ORDENS: readonly OrdemEstoque[] = [...CAMPOS_ORDEM, ...CAMPOS_ORDEM.map((c) => `-${c}` as const), 'recente'];
 export const FACETAS_ESTOQUE: readonly DefFacetaUrl<FacetaEstoque>[] = [
   { faceta: 'situacao', param: 'situacao', validos: SITUACOES },
   { faceta: 'fornecedor', param: 'fornecedor' },
@@ -38,7 +41,8 @@ export const FACETAS_ESTOQUE: readonly DefFacetaUrl<FacetaEstoque>[] = [
 export const PARAMS_DE_ESTADO_ESTOQUE = ['situacao', 'fornecedor', 'nao', 'ord', 'view'] as const;
 
 export function lerEstadoEstoque(sp: URLSearchParams): EstadoEstoque {
-  const ord = sp.get('ord');
+  const bruto = sp.get('ord');
+  const ord = bruto === 'saldo-asc' ? 'saldo' : bruto; // valor antigo, ainda em views salvas e links
   return {
     filtros: Object.fromEntries(FACETAS_ESTOQUE.map((d) => [d.faceta, lerFaceta(sp, d)])),
     ord: ORDENS.includes(ord as OrdemEstoque) ? (ord as OrdemEstoque) : 'nome',
@@ -106,12 +110,32 @@ export function contagensEstoque(produtos: ProdutoEstoqueResumo[], e: EstadoEsto
   return { situacao, fornecedor };
 }
 
-export function ordenarProdutos(lista: ProdutoEstoqueResumo[], ord: OrdemEstoque): ProdutoEstoqueResumo[] {
-  const r = [...lista];
-  if (ord === 'saldo-asc') r.sort((a, b) => a.saldoTotal - b.saldoTotal);
-  else if (ord === 'recente') r.sort((a, b) => b.criadoEm.localeCompare(a.criadoEm));
-  else r.sort((a, b) => a.nomePai.localeCompare(b.nomePai, 'pt-BR'));
-  return r;
+/** Clique no cabeçalho: mesma coluna inverte a direção; coluna nova começa crescente. */
+export function alternarOrdem(atual: OrdemEstoque, campo: CampoOrdemEstoque): OrdemEstoque {
+  return atual === campo ? `-${campo}` : campo;
+}
+
+/** Campo e direção de uma ordem de coluna; `recente` não é coluna. */
+export function campoDaOrdem(ord: OrdemEstoque): { campo: CampoOrdemEstoque; desc: boolean } | null {
+  if (ord === 'recente') return null;
+  const desc = ord.startsWith('-');
+  return { campo: (desc ? ord.slice(1) : ord) as CampoOrdemEstoque, desc };
+}
+
+/** `canaisDe` = os canais que a linha mostra (a coluna Canais ordena pela quantidade). Empate cai no nome. */
+export function ordenarProdutos(
+  lista: ProdutoEstoqueResumo[], ord: OrdemEstoque, canaisDe: (p: ProdutoEstoqueResumo) => string[] = () => [],
+): ProdutoEstoqueResumo[] {
+  const porNome = (a: ProdutoEstoqueResumo, b: ProdutoEstoqueResumo) => a.nomePai.localeCompare(b.nomePai, 'pt-BR');
+  if (ord === 'recente') return [...lista].sort((a, b) => b.criadoEm.localeCompare(a.criadoEm));
+  const { campo, desc } = campoDaOrdem(ord)!;
+  const chave: Record<Exclude<CampoOrdemEstoque, 'nome'>, (p: ProdutoEstoqueResumo) => number> = {
+    skus: (p) => p.qtdSkus, saldo: (p) => p.saldoTotal, canais: (p) => canaisDe(p).length,
+  };
+  const sinal = desc ? -1 : 1;
+  return [...lista].sort((a, b) => campo === 'nome'
+    ? sinal * porNome(a, b)
+    : sinal * (chave[campo](a) - chave[campo](b)) || porNome(a, b));
 }
 
 // Views (telas_views, tela 'estoque'): q = estado no formato da URL (sem `view`), exibição normalizada.

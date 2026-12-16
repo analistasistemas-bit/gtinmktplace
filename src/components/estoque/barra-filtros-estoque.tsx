@@ -10,13 +10,21 @@ import { ExibicaoColunas } from '@/components/exibicao-colunas';
 import { FiltroFacetado } from '@/components/filtro-facetado';
 import type { Exibicao } from '@/lib/colunas';
 import { REGISTRO_ESTOQUE, type ColunaEstoque } from '@/lib/estoque-colunas';
-import type { OrdemEstoque } from '@/lib/estoque-url';
+import { campoDaOrdem, type CampoOrdemEstoque, type OrdemEstoque } from '@/lib/estoque-url';
 
 const ORDENS: Array<{ valor: OrdemEstoque; rotulo: string }> = [
   { valor: 'nome', rotulo: 'Nome (A-Z)' },
-  { valor: 'saldo-asc', rotulo: 'Menor saldo' },
+  { valor: 'saldo', rotulo: 'Menor saldo' },
   { valor: 'recente', rotulo: 'Mais recente' },
 ];
+
+const ROTULO_CAMPO: Record<CampoOrdemEstoque, string> = { nome: 'Nome', skus: 'SKUs', saldo: 'Saldo', canais: 'Canais' };
+/** Ordem vinda do clique no cabeçalho que não está na lista entra nela, para o seletor não ficar em branco. */
+function opcoesOrdem(ordem: OrdemEstoque) {
+  if (ORDENS.some((o) => o.valor === ordem)) return ORDENS;
+  const c = campoDaOrdem(ordem)!;
+  return [...ORDENS, { valor: ordem, rotulo: `${ROTULO_CAMPO[c.campo]} ${c.desc ? '↓' : '↑'}` }];
+}
 
 type Faceta = Pick<ComponentProps<typeof FiltroFacetado>, 'opcoes' | 'filtro' | 'contagens' | 'onChange'>;
 
@@ -67,7 +75,7 @@ export function BarraFiltrosEstoque({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {ORDENS.map((o) => (
+              {opcoesOrdem(ordem).map((o) => (
                 <SelectItem key={o.valor} value={o.valor}>{o.rotulo}</SelectItem>
               ))}
             </SelectContent>
