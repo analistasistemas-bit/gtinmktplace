@@ -84,8 +84,8 @@ consulta, como as atuais); nenhuma chamada ao ML.
 
 ### Regras de domínio que viram comportamento
 
-- **Full (ADR-0223):** todo saldo é "saldo da casa". Saldo no CD = indisponível até a ADR-0224. Cobertura
-  de SKU com anúncio Full avisa que a venda Full pode estar na conta e o saldo do CD não.
+- **Full (ADR-0223):** todo saldo é "saldo da casa" (`saldo_origem: 'casa'`); o do CD não está incluído (ADR-0224).
+  A logística não fica no banco, então nenhuma ferramenta marca SKU como Full; o aviso é geral, nas instructions.
 - **Kit vinculado (ADR-0151):** saldo = `floor(base / multiplicador)`, marcado como compartilhado; no valor, a
   base conta uma vez. **Kit com variação (ADR-0200):** saldo próprio por combinação na consulta pontual;
   reposição mantém a regra atual (demanda vai às peças, kit fora da compra).
