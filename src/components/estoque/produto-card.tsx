@@ -133,26 +133,27 @@ const CELULA_MD = 'hidden md:block';
 /** Cabeçalho de colunas da lista — é o que faz a lista ler como planilha de conferência. */
 const DIREITA: Partial<Record<ColunaEstoque, boolean>> = { skus: true, saldo: true };
 
-/** Coluna → campo de ordenação. Disponibilidade é a pílula do saldo: ordena pelo saldo. */
-const CAMPO_DA_COLUNA: Record<ColunaEstoque, CampoOrdemEstoque> = {
-  skus: 'skus', saldo: 'saldo', disponibilidade: 'saldo', canais: 'canais',
+/** Coluna → campo de ordenação. Disponibilidade é a pílula do saldo: não ordena (seria a mesma ordem do Saldo). */
+const CAMPO_DA_COLUNA: Record<ColunaEstoque, CampoOrdemEstoque | null> = {
+  skus: 'skus', saldo: 'saldo', disponibilidade: null, canais: 'canais',
 };
 
 function TituloOrdenavel({ rotulo, campo, ordem, onOrdenar, className }: {
-  rotulo: string; campo: CampoOrdemEstoque; ordem?: OrdemEstoque;
+  rotulo: string; campo: CampoOrdemEstoque | null; ordem?: OrdemEstoque;
   onOrdenar?: (c: CampoOrdemEstoque) => void; className?: string;
 }) {
-  if (!onOrdenar || !ordem) return <span className={className}>{rotulo}</span>;
+  if (!onOrdenar || !ordem || !campo) return <span className={className}>{rotulo}</span>;
   const atual = campoDaOrdem(ordem);
   const ativa = atual?.campo === campo;
   const Icone = !ativa ? ChevronsUpDown : atual.desc ? ArrowDown : ArrowUp;
   return (
-    <span role="columnheader" className={className}
-      aria-sort={ativa ? (atual.desc ? 'descending' : 'ascending') : 'none'}>
+    <span className={className}>
       <button type="button" onClick={() => onOrdenar(campo)}
         className={cn('-mx-1 inline-flex items-center gap-1 rounded px-1 py-0.5 uppercase tracking-wider transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
           ativa && 'text-foreground')}>
         {rotulo}
+        {/* Leitor de tela: a direção vai no nome do botão (o ícone é decorativo). */}
+        {ativa && <span className="sr-only">, ordem {atual.desc ? 'decrescente' : 'crescente'}</span>}
         <Icone aria-hidden className={cn('h-3 w-3 shrink-0', ativa ? 'opacity-100' : 'opacity-50')} />
       </button>
     </span>

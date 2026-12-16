@@ -261,7 +261,7 @@ describe('Estoque — filtros na URL, Exibição e views (ADR-0219 F2)', () => {
     } finally { resumoMock.produtos = original; }
   });
 
-  it('clicar no título da coluna ordena; clicar de novo inverte (aria-sort acompanha)', async () => {
+  it('clicar no título da coluna ordena; clicar de novo inverte (direção no nome do botão)', async () => {
     const user = userEvent.setup();
     const original = resumoMock.produtos;
     const p = (codigoPai: string, nomePai: string, saldoTotal: number) => ({ ...produto, codigoPai, nomePai, saldoTotal });
@@ -271,14 +271,14 @@ describe('Estoque — filtros na URL, Exibição e views (ADR-0219 F2)', () => {
       await screen.findByText('Gama');
       const nomes = () => screen.getAllByText(/^(Alfa|Beta|Gama)$/).map((e) => e.textContent);
       expect(nomes()).toEqual(['Alfa', 'Beta', 'Gama']);
+      expect(screen.getByRole('button', { name: 'Produto, ordem crescente' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Disponibilidade/ })).toBeNull(); // mesma ordem do Saldo
       await user.click(screen.getByRole('button', { name: 'Saldo' }));
       expect(nomes()).toEqual(['Beta', 'Gama', 'Alfa']);
-      expect(screen.getByRole('button', { name: 'Saldo' }).parentElement).toHaveAttribute('aria-sort', 'ascending');
-      await user.click(screen.getByRole('button', { name: 'Saldo' }));
+      await user.click(screen.getByRole('button', { name: 'Saldo, ordem crescente' }));
       expect(nomes()).toEqual(['Alfa', 'Gama', 'Beta']);
-      expect(screen.getByRole('button', { name: 'Saldo' }).parentElement).toHaveAttribute('aria-sort', 'descending');
       await user.click(screen.getByRole('button', { name: 'Produto' }));
-      await user.click(screen.getByRole('button', { name: 'Produto' }));
+      await user.click(screen.getByRole('button', { name: 'Produto, ordem crescente' }));
       expect(nomes()).toEqual(['Gama', 'Beta', 'Alfa']);
     } finally { resumoMock.produtos = original; }
   });
