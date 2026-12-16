@@ -35,10 +35,11 @@ export async function baseTemFullML(
 /**
  * ADR-0223 §5: algum destes itens está no Full? Cobre o `shipping` dos itens, das cópias de catálogo (item_relations)
  * e os locais do UP (`meli_facility`). Devolve o id do item (ou do UP) no Full, null se nenhum, 'erro' se não deu para
- * saber.
+ * saber. `upConhecido` (a saga já sabe o UP do item): o `/stock` dele é lido mesmo que o item venha sem
+ * `user_product_id`; item que informa outro UP é leitura inconclusiva ('erro').
  */
 export async function itemNoFullML(
-  ids: string[], getToken: () => Promise<string>, fetchLike: typeof fetch = fetch, rotulo = '',
+  ids: string[], getToken: () => Promise<string>, fetchLike: typeof fetch = fetch, rotulo = '', upConhecido?: string,
 ): Promise<string | null | 'erro'> {
   try {
     const auth = async () => ({ headers: { Authorization: `Bearer ${await getToken()}` } });
@@ -75,6 +76,14 @@ export async function itemNoFullML(
     };
     const principais = await lerItens([...ids], 'id,shipping,item_relations,user_product_id');
     if (principais !== null) return principais;
+    if (upConhecido) {
+      const outros = [...ups].filter((u) => u !== upConhecido);
+      if (outros.length > 0) {
+        console.warn('itens_full_up_divergente', { rotulo, upConhecido, doItem: outros });
+        return 'erro';
+      }
+      ups.add(upConhecido);
+    }
     const copias = await lerItens([...relacionados], 'id,shipping');
     if (copias !== null) return copias;
     for (const up of ups) {

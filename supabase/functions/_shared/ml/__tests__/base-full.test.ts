@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { baseTemFullML } from '../base-full.ts';
+import { baseTemFullML, itemNoFullML } from '../base-full.ts';
 
 function admin(anuncios: unknown[], filhos: unknown[]) {
   return {
@@ -92,5 +92,31 @@ describe('baseTemFullML — cópia de catálogo e locais do UP (ADR-0223 §5)', 
       : u.includes('ids=MLB9') ? { ok: true, corpo: [{ code: 200, body: { id: 'MLB9', shipping: { logistic_type: 'xd_drop_off' } } }] }
         : principal({ user_product_id: 'UP1', item_relations: [{ id: 'MLB9' }] })));
     expect(await baseTemFullML(base, 'o', '1', tok, f as never)).toBe(false);
+  });
+});
+
+describe('itemNoFullML com o UP conhecido (ADR-0223 §5, R2)', () => {
+  const rota = (mapa: (url: string) => { ok: boolean; corpo?: unknown }) => vi.fn(async (url: string) => {
+    const r = mapa(String(url));
+    return { ok: r.ok, status: r.ok ? 200 : 500, json: async () => r.corpo } as Response;
+  });
+  const item = (extra: object) => ({ ok: true, corpo: [{ code: 200, body: { id: 'MLB1', shipping: { logistic_type: 'xd_drop_off' }, ...extra } }] });
+  const stock = (tipos: string[]) => ({ ok: true, corpo: { locations: tipos.map((type) => ({ type, quantity: 1 })) } });
+
+  it('item sem user_product_id: lê o /stock do UP conhecido; meli_facility → Full', async () => {
+    const f = rota((u) => (u.includes('/user-products/UP1/stock') ? stock(['meli_facility']) : item({})));
+    expect(await itemNoFullML(['MLB1'], tok, f as never, 'MLB1', 'UP1')).toBe('UP1');
+  });
+  it('item sem user_product_id e /stock do UP conhecido ilegível → erro', async () => {
+    const f = rota((u) => (u.includes('/user-products/UP1/stock') ? { ok: false } : item({})));
+    expect(await itemNoFullML(['MLB1'], tok, f as never, 'MLB1', 'UP1')).toBe('erro');
+  });
+  it('UP do item diferente do conhecido → erro (reagenda), sem decidir pelo UP do item', async () => {
+    const f = rota((u) => (u.includes('/stock') ? stock(['selling_address']) : item({ user_product_id: 'UP2' })));
+    expect(await itemNoFullML(['MLB1'], tok, f as never, 'MLB1', 'UP1')).toBe('erro');
+  });
+  it('UP do item igual ao conhecido, só selling_address → null', async () => {
+    const f = rota((u) => (u.includes('/user-products/UP1/stock') ? stock(['selling_address']) : item({ user_product_id: 'UP1' })));
+    expect(await itemNoFullML(['MLB1'], tok, f as never, 'MLB1', 'UP1')).toBe(null);
   });
 });

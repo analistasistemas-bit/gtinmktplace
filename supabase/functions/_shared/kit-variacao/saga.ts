@@ -145,8 +145,9 @@ export interface DepsSaga {
     lerOferta(upId: string, esperados: string[]): Promise<OfertaUP>;
     /** Leitura direta dos itens (`GET /items`), sem a busca por UP; lança se algum não for do UP. */
     lerItens(upId: string, ids: string[]): Promise<OfertaUP['itens']>;
-    /** ADR-0223 §5: `itemNoFullML` do item (logística, cópias de catálogo e `/stock` do UP): id no Full, null, 'erro'. */
-    itemNoFull(itemId: string): Promise<string | null | 'erro'>;
+    /** ADR-0223 §5: `itemNoFullML` do item (logística, cópias de catálogo e `/stock` do UP conhecido `upId`, lido
+     * sempre; item de outro UP = 'erro'): id no Full, null, 'erro'. */
+    itemNoFull(itemId: string, upId: string): Promise<string | null | 'erro'>;
     listarPendentes(): Promise<PedidoPendente[]>;
     /** `antesDeBaixar` roda logo antes de cada baixa e lança se o prazo venceu. */
     importarPedidos(itemIds: string[], desde: string, idsPasso1: string[], antesDeBaixar: () => void): Promise<ResultadoImportacao>;
@@ -768,7 +769,7 @@ async function barrarFullAntesDaPausa(ctx: Ctx, codigo: string, upId: string, it
     if ((await ctx.deps.ml.lerOferta(upId, [itemId])).temFull) throw new PecaNoFull(codigo);
   } catch (e) {
     if ((e as { buscaVazia?: unknown } | null)?.buscaVazia !== true) throw e;
-    const full = await ctx.deps.ml.itemNoFull(itemId);
+    const full = await ctx.deps.ml.itemNoFull(itemId, upId);
     if (full === 'erro') throw new Error(`${codigo}: busca do UP vazia e Full do item ${itemId} não conferido`);
     if (full) throw new PecaNoFull(codigo);
   }

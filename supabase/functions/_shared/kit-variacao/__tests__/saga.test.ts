@@ -6,6 +6,7 @@ import {
   type AlvoSaga, type DepsSaga, type PassoSaga, type ResultadoPasso, type TransferenciaSaga,
 } from '../saga.ts';
 import type { PedidoPago, PedidoPendente } from '../conciliacao.ts';
+import { itemNoFullML } from '../../ml/base-full.ts';
 
 // Tudo falso: banco em memória e ML em memória. `chamadas` registra cada escrita no ML, em ordem.
 interface ItemFalso { id: string; status: string; subStatus: string[] }
@@ -1610,6 +1611,22 @@ describe('ADR-0223 §5: a leitura que decide a escrita também barra o Full', ()
     const { c, pausas } = await retomadaBuscaVazia((x) => { x.s.itemNoFull = () => 'erro'; });
     expect(pausas).toEqual([]);
     expect(c.s.t.estado).toBe('ativa');
+  });
+  it('busca do UP vazia + item sem user_product_id + /stock do UP conhecido com meli_facility → zero pausa, travada (R2)', async () => {
+    const { c, pausas } = await retomadaBuscaVazia((x) => {
+      // Leitor real: o item volta sem user_product_id; só o UP gravado (UP-OLD) leva ao /stock.
+      const f = (async (url: string) => {
+        const u = String(url);
+        const corpo = u.includes('/user-products/UP-OLD/stock')
+          ? { locations: [{ type: 'selling_address', quantity: 1 }, { type: 'meli_facility', quantity: 2 }] }
+          : [{ code: 200, body: { id: 'MLB-OLD', shipping: { logistic_type: 'xd_drop_off' } } }];
+        return { ok: true, status: 200, json: async () => corpo } as Response;
+      }) as typeof fetch;
+      x.deps.ml.itemNoFull = (itemId, upId) => itemNoFullML([itemId], async () => 't', f, itemId, upId);
+    });
+    expect(pausas).toEqual([]);
+    expect(c.s.t.estado).toBe('travada');
+    expect(c.s.alertas.at(-1)).toMatch(/^Kit parado: uma peça está no Mercado Envios Full \(K\)/);
   });
   it('busca do UP vazia + item fora do Full → pausa como hoje', async () => {
     const { pausas } = await retomadaBuscaVazia(() => {});

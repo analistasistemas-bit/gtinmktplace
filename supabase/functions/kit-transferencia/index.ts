@@ -128,7 +128,7 @@ function deps(orgId: string, transferenciaId: string): DepsSaga {
     ml: {
       lerOferta: async (upId, esperados) => lerOferta((await ml()).token, upId, esperados, f),
       lerItens: async (upId, ids) => lerItens((await ml()).token, upId, ids, f),
-      itemNoFull: async (itemId) => { const { token } = await ml(); return itemNoFullML([itemId], () => Promise.resolve(token), f, itemId); },
+      itemNoFull: async (itemId, upId) => { const { token } = await ml(); return itemNoFullML([itemId], () => Promise.resolve(token), f, itemId, upId); },
       listarPendentes: async () => { const c = await ml(); return listarPendentes(c.token, c.seller, f); },
       importarPedidos: async (itemIds, desde, idsPasso1, antesDeBaixar) => {
         const c = await ml();
