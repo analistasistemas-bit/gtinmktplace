@@ -149,6 +149,8 @@ E14. **Kit no resumo gerencial (substitui E7).** A venda não traz quantas unida
   linha própria na planilha (sem `kit_base_codigo_pai`) segue com o próprio `PRECO`. Vale nos dois modos:
   no `liquido`, o líquido mínimo do kit também era o preço de venda. Ponto único: `montarCadastro`
   (`_shared/promocoes/cadastro.ts`), usado por promoções, operações em massa, Ads e margens do MCP.
+  **Emenda 2026-12-16:** Kit Virtual publicado também soma Σ quantidade × `PRECO` das peças (mais custo,
+  origem e medidas compostos); detalhes na emenda de mesma data do ADR-0154.
 
 - **Item 6 (emenda 2026-12-06, telas).** O editor de "Criar kit" (kit vinculado) mostra, no modo `preco_venda`,
   o mínimo N × `PRECO` da base (`variacoes.preco` da família aberta) e avisa abaixo dele, sem bloquear. O

@@ -28,6 +28,8 @@ export interface Cadastro {
   porCodigo: Map<string, CadastroVariacao>;
   porGtin: Map<string, CadastroVariacao>;
   porItem: Map<string, CadastroVariacao[]>;
+  /** Kit Virtual publicado (ml_item_id do kit) → cadastro composto, motivo, ou null (peça fora do cadastro). */
+  porKitVirtual: Map<string, CadastroVariacao | MotivoKit | null>;
   /** Significado do PRECO da planilha na org (ADR-0212): `piso` é líquido mínimo ou preço mínimo de venda. */
   modo: PisoPlanilha;
 }
@@ -43,13 +45,16 @@ const instante = (x: unknown): number => {
 
 /** Kit com variação: código do SKU do kit → peças (código da variação base e quantidade). */
 export type ComposicaoKit = Map<string, { codigo: string; quantidade: number }[]>;
+/** Kit Virtual publicado: ml_item_id do kit → peças (código da variação e quantidade). Emenda ADR-0154 2026-12-16. */
+export type ComposicaoKitVirtual = Map<string, { codigo: string; quantidade: number }[]>;
 
 export function montarCadastro(
   variacoes: LinhaVariacao[], itensUp: LinhaItemUp[], modo: PisoPlanilha = 'liquido', composicao: ComposicaoKit = new Map(),
+  kitsVirtuais: ComposicaoKitVirtual = new Map(),
 ): Cadastro {
   const c: Cadastro = {
     porId: new Map(), porItemUp: new Map(), porVariacaoMl: new Map(),
-    porCodigo: new Map(), porGtin: new Map(), porItem: new Map(), modo,
+    porCodigo: new Map(), porGtin: new Map(), porItem: new Map(), porKitVirtual: new Map(), modo,
   };
   const quando = new Map<CadastroVariacao, number>();
   // Mesmo anúncio subido em vários lotes = várias linhas do mesmo código: conta como uma cor só.
@@ -130,15 +135,48 @@ export function montarCadastro(
     val.piso = unit.some((u) => u == null) ? null
       : Math.round(p.reduce((s, x, i) => s + x.quantidade * unit[i]!, 0) * 100) / 100;
   }
+  // Kit Virtual (emenda ADR-0154 2026-12-16): o anúncio herda GTIN/SKU da peça principal; sem isto casava a peça 0.
+  for (const [item, p] of kitsVirtuais) {
+    const k = kitVirtual(item, p.map((x) => ({ q: x.quantidade, v: exato.get(x.codigo.trim())?.m.get(x.codigo.trim()) })));
+    c.porKitVirtual.set(item, k);
+    if (k && typeof k !== 'string') c.porId.set(k.variacao_id, k);
+  }
   for (const [item, m] of doItem) c.porItem.set(item, [...m.values()]);
   for (const u of itensUp) c.porItemUp.set(u.item_externo_id, u.variacao_id);
   return c;
+}
+
+/** Σ quantidade × peça; campo de peça faltante → nulo no kit; peça fora do cadastro → null; sem medidas → motivo. */
+function kitVirtual(item: string, pecas: { q: number; v: CadastroVariacao | undefined }[]): CadastroVariacao | MotivoKit | null {
+  if (!pecas.length || pecas.some((p) => !p.v || !(p.q >= 1))) return null;
+  const ps = pecas as { q: number; v: CadastroVariacao }[];
+  const soma = (f: (v: CadastroVariacao) => number | null) =>
+    ps.some((p) => f(p.v) == null) ? null : ps.reduce((s, p) => s + p.q * f(p.v)!, 0);
+  if (ps.some((p) => !p.v.dim)) return 'kit_sem_dimensao';
+  const origens = new Set(ps.map((p) => p.v.origem));
+  const piso = soma((v) => v.piso);
+  return {
+    variacao_id: `kit_virtual:${item}`,
+    custo: soma((v) => v.custo),
+    piso: piso == null ? null : Math.round(piso * 100) / 100,
+    origem: origens.size === 1 ? [...origens][0] : null,
+    cor: null, codigo: null, kit: 1, ml_item_id: item,
+    // ponytail: estimativa conservadora (empilha as peças); conferir contra o frete real das vendas de kit.
+    dim: {
+      peso_gramas: soma((v) => v.dim!.peso_gramas)!, altura_cm: soma((v) => v.dim!.altura_cm)!,
+      largura_cm: Math.max(...ps.map((p) => p.v.dim!.largura_cm!)), comprimento_cm: Math.max(...ps.map((p) => p.v.dim!.comprimento_cm!)),
+    },
+  };
 }
 
 export function resolverCor(
   c: Cadastro,
   q: { item_id: string; variation_id: number | null; sku: string | null; gtin: string | null },
 ): CadastroVariacao | null {
+  if (c.porKitVirtual.has(q.item_id)) {
+    const k = c.porKitVirtual.get(q.item_id);
+    return k && typeof k !== 'string' ? k : null;
+  }
   const up = c.porItemUp.get(q.item_id);
   if (up && c.porId.has(up)) return c.porId.get(up)!;
   if (q.variation_id != null) {
@@ -212,6 +250,8 @@ export function resolverPack(
   formatoKit = false,
   relacionados: readonly (string | { id: string; variation_id: number })[] = [],
 ): CadastroVariacao | MotivoKit | null {
+  // Kit Virtual nunca passa pela cadeia GTIN/SKU nem pela lógica de pacote (o ML não manda UNITS_PER_PACK nele).
+  if (c.porKitVirtual.has(q.item_id)) return c.porKitVirtual.get(q.item_id) ?? null;
   const r = resolverCor(c, q);
   if (!r) return null;
   // Par por variação (Legacy): o relacionado tem que ser o anúncio da família E a variação exata deste cadastro.

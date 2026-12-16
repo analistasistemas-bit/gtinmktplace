@@ -6,7 +6,7 @@ import { buscarFreteVendedorComProveniencia } from '../ml/frete.ts';
 import { redisGet, redisSet } from '../redis/client.ts';
 import { paginarTudo } from '../pagina.ts';
 import { qstashClient } from '../queue.ts';
-import { montarCadastro, type Cadastro, type ComposicaoKit, type LinhaItemUp, type LinhaVariacao } from './cadastro.ts';
+import { montarCadastro, type Cadastro, type ComposicaoKit, type ComposicaoKitVirtual, type LinhaItemUp, type LinhaVariacao } from './cadastro.ts';
 import {
   buscarItensML, criarGetJson, lerOfertaRelampago, lerPromocao, listarAtivosPagina, listarItensPromocao, listarPromocoes, promocoesDoAnuncio,
 } from './ml.ts';
@@ -84,7 +84,18 @@ export async function carregarCadastro(admin: SupabaseClient, orgId: string, mod
     if (k) porKit.set(k, (porKit.get(k) ?? new Map()).set(p.codigo, Number(p.quantidade)));
   }
   const composicao: ComposicaoKit = new Map([...porKit].map(([k, m]) => [k, [...m].map(([codigo, quantidade]) => ({ codigo, quantidade }))]));
-  return montarCadastro(variacoes, itensUp, modo, composicao);
+  // Kit Virtual publicado (emenda ADR-0154 2026-12-16): peças de cada anúncio de kit, org nas duas tabelas.
+  const kvs = await paginarTudo<{ id: string; ml_item_id: string }>((de, ate) => admin.from('kits_virtuais')
+    .select('id, ml_item_id').eq('org_id', orgId).eq('status', 'publicado').not('ml_item_id', 'is', null)
+    .order('id').range(de, ate) as never);
+  const kvComps = await paginarTudo<{ kit_id: string; codigo: string | null; quantidade: number }>((de, ate) =>
+    admin.from('kits_virtuais_componentes').select('kit_id, codigo, quantidade')
+      .eq('org_id', orgId).order('kit_id').order('ordem').range(de, ate) as never);
+  const pecasDoKit = new Map<string, { codigo: string; quantidade: number }[]>();
+  // Peça sem código local vira código vazio: o composto resolve null (sem cadastro), nunca some da soma.
+  for (const p of kvComps) pecasDoKit.set(p.kit_id, [...(pecasDoKit.get(p.kit_id) ?? []), { codigo: p.codigo ?? '', quantidade: Number(p.quantidade) }]);
+  const kitsVirtuais: ComposicaoKitVirtual = new Map(kvs.map((k) => [k.ml_item_id, pecasDoKit.get(k.id) ?? []]));
+  return montarCadastro(variacoes, itensUp, modo, composicao, kitsVirtuais);
 }
 
 /** Comissão + frete exatos num preço (cache `promo:` no Redis); estimado lança TarifaEstimada.

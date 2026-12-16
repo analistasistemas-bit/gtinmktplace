@@ -304,3 +304,64 @@ describe('piso de kit criado no PubliAI (ADR-0212 item 6)', () => {
     expect(montarCadastro([proprio], []).porId.get('p')?.piso).toBe(59.9);
   });
 });
+
+// Emenda ADR-0154 (2026-12-16): Kit Virtual resolve por cadastro composto, nunca pela peça principal.
+describe('Kit Virtual', () => {
+  const fam = (origem = 'nacional') => ({ ml_item_id: 'MLBPECA', origem, codigo_pai: 'P' });
+  const creme = v({ id: 'cr', codigo: '00000006', gtin: '789001', custo: 13.69, preco: 25, peso_gramas: 1000, altura_cm: 10, largura_cm: 12, comprimento_cm: 12, familias: fam() });
+  const neutro = v({ id: 'ne', codigo: '00000002', custo: 3.65, preco: 10, peso_gramas: 900, altura_cm: 20, largura_cm: 8, comprimento_cm: 15, familias: fam() });
+  const kits = (pecas: { codigo: string; quantidade: number }[]) => new Map([['MLBKIT', pecas]]);
+  const q = { item_id: 'MLBKIT', variation_id: null, sku: '00000006', gtin: '789001' };
+  const dois = kits([{ codigo: '00000006', quantidade: 1 }, { codigo: '00000002', quantidade: 2 }]);
+
+  it('custo e mínimo = Σ quantidade × peça; nunca a peça principal, mesmo casando GTIN e SKU', () => {
+    const c = montarCadastro([creme, neutro], [], 'preco_venda', new Map(), dois);
+    const r = resolverPack(c, q, null, true);
+    expect(typeof r).toBe('object');
+    const k = r as Exclude<typeof r, string | null>;
+    expect(k.custo).toBeCloseTo(13.69 + 2 * 3.65, 6);
+    expect(k.piso).toBe(45);
+    expect(k.origem).toBe('nacional');
+    expect(k.kit).toBe(1);
+    expect(k.variacao_id).not.toBe('cr');
+  });
+
+  it('medidas: Σ peso e Σ altura (com quantidade), maior largura e maior comprimento', () => {
+    const c = montarCadastro([creme, neutro], [], 'liquido', new Map(), dois);
+    expect((resolverPack(c, q, null) as { dim: unknown }).dim)
+      .toEqual({ peso_gramas: 2800, altura_cm: 50, largura_cm: 12, comprimento_cm: 15 });
+  });
+
+  it('fica no porId (Ads busca a fonte por variacao_id)', () => {
+    const c = montarCadastro([creme, neutro], [], 'liquido', new Map(), dois);
+    const r = resolverPack(c, q, null) as { variacao_id: string };
+    expect(c.porId.get(r.variacao_id)).toBe(r);
+  });
+
+  it('peça sem custo ou sem PRECO → só aquele campo nulo', () => {
+    const c = montarCadastro([creme, { ...neutro, custo: null, preco: null }], [], 'liquido', new Map(), dois);
+    expect(resolverPack(c, q, null)).toMatchObject({ custo: null, piso: null, origem: 'nacional' });
+  });
+
+  it('origem mista → sem origem (nunca presumida)', () => {
+    const c = montarCadastro([creme, { ...neutro, familias: fam('importado') }], [], 'liquido', new Map(), dois);
+    expect(resolverPack(c, q, null)).toMatchObject({ origem: null });
+  });
+
+  it('peça fora do cadastro → sem cadastro, sem cair na peça principal', () => {
+    const c = montarCadastro([creme], [], 'liquido', new Map(), dois);
+    expect(resolverPack(c, q, null)).toBeNull();
+    expect(resolverCor(c, q)).toBeNull();
+  });
+
+  it('peça sem medidas → kit_sem_dimensao (nunca as medidas padrão)', () => {
+    const c = montarCadastro([creme, { ...neutro, peso_gramas: null }], [], 'liquido', new Map(), dois);
+    expect(resolverPack(c, q, null)).toBe('kit_sem_dimensao');
+  });
+
+  it('a peça avulsa continua resolvendo pelo próprio cadastro', () => {
+    const c = montarCadastro([creme, neutro], [], 'liquido', new Map(), dois);
+    expect(resolverPack(c, { ...q, item_id: 'MLBPECA', sku: '00000006' }, null)).toMatchObject({ variacao_id: 'cr' });
+  });
+});
+

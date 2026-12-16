@@ -356,3 +356,27 @@ Virtual, não da categoria. A doc oficial não cita o número nem a data da muda
   título sem venda, e "Refazer kit" encerra e recria.
 - **Validado 2026-12-01:** o Diego publicou pelo app um Kit Virtual com título acima de 60 e o ML
   aceitou. A org de validação (DSA) não tinha componente elegível para o agente testar.
+
+## Emenda 2026-12-16 — custo, mínimo, origem e medidas do Kit Virtual nas projeções
+
+**Problema (caso real, Hairfly).** O cadastro das projeções (`_shared/promocoes/cadastro.ts`, usado por
+Promoções, simular/reajuste de `operacoes-massa`, API de margem dos agentes e ROAS mínimo do Ads) não
+conhecia `kits_virtuais`. O anúncio do kit herda GTIN/SKU do componente principal, então o `resolverCor`
+casava o kit inteiro com a peça 0: custo R$ 13,69 em vez de R$ 24,15, mínimo R$ 25,00 em vez de R$ 61,76
+(o "menor preço viável" caía no piso da faixa do ML, R$ 33,17) e frete cotado com as medidas de uma peça.
+
+**Decisão (Diego, 2026-12-16).** Anúncio de Kit Virtual **publicado** (`kits_virtuais.ml_item_id`) resolve
+por um cadastro composto, consultado antes de qualquer outro elo do `resolverPack`:
+
+- **Custo** = Σ quantidade × custo de cada peça; **mínimo** = Σ quantidade × `PRECO` de cada peça (o
+  `PRECO` segue o modo da org, ADR-0212: na Hairfly é o preço mínimo de venda). Mesma regra do kit com
+  variação (item 6 do ADR-0212). Peça pelo código exato, família mais recente.
+- **Origem**: a mesma de todas as peças; origens diferentes ou peça sem origem → sem origem (⚪), nunca
+  presumida (ADR-0107).
+- **Medidas do frete (estimativa)**: Σ peso e Σ altura (quantidade × peça), maior largura e maior
+  comprimento. Escolhida por ser determinística e conservadora (peso maior → frete maior, nunca infla a
+  margem). Peça sem medidas → `kit_sem_dimensao` (nunca as medidas padrão de 300 g). A conferência contra
+  o frete real das vendas de kit (`ml_vendas.kit_item_id`) fica pendente: o frete aparece repetido em cada
+  linha do pacote e não está claro se é por pacote ou por peça.
+- Peça faltando no cadastro, sem custo ou sem `PRECO` → o campo do kit fica nulo (⚪ pelos motivos de sempre);
+  o kit **nunca** cai de volta na peça principal.
