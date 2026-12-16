@@ -565,7 +565,7 @@ describe('tratarMcp — Ads (Emenda 8)', () => {
     const r = await tratarMcp(rpc('initialize', {}), fs(), vi.fn(), TODAS);
     const linhas = (r.corpo as { result: { instructions: string } }).result.instructions.split('\n');
     expect(linhas[0]).toBe('Escolha uma ferramenta pela pergunta e responda com ela. Não chame outra para contexto, conferência ou por garantia; só se o usuário pedir. Resolver candidatos (texto → lista → MLB escolhido) continua permitido.');
-    expect(linhas[1]).toBe('Pergunta → ferramenta: atenção de hoje ou ontem → publiai_meu_dia; vendas hoje ou no mês → publiai_vendas; gasto e retorno de Ads → publiai_ads_periodo; onde o Ads está abaixo do mínimo → publiai_ads_abaixo_do_minimo; Ads de um anúncio → publiai_ads_anuncio; margem de um produto → publiai_margem_anuncio; lista ou loja inteira → publiai_margens_catalogo.');
+    expect(linhas[1]).toBe('Pergunta → ferramenta: atenção de hoje ou ontem → publiai_meu_dia; vendas hoje ou no mês → publiai_vendas; gasto e retorno de Ads → publiai_ads_periodo; onde o Ads está abaixo do mínimo → publiai_ads_abaixo_do_minimo; Ads de um anúncio → publiai_ads_anuncio; margem de um produto → publiai_margem_anuncio; margens da loja inteira ou lista de margens → publiai_margens_catalogo; quanto tem em estoque → publiai_estoque_produto; o que está acabando (lista) → publiai_estoque_acabando; dinheiro em estoque ou parado → publiai_estoque_valor; o que comprar ou repor → publiai_reposicao.');
     const txt = linhas.join('\n');
     expect(txt).toContain('ROAS mínimo = 100 ÷ margem de agora: abaixo dele, no preço de agora, o Ads não se paga.');
     expect(txt).not.toContain('abaixo dele o Ads dá prejuízo');
@@ -711,6 +711,13 @@ describe('estoque do produto (Emenda 9)', () => {
     expect(txt).toContain('publiai_estoque_acabando');
     expect(txt).toContain('publiai_reposicao');
     expect(txt).toContain('publiai_estoque_valor');
+    const rota = txt.split('\n').find((l) => l.startsWith('Pergunta → ferramenta:')) ?? '';
+    for (const t of ['quanto tem em estoque → publiai_estoque_produto', 'o que está acabando (lista) → publiai_estoque_acabando',
+      'dinheiro em estoque ou parado → publiai_estoque_valor', 'o que comprar ou repor → publiai_reposicao',
+      'margens da loja inteira ou lista de margens → publiai_margens_catalogo']) expect(rota).toContain(t);
+    expect(rota).not.toContain('lista ou loja inteira →');
+    expect(txt).toContain('mais o estoque da casa e a reposição');
+    expect(txt).toContain('nunca escolha sozinho, nem com um só');
     expect(txt).toContain('Estoque: "o que merece atenção hoje" continua em publiai_meu_dia');
     expect(txt).toContain('O saldo é o da casa; o que está no CD do Full não está incluído.');
   });

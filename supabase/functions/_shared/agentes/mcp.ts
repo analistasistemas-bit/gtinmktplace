@@ -40,9 +40,10 @@ const INSTRUCOES = [
     'só se o usuário pedir. Resolver candidatos (texto → lista → MLB escolhido) continua permitido.',
   'Pergunta → ferramenta: atenção de hoje ou ontem → publiai_meu_dia; vendas hoje ou no mês → publiai_vendas; gasto e ' +
     'retorno de Ads → publiai_ads_periodo; onde o Ads está abaixo do mínimo → publiai_ads_abaixo_do_minimo; Ads de um ' +
-    'anúncio → publiai_ads_anuncio; margem de um produto → publiai_margem_anuncio; lista ou loja inteira → ' +
-    'publiai_margens_catalogo.',
-  'PubliAI: margem de contribuição e ROAS mínimo dos anúncios do Mercado Livre de uma única loja. As ferramentas só leem; a única exceção é publiai_pedir_preco, que apenas prepara um pedido de preço que um administrador aprova no app.',
+    'anúncio → publiai_ads_anuncio; margem de um produto → publiai_margem_anuncio; margens da loja inteira ou lista de margens → ' +
+    'publiai_margens_catalogo; quanto tem em estoque → publiai_estoque_produto; o que está acabando (lista) → ' +
+    'publiai_estoque_acabando; dinheiro em estoque ou parado → publiai_estoque_valor; o que comprar ou repor → publiai_reposicao.',
+  'PubliAI: margem de contribuição e ROAS mínimo dos anúncios do Mercado Livre de uma única loja, mais o estoque da casa e a reposição. As ferramentas só leem; a única exceção é publiai_pedir_preco, que apenas prepara um pedido de preço que um administrador aprova no app.',
   'Pergunta sobre um produto: use publiai_margem_anuncio (aceita MLB, MLBU, número da família do painel de Ads, SKU ' +
     'ou palavras do nome, cor, estampa ou tamanho; texto devolve candidatos para o usuário escolher, nunca escolha ' +
     'sozinho, nem com um só). Depois consulte com o MLB escolhido. Com lista_cortada verdadeiro, há mais resultados: ' +
@@ -75,7 +76,7 @@ const INSTRUCOES = [
     'classe, sem misturar.',
   "'Deixe este anúncio a R$ X' ou 'prepare o preço': `publiai_pedir_preco` com o MLB escolhido. Nada muda no Mercado " +
     'Livre até um administrador aprovar no app; diga isso. Estado depois: `publiai_pedido_preco`.',
-  '"Quanto tem de X em estoque": publiai_estoque_produto (saldo da casa; texto devolve candidatos para o usuário escolher). ' +
+  '"Quanto tem de X em estoque": publiai_estoque_produto (saldo da casa; texto devolve candidatos para o usuário escolher, nunca escolha sozinho, nem com um só). ' +
     'saldo negativo é anomalia do cadastro: avise. Kit com compartilhado_com divide o saldo da peça base.',
   '"O que está acabando": publiai_estoque_acabando; siga proximo_cursor até vir nulo e cite excluidos (kit compartilhado, SKU ambíguo, sem giro, sem saldo).',
   '"Quanto dinheiro tem em estoque / parado": publiai_estoque_valor. Se parcial for verdadeiro, diga quantos SKUs e unidades ficaram de fora (nao_avaliado, sem custo); sem_venda_registrada não entra no parado: cite à parte.',
