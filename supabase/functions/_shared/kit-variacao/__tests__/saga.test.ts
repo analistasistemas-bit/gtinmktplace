@@ -94,6 +94,7 @@ function cenario() {
     registroFalha: null as string | null,
     aoRegistrar: () => {},
     falhaPreparar: null as Error | null,
+    aoPreparar: () => {},
     copiaNoCriado: false,
     /** Buscas por UP que ainda voltam vazias (indexação do ML logo depois do CREATE), por UP. */
     buscaVazia: {} as Record<string, number>,
@@ -261,6 +262,7 @@ function cenario() {
         if (f) throw f.erro;
       },
       async prepararItem(codigo, quantidade) {
+        s.aoPreparar();
         if (s.falhaPreparar) throw s.falhaPreparar;
         return async () => {
           s.chamadas.push(`criar ${codigo} ${quantidade}`);
@@ -1082,21 +1084,44 @@ describe('avancarSaga: destino sem item (CREATE do kit)', () => {
     const c = cenarioCriar();
     await rodar(c, noPasso('aumentar'));
     c.s.aoLer = () => { c.s.agora += 31_000; };   // 2 leituras na trava inicial: 62 s de pré-leitura
+    c.s.aoPreparar = () => { c.s.agora += 3_000; };
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const r = await avancarSaga(c.deps, 'T1');
     expect(criacoes(c)).toBe(0);
     expect(warn).toHaveBeenCalledWith('saga_sem_folga_create', expect.objectContaining({
-      transferencia: 'T1', codigo: 'K', preLeituraMs: 62_000, folgaMs: 58_000,
+      transferencia: 'T1', codigo: 'K', preLeituraMs: 62_000, preparoMs: 3_000, folgaMs: 55_000,
     }));
     warn.mockRestore();
     expect(r.acao).toBe('reagendada');
     expect(c.s.filas.at(-1)).toBeGreaterThan(0);
     // Rodada seguinte, sem lentidão: a pré-leitura completa roda de novo e o CREATE sai.
     c.s.aoLer = () => {};
+    c.s.aoPreparar = () => {};
     c.s.agora += c.s.filas.at(-1)! * 1000;
     await rodar(c);
     expect(criacoes(c)).toBe(1);
     expect(c.s.t.estado).toBe('concluida');
+  });
+
+  it('falta de folga persistente escala o alerta como a falha de preparo e o fim limpa o alerta', async () => {
+    const c = cenarioCriar();
+    await rodar(c, noPasso('aumentar'));
+    c.s.aoLer = () => { c.s.agora += 31_000; };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const inicio = c.s.agora;
+    while (c.s.agora - inicio < CARENCIA_ALERTA_MS) await passo(c);
+    expect(c.s.alertas).toEqual([]);
+    await passo(c);
+    await passo(c);
+    warn.mockRestore();
+    expect(criacoes(c)).toBe(0);
+    expect(c.s.alertas).toHaveLength(1);
+    expect(c.s.alertas[0]).toMatch(/^Transferência de kit em espera \(tentando de novo\): K: sem folga de 60 s .*pré-leitura.*preparo/);
+    c.s.aoLer = () => {};
+    await rodar(c);
+    expect(criacoes(c)).toBe(1);
+    expect(c.s.t.estado).toBe('concluida');
+    expect(c.s.t.alerta).toBeNull();
   });
 
   it('origem não confirmada impede o CREATE', async () => {

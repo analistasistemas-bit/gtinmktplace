@@ -653,16 +653,21 @@ async function criarDestino(ctx: Ctx, alvo: AlvoSaga): Promise<'criou' | 'pronto
       // Foto, guia e payload antes da intenção: o que demora não come o prazo entre a intenção e o POST.
       // Falha aqui não foi ao ML: reagenda com alerta (as peças já saíram dos individuais e estão sem oferta).
       let postar: () => Promise<{ itemId: string; upId: string }>;
+      const inicioPreparo = ctx.deps.agora().getTime();
       try {
         postar = await ctx.deps.ml.prepararItem(alvo.codigo, alvo.valor_alvo!);
       } catch (e) {
         return reagendarComAlerta(ctx, `${alvo.codigo}: não foi possível preparar o item: ${mensagem(e)}`, REAGENDAR_S, ESPERA);
       }
-      const folgaMs = ctx.limite - ctx.deps.agora().getTime();
+      const agoraMs = ctx.deps.agora().getTime();
+      const folgaMs = ctx.limite - agoraMs;
       if (folgaMs < FOLGA_CRIAR_MS) {
         // A pré-leitura completa roda de novo na próxima rodada; o atraso evita o reenvio imediato em sequência.
-        console.warn('saga_sem_folga_create', { transferencia: ctx.t.id, codigo: alvo.codigo, preLeituraMs: ctx.preLeituraMs, folgaMs });
-        return reagendar(ctx, `${alvo.codigo}: sem folga de ${FOLGA_CRIAR_MS / 1000} s para criar o item nesta rodada (pré-leitura de ${Math.round(ctx.preLeituraMs / 1000)} s)`);
+        // Com alerta escalonado: falta de prazo persistente chega ao operador. O texto não leva os tempos (variam a
+        // cada rodada e furariam a dedup do alerta); eles ficam no log.
+        const preparoMs = agoraMs - inicioPreparo;
+        console.warn('saga_sem_folga_create', { transferencia: ctx.t.id, codigo: alvo.codigo, preLeituraMs: ctx.preLeituraMs, preparoMs, folgaMs });
+        return reagendarComAlerta(ctx, `${alvo.codigo}: sem folga de ${FOLGA_CRIAR_MS / 1000} s para criar o item nesta rodada (pré-leitura e preparo do item consumiram o prazo)`, REAGENDAR_S, ESPERA);
       }
       await salvarAlvo(ctx, alvo, { intencao_escrita_em: iso(ctx), recusa_definitiva_em: null });
       let criado: { itemId: string; upId: string };
