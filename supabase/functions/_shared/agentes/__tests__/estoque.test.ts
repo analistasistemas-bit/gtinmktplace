@@ -9,6 +9,10 @@ const L = (o: Partial<LinhaSaldo>): LinhaSaldo => ({
 });
 const E = (id: string, linhas: LinhaSaldo[], vs: Vinculo[] = []) => estoqueProduto(id, linhas, { vinculos: async () => vs });
 describe('estoqueProduto: nome do produto (aceite 16/12)', () => {
+  it('codigo_pai do candidato devolve o produto inteiro numa chamada', async () => {
+    const r = await E('P1', [L({}), L({ codigo: '002', cor: 'Preta' }), L({ codigo: '009', codigoPai: 'P2' })]);
+    expect(r.estado === 'ok' && r.linhas.map((l) => l.codigo)).toEqual(['001', '002']);
+  });
   it('texto casa com o nome do produto quando a variação tem nome próprio (cor)', async () => {
     const r = await E('blusa poliamida', [L({ nome: 'Preto', cor: 'Preto', produto: 'Blusa Feminina Poliamida' })]);
     expect(r).toEqual({ estado: 'candidatos', lista_cortada: false, candidatos: [{ codigo_pai: 'P1', nome: 'Blusa Feminina Poliamida', skus: ['001'] }] });

@@ -141,7 +141,7 @@ Somente leitura, **sem nenhuma chamada ao Mercado Livre**: os números vêm do b
 
 | Ferramenta | Argumentos | Devolve |
 |---|---|---|
-| `publiai_estoque_produto` | `identificador` (SKU, MLB, MLBU ou palavras do nome do produto, da variação, cor ou tamanho) | uma linha por SKU com saldo; `nome` é o da variação e `produto` o da família (também em `acabando` e nos parados do `valor`). SKU exato, MLB, MLBU e família do ML resolvem direto; **texto sempre devolve candidatos** (mesmo com um só produto) para o usuário escolher |
+| `publiai_estoque_produto` | `identificador` (SKU, código do produto `codigo_pai`, MLB, MLBU ou palavras do nome do produto, da variação, cor ou tamanho) | uma linha por SKU com saldo; o `codigo_pai` escolhido nos candidatos traz todas as variações numa chamada; `nome` é o da variação e `produto` o da família (também em `acabando` e nos parados do `valor`). SKU exato, MLB, MLBU e família do ML resolvem direto; **texto sempre devolve candidatos** (mesmo com um só produto) para o usuário escolher |
 | `publiai_estoque_acabando` | `cursor` (opcional) | SKUs com cobertura abaixo de 15 dias, do mais perto de acabar ao mais longe, 50 por página |
 | `publiai_estoque_valor` | nenhum | valor em estoque, valor parado e ranking dos parados |
 | `publiai_reposicao` | `cursor`, `urgencia` (`ruptura`, `vai_faltar`, `pedir_agora`, `em_dia`; opcionais) | famílias com o que pedir, a caminho e atrasado, 20 por página |

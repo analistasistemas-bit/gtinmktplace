@@ -714,6 +714,7 @@ describe('estoque do produto (Emenda 9)', () => {
   it('initialize orienta a escolha da ferramenta de estoque', async () => {
     const txt = ((await tratarMcp(rpc('initialize'), fsEst(), vi.fn(), ['estoque_leitura'])).corpo as { result: { instructions: string } }).result.instructions;
     expect(txt).toContain('publiai_estoque_produto');
+    expect(txt).toContain('consulte uma vez com o codigo_pai escolhido');
     expect(txt).toContain('compartilhado_com');
     expect(txt).toContain('publiai_estoque_acabando');
     expect(txt).toContain('publiai_reposicao');

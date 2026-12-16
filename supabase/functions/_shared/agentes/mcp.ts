@@ -76,7 +76,7 @@ const INSTRUCOES = [
     'classe, sem misturar.',
   "'Deixe este anúncio a R$ X' ou 'prepare o preço': `publiai_pedir_preco` com o MLB escolhido. Nada muda no Mercado " +
     'Livre até um administrador aprovar no app; diga isso. Estado depois: `publiai_pedido_preco`.',
-  '"Quanto tem de X em estoque": publiai_estoque_produto (saldo da casa; texto devolve candidatos para o usuário escolher, nunca escolha sozinho, nem com um só). ' +
+  '"Quanto tem de X em estoque": publiai_estoque_produto (saldo da casa; texto devolve candidatos para o usuário escolher, nunca escolha sozinho, nem com um só). Depois consulte uma vez com o codigo_pai escolhido: vêm todas as cores e tamanhos; não consulte SKU a SKU. ' +
     'saldo negativo é anomalia do cadastro: avise. Kit com compartilhado_com divide o saldo da peça base.',
   '"O que está acabando": publiai_estoque_acabando; siga proximo_cursor até vir nulo e cite excluidos (kit compartilhado, SKU ambíguo, sem giro, sem saldo).',
   '"Quanto dinheiro tem em estoque / parado": publiai_estoque_valor. Se parcial for verdadeiro, diga quantos SKUs e unidades ficaram de fora (nao_avaliado, sem custo); sem_venda_registrada não entra no parado: cite à parte.',
@@ -258,8 +258,8 @@ export const FERRAMENTAS: Record<string, Ferramenta> = {
     },
   },
   publiai_estoque_produto: {
-    descricao: 'Quanto tem em estoque de um produto (saldo da casa). Aceita SKU, MLB, MLBU ou palavras do nome, cor ou ' +
-      'tamanho; texto devolve candidatos para o usuário escolher. Requer permissão de leitura de estoque.',
+    descricao: 'Quanto tem em estoque de um produto (saldo da casa). Aceita SKU, código do produto (codigo_pai), MLB, MLBU ou ' +
+      'palavras do nome, cor ou tamanho; texto devolve candidatos para o usuário escolher; depois consulte com o codigo_pai escolhido (todas as variações numa chamada). Requer permissão de leitura de estoque.',
     permissao: ['estoque_leitura'],
     schema: { type: 'object', properties: { identificador: str }, required: ['identificador'] },
     comIdentificador: true,

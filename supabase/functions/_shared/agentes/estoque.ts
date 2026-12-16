@@ -71,7 +71,7 @@ function responder(achadas: LinhaSaldo[], todas: LinhaSaldo[], sempreCandidatos 
   };
 }
 
-/** SKU, MLB, MLBU, família do ML ou palavras do nome, cor ou tamanho. MLBU e família saem dos vínculos do banco
+/** SKU, código do produto (`codigo_pai`, o que os candidatos devolvem), MLB, MLBU, família do ML ou palavras do nome, cor ou tamanho. MLBU e família saem dos vínculos do banco
  *  (`resolver.vinculos`, já fechado na organização); nada vai ao Mercado Livre. */
 export async function estoqueProduto(
   identificador: string, linhas: LinhaSaldo[], resolver: Pick<DepsAlvo, 'vinculos'>,
@@ -93,6 +93,9 @@ export async function estoqueProduto(
   if (tipo === 'mlbu') return await dosVinculos({ mlbu: s.toUpperCase() });
   const porSku = linhas.filter((l) => l.codigo === s);
   if (porSku.length) return responder(porSku, linhas);
+  // Código do produto escolhido nos candidatos: o produto inteiro numa chamada só (aceite 16/12: o agente consultava SKU a SKU).
+  const porPai = linhas.filter((l) => l.codigoPai === s);
+  if (porPai.length) return responder(porPai, linhas);
   if (tipo === 'familia_ml') return await dosVinculos({ familia_ml: s.replace(/^#/, '') });
   if (s.length < MIN_TEXTO) return NADA;
   const ps = palavras(s);
