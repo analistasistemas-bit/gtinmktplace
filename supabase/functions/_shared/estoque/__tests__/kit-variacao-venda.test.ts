@@ -565,6 +565,26 @@ describe('agendarCancelamentoKit', () => {
     }, undefined, async (up) => { lidos.push(up); return false; });
     expect([...lidos].sort()).toEqual(['UP-B', 'UP1']);
   });
+  it.each([['MLB1', 'MLB2'], ['MLB2', 'MLB1']])(
+    'ADR-0223 §5 (R5): mesmo UP com itens %s e %s, busca só com MLB1 → nenhuma transferência, nas duas ordens', async (x, y) => {
+      const lidos: string[][] = [];
+      const { admin, rpcChamadas } = fakeAdmin({
+        kit_variacao_skus: [{ codigo: 'KIT-PB-M', kit_id: 'kit-1' }],
+        anuncios_externos_itens: [x, y].map((id) => ({ sku: 'KIT-PB-M', item_externo_id: id, user_product_id: 'UP1', catalog_listing_id: null })),
+      }, { kit_criar_transferencia: () => ({ ok: true, id: 't-1' }) });
+      const temFull = async (_up: string, ids: string[]) => {
+        lidos.push(ids);
+        if (ids.includes('MLB2')) throw new Error('UP UP1: busca sem MLB2');
+        return false;
+      };
+      const erro = vi.spyOn(console, 'error').mockImplementation(() => {});
+      expect(await agendarCancelamentoKit(admin, () => Promise.resolve(), {
+        orgId: 'org-1', canal: 'mercado_livre', orderId: 77, codigos: ['KIT-PB-M'],
+      }, undefined, temFull)).toEqual([]);
+      erro.mockRestore();
+      expect(rpcChamadas.filter((r) => r.fn === 'kit_criar_transferencia')).toEqual([]);
+      expect(lidos).toHaveLength(1);
+    });
   it('ADR-0223 §5 (I2): SKU com dois UPs vivos fora do Full → transferência com o alvo de sempre', async () => {
     const lidos: string[] = [];
     const { admin, rpcChamadas } = fakeAdmin({

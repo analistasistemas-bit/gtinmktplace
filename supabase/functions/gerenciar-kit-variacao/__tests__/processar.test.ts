@@ -214,6 +214,19 @@ describe('gerenciarKit', () => {
       expect(lidos).toEqual([...new Set(lidos)]);
       expect(lidos).toContain('UP2-P-M');
     });
+    it.each([[['MLB1'], ['MLB2']], [['MLB2'], ['MLB1']]])(
+      'mesmo UP com listas %j (alvo) e %j (vivo), busca só com MLB1 → leitura_ml, sem RPC (R5)', async (doAlvo, doVivo) => {
+        const c = cenario();
+        const alvosDe = c.deps.alvosDe;
+        c.deps.alvosDe = async (codigos, o) => (await alvosDe(codigos, o))
+          .map((a) => (a.codigo === 'P-M' ? { ...a, up_id: 'UP1', item_ids: o?.soVivos ? doVivo : doAlvo } : a));
+        c.deps.lerOferta = async (up, ids) => {
+          if (up === 'UP1' && ids.includes('MLB2')) throw new Error('UP UP1: busca sem MLB2');
+          return { temFull: false };
+        };
+        expect(await gerenciarKit(c.deps, montar)).toMatchObject({ ok: false, motivo: 'leitura_ml' });
+        expect(c.log).toEqual([]);
+      });
     it('montar: peça com dois UPs vivos fora do Full → RPC com o alvo de sempre (I2)', async () => {
       const c = cenario([], {}, ['P-M']);
       expect(await gerenciarKit(c.deps, montar)).toMatchObject({ ok: true });

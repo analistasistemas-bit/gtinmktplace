@@ -146,6 +146,23 @@ describe('alvosDe × dois UPs vivos no mesmo SKU (I2)', () => {
     expect(await codigosComFull([a, b, a, b], async (u) => { lidos.push(u); return { temFull: false }; })).toEqual([]);
     expect(lidos).toEqual(['UP-A', 'UP-B']);
   });
+  // R5: leitor que lança quando a busca do UP não traz um esperado (só MLB1 aparece).
+  const buscaSoMLB1 = async (_u: string, ids: string[]) => {
+    if (ids.includes('MLB2')) throw new Error('UP UP1: busca sem MLB2');
+    return { temFull: false };
+  };
+  it.each([[['MLB1'], ['MLB2']], [['MLB2'], ['MLB1']]])(
+    'codigosComFull: mesmo UP com listas %j e %j, busca só com MLB1 → lança (bloqueia), nas duas ordens (R5)', async (x, y) => {
+      const lidos: string[][] = [];
+      const ler = async (u: string, ids: string[]) => { lidos.push(ids); return buscaSoMLB1(u, ids); };
+      await expect(codigosComFull([{ codigo: 'P', up_id: 'UP1', item_ids: x }, { codigo: 'Q', up_id: 'UP1', item_ids: y }], ler))
+        .rejects.toThrow(/MLB2/);
+      expect(lidos).toHaveLength(1);
+    });
+  it('codigosComFull: Full num UP compartilhado vale para todos os códigos associados (R5)', async () => {
+    expect(await codigosComFull([{ codigo: 'P', up_id: 'UP1', item_ids: ['MLB1'] }, { codigo: 'Q', up_id: 'UP1', item_ids: ['MLB2'] }],
+      async () => ({ temFull: true }))).toEqual(['P', 'Q']);
+  });
   it.each([['UP1'], ['UP2']])('codigosComFull com os dois UPs: Full em %s → código Full uma vez só', async (up) => {
     const alvos = [...await alvosDe(admin, 'O', ['P']), ...await alvosDe(admin, 'O', ['P'], true)];
     expect(await codigosComFull(alvos, async (u) => ({ temFull: u === up }))).toEqual(['P']);

@@ -6,6 +6,7 @@
 //
 // Aqui: validação do pedido, alvos da saga (`alvosDe`), hash da operação e o que enfileirar depois.
 import { MSG_FULL_OPERADOR } from '../_shared/ml/full.ts';
+import { agruparPorUp } from '../_shared/kit-variacao/reposicao.ts';
 
 export type AcaoKit =
   | 'ligar_so_em_kit' | 'desligar_so_em_kit' | 'ligar_reposicao' | 'desligar_reposicao' | 'alterar_meta'
@@ -133,18 +134,16 @@ export async function gerenciarKit(deps: DepsGerenciarKit, input: GerenciarKitIn
       .filter((c) => !alvos.some((a) => a.codigo === c));
     // Todos os UPs vivos de cada código (um SKU pode ter um vínculo próprio e outro Full), não só o alvo da RPC.
     const vivos = await deps.alvosDe(codigos, { soVivos: true });
-    const lidos = new Set<string>();   // cada UP uma vez só, como o push
-    for (const a of [...alvos, ...vivos, ...(outras.length > 0 ? await deps.alvosDe(outras, { soVivos: true }) : [])]) {
-      if (lidos.has(a.up_id)) continue;
-      lidos.add(a.up_id);
+    // Cada UP uma vez só, esperando a união dos itens de todas as entradas dele.
+    for (const [up, g] of agruparPorUp([...alvos, ...vivos, ...(outras.length > 0 ? await deps.alvosDe(outras, { soVivos: true }) : [])])) {
       let full: boolean;
       try {
-        full = (await deps.lerOferta(a.up_id, a.item_ids)).temFull;
+        full = (await deps.lerOferta(up, g.item_ids)).temFull;
       } catch (e) {
-        console.error('gerenciar_kit_oferta_falhou', a.codigo, String(e));
+        console.error('gerenciar_kit_oferta_falhou', g.codigos.join(','), String(e));
         return recusa('leitura_ml');
       }
-      if (full) return recusa('base_full', `${a.codigo}: ${MSG_FULL_OPERADOR}`);
+      if (full) return recusa('base_full', `${g.codigos[0]}: ${MSG_FULL_OPERADOR}`);
     }
   }
 

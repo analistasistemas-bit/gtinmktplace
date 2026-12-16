@@ -13,7 +13,7 @@ import { refBaixa, selecionarBaixas, type ItemVendaBaixa, type MovimentoPendente
 import type { CategoriaNotificacao } from '../notificacoes/categorias.ts';
 import { urlVendaML } from '../notificacoes/telegram.ts';
 import { criarTransferencia } from '../kit-variacao/saga.ts';
-import { alvosDe, codigosDosKits } from '../kit-variacao/reposicao.ts';
+import { agruparPorUp, alvosDe, codigosDosKits } from '../kit-variacao/reposicao.ts';
 import type { BaixasAbertas, ProvaNuncaSaiu } from './nunca-saiu.ts';
 import type { classificarItensKit, gravarIdentidades } from '../kit-variacao/venda.ts';
 
@@ -484,14 +484,12 @@ export async function agendarCancelamentoKit(
         ...await alvosDe(admin, p.orgId, outras, true),
       ];
       let barrar = false;
-      const lidos = new Set<string>();   // cada UP uma vez só, como o push
-      for (const a of ofertas) {
-        if (lidos.has(a.up_id)) continue;
-        lidos.add(a.up_id);
+      // Cada UP uma vez só, esperando a união dos itens de todas as entradas dele.
+      for (const [up, g] of agruparPorUp(ofertas)) {
         try {
-          if (await temFull(a.up_id, a.item_ids)) barrar = true;
+          if (await temFull(up, g.item_ids)) barrar = true;
         } catch (e) {
-          console.error('kit_cancelamento_oferta_falhou', p.orgId, a.codigo, String(e));
+          console.error('kit_cancelamento_oferta_falhou', p.orgId, g.codigos.join(','), String(e));
           barrar = true;
         }
         if (barrar) break;

@@ -314,14 +314,24 @@ export async function codigosComFull(
   alvos: Array<{ codigo: string; up_id: string; item_ids: string[] }>,
   lerOferta: (upId: string, itemIds: string[]) => Promise<{ temFull: boolean }>,
 ): Promise<string[]> {
-  const full: string[] = [];
-  const lidos = new Map<string, boolean>();   // por UP: lista repetida não relê a oferta
+  const full = new Set<string>();
+  for (const [up, g] of agruparPorUp(alvos)) if ((await lerOferta(up, g.item_ids)).temFull) g.codigos.forEach((c) => full.add(c));
+  return [...new Set(alvos.map((a) => a.codigo))].filter((c) => full.has(c));
+}
+
+/**
+ * ADR-0223: leitura de Full uma vez por UP, esperando a UNIÃO dos `item_ids` de todas as entradas do UP (nenhuma lista
+ * é descartada: busca sem um deles é inconclusiva). O resultado vale para todos os códigos associados ao UP.
+ */
+export function agruparPorUp(
+  alvos: Array<{ codigo: string; up_id: string; item_ids: string[] }>,
+): Map<string, { codigos: string[]; item_ids: string[] }> {
+  const grupos = new Map<string, { codigos: string[]; item_ids: string[] }>();
   for (const a of alvos) {
-    if (full.includes(a.codigo)) continue;
-    if (!lidos.has(a.up_id)) lidos.set(a.up_id, (await lerOferta(a.up_id, a.item_ids)).temFull);
-    if (lidos.get(a.up_id)) full.push(a.codigo);
+    const g = grupos.get(a.up_id) ?? { codigos: [], item_ids: [] };
+    grupos.set(a.up_id, { codigos: [...new Set([...g.codigos, a.codigo])], item_ids: [...new Set([...g.item_ids, ...a.item_ids])] });
   }
-  return full;
+  return grupos;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
