@@ -28,6 +28,8 @@ interface Banco {
   /** ADR-0223 §5 (I2/N5): kits (SKUs de kit e componentes) e itens de peças que não estão no job. */
   kits?: { skus: Array<{ id: string; kit_id: string; codigo: string }>; comps: Array<{ kit_sku_id: string; codigo: string }> };
   itensExtra?: Array<Record<string, unknown>>;
+  /** Kits encerrados (`kits_variacao.status = 'encerrado'`); os demais são ativos. */
+  encerrados?: string[];
 }
 
 const ITENS = [
@@ -89,6 +91,10 @@ function fakeAdmin(b: Banco) {
         case 'kit_variacao_componentes':
           return { data: [...b.componentes.map((codigo) => ({ codigo, org_id: 'O' })),
             ...(b.kits?.comps ?? []).map((r) => ({ ...r, org_id: 'O' }))].filter((r) => filtros.every((f) => f(r))), error: null };
+        case 'kits_variacao':
+          return { data: [...new Set((b.kits?.skus ?? []).map((s) => s.kit_id))]
+            .map((id) => ({ id, org_id: 'O', status: b.encerrados?.includes(id) ? 'encerrado' : 'ativo' }))
+            .filter((r) => filtros.every((f) => f(r))), error: null };
         case 'estoque_movimentos': {
           const alvo = movs.filter((r) => filtros.every((f) => f(r))).slice(faixa[0], faixa[1] + 1);
           if (patch) alvo.forEach((r) => Object.assign(r, patch));
@@ -273,6 +279,19 @@ describe('sincronizar-estoque × kit com variação', () => {
     const r = await processarSincronizacao(m.deps, JOB);
     expect(r.status).toBe(200);
     expect(m.deps.temFullKit).not.toHaveBeenCalledWith('O', 'UP-Q', ['MLB-Q']);
+    expect(m.rpcs.some((x) => x.nome === 'kit_criar_transferencia')).toBe(true);
+  });
+
+  it('ADR-0223 §5: kit encerrado não expande a composição — anúncio ligado só por ele não bloqueia o kit ativo (org sem Full)', async () => {
+    // K3 encerrado: KZ = P1 + R. R só tem anúncio individual, ligado a P1 apenas pela composição histórica de K3.
+    const kits = { skus: [...KITS.skus, { id: 'sz', kit_id: 'K3', codigo: 'KZ' }],
+      comps: [...KITS.comps, { kit_sku_id: 'sz', codigo: 'P1' }, { kit_sku_id: 'sz', codigo: 'R' }] };
+    const ITEM_R = { ...ITEM_Q, anuncio_externo_id: 'C', sku: 'R', item_externo_id: 'MLB-R', user_product_id: 'UP-R' };
+    const m = montar({ modulos: ['kit_variacao'], componentes: ['P1'], kits, itensExtra: [ITEM_Q, ITEM_R], encerrados: ['K3'] });
+    m.deps.temFullKit = vi.fn(async (_o: string, up: string) => { if (up === 'UP-R') throw new Error('ML 404'); return false; });
+    const r = await processarSincronizacao(m.deps, JOB);
+    expect(r.status).toBe(200);
+    expect(m.deps.temFullKit).not.toHaveBeenCalledWith('O', 'UP-R', ['MLB-R']);
     expect(m.rpcs.some((x) => x.nome === 'kit_criar_transferencia')).toBe(true);
   });
 

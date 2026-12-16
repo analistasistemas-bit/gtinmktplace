@@ -367,7 +367,7 @@ export async function codigosDosKits(admin: SupabaseClient, orgId: string, kitId
   return out;
 }
 
-/** ADR-0223 §5: kits de cada código (como SKU de kit ou como componente). */
+/** ADR-0223 §5: kits de cada código (como SKU de kit ou como componente de kit não encerrado). */
 export async function kitsDosCodigos(admin: SupabaseClient, orgId: string, codigos: string[]): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
   if (codigos.length === 0) return out;
@@ -385,7 +385,14 @@ export async function kitsDosCodigos(admin: SupabaseClient, orgId: string, codig
   if (ids.length > 0) {
     const { data: donos, error: e3 } = await admin.from('kit_variacao_skus').select('id, kit_id').eq('org_id', orgId).in('id', ids);
     if (e3) throw new Error(`kit_variacao_skus: ${e3.message}`);
-    const kitDoSku = new Map((donos ?? []).map((d) => [d.id as string, d.kit_id as string]));
+    // Componente não participa por kit encerrado (`kit_participante`): a composição histórica não expande a leitura.
+    const kitIds = [...new Set((donos ?? []).map((d) => d.kit_id as string))];
+    const { data: fechados, error: e4 } = kitIds.length === 0 ? { data: [], error: null }
+      : await admin.from('kits_variacao').select('id').eq('org_id', orgId).in('id', kitIds).eq('status', 'encerrado');
+    if (e4) throw new Error(`kits_variacao: ${e4.message}`);
+    const encerrados = new Set((fechados ?? []).map((k) => k.id as string));
+    const kitDoSku = new Map((donos ?? []).filter((d) => !encerrados.has(d.kit_id as string))
+      .map((d) => [d.id as string, d.kit_id as string]));
     for (const c of comps ?? []) add(c.codigo as string, kitDoSku.get(c.kit_sku_id as string));
   }
   return out;
