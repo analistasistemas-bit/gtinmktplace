@@ -6,7 +6,7 @@ import { buscarFreteVendedorComProveniencia } from '../ml/frete.ts';
 import { redisGet, redisSet } from '../redis/client.ts';
 import { paginarTudo } from '../pagina.ts';
 import { qstashClient } from '../queue.ts';
-import { montarCadastro, type Cadastro, type ComposicaoKit, type ComposicaoKitVirtual, type LinhaItemUp, type LinhaVariacao } from './cadastro.ts';
+import { montarCadastro, type Cadastro, type ComposicaoKit, type ComposicaoKitVirtual, type LinhaFamiliaPai, type LinhaItemUp, type LinhaVariacao } from './cadastro.ts';
 import {
   buscarItensML, criarGetJson, lerOfertaRelampago, lerPromocao, listarAtivosPagina, listarItensPromocao, listarPromocoes, promocoesDoAnuncio,
 } from './ml.ts';
@@ -87,14 +87,20 @@ export async function carregarCadastro(admin: SupabaseClient, orgId: string, mod
   // Kit Virtual (emenda ADR-0154 2026-12-16): todo kit com anúncio (único por org, índice parcial), qualquer
   // status — kit no ar preso em `publicando` ou encerrado consultado pelo MLB não pode cair na peça principal.
   // Peças embutidas por kit: offset sobre a tabela de peças poderia pular linha em escrita concorrente.
-  const kvs = await paginarTudo<{ ml_item_id: string; kits_virtuais_componentes: { codigo_pai: string | null; codigo: string | null; quantidade: number }[] | null }>(
+  const kvs = await paginarTudo<{ ml_item_id: string; ml_user_product_id: string | null; kits_virtuais_componentes: { codigo_pai: string | null; codigo: string | null; quantidade: number }[] | null }>(
     (de, ate) => admin.from('kits_virtuais')
-      .select('ml_item_id, kits_virtuais_componentes(codigo_pai, codigo, quantidade)')
+      .select('ml_item_id, ml_user_product_id, kits_virtuais_componentes(codigo_pai, codigo, quantidade)')
       .eq('org_id', orgId).not('ml_item_id', 'is', null).order('id').range(de, ate) as never);
   // Peça sem PAI ou código vira vazio: o composto resolve null (sem cadastro), nunca some da soma.
-  const kitsVirtuais: ComposicaoKitVirtual = new Map(kvs.map((k) => [k.ml_item_id, (k.kits_virtuais_componentes ?? [])
-    .map((p) => ({ codigo_pai: p.codigo_pai ?? '', codigo: p.codigo ?? '', quantidade: Number(p.quantidade) }))]));
-  return montarCadastro(variacoes, itensUp, modo, composicao, kitsVirtuais);
+  const kitsVirtuais: ComposicaoKitVirtual = new Map(kvs.map((k) => [k.ml_item_id, {
+    user_product_id: k.ml_user_product_id,
+    pecas: (k.kits_virtuais_componentes ?? [])
+      .map((p) => ({ codigo_pai: p.codigo_pai ?? '', codigo: p.codigo ?? '', quantidade: Number(p.quantidade) })),
+  }]));
+  // Família vigente de cada PAI, inclusive família sem variação (lote que falhou no meio) ou reenviada como kit.
+  const familias = kitsVirtuais.size === 0 ? [] : await paginarTudo<LinhaFamiliaPai>((de, ate) => admin.from('familias')
+    .select('id, codigo_pai, criado_em').eq('org_id', orgId).order('id').range(de, ate) as never);
+  return montarCadastro(variacoes, itensUp, modo, composicao, kitsVirtuais, familias);
 }
 
 /** Comissão + frete exatos num preço (cache `promo:` no Redis); estimado lança TarifaEstimada.

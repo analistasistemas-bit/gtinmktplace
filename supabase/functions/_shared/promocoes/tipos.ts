@@ -46,6 +46,8 @@ export interface ItemML {
   variacoes: VariacaoML[];
   /** catalog_listing do ML. */
   catalogo: boolean;
+  /** User Product do anúncio (normal e catálogo do mesmo UP compartilham); null = Legacy ou não informado. */
+  user_product_id?: string | null;
   /** item_relations sem variation_id: o par normal/catálogo do mesmo User Product (ADR-0174, emenda 2026-10-05). */
   relacionados: string[];
   /** item_relations COM variation_id (catálogo Legacy de uma variação): só para reconhecer o anúncio próprio. */

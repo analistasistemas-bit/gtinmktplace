@@ -30,8 +30,10 @@ export interface Cadastro {
   porCodigo: Map<string, CadastroVariacao>;
   porGtin: Map<string, CadastroVariacao>;
   porItem: Map<string, CadastroVariacao[]>;
-  /** Kit Virtual publicado (ml_item_id do kit) → cadastro composto, motivo, ou null (peça fora do cadastro). */
+  /** Kit Virtual (ml_item_id do kit) → cadastro composto, motivo, ou null (peça fora do cadastro). */
   porKitVirtual: Map<string, CadastroVariacao | MotivoKit | null>;
+  /** User Product do kit → ml_item_id do kit: o anúncio de catálogo do kit compartilha o UP. */
+  kitPorUp: Map<string, string>;
   /** Significado do PRECO da planilha na org (ADR-0212): `piso` é líquido mínimo ou preço mínimo de venda. */
   modo: PisoPlanilha;
 }
@@ -47,16 +49,20 @@ const instante = (x: unknown): number => {
 
 /** Kit com variação: código do SKU do kit → peças (código da variação base e quantidade). */
 export type ComposicaoKit = Map<string, { codigo: string; quantidade: number }[]>;
-/** Kit Virtual: ml_item_id do kit → peças (PAI + código da variação e quantidade). Emenda ADR-0154 2026-12-16. */
-export type ComposicaoKitVirtual = Map<string, { codigo_pai: string; codigo: string; quantidade: number }[]>;
+/** Kit Virtual: ml_item_id do kit → UP do kit e peças (PAI + código da variação e quantidade). Emenda ADR-0154 2026-12-16. */
+export type ComposicaoKitVirtual = Map<string, {
+  user_product_id: string | null; pecas: { codigo_pai: string; codigo: string; quantidade: number }[];
+}>;
+/** Toda família da org (com ou sem variação): define a família vigente de cada PAI. */
+export interface LinhaFamiliaPai { id: string; codigo_pai: string | null; criado_em: string | null }
 
 export function montarCadastro(
   variacoes: LinhaVariacao[], itensUp: LinhaItemUp[], modo: PisoPlanilha = 'liquido', composicao: ComposicaoKit = new Map(),
-  kitsVirtuais: ComposicaoKitVirtual = new Map(),
+  kitsVirtuais: ComposicaoKitVirtual = new Map(), familias: LinhaFamiliaPai[] = [],
 ): Cadastro {
   const c: Cadastro = {
     porId: new Map(), porItemUp: new Map(), porVariacaoMl: new Map(),
-    porCodigo: new Map(), porGtin: new Map(), porItem: new Map(), porKitVirtual: new Map(), modo,
+    porCodigo: new Map(), porGtin: new Map(), porItem: new Map(), porKitVirtual: new Map(), kitPorUp: new Map(), modo,
   };
   const quando = new Map<CadastroVariacao, number>();
   // Mesmo anúncio subido em vários lotes = várias linhas do mesmo código: conta como uma cor só.
@@ -138,13 +144,24 @@ export function montarCadastro(
       : Math.round(p.reduce((s, x, i) => s + x.quantidade * unit[i]!, 0) * 100) / 100;
   }
   // Kit Virtual (emenda ADR-0154 2026-12-16): o anúncio herda GTIN/SKU da peça principal; sem isto casava a peça 0.
-  for (const [item, p] of kitsVirtuais) {
+  // Família vigente do PAI entre TODAS as famílias (sem variação ou reenviada como kit também): se não for a
+  // família onde o código está, a peça fica sem cadastro — nunca o custo de uma família antiga (Astra rodada 3).
+  const vigente = new Map<string, string>();
+  for (const f of familias) {
+    const pai = f.codigo_pai?.trim();
+    const chave = `${f.criado_em ?? ''}|${f.id}`;
+    if (pai && chave > (vigente.get(pai) ?? '')) vigente.set(pai, chave);
+  }
+  for (const [item, { user_product_id: up, pecas: p }] of kitsVirtuais) {
+    if (up) c.kitPorUp.set(up, item);
     const k = kitVirtual(item, p.map((x) => {
       const pai = x.codigo_pai.trim(), cod = x.codigo.trim();
       // Peça = (PAI, código) na família VIGENTE do PAI (SKU solto existe em famílias diferentes; código que saiu
       // do PAI reenviado → sem cadastro). `basePorPai` só tem família que não é kit: peça que é kit vinculado
       // usaria o custo gravado no kit, que não acompanha a base (ADR-0151) → sem cadastro, nunca otimista.
-      return { q: x.quantidade, v: pai && cod ? basePorPai.get(pai)?.m.get(cod) : undefined };
+      const b = pai && cod ? basePorPai.get(pai) : undefined;
+      const atual = !b || !vigente.has(pai) || vigente.get(pai) === b.fam;
+      return { q: x.quantidade, v: atual ? b?.m.get(cod) : undefined };
     }));
     c.porKitVirtual.set(item, k);
     if (k && typeof k !== 'string') c.porId.set(k.variacao_id, k);
@@ -166,25 +183,34 @@ function kitVirtual(item: string, pecas: { q: number; v: CadastroVariacao | unde
   const origens = new Set(ps.map((p) => p.v.origem));
   return {
     variacao_id: `kit_virtual:${item}`,
-    // Custo sem escala fixa (dinheiro.ts): não arredonda. Piso em centavos decimal-seguros (5,075 → 5,08).
+    // Custo sem escala fixa (dinheiro.ts): não arredonda. Piso somado em centavos por peça (sem resíduo de float).
     custo: soma((v) => v.custo),
-    piso: ((x) => (x == null ? null : centavosExatos(x)! / 100))(soma((v) => v.piso)),
+    piso: ps.some((p) => p.v.piso == null) ? null : ps.reduce((s, p) => s + p.q * centavosExatos(p.v.piso)!, 0) / 100,
     origem: origens.size === 1 ? [...origens][0] : null,
     cor: null, codigo: null, kit: 1, ml_item_id: item,
     // ponytail: estimativa conservadora (empilha as peças); conferir contra o frete real das vendas de kit.
     dim: {
-      peso_gramas: round2(soma((v) => v.dim!.peso_gramas)!), altura_cm: round2(soma((v) => v.dim!.altura_cm)!),
-      largura_cm: Math.max(...ps.map((p) => p.v.dim!.largura_cm!)), comprimento_cm: Math.max(...ps.map((p) => p.v.dim!.comprimento_cm!)),
+      // Arredonda para CIMA: a cotação do ML usa inteiros e o arredondamento comum subestimaria o pacote.
+      peso_gramas: Math.ceil(round2(soma((v) => v.dim!.peso_gramas)!)), altura_cm: Math.ceil(round2(soma((v) => v.dim!.altura_cm)!)),
+      largura_cm: Math.ceil(Math.max(...ps.map((p) => p.v.dim!.largura_cm!))),
+      comprimento_cm: Math.ceil(Math.max(...ps.map((p) => p.v.dim!.comprimento_cm!))),
     },
   };
 }
 
+/** Anúncio do Kit Virtual: o próprio item do kit ou qualquer anúncio do mesmo User Product (par de catálogo). */
+function kitDoAnuncio(c: Cadastro, q: { item_id: string; user_product_id?: string | null }): string | undefined {
+  if (c.porKitVirtual.has(q.item_id)) return q.item_id;
+  return q.user_product_id ? c.kitPorUp.get(q.user_product_id) : undefined;
+}
+
 export function resolverCor(
   c: Cadastro,
-  q: { item_id: string; variation_id: number | null; sku: string | null; gtin: string | null },
+  q: { item_id: string; variation_id: number | null; sku: string | null; gtin: string | null; user_product_id?: string | null },
 ): CadastroVariacao | null {
-  if (c.porKitVirtual.has(q.item_id)) {
-    const k = c.porKitVirtual.get(q.item_id);
+  const kit = kitDoAnuncio(c, q);
+  if (kit) {
+    const k = c.porKitVirtual.get(kit);
     return k && typeof k !== 'string' ? k : null;
   }
   const up = c.porItemUp.get(q.item_id);
@@ -255,19 +281,16 @@ function combinar(a: Lado, b: Lado, n: number): Lado | MotivoKit {
  */
 export function resolverPack(
   c: Cadastro,
-  q: { item_id: string; variation_id: number | null; sku: string | null; gtin: string | null },
+  q: { item_id: string; variation_id: number | null; sku: string | null; gtin: string | null; user_product_id?: string | null },
   unidades: number | null,
   formatoKit = false,
   relacionados: readonly (string | { id: string; variation_id: number })[] = [],
 ): CadastroVariacao | MotivoKit | null {
   // Kit Virtual nunca passa pela cadeia GTIN/SKU nem pela lógica de pacote (o ML não manda UNITS_PER_PACK nele).
-  // O par de catálogo do kit também (Astra P0): relacionado a um kit → o composto dele; a mais de um → sem cadastro.
-  // Só o par de catálogo (relação sem variação) e só em anúncio sem variação: relação Legacy de outra cor nunca
-  // troca o cadastro próprio de um anúncio comum (Astra rodada 2).
-  const pares = q.variation_id == null ? relacionados.filter((x): x is string => typeof x === 'string') : [];
-  const kits = [...new Set([q.item_id, ...pares])].filter((id) => c.porKitVirtual.has(id));
-  if (kits.length > 1) return null;
-  if (kits.length === 1) return c.porKitVirtual.get(kits[0]) ?? null;
+  // O par de catálogo do kit é achado pelo User Product, não por item_relations (relação pode ser múltipla ou de
+  // mão única: Astra rodada 3).
+  const kit = kitDoAnuncio(c, q);
+  if (kit) return c.porKitVirtual.get(kit) ?? null;
   const r = resolverCor(c, q);
   if (!r) return null;
   // Par por variação (Legacy): o relacionado tem que ser o anúncio da família E a variação exata deste cadastro.

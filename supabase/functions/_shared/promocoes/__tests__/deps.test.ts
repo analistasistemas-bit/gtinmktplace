@@ -63,7 +63,8 @@ describe('carregarCadastro — Kit Virtual (emenda ADR-0154 2026-12-16)', () => 
   const dados: Record<string, unknown[]> = {
     variacoes: [lin('a', '1', 10, 20), lin('b', '2', 3, 7)],
     anuncios_externos_itens: [], kit_variacao_skus: [], kit_variacao_componentes: [],
-    kits_virtuais: [{ ml_item_id: 'MLBKIT', kits_virtuais_componentes: [
+    familias: [{ id: 'f', codigo_pai: 'P', criado_em: '2026-01-01' }],
+    kits_virtuais: [{ ml_item_id: 'MLBKIT', ml_user_product_id: 'UPK', kits_virtuais_componentes: [
       { codigo_pai: 'P', codigo: '1', quantidade: 1 }, { codigo_pai: 'P', codigo: '2', quantidade: 2 }] }],
   };
   const chamadas: { tabela: string; filtros: string[] }[] = [];
@@ -88,5 +89,9 @@ describe('carregarCadastro — Kit Virtual (emenda ADR-0154 2026-12-16)', () => 
     const kv = chamadas.find((x) => x.tabela === 'kits_virtuais')!;
     expect(kv.filtros).toEqual(['org_id=org1']);
     expect(chamadas.find((x) => x.tabela === 'variacoes')!.filtros).toEqual(['org_id=org1', 'familias.org_id=org1']);
+    expect(chamadas.find((x) => x.tabela === 'familias')!.filtros).toEqual(['org_id=org1']);
+    // catálogo do kit pelo User Product
+    expect(resolverPack(c, { item_id: 'MLBCAT', variation_id: null, sku: '1', gtin: '789', user_product_id: 'UPK' }, null))
+      .toMatchObject({ custo: 16 });
   });
 });

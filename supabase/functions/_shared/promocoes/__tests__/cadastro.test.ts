@@ -310,8 +310,8 @@ describe('Kit Virtual', () => {
   const fam = (origem = 'nacional') => ({ ml_item_id: 'MLBPECA', origem, codigo_pai: 'P' });
   const creme = v({ id: 'cr', codigo: '00000006', gtin: '789001', custo: 13.69, preco: 25, peso_gramas: 1000, altura_cm: 10, largura_cm: 12, comprimento_cm: 12, familias: fam() });
   const neutro = v({ id: 'ne', codigo: '00000002', custo: 3.65, preco: 10, peso_gramas: 900, altura_cm: 20, largura_cm: 8, comprimento_cm: 15, familias: fam() });
-  const kits = (pecas: { codigo: string; quantidade: number; codigo_pai?: string }[]) =>
-    new Map([['MLBKIT', pecas.map((p) => ({ codigo_pai: 'P', ...p }))]]);
+  const kits = (pecas: { codigo: string; quantidade: number; codigo_pai?: string }[], up: string | null = 'UPKIT') =>
+    new Map([['MLBKIT', { user_product_id: up, pecas: pecas.map((p) => ({ codigo_pai: 'P', ...p })) }]]);
   const q = { item_id: 'MLBKIT', variation_id: null, sku: '00000006', gtin: '789001' };
   const dois = kits([{ codigo: '00000006', quantidade: 1 }, { codigo: '00000002', quantidade: 2 }]);
 
@@ -331,6 +331,10 @@ describe('Kit Virtual', () => {
     const c = montarCadastro([creme, neutro], [], 'liquido', new Map(), dois);
     expect((resolverPack(c, q, null) as { dim: unknown }).dim)
       .toEqual({ peso_gramas: 2800, altura_cm: 50, largura_cm: 12, comprimento_cm: 15 });
+    // fração sobe para o inteiro de cima (a cotação usa inteiros; arredondar para baixo subestimaria o frete)
+    const fr = montarCadastro([{ ...creme, peso_gramas: 500.4, largura_cm: 10.4 }, neutro], [], 'liquido', new Map(), dois);
+    expect((resolverPack(fr, q, null) as { dim: { peso_gramas: number; largura_cm: number } }).dim)
+      .toMatchObject({ peso_gramas: 2301, largura_cm: 11 });
   });
 
   it('fica no porId (Ads busca a fonte por variacao_id)', () => {
@@ -404,6 +408,16 @@ describe('Kit Virtual', () => {
     expect(resolverPack(c, q, null)).toBeNull();
   });
 
+  it('família vigente do PAI sem variação (lote que falhou) ou reenviada como kit → sem cadastro (Astra/Fable rodada 3)', () => {
+    const f1 = { ...fam(), id: 'f1', criado_em: '2026-01-01T00:00:00Z' };
+    const pecas = [{ ...creme, familias: f1 }, { ...neutro, familias: f1 }];
+    const atual = { id: 'f1', codigo_pai: 'P', criado_em: '2026-01-01T00:00:00Z' };
+    const comFam = (extra: { id: string; codigo_pai: string; criado_em: string }[]) =>
+      montarCadastro(pecas, [], 'liquido', new Map(), dois, [atual, ...extra]);
+    expect(resolverPack(comFam([]), q, null)).toMatchObject({ custo: 20.99 });
+    expect(resolverPack(comFam([{ id: 'f9', codigo_pai: 'P', criado_em: '2026-12-10T00:00:00Z' }]), q, null)).toBeNull();
+  });
+
   it('código que saiu do PAI reenviado → sem cadastro, nunca a família antiga (Astra rodada 2)', () => {
     const nova = { ...fam(), id: 'f2', criado_em: '2026-12-10T00:00:00Z' };
     const outroSku = v({ id: 'nv', codigo: '00000099', familias: nova });
@@ -411,16 +425,15 @@ describe('Kit Virtual', () => {
     expect(resolverPack(c, q, null)).toBeNull();
   });
 
-  it('par de catálogo do kit resolve pelo composto, nunca pela peça principal (Astra P0)', () => {
+  it('anúncio de catálogo do kit é achado pelo User Product; item_relations não decide nada (Astra rodada 3)', () => {
     const c = montarCadastro([creme, neutro], [], 'liquido', new Map(), dois);
     const cat = { ...q, item_id: 'MLBCATALOGO' };
-    expect(resolverPack(c, cat, null, false, ['MLBKIT'])).toMatchObject({ custo: 20.99, piso: 45 });
-    // relação Legacy (com variação) não é par de catálogo de kit: segue a cadeia comum
-    expect(resolverPack(c, cat, null, false, [{ id: 'MLBKIT', variation_id: 1 }])).not.toMatchObject({ custo: 20.99 });
-    // anúncio comum com variação nunca troca o cadastro próprio pelo kit relacionado (Astra rodada 2)
-    expect(resolverPack(c, { ...cat, variation_id: 7 }, null, false, ['MLBKIT'])).not.toMatchObject({ custo: 20.99 });
-    const doisKits = new Map([...dois, ['MLBKIT2', dois.get('MLBKIT')!]]);
-    expect(resolverPack(montarCadastro([creme, neutro], [], 'liquido', new Map(), doisKits), cat, null, false, ['MLBKIT', 'MLBKIT2'])).toBeNull();
+    // mesmo UP do kit, mesmo sem relação nenhuma (relação de mão única) → composto
+    expect(resolverPack(c, { ...cat, user_product_id: 'UPKIT' }, null)).toMatchObject({ custo: 20.99, piso: 45 });
+    expect(resolverCor(c, { ...cat, user_product_id: 'UPKIT' })).toMatchObject({ custo: 20.99 });
+    // relação para o kit (única ou múltipla) sem o UP do kit → cadeia comum, nunca o composto
+    expect(resolverPack(c, cat, null, false, ['MLBKIT'])).not.toMatchObject({ custo: 20.99 });
+    expect(resolverPack(c, { ...cat, user_product_id: 'UPOUTRO' }, null, false, ['MLBKIT', 'MLBOUTRO'])).not.toMatchObject({ custo: 20.99 });
   });
 
   it('medida que o ML recusa (placeholder 0,1 cm) → kit_sem_dimensao, nunca o pacote padrão (Astra P0)', () => {
