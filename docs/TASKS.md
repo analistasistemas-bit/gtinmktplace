@@ -24,6 +24,13 @@
 - [x] No ar 16/12 às 10:05 BRT: main `184f2afc2`, `operacoes-massa` v78 (CI verde, revisão Grok sem achados).
 - [ ] Aceite real: aderir um Kit Virtual de 4 peças e conferir as linhas e a soma.
 
+## Kit Virtual nas projeções: custo, mínimo e frete pelas peças — 2026-12-16
+
+- [x] Cadastro de promoções/Ads/operações/agentes casava o Kit Virtual com a peça 0 (GTIN/SKU herdados): custo e mínimo de uma peça só. Agora Σ quantidade × custo e × `PRECO` das peças, frete com o pacote somado e catálogo do kit pelo User Product (emenda ADR-0154 2026-12-16; ADR-0212 item 6).
+- [x] Revisão GPT-6.3 Astra (3 rodadas) e Fable 5.2 (aprovado). NO AR 16/12 17h BRT: main `8cb909993`, 42 edges redeployadas (`sincronizar-promocoes` v62, `operacoes-massa` v79, `agentes` v33, `ads-campanhas` v43). Ressincronizado: kit de teste com custo 24,15 e mínimo 61,76 (antes 13,69 / 25).
+- [ ] Conferir o frete do pacote somado contra vendas reais de kit.
+- [ ] Kit Virtual criado fora do PubliAI segue pela peça principal (limite conhecido).
+
 ## Estoque: ordenar pela coluna — 2026-12-16
 
 - [x] Título de Produto, SKUs, Saldo e Canais vira botão de ordenar (↑/↓, direção no nome acessível); Disponibilidade fica fora (mesma ordem do Saldo).
