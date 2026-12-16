@@ -1,8 +1,14 @@
 "use client"
 
 import { useTheme } from "@/components/theme-provider"
-import { Toaster as Sonner, type ToasterProps } from "sonner"
+import { Toaster as Sonner, toast, type ToasterProps } from "sonner"
 import { CircleCheckIcon, InfoIcon, TriangleAlertIcon, OctagonXIcon, Loader2Icon } from "lucide-react"
+
+// Erro não some sozinho: fica até o operador clicar OK (antes sumia em ~4s e passava
+// despercebido). Ponto único — todo `toast.error` do app passa por aqui, sem tocar os callers.
+const erroOriginal = toast.error
+toast.error = (mensagem, opcoes) =>
+  erroOriginal(mensagem, { duration: Infinity, action: { label: "OK", onClick: () => {} }, ...opcoes })
 
 const Toaster = ({ ...props }: ToasterProps) => {
   const { theme } = useTheme()
