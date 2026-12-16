@@ -95,6 +95,17 @@ não é Full. A logística é lida no GET que cada fluxo já faz, e não é guar
 - **Item publicado localmente e apagado no ML:** a leitura da logística vira `erro` de forma permanente (UP: 503; kit
   vinculado: 503/500 até a DLQ). O log `base_full_itens_nao_lidos` ajuda o diagnóstico.
 - **Custo de leituras ao ML:** multiget de logística no UP por bloco de 20; a saga de kit lê a oferta duas vezes por passo.
+- **Kit: todas as peças são lidas antes de transferir.** Push, estorno, montagem e reposição leem a oferta de todos os UPs
+  vivos de cada SKU do kit (cada UP uma vez só), não só dos alvos da operação. Uma peça ilegível segura só o próprio kit.
+  Um SKU com segundo vínculo em UP ilegível fica em retentativa (log `kit_entrada_oferta_falhou`).
+- **Trava inicial da saga cresce com os CREATEs:** cada combinação `criar` já concluída custa uma leitura de oferta por
+  invocação. Kit com muitas combinações novas e ML lento pode reenfileirar sem criar (o CREATE exige 60 s livres do passo).
+  Não reproduzido; vigiar o log após o deploy.
+- **`/stock` do UP ilegível é fail-closed:** HTTP de erro ou corpo sem `locations[].type` em texto conta como leitura
+  inconclusiva (log `stock_nao_lido`). Se uma conta sem Full não suportar `/stock`, kit vinculado e reativação de kit
+  virtual ficam em retentativa.
+- **Corrida aceita:** uma peça que entra no Full entre a pré-leitura do kit inteiro e o PUT de outra peça, na mesma rodada,
+  pode deixar 1 escrita de quantidade na peça própria. A API do ML não oferece escrita condicional.
 
 ## Não confirmado (vigiar no primeiro uso real)
 
