@@ -1,6 +1,6 @@
-# ADR-0221 — API de saldo de estoque (sistema do cliente → PubliAI)
+# ADR-0225 — API de saldo de estoque (sistema do cliente → PubliAI)
 
-**Status:** PROPOSTA (2026-11-29), aguardando aprovação do Diego. Sem código.
+**Status:** PROPOSTA (2026-11-29; renumerada 2026-12-16, 0212 e 0221 já usados), aguardando aprovação do Diego. Sem código.
 **Data:** 2026-11-29
 **Decisores:** Diego
 **Relaciona:** [0094](0094-estoque-unico-cadastro-manual.md) (ledger, outbox, push absoluto, D-E6b.1),
@@ -120,6 +120,8 @@ do mesmo período)`, por SKU. O relatório mostra os dois números.
 - **A API não reativa anúncio.** Desvio deliberado do ADR-0111: o envio diário reativaria todo dia o que
   o operador pausou de propósito, e assim a API passaria a mudar status. O relatório lista "pausado com
   saldo > 0" para o operador decidir. (O ML segue reativando sozinho o que ele pausou por falta de estoque.)
+- Anúncio Full (ADR-0223): o push não escreve nele e a venda Full não entra no ledger, então a conta do item 3
+  já a exclui. Saldo enviado para SKU de anúncio Full muda só a casa.
 - `sincronizar-estoque` responde 200 mesmo com push falho (memória `reference_estoque_push_ml`). O
   relatório da API responde pelo **saldo local**, não pelo canal.
 
