@@ -394,3 +394,5 @@ kit à peça principal (Astra, rodada 3):
 - **Revisão:** GPT-6.3 Astra (high, 3 rodadas) e Fable 5.2, por pedido do Diego (valor que pode dar prejuízo).
 - **Limite conhecido:** Kit Virtual criado fora do PubliAI (sem linha em `kits_virtuais`) continua resolvendo pela
   cadeia comum (peça principal). Fica pendente detectar o kit pelo próprio ML.
+  Mesma classe: kit no ar com `ml_item_id` ainda nulo (preso em `publicando` antes de gravar a resposta) até o
+  `varrer-anuncios-orfaos` corrigir. Dois kits com o mesmo User Product → o anúncio de catálogo fica sem cadastro.

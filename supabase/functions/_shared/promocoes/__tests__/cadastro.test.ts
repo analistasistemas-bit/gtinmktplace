@@ -416,6 +416,8 @@ describe('Kit Virtual', () => {
       montarCadastro(pecas, [], 'liquido', new Map(), dois, [atual, ...extra]);
     expect(resolverPack(comFam([]), q, null)).toMatchObject({ custo: 20.99 });
     expect(resolverPack(comFam([{ id: 'f9', codigo_pai: 'P', criado_em: '2026-12-10T00:00:00Z' }]), q, null)).toBeNull();
+    // famílias lidas sem o PAI da peça → sem cadastro
+    expect(resolverPack(montarCadastro(pecas, [], 'liquido', new Map(), dois, [{ id: 'x', codigo_pai: 'OUTRO', criado_em: '2026-01-01' }]), q, null)).toBeNull();
   });
 
   it('código que saiu do PAI reenviado → sem cadastro, nunca a família antiga (Astra rodada 2)', () => {
@@ -434,6 +436,9 @@ describe('Kit Virtual', () => {
     // relação para o kit (única ou múltipla) sem o UP do kit → cadeia comum, nunca o composto
     expect(resolverPack(c, cat, null, false, ['MLBKIT'])).not.toMatchObject({ custo: 20.99 });
     expect(resolverPack(c, { ...cat, user_product_id: 'UPOUTRO' }, null, false, ['MLBKIT', 'MLBOUTRO'])).not.toMatchObject({ custo: 20.99 });
+    // dois kits no mesmo UP → o catálogo fica sem cadastro (nem kit, nem peça principal)
+    const ambos = new Map([...dois, ['MLBKIT2', { user_product_id: 'UPKIT', pecas: dois.get('MLBKIT')!.pecas }]]);
+    expect(resolverPack(montarCadastro([creme, neutro], [], 'liquido', new Map(), ambos), { ...cat, user_product_id: 'UPKIT' }, null)).toBeNull();
   });
 
   it('medida que o ML recusa (placeholder 0,1 cm) → kit_sem_dimensao, nunca o pacote padrão (Astra P0)', () => {

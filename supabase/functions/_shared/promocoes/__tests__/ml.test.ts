@@ -40,6 +40,9 @@ describe('normalizadores', () => {
     expect(legacy.variacoes).toEqual([{ variation_id: 11, cor: 'Azul', sku: 'SKU-A', gtin: '0789', unidades: null }]);
     expect(legacy).toMatchObject({ categoria: 'MLB123', listing_type_id: 'gold_special', thumbnail: 'https://x/t.jpg', gtin: '789', criado_em: null });
     expect(normalizarItemML({ id: 'MLB9', date_created: '2026-10-21T23:11:38.634Z' }).criado_em).toBe('2026-10-21T23:11:38.634Z');
+    // catálogo do Kit Virtual é achado pelo User Product (emenda ADR-0154 2026-12-16)
+    expect(normalizarItemML({ id: 'MLB9', user_product_id: 'MLBU1' }).user_product_id).toBe('MLBU1');
+    expect(normalizarItemML({ id: 'MLB9' }).user_product_id).toBeNull();
     const up = normalizarItemML({ id: 'MLB2', attributes: [{ id: 'SELLER_SKU', value_name: '00123' }] });
     expect(up).toMatchObject({ sku: '00123', variacoes: [], unidades: null });
   });

@@ -25,6 +25,17 @@ const itemMl = (o: Partial<ItemML> = {}): ItemML => ({
 });
 
 describe('projetarItem', () => {
+  it('catálogo do Kit Virtual (mesmo UP, GTIN da peça 0) projeta o custo das peças, nunca o da peça 0', async () => {
+    const f = { ml_item_id: 'MLBP', origem: 'nacional', codigo_pai: 'P', id: 'f', criado_em: '2026-01-01' };
+    const cad = montarCadastro(
+      [linhaVar({ id: 'a', codigo: '1', gtin: '789', custo: 13.69, familias: f }), linhaVar({ id: 'b', codigo: '2', custo: 10.46, familias: f })],
+      [], 'liquido', new Map(),
+      new Map([['MLBKIT', { user_product_id: 'UPK', pecas: [{ codigo_pai: 'P', codigo: '1', quantidade: 1 }, { codigo_pai: 'P', codigo: '2', quantidade: 1 }] }]]),
+      [{ id: 'f', codigo_pai: 'P', criado_em: '2026-01-01' }]);
+    const l = await projetarItem(item({ ml_item_id: 'MLBCAT' }), itemMl({ id: 'MLBCAT', gtin: '789', catalogo: true, user_product_id: 'UPK' }), cad, aliq, async () => tarifa10);
+    expect(l.projecao[0].custo).toBeCloseTo(24.15, 6);
+  });
+
   // ADR-0194 D-7: a idade do anúncio sai do date_created lido no sync.
   it('leva a data de criação do anúncio para a linha; sem leitura do ML fica nula', async () => {
     const cad = montarCadastro([], []);

@@ -153,14 +153,16 @@ export function montarCadastro(
     if (pai && chave > (vigente.get(pai) ?? '')) vigente.set(pai, chave);
   }
   for (const [item, { user_product_id: up, pecas: p }] of kitsVirtuais) {
-    if (up) c.kitPorUp.set(up, item);
+    // Dois kits no mesmo UP (refeito com composição diferente): ambíguo → o UP fica sem cadastro (Fable final).
+    if (up) c.kitPorUp.set(up, c.kitPorUp.has(up) && c.kitPorUp.get(up) !== item ? '' : item);
     const k = kitVirtual(item, p.map((x) => {
       const pai = x.codigo_pai.trim(), cod = x.codigo.trim();
       // Peça = (PAI, código) na família VIGENTE do PAI (SKU solto existe em famílias diferentes; código que saiu
       // do PAI reenviado → sem cadastro). `basePorPai` só tem família que não é kit: peça que é kit vinculado
       // usaria o custo gravado no kit, que não acompanha a base (ADR-0151) → sem cadastro, nunca otimista.
       const b = pai && cod ? basePorPai.get(pai) : undefined;
-      const atual = !b || !vigente.has(pai) || vigente.get(pai) === b.fam;
+      // Com famílias lidas, PAI fora da leitura também é sem cadastro (só os testes antigos não passam famílias).
+      const atual = !b || (familias.length === 0 ? true : vigente.get(pai) === b.fam);
       return { q: x.quantidade, v: atual ? b?.m.get(cod) : undefined };
     }));
     c.porKitVirtual.set(item, k);
@@ -201,7 +203,7 @@ function kitVirtual(item: string, pecas: { q: number; v: CadastroVariacao | unde
 /** Anúncio do Kit Virtual: o próprio item do kit ou qualquer anúncio do mesmo User Product (par de catálogo). */
 function kitDoAnuncio(c: Cadastro, q: { item_id: string; user_product_id?: string | null }): string | undefined {
   if (c.porKitVirtual.has(q.item_id)) return q.item_id;
-  return q.user_product_id ? c.kitPorUp.get(q.user_product_id) : undefined;
+  return q.user_product_id != null && c.kitPorUp.has(q.user_product_id) ? c.kitPorUp.get(q.user_product_id) : undefined;
 }
 
 export function resolverCor(
@@ -209,7 +211,7 @@ export function resolverCor(
   q: { item_id: string; variation_id: number | null; sku: string | null; gtin: string | null; user_product_id?: string | null },
 ): CadastroVariacao | null {
   const kit = kitDoAnuncio(c, q);
-  if (kit) {
+  if (kit != null) {
     const k = c.porKitVirtual.get(kit);
     return k && typeof k !== 'string' ? k : null;
   }
@@ -289,8 +291,8 @@ export function resolverPack(
   // Kit Virtual nunca passa pela cadeia GTIN/SKU nem pela lógica de pacote (o ML não manda UNITS_PER_PACK nele).
   // O par de catálogo do kit é achado pelo User Product, não por item_relations (relação pode ser múltipla ou de
   // mão única: Astra rodada 3).
-  const kit = kitDoAnuncio(c, q);
-  if (kit) return c.porKitVirtual.get(kit) ?? null;
+  const kit = kitDoAnuncio(c, q); // '' = UP ambíguo → sem cadastro (nunca a cadeia comum)
+  if (kit != null) return c.porKitVirtual.get(kit) ?? null;
   const r = resolverCor(c, q);
   if (!r) return null;
   // Par por variação (Legacy): o relacionado tem que ser o anúncio da família E a variação exata deste cadastro.
