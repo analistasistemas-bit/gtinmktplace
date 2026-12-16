@@ -1,5 +1,13 @@
 # PubliAI — Tasks
 
+## Tela do lote derrubou o banco + toast de erro sumia — 2026-12-16
+
+- [x] Incidente 13:50–14:00 BRT: "Atualizar estoque" de 152 famílias gerou 152 eventos realtime; `useLoteRealtime` recarregava `familias + variacoes(*)`, resumo e lote a cada evento (cancelando a anterior só no navegador) → ~136 consultas pesadas simultâneas, pool esgotado, 504 em todas as edges. `publicar-familias` passou de 150 s, mas enfileirou; a fila serial drenou depois.
+- [x] `useLoteRealtime`: janela de 1 s, `cancelRefetch: false`, espera consulta em voo; ao sair da tela só marca como velho. Teste: 152 eventos → 3 recargas (antes 457).
+- [x] `toast.error` fica até o operador clicar OK (ponto único em `src/components/ui/sonner.tsx`).
+- [x] Main `732ec0ce2` (CI verde, Vercel Production, revisão Grok 4.7 com 2 achados corrigidos). Só frontend.
+- [ ] `publicar-familias` grava `qstash_message_id` família a família (152 updates sequenciais) — lento em lote grande; não mexido.
+
 ## API de agentes: leitura de estoque (Emenda 9 do ADR-0210) — 2026-12-16
 
 - [x] Tasks 1 a 7 na branch `worktree-agentes-estoque`: permissão `estoque_leitura`, ferramentas `publiai_estoque_produto`, `publiai_estoque_acabando`, `publiai_estoque_valor` e `publiai_reposicao`, checkbox na tela de conexões, instructions do `initialize` e guia.

@@ -1,6 +1,6 @@
 ---
 tags: [arquitetura, frontend]
-atualizado: 2026-07-01
+atualizado: 2026-12-16
 ---
 
 # Frontend
@@ -87,4 +87,5 @@ Mudar a assinatura de qualquer um destes afeta dezenas de arquivos — checar o 
 
 - **TanStack Query** — cache e sincronização de dados do servidor (hooks em `src/hooks/`).
 - **Zustand** — estado global de UI/sessão (`src/stores/auth-store.ts`).
-- **Realtime do Supabase** — `useLoteRealtime` acompanha o progresso de um lote ao vivo.
+- **Realtime do Supabase** — `useLoteRealtime` acompanha o progresso de um lote ao vivo. Eventos são agrupados em 1 s e
+  não sobrepõem consulta em voo: um refetch por evento derrubou o banco em 16/12/2026 (ver [[Problemas Resolvidos]]).
