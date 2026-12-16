@@ -141,16 +141,16 @@ Somente leitura, **sem nenhuma chamada ao Mercado Livre**: os números vêm do b
 
 | Ferramenta | Argumentos | Devolve |
 |---|---|---|
-| `publiai_estoque_produto` | `identificador` (SKU, MLB, MLBU ou palavras) | uma linha por SKU com saldo; texto devolve candidatos para o usuário escolher |
+| `publiai_estoque_produto` | `identificador` (SKU, MLB, MLBU ou palavras) | uma linha por SKU com saldo. SKU exato, MLB, MLBU e família do ML resolvem direto; **texto sempre devolve candidatos** (mesmo com um só produto) para o usuário escolher |
 | `publiai_estoque_acabando` | `cursor` (opcional) | SKUs com cobertura abaixo de 15 dias, do mais perto de acabar ao mais longe, 50 por página |
 | `publiai_estoque_valor` | nenhum | valor em estoque, valor parado e ranking dos parados |
 | `publiai_reposicao` | `cursor`, `urgencia` (`ruptura`, `vai_faltar`, `pedir_agora`, `em_dia`; opcionais) | famílias com o que pedir, a caminho e atrasado, 20 por página |
 
-- **Saldo da casa (ADR-0223):** toda resposta `ok` traz `saldo_origem: "casa"`. O que está no CD do Mercado Envios Full **não** entra; o espelho casa × CD depende da ADR-0224 (pendente). O agente avisa isso ao usuário.
+- **Saldo da casa (ADR-0223):** toda resposta `ok` das quatro ferramentas traz `saldo_origem: "casa"` (`publiai_estoque_valor` também traz `estado: "ok"`). O que está no CD do Mercado Envios Full **não** entra; o espelho casa × CD depende da ADR-0224 (pendente). O agente avisa isso ao usuário.
 - **Saldo negativo** aparece como está, marcado como anomalia do cadastro.
 - **Kit vinculado:** saldo = `floor(base ÷ multiplicador)`, mostrado como compartilhado (`compartilhado_com`). Fica fora de "acabando" (`excluidos.kit_compartilhado`) e nunca soma dinheiro em `publiai_estoque_valor`. **Kit com variação:** cada combinação é um SKU próprio, uma linha a mais.
-- **SKU em 2 ou mais produtos:** `publiai_estoque_produto` devolve os candidatos; as listas o excluem (`excluidos.sku_ambiguo`); `publiai_estoque_valor` o conta uma vez (a tela Estoque somaria por produto: diferença conhecida e deliberada).
-- **`publiai_estoque_acabando`:** corte de cobertura menor que 15 dias, janela de 30 dias terminando agora (dias de Brasília), mesma regra do Vendas SKU. `excluidos`: `kit_compartilhado`, `sku_ambiguo`, `sem_giro` (sem venda na janela) e `sem_saldo`. Siga `proximo_cursor` até vir nulo; cursor inválido → `cursor_invalido`.
+- **SKU em 2 ou mais produtos:** `publiai_estoque_produto` devolve os candidatos; `publiai_estoque_acabando` usa a família mais nova que tem o SKU (mesma escolha da tela Vendas SKU), então `excluidos.sku_ambiguo` fica em 0; `publiai_estoque_valor` o conta uma vez (a tela Estoque somaria por produto: diferença conhecida e deliberada).
+- **`publiai_estoque_acabando`:** corte de cobertura menor que 15 dias, janela de exatamente 30×24 h terminando agora (sem alinhar à meia-noite), a mesma da tela Vendas SKU, com o SKU escolhido como ela (família mais nova que o tem). `excluidos`: `kit_compartilhado`, `sku_ambiguo`, `sem_giro` (sem venda na janela) e `sem_saldo`. Siga `proximo_cursor` até vir nulo; cursor inválido → `cursor_invalido`. A lista é recalculada a cada página: se vendas ou saldos mudarem entre páginas, um SKU pode se repetir ou ser pulado (deriva aceita; releia do começo se precisar de exatidão).
 - **`publiai_estoque_valor`:** mesma fórmula do KPI da tela Estoque (saldo positivo × `variacoes.custo`). SKU com saldo e custo nulo nunca vale zero: entra em `nao_avaliado` (SKUs e unidades) e o total sai com `parcial: true`. Parado = última venda faturável há mais de 30 dias; SKU que nunca vendeu fica em `sem_venda_registrada`, fora do parado.
 - **`publiai_reposicao`:** exige o módulo `reposicao` da organização. Estados: `modulo_desligado` e `sem_configuracao`. Sem `urgencia`, lista só as famílias com algo a pedir; com `urgencia`, todas as dessa urgência. `atrasado` = pedido de compra enviado ou parcial com data vencida; `pouco_historico` = sugestão menos confiável. Nunca devolve CNPJ, código de fornecedor nem autoria.
 - **Prazo:** 45 s por chamada; estourou → `indisponivel`, nunca resultado parcial.

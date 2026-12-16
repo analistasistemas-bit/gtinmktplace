@@ -3,7 +3,7 @@
 ## API de agentes: leitura de estoque (Emenda 9 do ADR-0210) — 2026-12-16
 
 - [x] Tasks 1 a 7 na branch `worktree-agentes-estoque`: permissão `estoque_leitura`, ferramentas `publiai_estoque_produto`, `publiai_estoque_acabando`, `publiai_estoque_valor` e `publiai_reposicao`, checkbox na tela de conexões, instructions do `initialize` e guia.
-- [ ] Branch `worktree-agentes-estoque`, aguardando revisão Codex e deploy (`agentes`, `agente-conexoes`); sem migration.
+- [ ] Branch `worktree-agentes-estoque`, aguardando merge e deploy. Há uma migration (`20261216123220_agente_permissao_estoque_leitura`). Ordem: `supabase db push` → `agentes` → `agente-conexoes`. `reposicao` e `reposicao-diaria` também redeployam (filtro de `org_id` no embed de `ml_vendas_itens` em `_shared/reposicao/dados.ts`); conferir a versão ativa de cada uma depois.
 - [ ] Aceite de paridade 10/10 por loja com as telas Estoque, Vendas SKU e Reposição, pela edge real com chave temporária revogada no fim.
 
 ## Proteção do estoque Mercado Envios Full (ADR-0223, branch 1) — 2026-12-15
