@@ -4,10 +4,10 @@
 
 **Ultima atualizacao:** 2026-12-15
 
-## Proteção do estoque Mercado Envios Full (ADR-0223, branch 1): implementada, deploy e aceite pendentes
+## Proteção do estoque Mercado Envios Full (ADR-0223, branch 1): no ar desde 2026-12-15, aceite real pendente
 
 - **Regra:** item Full (`logistic_type = fulfillment`, lido no GET) nunca recebe quantidade nem status automático do app; venda Full não baixa o saldo da casa; logística ilegível vira obrigação durável; kit com peça Full para inteiro; remover e encerrar recusam item Full. Pausar e reativar manual seguem permitidos.
-- **Deploy:** sem migration; 63 edges a redeployar (lista em `docs/TASKS.md`). ADR em "Proposto" até o aceite real.
+- **Deploy:** main `475792903`, sem migration; 63 edges redeployadas e conferidas em 15/12 (lista em `docs/TASKS.md`). Revisão: Codex gpt-6.2-sol high (3 rodadas + consultoria) e Fable 5.2 (2 rodadas). Vigiar os logs `stock_nao_lido`, `saga_sem_folga_create`, `itens_full_up_divergente` e `kit_entrada_oferta_falhou`.
 - **Fora desta branch:** espelho casa × CD (reposição e inventário fiscal enxergam só o estoque da casa); kit com variação travado por Full na etapa `encerrar` sem caminho de destravar.
 
 ## Permissão "Criar kits" sem ser admin (ADR-0222): no ar desde 2026-12-14, aceite real pendente

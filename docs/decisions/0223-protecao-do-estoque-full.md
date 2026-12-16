@@ -1,6 +1,6 @@
 # ADR-0223 — Proteção do estoque Mercado Envios Full
 
-**Status:** Proposto
+**Status:** Aceito (no ar em 2026-12-15, main `475792903`; aceite real pendente)
 **Data:** 2026-12-15
 **Decisor:** Diego (consultor: Codex gpt-6.2-sol; desempate: Grok 4.7 xhigh)
 **Relacionado:** [ADR-0094](0094-estoque-unico-cadastro-manual.md) (estoque único, push absoluto),
