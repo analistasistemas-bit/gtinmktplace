@@ -198,7 +198,7 @@ Deno.serve((req) => {
           agora,
         }),
         // Só banco; prazo contado da entrada. Estourou → `indisponivel` (falha para o agente).
-        estoqueProduto: (id) => comPrazo(lerSaldos(db, orgId).then((linhas) => estoqueProduto(id, linhas)), agora.getTime() + PRAZO_ESTOQUE_MS),
+        estoqueProduto: (id) => comPrazo(lerSaldos(db, orgId).then((linhas) => estoqueProduto(id, linhas, { vinculos: (f) => vinculos(db, orgId, f) })), agora.getTime() + PRAZO_ESTOQUE_MS),
       };
       return await tratarMcp(corpo, ferramentas, (ferramenta, alvo, resultado) =>
         gravarChamada(db, { orgId, conexaoId, ferramenta, alvo, resultado }), efetivas);

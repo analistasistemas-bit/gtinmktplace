@@ -1,7 +1,7 @@
 // Leitura de estoque para agentes (ADR-0210, Emenda 9): núcleo puro das ferramentas. Só banco, nada do Mercado Livre.
 // Tudo que chega já é da organização da conexão (`lerSaldos` fecha no `org_id`). Texto nunca escolhe produto sozinho.
 import { casador, palavras } from './busca.ts';
-import { classificarIdentificador } from './alvo.ts';
+import { classificarIdentificador, type DepsAlvo } from './alvo.ts';
 import type { LinhaSaldo } from './estoque-io.ts';
 
 export type LinhaProduto = {
@@ -65,8 +65,11 @@ function responder(achadas: LinhaSaldo[], todas: LinhaSaldo[]): RespostaProduto 
   };
 }
 
-/** SKU, MLB ou palavras do nome, cor ou tamanho. MLBU e família do ML não se resolvem sem o ML: `nao_encontrado`. */
-export function estoqueProduto(identificador: string, linhas: LinhaSaldo[]): RespostaProduto {
+/** SKU, MLB, MLBU, família do ML ou palavras do nome, cor ou tamanho. MLBU e família saem dos vínculos do banco
+ *  (`resolver.vinculos`, já fechado na organização); nada vai ao Mercado Livre. */
+export async function estoqueProduto(
+  identificador: string, linhas: LinhaSaldo[], resolver: Pick<DepsAlvo, 'vinculos'>,
+): Promise<RespostaProduto> {
   if (typeof identificador !== 'string' || identificador.length > 2 * MAX_IDENTIFICADOR) return NADA;
   // Controle e separadores de linha/parágrafo (mesma regra de `resolverAlvo`).
   if (/[\p{Cc}\p{Zl}\p{Zp}]/u.test(identificador)) return NADA;
@@ -77,11 +80,15 @@ export function estoqueProduto(identificador: string, linhas: LinhaSaldo[]): Res
     const mlb = s.toUpperCase();
     return responder(linhas.filter((l) => l.mlbs.includes(mlb)), linhas);
   }
-  // ponytail: MLBU não está em `mlbs`; resolver exigiria consulta extra. Add quando o agente pedir por MLBU.
-  if (tipo === 'mlbu') return NADA;
+  const dosVinculos = async (filtro: Parameters<DepsAlvo['vinculos']>[0]) => {
+    const vs = await resolver.vinculos(filtro);
+    return responder(linhas.filter((l) => vs.some((v) => v.sku === l.codigo && v.codigo_pai === l.codigoPai)), linhas);
+  };
+  if (tipo === 'mlbu') return await dosVinculos({ mlbu: s.toUpperCase() });
   const porSku = linhas.filter((l) => l.codigo === s);
   if (porSku.length) return responder(porSku, linhas);
-  if (tipo === 'familia_ml' || s.length < MIN_TEXTO) return NADA;
+  if (tipo === 'familia_ml') return await dosVinculos({ familia_ml: s.replace(/^#/, '') });
+  if (s.length < MIN_TEXTO) return NADA;
   const ps = palavras(s);
   if (!ps.length) return NADA;
   return responder(linhas.filter((l) => {
