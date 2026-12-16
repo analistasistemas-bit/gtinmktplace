@@ -189,6 +189,14 @@ describe('gerenciarKit', () => {
       expect(await gerenciarKit(c.deps, montar)).toMatchObject({ ok: false, motivo: 'base_full' });
       expect(c.log).toEqual([]);
     });
+    it('peças fora da operação são lidas só com linha não retirada (I2)', async () => {
+      const c = cenario();
+      const pedidos: Array<[string[], unknown]> = [];
+      const alvosDe = c.deps.alvosDe;
+      c.deps.alvosDe = async (codigos, o) => { pedidos.push([codigos, o]); return alvosDe(codigos, o); };
+      await gerenciarKit(c.deps, montar);
+      expect(pedidos).toContainEqual([['KPB-G', 'P-G', 'B-G'], { soVivos: true }]);
+    });
     it('montar KPB-M com SKU de kit KPB-G ilegível: recusa retentável antes da RPC (I2)', async () => {
       const c = cenario([], { 'UP-KPB-G': 'erro' });
       expect(await gerenciarKit(c.deps, montar)).toMatchObject({ ok: false, motivo: 'leitura_ml' });

@@ -478,7 +478,7 @@ export async function agendarCancelamentoKit(
       const outras = (pecas.get(kitId) ?? []).filter((c) => !alvos.some((a) => a.codigo === c));
       const ofertas = [
         ...alvos.map((a) => ({ codigo: a.codigo, up_id: a.upId, item_ids: a.itemIds })),
-        ...await alvosDe(admin, p.orgId, outras),
+        ...await alvosDe(admin, p.orgId, outras, true),
       ];
       let barrar = false;
       for (const a of ofertas) {

@@ -40,7 +40,7 @@ export interface DepsGerenciarKit {
   /** SKUs do kit na org, com a composição (lista vazia = kit de outra org ou inexistente). */
   skusDoKit(kitId: string): Promise<Array<{ codigo: string; componentes: Array<{ codigo: string; quantidade: number }> }>>;
   /** `alvosDe` da Task 14: código sem user product fica de fora. */
-  alvosDe(codigos: string[]): Promise<Array<{ codigo: string; up_id: string; item_ids: string[] }>>;
+  alvosDe(codigos: string[], opcoes?: { soVivos?: boolean }): Promise<Array<{ codigo: string; up_id: string; item_ids: string[] }>>;
   /** ADR-0223: `lerOferta` do ML (`temFull`). Lança em falha. */
   lerOferta(upId: string, itemIds: string[]): Promise<{ temFull: boolean }>;
   rpc(a: {
@@ -131,7 +131,7 @@ export async function gerenciarKit(deps: DepsGerenciarKit, input: GerenciarKitIn
     // as peças do kit contam, não só as da operação.
     const outras = [...new Set(skus.flatMap((s) => [s.codigo, ...s.componentes.map((c) => c.codigo)]))]
       .filter((c) => !alvos.some((a) => a.codigo === c));
-    for (const a of [...alvos, ...(outras.length > 0 ? await deps.alvosDe(outras) : [])]) {
+    for (const a of [...alvos, ...(outras.length > 0 ? await deps.alvosDe(outras, { soVivos: true }) : [])]) {
       let full: boolean;
       try {
         full = (await deps.lerOferta(a.up_id, a.item_ids)).temFull;

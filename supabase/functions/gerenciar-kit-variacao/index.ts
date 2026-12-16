@@ -41,7 +41,7 @@ function portas(admin: SupabaseClient, orgId: string): DepsGerenciarKit {
         componentes: ((s as { kit_variacao_componentes?: Array<{ codigo: string; quantidade: number }> }).kit_variacao_componentes ?? []),
       }));
     },
-    alvosDe: (codigos) => alvosDe(admin, orgId, codigos),
+    alvosDe: (codigos, o) => alvosDe(admin, orgId, codigos, o?.soVivos),
     lerOferta: async (upId, itemIds) => lerOferta(await ml(), upId, itemIds),
     async rpc(a) {
       const { data, error } = await admin.rpc('kit_variacao_gerenciar', {

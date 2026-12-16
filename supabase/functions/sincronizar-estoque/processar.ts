@@ -516,7 +516,8 @@ async function transferirParaSaga(
   const outras = [...new Set(alvos.flatMap((a) => pecasDe(a.codigo)))].filter((c) => !ofertas.has(c));
   if (outras.length > 0) {
     const { data: irmaos, error: e3 } = await deps.admin.from('anuncios_externos_itens')
-      .select('sku, item_externo_id, user_product_id, catalog_listing_id').eq('org_id', orgId).in('sku', outras);
+      .select('sku, item_externo_id, user_product_id, catalog_listing_id').eq('org_id', orgId).in('sku', outras)
+      .eq('retirado', false);
     if (e3) throw new Error(`anuncios_externos_itens: ${e3.message}`);
     for (const i of irmaos ?? []) {
       if (!i.user_product_id || !i.item_externo_id || ofertas.has(i.sku as string)) continue;

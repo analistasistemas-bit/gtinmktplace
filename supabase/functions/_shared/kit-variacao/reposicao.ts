@@ -322,14 +322,17 @@ export async function codigosComFull(
 // ---------------------------------------------------------------------------------------------------------------
 // Adaptadores do banco. Ligar e desligar são do operador (admin, ADR-0060): a tela Gerenciar kit (Task 13) chama.
 
-/** Alvos da saga (UP + item e cópia de catálogo), como `transferirParaSaga`. Código sem user product fica de fora. */
+/** Alvos da saga (UP + item e cópia de catálogo), como `transferirParaSaga`. Código sem user product fica de fora.
+ *  `soVivos` (ADR-0223, leitura de Full das outras peças do kit): ignora linha retirada, como a triagem. */
 export async function alvosDe(
-  admin: SupabaseClient, orgId: string, codigos: string[],
+  admin: SupabaseClient, orgId: string, codigos: string[], soVivos = false,
 ): Promise<Array<{ codigo: string; up_id: string; item_ids: string[] }>> {
   if (codigos.length === 0) return [];
-  const { data, error } = await admin.from('anuncios_externos_itens')
+  let q = admin.from('anuncios_externos_itens')
     .select('sku, item_externo_id, user_product_id, catalog_listing_id')
     .eq('org_id', orgId).in('sku', codigos).not('user_product_id', 'is', null);
+  if (soVivos) q = q.eq('retirado', false);
+  const { data, error } = await q;
   if (error) throw new Error(`anuncios_externos_itens: ${error.message}`);
   const out = new Map<string, { codigo: string; up_id: string; item_ids: string[] }>();
   for (const i of data ?? []) {

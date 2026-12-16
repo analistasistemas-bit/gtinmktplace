@@ -268,6 +268,14 @@ describe('sincronizar-estoque × kit com variação', () => {
     expect(m.movs.find((x) => x.id === 'm2')?.push_enfileirado_em).toBeNull();
   });
 
+  it('ADR-0223 §5 (I2): linha retirada de outra peça do kit não é lida (org sem Full segue igual)', async () => {
+    const m = montar({ modulos: ['kit_variacao'], componentes: ['P1'], kits: KITS, itensExtra: [{ ...ITEM_Q, retirado: true }] });
+    const r = await processarSincronizacao(m.deps, JOB);
+    expect(r.status).toBe(200);
+    expect(m.deps.temFullKit).not.toHaveBeenCalledWith('O', 'UP-Q', ['MLB-Q']);
+    expect(m.rpcs.some((x) => x.nome === 'kit_criar_transferencia')).toBe(true);
+  });
+
   it('ADR-0223 §5 (N5): leitura ilegível isola o kit — o alvo de outro kit segue para a RPC', async () => {
     const m = montar({ modulos: ['kit_variacao'], componentes: ['P1', 'P2'], kits: KITS, itensExtra: [ITEM_Q] });
     m.deps.temFullKit = vi.fn(async (_o: string, up: string) => { if (up === 'UP-Q') throw new Error('ML 500'); return false; });
