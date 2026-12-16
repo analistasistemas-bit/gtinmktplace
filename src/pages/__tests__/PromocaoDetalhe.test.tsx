@@ -160,6 +160,23 @@ describe('PromocaoDetalhe', () => {
     expect(screen.getByText('10%')).toBeTruthy();
   });
 
+  it('lupa na foto (tabela e cartão mobile) abre a foto grande sem abrir o anúncio', async () => {
+    const user = userEvent.setup();
+    vi.mocked(usePromocoes).mockReturnValue({ data: [promo], isLoading: false } as never);
+    const comFoto = { ...item, thumbnail: 'https://http2.mlstatic.com/D_9-MLB1_012024-I.jpg' } as ItemPromocao;
+    vi.mocked(useItensPromocao).mockReturnValue({ data: [comFoto], isLoading: false } as never);
+
+    renderDetalhe();
+
+    const lupas = screen.getAllByRole('button', { name: 'Ampliar foto de Anúncio teste' });
+    expect(lupas).toHaveLength(2);
+    // Cartão mobile: a lupa não fica dentro do botão do cartão (botão aninhado).
+    const lista = within(screen.getByTestId('lista-mobile'));
+    await user.click(lista.getByRole('button', { name: 'Ampliar foto de Anúncio teste' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('img', { name: 'Anúncio teste' }).getAttribute('src')).toContain('-O.jpg');
+  });
+
   it('convidado abaixo de R$ 19 some da aba; sem preço avaliado continua', () => {
     vi.mocked(usePromocoes).mockReturnValue({ data: [promo], isLoading: false } as never);
     const abaixo = { ...item, ml_item_id: 'MLB2', titulo: 'Barato demais', preco_avaliado: 16.53 } as ItemPromocao;

@@ -35,6 +35,8 @@ import { SheetCores } from '@/components/promocoes/sheet-cores';
 import { BarraSelecao } from '@/components/promocoes/barra-selecao';
 import { PreviewOperacao } from '@/components/promocoes/preview-operacao';
 import { FiltroFacetado, type OpcaoFaceta } from '@/components/filtro-facetado';
+import { FotoAmpliavel } from '@/components/foto-ampliavel';
+import { urlMlGrande } from '@/lib/produtos-saldo';
 import { ExibicaoColunas } from '@/components/exibicao-colunas';
 import { AbasViews } from '@/components/abas-views';
 import { useUrlViva } from '@/hooks/useUrlViva';
@@ -369,7 +371,11 @@ export default function PromocaoDetalhe() {
       sortValue: (r) => formatarNomeProduto(r.titulo) || r.ml_item_id,
       cell: (r) => (
         <div className={`flex min-w-0 items-center gap-3 ${r.pior_semaforo === 'indisponivel' ? 'text-muted-foreground' : ''}`}>
-          {r.thumbnail && <img src={r.thumbnail} alt="" className="size-10 shrink-0 rounded object-cover" loading="lazy" />}
+          {r.thumbnail && (
+            <FotoAmpliavel temFoto urlGrande={urlMlGrande(r.thumbnail)} urlReserva={r.thumbnail} nome={formatarNomeProduto(r.titulo) || r.ml_item_id}>
+              <img src={r.thumbnail} alt="" className="size-10 shrink-0 rounded object-cover" loading="lazy" />
+            </FotoAmpliavel>
+          )}
           <div className="min-w-0 max-w-[14rem] 2xl:max-w-[24rem]">
             <p className="truncate" title={formatarNomeProduto(r.titulo) || r.ml_item_id}>{formatarNomeProduto(r.titulo) || r.ml_item_id}</p>
             <p className="whitespace-normal text-xs text-muted-foreground">{rotuloMlb(r)}{codigoInterno(r)}{r.estoque_min != null ? ` · Estoque mín. ${r.estoque_min}` : ''}</p>
@@ -653,10 +659,18 @@ function ListaMobile({ linhas, onAbrir, podeSelecionar, selecionados, onToggle, 
                 />
               </div>
             )}
+            {/* Foto fora do <button> do card (botão dentro de botão é inválido): sobreposta ao espaço reservado abaixo. */}
+            {r.thumbnail && (
+              <div className={cn('absolute top-4 z-10', podeSelecionar ? 'left-10' : 'left-4')}>
+                <FotoAmpliavel temFoto urlGrande={urlMlGrande(r.thumbnail)} urlReserva={r.thumbnail} nome={formatarNomeProduto(r.titulo) || r.ml_item_id}>
+                  <img src={r.thumbnail} alt="" className="size-12 shrink-0 rounded object-cover" loading="lazy" />
+                </FotoAmpliavel>
+              </div>
+            )}
             <button type="button" onClick={() => onAbrir(r)}
               className={cn('w-full rounded-xl p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', podeSelecionar && 'pl-10')}>
-              <div className={cn('flex min-w-0 items-center gap-3 pr-9', r.pior_semaforo === 'indisponivel' && 'text-muted-foreground')}>
-                {r.thumbnail && <img src={r.thumbnail} alt="" className="size-12 shrink-0 rounded object-cover" loading="lazy" />}
+              <div className={cn('flex min-w-0 items-start gap-3 pr-9', r.pior_semaforo === 'indisponivel' && 'text-muted-foreground')}>
+                {r.thumbnail && <span className="size-12 shrink-0" aria-hidden />}
                 <span title={rotuloSemaforo(r.pior_semaforo, modoPiso)} className="inline-flex shrink-0">
                   <ui.Icon className={cn('size-4', ui.text)} aria-hidden />
                   <span className="sr-only">{rotuloSemaforo(r.pior_semaforo, modoPiso)}</span>
