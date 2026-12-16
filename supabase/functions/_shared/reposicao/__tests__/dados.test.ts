@@ -7,8 +7,9 @@ import { calcularReposicao, calcularVelocidades, type EntradaCalculo } from '../
 type Linha = Record<string, any>;
 function fakeAdmin(tabelas: Record<string, Linha[]>) {
   const consultas: string[] = [];
+  const eqs: string[] = []; // `tabela:coluna=valor`, inclusive filtros de embed
   const admin: any = {
-    consultas,
+    consultas, eqs,
     from: (tabela: string) => {
       const preds: Array<(r: Linha) => boolean> = [];
       let faixa: [number, number] | null = null;
@@ -19,7 +20,11 @@ function fakeAdmin(tabelas: Record<string, Linha[]>) {
       };
       const c: any = {
         select: () => c,
-        eq: (k: string, v: unknown) => { preds.push((r) => r[k] === v); return c; },
+        eq: (k: string, v: unknown) => {
+          eqs.push(`${tabela}:${k}=${v}`);
+          if (!k.includes('.')) preds.push((r) => r[k] === v); // filtro de embed (a.b) só é registrado
+          return c;
+        },
         gte: (k: string, v: string) => { preds.push((r) => r[k] != null && Date.parse(r[k]) >= Date.parse(v)); return c; },
         lt: (k: string, v: string) => { preds.push((r) => r[k] != null && Date.parse(r[k]) < Date.parse(v)); return c; },
         order: () => c,
@@ -162,6 +167,12 @@ describe('montarEntrada', () => {
     expect(dia(e, 'A', '2026-11-03').vendidas).toBe(1);
     expect(dia(e, 'A', '2026-11-04').estoqueInicio).toBe(3);
     expect(dia(e, 'A', '2026-11-05').estoqueInicio).toBe(3); // linha sem saldo não quebra a cadeia
+  });
+
+  it('embed ml_vendas_itens filtra org_id (service role não tem RLS)', async () => {
+    const admin = fakeAdmin(base());
+    await montarEntrada(admin, ORG, HOJE);
+    expect(admin.eqs).toContain(`ml_vendas:ml_vendas_itens.org_id=${ORG}`);
   });
 
   it('ref parseada: preço do item da order, um por unidade; sem casar, sem preço', async () => {

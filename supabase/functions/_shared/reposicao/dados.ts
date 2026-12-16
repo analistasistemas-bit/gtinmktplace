@@ -114,7 +114,7 @@ export async function lerDados(
     // 4. Um dia de folga antes da janela: a order fecha antes de o movimento nascer.
     paginarTudo<{ order_id: number | string; ml_vendas_itens: { codigo: string | null; unit_price: number | string | null }[] }>(
       (de, ate) => admin.from('ml_vendas').select('order_id, ml_vendas_itens(codigo, unit_price)')
-        .eq('org_id', orgId).gte('date_closed', `${somarDias(ini, -1)}T00:00:00-03:00`).order('id').range(de, ate),
+        .eq('org_id', orgId).eq('ml_vendas_itens.org_id', orgId).gte('date_closed', `${somarDias(ini, -1)}T00:00:00-03:00`).order('id').range(de, ate),
     ),
     // 5.
     paginarTudo<{ codigo_pai: string; publicado_em: string | null }>((de, ate) => admin.from('anuncios_externos')
