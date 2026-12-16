@@ -1,6 +1,6 @@
 ---
 tags: [bugs, resolvidos]
-atualizado: 2026-12-10
+atualizado: 2026-12-16
 ---
 
 # Problemas Resolvidos
@@ -9,6 +9,12 @@ Bugs corrigidos e fechados. Fonte: histórico de commits e `docs/project-history
 [[Incidentes]] (com contexto completo de ADR), [[Bugs Conhecidos]] (o que falta).
 
 ## Correções recentes (commits mais recentes na `main`)
+
+- **Banco travou ~10 min após "Atualizar estoque" em massa (2026-12-16)** — 504 em todas as edges (webhook ML,
+  telegram, agentes) e o operador viu um erro de enfileiramento que sumiu sozinho. **Raiz:** `useLoteRealtime`
+  recarregava 3 consultas por evento; 152 famílias → ~136 `familias + variacoes(*)` simultâneas (o cancelamento só
+  aborta no navegador). **Correção:** eventos agrupados em 1 s, sem sobrepor consulta em voo; `toast.error` fica até o
+  OK (`main` `732ec0ce2`). Ver [[Frontend]], [[Produtos]].
 
 - **IA dizia que o anúncio não informava a largura (2026-12-10)** — o dado estava na ficha e na descrição. **Raiz:** a
   função aceitava `contexto`, mas nenhuma tela o enviava; a IA só via a pergunta e o título. **Correção:** a função lê

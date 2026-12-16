@@ -11,6 +11,7 @@ Linha do tempo real, não redigida. Fonte: `docs/project-history.md` (curado at�
 
 ## 2026-12-16
 
+- **Tela do lote não derruba mais o banco; erro fica até o OK** (`main` `732ec0ce2`, só front). Ação em massa de 152 famílias gerava um refetch pesado por evento realtime (~136 simultâneos → 504 no sistema todo por ~10 min). `useLoteRealtime` agrupa em 1 s e não sobrepõe consulta em voo; `toast.error` persistente com botão OK.
 - **Kit Virtual na adesão a promoção: preço de cada peça avulsa** (`main` `184f2afc2`, `operacoes-massa` v78): bloco "Comprando separado" com quantidade × preço de hoje de cada peça e soma contra o preço do kit; peça sem leitura não soma. Kit vinculado intacto.
 
 ## 2026-12-15
