@@ -1649,6 +1649,24 @@ describe('ADR-0223 §5: a leitura que decide a escrita também barra o Full', ()
     expect(c.s.alertas.at(-1)).toMatch(/^Kit parado: uma peça está no Mercado Envios Full \(K\)/);
   });
 
+  it('A antes de K: pausa de K pendente e leitura de K inconclusiva desde o início → zero escrita, backoff (R6)', async () => {
+    const c = cenarioCriar();
+    // A: destino com PUT de quantidade, antes de K na ordem dos alvos.
+    c.s.ups['UP-A'] = { quantidade: 2, itens: [ativo('MLB-A')] };
+    c.s.saldo.A = 2;
+    c.s.alvos.splice(2, 0, alvo('UP-A', 'A', 'destino', 1, ['MLB-A']));
+    await rodar(c, noPasso('aumentar'));
+    c.s.ups['UP-OLD'] = { quantidade: 1, itens: [ativo('MLB-OLD')], full: false };
+    Object.assign(c.s.alvos[3], { item_criado: 'MLB-OLD', up_criado: 'UP-OLD', intencao_escrita_em: new Date(c.s.agora).toISOString() });
+    c.s.aoLer = (up) => { if (up === 'UP-OLD') throw new Error('ML 503'); };
+    const antes = c.s.chamadas.length;
+    const r = await avancarSaga(c.deps, 'T1');
+    expect(c.s.chamadas.slice(antes)).toEqual([]);
+    expect(r.acao).toBe('reagendada');
+    expect(c.s.t.estado).toBe('ativa');
+    expect(c.s.filas.at(-1)).toBe(5);   // backoff da pausa criada (1º degrau)
+  });
+
   it('criar (retomada): pré-leitura do item gravado falha (não Full, não busca vazia) → nenhuma pausa/escrita, reagenda (C2)', async () => {
     const c = cenarioCriar();
     await rodar(c, noPasso('aumentar'));

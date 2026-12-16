@@ -912,12 +912,12 @@ async function travarFull(ctx: Ctx, codigo: string): Promise<ResultadoPasso> {
  * ADR-0223 §5: lê a oferta de todos os alvos antes de qualquer passo; peça no Full trava antes de qualquer PUT. Alvo
  * `criar` ainda sem item fica de fora (nasce fora do Full); com item (criado ou adotado numa rodada anterior) é lido
  * como os demais, pela conferência de `barrarFullAntesDaPausa` (busca do UP vazia incluída). Pausa do item criado
- * ainda pendente (`escrita_em` nulo) com leitura inconclusiva segue para `criarDestino`, que relê e fica no backoff
- * com alerta antes de qualquer outro CREATE (o loop processa os alvos na ordem). Leitura que lança não deixa a saga avançar: no
- * pipeline, reagenda; no encerrar, devolve os alvos ilegíveis e o passo roda sem nenhum PUT nesta rodada (backoff e
- * alerta por faixa do próprio encerrar). Alvo do encerrar já confirmado fechado não é relido.
+ * ainda pendente (`escrita_em` nulo) com leitura inconclusiva segura a rodada inteira aqui, antes de qualquer passo
+ * (nenhum PUT de outro alvo): devolve o backoff com alerta de `aguardarPausaCriada`. Leitura que lança não deixa a saga
+ * avançar: no pipeline, reagenda; no encerrar, devolve os alvos ilegíveis e o passo roda sem nenhum PUT nesta rodada
+ * (backoff e alerta por faixa do próprio encerrar). Alvo do encerrar já confirmado fechado não é relido.
  */
-async function travaFull(ctx: Ctx): Promise<number> {
+async function travaFull(ctx: Ctx): Promise<number | ResultadoPasso> {
   let ilegiveis = 0;
   for (const alvo of ctx.alvos) {
     if ((alvo.criar && !alvo.item_criado) || (ctx.t.tipo === 'encerrar' && alvo.escrita_em)) continue;
@@ -925,7 +925,9 @@ async function travaFull(ctx: Ctx): Promise<number> {
       if (alvo.criar) await barrarFullAntesDaPausa(ctx, alvo.codigo, alvo.up_criado!, alvo.item_criado!);
       else await ler(ctx, alvo);
     } catch (e) {
-      if (alvo.criar && !alvo.escrita_em && !(e instanceof PecaNoFull)) continue;
+      if (alvo.criar && !alvo.escrita_em && !(e instanceof PecaNoFull)) {
+        return aguardarPausaCriada(ctx, alvo, `leitura antes da pausa: ${mensagem(e)}`);
+      }
       if (e instanceof PecaNoFull || ctx.t.tipo !== 'encerrar') throw e;
       ilegiveis++;
     }
@@ -960,6 +962,7 @@ export async function avancarSaga(deps: DepsSaga, transferenciaId: string): Prom
     const ctx: Ctx = { deps, t: transferencia, alvos, token, limite };
     try {
       const ilegiveis = await travaFull(ctx);
+      if (typeof ilegiveis !== 'number') return ilegiveis;
       // Encerrar não move quantidade: passo próprio, antes do pipeline (emenda "Encerrar kit").
       if (transferencia.tipo === 'encerrar') return await passoEncerrar(ctx, { semEscrita: ilegiveis > 0 });
       return await PASSOS[transferencia.passo](ctx);
