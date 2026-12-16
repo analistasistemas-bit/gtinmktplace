@@ -4,7 +4,7 @@ import type { LinhaSaldo } from '../estoque-io.ts';
 import { coberturaDias, LIMITES } from '../../../../../src/lib/vendas-sku';
 
 const L = (codigo: string, saldo: number): LinhaSaldo => ({
-  codigo, codigoPai: 'P', nome: 'N', cor: null, tamanho: null, saldo, custo: 1, tipo: 'simples', base: null, multiplicador: null, mlbs: [],
+  codigo, codigoPai: 'P', nome: 'N', cor: null, tamanho: null, saldo, custo: 1, tipo: 'simples', base: null, baseCodigoPai: null, multiplicador: null, mlbs: [],
 });
 const AGORA = new Date('2026-12-16T15:00:00.000Z');
 
@@ -22,6 +22,13 @@ describe('paridade com a tela de Vendas por SKU (coberturaDias)', () => {
     });
     expect(new Map(r.itens.map((i) => [i.codigo, i.dias_restantes]))).toEqual(esperado);
     expect(esperado.size).toBeGreaterThan(0);
+  });
+
+  it('janela = fim − janelaTendenciaDias × 24 h, exatamente como montarVendasSku', () => {
+    const r = estoqueAcabando([L('a', 1)], new Map([['a', 9]]), null, { orgId: 'o', agora: AGORA });
+    if (r.estado !== 'ok') throw new Error('ok esperado');
+    expect(r.janela.inicio).toBe(new Date(AGORA.getTime() - LIMITES.janelaTendenciaDias * 86_400_000).toISOString());
+    expect(r.janela.fim).toBe(AGORA.toISOString());
   });
 
   it('divergência deliberada: saldo <= 0 com venda vale 0 dias (a tela não calcula)', () => {

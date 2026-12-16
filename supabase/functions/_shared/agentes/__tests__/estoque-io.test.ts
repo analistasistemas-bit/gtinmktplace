@@ -82,7 +82,7 @@ describe('lerSaldos', () => {
     const [a, b] = await lerSaldos(admin, ORG);
     expect(a).toEqual({
       codigo: 'A', codigoPai: 'P1', nome: 'Nome P1', cor: 'Azul', tamanho: 'M', saldo: 5, custo: 12.5,
-      tipo: 'simples', base: null, multiplicador: null, mlbs: ['MLB1', 'MLB2'],
+      tipo: 'simples', base: null, baseCodigoPai: null, multiplicador: null, mlbs: ['MLB1', 'MLB2'],
     });
     expect(b).toMatchObject({ codigo: 'B', nome: 'Var B', saldo: null, custo: null, mlbs: ['MLB9'] });
   });
@@ -94,7 +94,7 @@ describe('lerSaldos', () => {
     }));
     const linhas = await lerSaldos(admin, ORG);
     expect(linhas.find((l) => l.codigo === 'KIT-1')).toMatchObject({
-      tipo: 'kit_vinculado', base: 'BASE-1', multiplicador: 3, saldo: null,
+      tipo: 'kit_vinculado', base: 'BASE-1', baseCodigoPai: 'BASE', multiplicador: 3, saldo: null,
     });
     expect(linhas.find((l) => l.codigo === 'BASE-1')).toMatchObject({ tipo: 'simples', saldo: 10 });
   });
@@ -106,6 +106,31 @@ describe('lerSaldos', () => {
     }));
     const linhas = await lerSaldos(admin, ORG);
     expect(linhas.find((l) => l.codigo === 'KIT-1')).toMatchObject({ tipo: 'kit_vinculado', base: null, multiplicador: 2 });
+  });
+
+  it('MLBs casam por (SKU, codigo_pai): o mesmo SKU em dois pais não troca anúncio', async () => {
+    const { admin } = fake(filasBase({
+      familias: [ok([fam('f1', 'P1'), fam('f2', 'P2')])],
+      variacoes: [ok([vari('f1', 'X'), vari('f2', 'X'), vari('f1', 'Y')])],
+      anuncios_externos_itens: [ok([
+        { sku: 'X', item_externo_id: 'MLB-P2', anuncios_externos: { codigo_pai: 'P2' } },
+        { sku: 'Y', item_externo_id: 'MLB-Y', anuncios_externos: { codigo_pai: 'P1' } },
+        { sku: 'Y', item_externo_id: 'MLB-SEM-PAI' },
+      ])],
+    }));
+    const l = await lerSaldos(admin, ORG);
+    expect(l.find((x) => x.codigo === 'X' && x.codigoPai === 'P1')!.mlbs).toEqual([]);
+    expect(l.find((x) => x.codigo === 'X' && x.codigoPai === 'P2')!.mlbs).toEqual(['MLB-P2']);
+    expect(l.find((x) => x.codigo === 'Y')!.mlbs).toEqual(['MLB-SEM-PAI', 'MLB-Y']);
+  });
+
+  it('porSku (Vendas SKU): um SKU só pela família mais nova; SKU só da família mais antiga entra', async () => {
+    const { admin } = fake(filasBase({
+      familias: [ok([fam('f-nova', 'P1'), fam('f-velha', 'P1'), fam('f-outra', 'P2')])],
+      variacoes: [ok([vari('f-nova', 'N'), vari('f-velha', 'V', { estoque: 7 }), vari('f-velha', 'N', { estoque: 99 }), vari('f-outra', 'V', { estoque: 1 })])],
+    }));
+    const l = await lerSaldos(admin, ORG, true);
+    expect(l.map((x) => [x.codigo, x.codigoPai, x.saldo])).toEqual([['N', 'P1', 5], ['V', 'P1', 7]]);
   });
 
   it('kit com variação: SKU de kit_variacao_skus, saldo próprio da variação', async () => {
@@ -184,13 +209,20 @@ describe('lerUnidades30', () => {
     for (const c of chamadas) {
       expect(c.tabela).toBe('ml_vendas');
       expect(tem(c, 'eq', 'org_id', ORG)).toBe(true);
-      expect(tem(c, 'gte', 'date_closed', '2026-11-17T00:00:00-03:00')).toBe(true);
+      expect(tem(c, 'gte', 'date_closed', '2026-11-16T15:00:00.000Z')).toBe(true); // agora − 30×24 h, como Vendas SKU
       expect(tem(c, 'lt', 'date_closed', agora.toISOString())).toBe(true);
     }
   });
 });
 
 describe('comPrazo', () => {
+  it('prazo já vencido ao entrar: indisponível mesmo com a promessa já resolvida', async () => {
+    await expect(comPrazo(Promise.resolve(7), Date.now() - 1)).resolves.toEqual({ estado: 'indisponivel' });
+  });
+  it('promessa que resolve depois de vencido o prazo: indisponível', async () => {
+    const lenta = Promise.resolve().then(() => { const t = Date.now() + 40; while (Date.now() < t); return 7; });
+    await expect(comPrazo(lenta, Date.now() + 10)).resolves.toEqual({ estado: 'indisponivel' });
+  });
   it('promessa pendente passa do prazo: indisponível', async () => {
     await expect(comPrazo(new Promise(() => {}), Date.now() + 10)).resolves.toEqual({ estado: 'indisponivel' });
   });

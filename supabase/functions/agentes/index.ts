@@ -206,7 +206,8 @@ Deno.serve((req) => {
         estoqueProduto: (id) => comPrazo(lerSaldos(db, orgId).then((linhas) => estoqueProduto(id, linhas, { vinculos: (f) => vinculos(db, orgId, f) })), agora.getTime() + PRAZO_ESTOQUE_MS),
         // Volume de vendas acima do limite → indisponível (falha para o agente), nunca número parcial.
         estoqueAcabando: (cursor) => comPrazo(
-          Promise.all([lerSaldos(db, orgId), lerUnidades30(db, orgId, agora)])
+          // SKU canônico pela família mais nova que o tem, como a tela Vendas por SKU (`vendas_sku_catalogo`).
+          Promise.all([lerSaldos(db, orgId, true), lerUnidades30(db, orgId, agora)])
             .then(([linhas, u30]) => estoqueAcabando(linhas, u30, cursor, { orgId, agora }))
             .catch((e): { estado: 'indisponivel' } => {
               if (!(e instanceof VolumeAcimaDoLimite)) throw e;

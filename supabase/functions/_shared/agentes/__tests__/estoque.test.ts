@@ -5,7 +5,7 @@ import type { LinhaSaldo } from '../estoque-io.ts';
 
 const L = (o: Partial<LinhaSaldo>): LinhaSaldo => ({
   codigo: '001', codigoPai: 'P1', nome: 'Camiseta Lisa', cor: 'Azul', tamanho: 'M', saldo: 5, custo: 10,
-  tipo: 'simples', base: null, multiplicador: null, mlbs: [], ...o,
+  tipo: 'simples', base: null, baseCodigoPai: null, multiplicador: null, mlbs: [], ...o,
 });
 const E = (id: string, linhas: LinhaSaldo[], vs: Vinculo[] = []) => estoqueProduto(id, linhas, { vinculos: async () => vs });
 const ok = (r: RespostaProduto) => {
@@ -37,9 +37,18 @@ describe('estoqueProduto', async () => {
     });
   });
 
-  it('texto de um só produto → ok só com as variações que casam (cor)', async () => {
-    const r = ok(await E('camiseta preta', [L({}), L({ codigo: '002', cor: 'Preta' })]));
-    expect(r.linhas.map((l) => l.codigo)).toEqual(['002']);
+  it('texto de um só produto → candidatos (nunca escolhe), com só os SKUs que casam', async () => {
+    const r = await E('camiseta preta', [L({}), L({ codigo: '002', cor: 'Preta' })]);
+    expect(r).toEqual({ estado: 'candidatos', lista_cortada: false, candidatos: [{ codigo_pai: 'P1', nome: 'Camiseta Lisa', skus: ['002'] }] });
+  });
+
+  it('SKU exato, MLB, MLBU e família do ML continuam resolvendo direto, mesmo com um só produto', async () => {
+    const linhas = [L({ mlbs: ['MLB1'] })];
+    expect((await E('001', linhas)).estado).toBe('ok');
+    expect((await E('MLB1', linhas)).estado).toBe('ok');
+    const v: Vinculo = { mlb: 'MLB1', mlbu: 'MLBU1', familia_ml: '123456789012', sku: '001', codigo_pai: 'P1' };
+    expect((await E('MLBU1', linhas, [v])).estado).toBe('ok');
+    expect((await E('#123456789012', linhas, [v])).estado).toBe('ok');
   });
 
   it('candidatos cortam em 10 produtos e 20 SKUs', async () => {
@@ -91,13 +100,20 @@ describe('estoqueProduto', async () => {
 
   it('kit vinculado: floor(base / multiplicador) e compartilhado_com a base', async () => {
     const base = L({ codigo: 'BASE', codigoPai: 'PB', nome: 'Meia', saldo: 10 });
-    const kit = L({ codigo: 'KIT3', codigoPai: 'PK', nome: 'Kit meia 3', saldo: null, tipo: 'kit_vinculado', base: 'BASE', multiplicador: 3 });
+    const kit = L({ codigo: 'KIT3', codigoPai: 'PK', nome: 'Kit meia 3', saldo: null, tipo: 'kit_vinculado', base: 'BASE', baseCodigoPai: 'PB', multiplicador: 3 });
     const r = ok(await E('KIT3', [base, kit]));
     expect(r.linhas[0]).toMatchObject({ codigo: 'KIT3', tipo: 'kit_vinculado', saldo: 3, compartilhado_com: 'BASE' });
   });
 
+  it('kit vinculado: base buscada por (SKU, codigo_pai da base), não pela primeira ocorrência do SKU (33 × 10)', async () => {
+    const velho = L({ codigo: 'BASE', codigoPai: 'PX', nome: 'Outra', saldo: 33 });
+    const base = L({ codigo: 'BASE', codigoPai: 'PB', nome: 'Meia', saldo: 10 });
+    const kit = L({ codigo: 'KIT2', codigoPai: 'PK', saldo: null, tipo: 'kit_vinculado', base: 'BASE', baseCodigoPai: 'PB', multiplicador: 2 });
+    expect(ok(await E('KIT2', [velho, base, kit])).linhas[0]).toMatchObject({ saldo: 5, compartilhado_com: 'BASE' });
+  });
+
   it('kit vinculado: base negativa vira 0; base sem saldo ou não resolvida vira null', async () => {
-    const kit = (base: string | null) => L({ codigo: 'K', codigoPai: 'PK', saldo: null, tipo: 'kit_vinculado', base, multiplicador: 2 });
+    const kit = (base: string | null) => L({ codigo: 'K', codigoPai: 'PK', saldo: null, tipo: 'kit_vinculado', base, baseCodigoPai: base ? 'PB' : null, multiplicador: 2 });
     expect(ok(await E('K', [L({ codigo: 'B', codigoPai: 'PB', saldo: -4 }), kit('B')])).linhas[0].saldo).toBe(0);
     expect(ok(await E('K', [L({ codigo: 'B', codigoPai: 'PB', saldo: null }), kit('B')])).linhas[0].saldo).toBeNull();
     expect(ok(await E('K', [kit(null)])).linhas[0].saldo).toBeNull();
@@ -131,7 +147,8 @@ describe('estoqueAcabando', () => {
     const r = okA(A([L({ codigo: 'a', saldo: 14 }), L({ codigo: 'b', saldo: 15 }), L({ codigo: 'c', saldo: 3 })], { a: 30, b: 30, c: 30 }));
     expect(r.itens.map((i) => [i.codigo, i.dias_restantes])).toEqual([['c', 3], ['a', 14]]);
     expect(r.itens[0]).toEqual({ codigo: 'c', nome: 'Camiseta Lisa', saldo: 3, unidades_30d: 30, dias_restantes: 3 });
-    expect(r.janela).toEqual({ inicio: '2026-11-17T03:00:00.000Z', fim: '2026-12-16T15:00:00.000Z' });
+    expect(r.janela).toEqual({ inicio: '2026-11-16T15:00:00.000Z', fim: '2026-12-16T15:00:00.000Z' }); // fim − 30×24 h, como a tela
+    expect(r.saldo_origem).toBe('casa');
     expect(r.proximo_cursor).toBeNull();
   });
 
@@ -176,6 +193,17 @@ describe('estoqueAcabando', () => {
     expect(estoqueAcabando(linhas, new Map(Object.entries(u)), c1, { orgId: 'outra', agora: AGORA })).toEqual({ estado: 'cursor_invalido' });
     for (const ruim of ['xyz', '', '!!', btoa('{"o":"org-1","d":99,"c":"a"}')]) expect(A(linhas, u, ruim)).toEqual({ estado: 'cursor_invalido' });
   });
+  it('cursor aguenta SKU fora de Latin-1 na fronteira da página (UTF-8)', () => {
+    const skus = [...Array.from({ length: 49 }, (_, i) => `0${String(i).padStart(2, '0')}`), 'AÇÃO-ç✓', 'zz'];
+    const linhas = skus.map((c) => L({ codigo: c, saldo: 1 }));
+    const u = Object.fromEntries(skus.map((c) => [c, 30]));
+    const p1 = okA(A(linhas, u));
+    expect(p1.itens).toHaveLength(50);
+    expect(p1.itens[49].codigo).toBe('AÇÃO-ç✓');
+    expect(p1.proximo_cursor).not.toBeNull();
+    expect(okA(A(linhas, u, p1.proximo_cursor)).itens.map((i) => i.codigo)).toEqual(['zz']);
+  });
+
   it('com venda e saldo desconhecido → fora, contado em sem_saldo (não some em silêncio)', () => {
     const r = okA(A([L({ codigo: 'a', saldo: null, tipo: 'kit_variacao' }), L({ codigo: 'b', saldo: 3 })], { a: 30, b: 30 }));
     expect(r.itens.map((i) => i.codigo)).toEqual(['b']);
@@ -193,6 +221,8 @@ describe('estoqueValor', () => {
       L({ codigo: 'a', saldo: 3, custo: 0.333 }), L({ codigo: 'b', saldo: 3, custo: 0.333 }),
       L({ codigo: 'neg', saldo: -4, custo: 50 }), L({ codigo: 'zero', saldo: 0, custo: 50 }),
     ]);
+    expect(r.estado).toBe('ok');
+    expect(r.saldo_origem).toBe('casa');
     expect(r.valor_total_brl).toBe(2); // 1.998 → 2
     expect(r.parcial).toBe(false);
     expect(r.nao_avaliado).toEqual({ skus: 0, unidades: 0 });
@@ -322,7 +352,7 @@ const rep = (o: { modulo?: boolean; d?: DadosReposicao | { semConfig: true }; cu
 describe('estoqueReposicao', () => {
   it('ordem da tela; por padrão só famílias com pedir > 0; kit fora', async () => {
     const r = await rep().r;
-    expect(r).toMatchObject({ estado: 'ok', proximo_cursor: null });
+    expect(r).toMatchObject({ estado: 'ok', saldo_origem: 'casa', proximo_cursor: null });
     const f = (r as { familias: { codigo_pai: string; urgencia: string; skus: { codigo: string }[] }[] }).familias;
     expect(f.map((x) => x.codigo_pai)).toEqual(['A', 'D', 'B']); // ruptura, vai_faltar, pedir_agora; C (pedir 0) fora
     expect(f[0].skus.map((x) => x.codigo)).toEqual(['A1']);

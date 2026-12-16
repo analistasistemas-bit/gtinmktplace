@@ -704,6 +704,13 @@ describe('estoque do produto (Emenda 9)', () => {
       .toEqual({ isError: true, json: { erro: 'argumento_invalido' } });
   });
 
+  it('texto que só devolve candidatos não grava palavra solta como alvo resolvido (texto_livre)', async () => {
+    const f = fsEst({ estoqueProduto: vi.fn(async () => ({ estado: 'candidatos', candidatos: [], lista_cortada: false })) });
+    const auditar = vi.fn(async () => {});
+    await tratarMcp(chamar('publiai_estoque_produto', { identificador: 'camiseta' }), f, auditar, ['estoque_leitura']);
+    expect(auditar).toHaveBeenLastCalledWith('publiai_estoque_produto', 'texto_livre', 'candidatos');
+  });
+
   it('initialize orienta a escolha da ferramenta de estoque', async () => {
     const txt = ((await tratarMcp(rpc('initialize'), fsEst(), vi.fn(), ['estoque_leitura'])).corpo as { result: { instructions: string } }).result.instructions;
     expect(txt).toContain('publiai_estoque_produto');

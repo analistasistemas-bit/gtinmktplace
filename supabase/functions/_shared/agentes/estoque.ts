@@ -1,9 +1,8 @@
 // Leitura de estoque para agentes (ADR-0210, Emenda 9): núcleo puro das ferramentas. Só banco, nada do Mercado Livre.
-// Tudo que chega já é da organização da conexão (`lerSaldos` fecha no `org_id`). Texto nunca escolhe produto sozinho.
+// Tudo que chega já é da organização da conexão (`lerSaldos` fecha no `org_id`). Texto nunca escolhe produto sozinho: devolve candidatos, mesmo com um só (SKU, MLB, MLBU e família do ML resolvem direto).
 import { casador, palavras } from './busca.ts';
 import { classificarIdentificador, type DepsAlvo } from './alvo.ts';
-import type { LinhaSaldo } from './estoque-io.ts';
-import { diaBrt, janela30Dias } from '../notificacoes/gerencial/janelas.ts';
+import { janela30DiasAte, type LinhaSaldo } from './estoque-io.ts';
 import type { DadosReposicao } from '../reposicao/dados.ts';
 import type { ResultadoReposicao } from '../reposicao/calculo.ts';
 import type { PedidoDTO } from '../reposicao/tipos.ts';
@@ -22,6 +21,7 @@ export type RespostaProduto =
   | { estado: 'candidatos'; candidatos: CandidatoEstoque[]; lista_cortada: boolean }
   | { estado: 'nao_encontrado' };
 
+const chaveSaldo = (codigo: string, pai: string | null) => `${codigo}\u0000${pai ?? ''}`;
 const MAX_IDENTIFICADOR = 200;
 const MIN_TEXTO = 3;
 const MAX_CANDIDATOS = 10;
@@ -32,7 +32,7 @@ const NADA: RespostaProduto = { estado: 'nao_encontrado' };
 /** Saldo mostrado: simples e kit com variação, o do SKU; kit vinculado, floor(base / multiplicador), nunca abaixo de 0. */
 function saldoDe(l: LinhaSaldo, porCodigo: Map<string, LinhaSaldo>): number | null {
   if (l.tipo !== 'kit_vinculado') return l.saldo;
-  const base = l.base ? porCodigo.get(l.base)?.saldo : null;
+  const base = l.base ? porCodigo.get(chaveSaldo(l.base, l.baseCodigoPai))?.saldo : null;
   if (base == null || !l.multiplicador) return null;
   return Math.max(0, Math.floor(base / l.multiplicador));
 }
@@ -47,12 +47,13 @@ function linhaProduto(l: LinhaSaldo, porCodigo: Map<string, LinhaSaldo>): LinhaP
   };
 }
 
-/** Achados de um ou mais produtos: um só `codigo_pai` → saldos; mais de um → candidatos (nunca escolhe). */
-function responder(achadas: LinhaSaldo[], todas: LinhaSaldo[]): RespostaProduto {
+/** Achados de um ou mais produtos: um só `codigo_pai` → saldos; mais de um → candidatos (nunca escolhe).
+ *  `sempreCandidatos` (texto livre): devolve candidatos mesmo com um só produto. */
+function responder(achadas: LinhaSaldo[], todas: LinhaSaldo[], sempreCandidatos = false): RespostaProduto {
   if (!achadas.length) return NADA;
   const pais = new Map<string, LinhaSaldo[]>();
   for (const l of achadas) pais.set(l.codigoPai, [...(pais.get(l.codigoPai) ?? []), l]);
-  if (pais.size > 1) {
+  if (pais.size > 1 || sempreCandidatos) {
     const lista = [...pais];
     return {
       estado: 'candidatos',
@@ -63,7 +64,7 @@ function responder(achadas: LinhaSaldo[], todas: LinhaSaldo[]): RespostaProduto 
     };
   }
   const porCodigo = new Map<string, LinhaSaldo>();
-  for (const l of todas) if (!porCodigo.has(l.codigo)) porCodigo.set(l.codigo, l);
+  for (const l of todas) if (!porCodigo.has(chaveSaldo(l.codigo, l.codigoPai))) porCodigo.set(chaveSaldo(l.codigo, l.codigoPai), l);
   return {
     estado: 'ok', saldo_origem: 'casa', lista_cortada: achadas.length > MAX_LINHAS,
     linhas: achadas.slice(0, MAX_LINHAS).map((l) => linhaProduto(l, porCodigo)),
@@ -99,7 +100,7 @@ export async function estoqueProduto(
   return responder(linhas.filter((l) => {
     const casa = casador([l.nome, l.cor, l.tamanho]);
     return ps.every(casa);
-  }), linhas);
+  }), linhas, true);
 }
 
 // ---- Estoque acabando ----
@@ -112,19 +113,21 @@ const POR_PAGINA = 50;
 export type ItemAcabando = { codigo: string; nome: string | null; saldo: number; unidades_30d: number; dias_restantes: number };
 export type RespostaAcabando =
   | {
-    estado: 'ok'; itens: ItemAcabando[]; proximo_cursor: string | null;
+    estado: 'ok'; saldo_origem: 'casa'; itens: ItemAcabando[]; proximo_cursor: string | null;
     excluidos: { kit_compartilhado: number; sku_ambiguo: number; sem_giro: number; sem_saldo: number };
     janela: { inicio: string; fim: string };
   }
   | { estado: 'cursor_invalido' };
 
 // Cursor opaco, não secreto (mesmo desenho de margens.ts): `o` amarra a página à organização; (d, c) = último item.
-const b64url = (s: string) => btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+// UTF-8 antes do base64: `btoa` direto lança com caractere fora de Latin-1 (SKU como "AÇÃO-ç✓").
+const b64url = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const deB64url = (c: string) => new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(c.replace(/-/g, '+').replace(/_/g, '/')), (x) => x.charCodeAt(0)));
 const cursorDe = (orgId: string, i: ItemAcabando) => b64url(JSON.stringify({ o: orgId, d: i.dias_restantes, c: i.codigo }));
 function lerCursor(c: unknown, orgId: string): { d: number; c: string } | null {
   if (typeof c !== 'string' || !/^[A-Za-z0-9_-]+$/.test(c)) return null;
   try {
-    const v: unknown = JSON.parse(atob(c.replace(/-/g, '+').replace(/_/g, '/')));
+    const v: unknown = JSON.parse(deB64url(c));
     if (typeof v !== 'object' || v === null || Array.isArray(v)) return null;
     const { o, d, c: cod } = v as Record<string, unknown>;
     if (o !== orgId || !Number.isInteger(d) || (d as number) < 0 || (d as number) >= COBERTURA_MIN_DIAS) return null;
@@ -161,10 +164,10 @@ export function estoqueAcabando(
   const resto = depois ? itens.filter((i) => i.dias_restantes > depois.d || (i.dias_restantes === depois.d && i.codigo > depois.c)) : itens;
   const pagina = resto.slice(0, POR_PAGINA);
   return {
-    estado: 'ok', itens: pagina,
+    estado: 'ok', saldo_origem: 'casa', itens: pagina,
     proximo_cursor: resto.length > POR_PAGINA ? cursorDe(ctx.orgId, pagina[pagina.length - 1]) : null,
     excluidos,
-    janela: { inicio: new Date(janela30Dias(diaBrt(ctx.agora)).desde).toISOString(), fim: ctx.agora.toISOString() },
+    janela: { inicio: janela30DiasAte(ctx.agora), fim: ctx.agora.toISOString() },
   };
 }
 
@@ -175,6 +178,7 @@ const brl = (x: number) => Math.round(x * 100) / 100;
 
 export type ItemParado = { codigo: string; nome: string | null; saldo: number; custo_brl: number; valor_brl: number; ultima_venda: string };
 export type RespostaValor = {
+  estado: 'ok'; saldo_origem: 'casa';
   valor_total_brl: number; valor_parado_brl: number; parcial: boolean;
   nao_avaliado: { skus: number; unidades: number };
   sem_venda_registrada: { skus: number; valor_brl: number };
@@ -207,6 +211,7 @@ export function estoqueValor(linhas: LinhaSaldo[], ultimaVenda: Map<string, stri
   }
   parados.sort((a, b) => b.valor_brl - a.valor_brl || (a.codigo < b.codigo ? -1 : a.codigo > b.codigo ? 1 : 0));
   return {
+    estado: 'ok', saldo_origem: 'casa',
     valor_total_brl: brl(total), valor_parado_brl: brl(parado), parcial: nao_avaliado.skus > 0, nao_avaliado,
     sem_venda_registrada: { skus: sem_venda_registrada.skus, valor_brl: brl(semVendaValor) },
     parados: parados.slice(0, MAX_PARADOS),
@@ -223,14 +228,14 @@ export type SkuReposicao = {
   a_caminho: number; proxima_chegada: string | null; atrasado: boolean; pouco_historico: boolean;
 };
 export type RespostaReposicao =
-  | { estado: 'ok'; familias: { codigo_pai: string; nome: string; urgencia: string; skus: SkuReposicao[] }[]; proximo_cursor: string | null }
+  | { estado: 'ok'; saldo_origem: 'casa'; familias: { codigo_pai: string; nome: string; urgencia: string; skus: SkuReposicao[] }[]; proximo_cursor: string | null }
   | { estado: 'cursor_invalido' | 'argumento_invalido' | 'modulo_desligado' | 'sem_configuracao' };
 
 const cursorRep = (orgId: string, urgencia: string | null, n: number) => b64url(JSON.stringify({ o: orgId, u: urgencia, n }));
 function lerCursorRep(c: unknown, orgId: string, urgencia: string | null): number | null {
   if (typeof c !== 'string' || !/^[A-Za-z0-9_-]+$/.test(c)) return null;
   try {
-    const v: unknown = JSON.parse(atob(c.replace(/-/g, '+').replace(/_/g, '/')));
+    const v: unknown = JSON.parse(deB64url(c));
     if (typeof v !== 'object' || v === null || Array.isArray(v)) return null;
     const { o, u, n } = v as Record<string, unknown>;
     if (o !== orgId || u !== urgencia || !Number.isInteger(n) || (n as number) < 1) return null;
@@ -264,7 +269,7 @@ export async function estoqueReposicao(
   const lista = visao.familias.filter((f) => (urgencia ? f.urgencia === urgencia : f.skus.some((s) => s.sug.pedir > 0)));
   const pagina = lista.slice(inicio, inicio + FAMILIAS_POR_PAGINA);
   return {
-    estado: 'ok',
+    estado: 'ok', saldo_origem: 'casa',
     familias: pagina.map((f) => ({
       codigo_pai: f.codigoPai, nome: f.nome, urgencia: f.urgencia,
       skus: f.skus.map((s) => ({
