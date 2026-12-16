@@ -365,18 +365,26 @@ conhecia `kits_virtuais`. O anúncio do kit herda GTIN/SKU do componente princip
 casava o kit inteiro com a peça 0: custo R$ 13,69 em vez de R$ 24,15, mínimo R$ 25,00 em vez de R$ 61,76
 (o "menor preço viável" caía no piso da faixa do ML, R$ 33,17) e frete cotado com as medidas de uma peça.
 
-**Decisão (Diego, 2026-12-16).** Anúncio de Kit Virtual **publicado** (`kits_virtuais.ml_item_id`) resolve
-por um cadastro composto, consultado antes de qualquer outro elo do `resolverPack`:
+**Decisão (Diego, 2026-12-16).** Anúncio de Kit Virtual com `ml_item_id` (qualquer status: kit no ar preso em
+`publicando`, ou encerrado consultado pelo MLB, também) resolve por um cadastro composto, consultado antes de
+qualquer outro elo do `resolverPack` — inclusive quando o anúncio consultado é o par de catálogo do kit
+(`relacionados`; par com mais de um kit → sem cadastro):
 
 - **Custo** = Σ quantidade × custo de cada peça; **mínimo** = Σ quantidade × `PRECO` de cada peça (o
   `PRECO` segue o modo da org, ADR-0212: na Hairfly é o preço mínimo de venda). Mesma regra do kit com
-  variação (item 6 do ADR-0212). Peça pelo código exato, família mais recente.
+  variação (item 6 do ADR-0212). Peça por `(codigo_pai, codigo)` do componente (o SKU sozinho existe em
+  famílias diferentes); dentro do mesmo PAI vale a família mais recente. Valores arredondados a centavos.
 - **Origem**: a mesma de todas as peças; origens diferentes ou peça sem origem → sem origem (⚪), nunca
   presumida (ADR-0107).
 - **Medidas do frete (estimativa)**: Σ peso e Σ altura (quantidade × peça), maior largura e maior
   comprimento. Escolhida por ser determinística e conservadora (peso maior → frete maior, nunca infla a
-  margem). Peça sem medidas → `kit_sem_dimensao` (nunca as medidas padrão de 300 g). A conferência contra
+  margem). Peça sem medidas ou com medida que o ML recusa (`dimensoesValidas`: placeholder 0,1 cm) →
+  `kit_sem_dimensao` (nunca as medidas padrão de 300 g). A conferência contra
   o frete real das vendas de kit (`ml_vendas.kit_item_id`) fica pendente: o frete aparece repetido em cada
   linha do pacote e não está claro se é por pacote ou por peça.
 - Peça faltando no cadastro, sem custo ou sem `PRECO` → o campo do kit fica nulo (⚪ pelos motivos de sempre);
-  o kit **nunca** cai de volta na peça principal.
+  o kit **nunca** cai de volta na peça principal. Menos de 2 peças, peça sem PAI/código ou quantidade inválida →
+  sem cadastro. As peças vêm embutidas por kit (uma leitura por kit), para não somar leitura parcial.
+- **Revisão:** GPT-6.3 Astra (high) e Fable 5.2, por pedido do Diego (valor que pode dar prejuízo).
+- **Limite conhecido:** Kit Virtual criado fora do PubliAI (sem linha em `kits_virtuais`) continua resolvendo pela
+  cadeia comum (peça principal). Fica pendente detectar o kit pelo próprio ML.

@@ -310,7 +310,8 @@ describe('Kit Virtual', () => {
   const fam = (origem = 'nacional') => ({ ml_item_id: 'MLBPECA', origem, codigo_pai: 'P' });
   const creme = v({ id: 'cr', codigo: '00000006', gtin: '789001', custo: 13.69, preco: 25, peso_gramas: 1000, altura_cm: 10, largura_cm: 12, comprimento_cm: 12, familias: fam() });
   const neutro = v({ id: 'ne', codigo: '00000002', custo: 3.65, preco: 10, peso_gramas: 900, altura_cm: 20, largura_cm: 8, comprimento_cm: 15, familias: fam() });
-  const kits = (pecas: { codigo: string; quantidade: number }[]) => new Map([['MLBKIT', pecas]]);
+  const kits = (pecas: { codigo: string; quantidade: number; codigo_pai?: string }[]) =>
+    new Map([['MLBKIT', pecas.map((p) => ({ codigo_pai: 'P', ...p }))]]);
   const q = { item_id: 'MLBKIT', variation_id: null, sku: '00000006', gtin: '789001' };
   const dois = kits([{ codigo: '00000006', quantidade: 1 }, { codigo: '00000002', quantidade: 2 }]);
 
@@ -356,6 +357,49 @@ describe('Kit Virtual', () => {
 
   it('peça sem medidas → kit_sem_dimensao (nunca as medidas padrão)', () => {
     const c = montarCadastro([creme, { ...neutro, peso_gramas: null }], [], 'liquido', new Map(), dois);
+    expect(resolverPack(c, q, null)).toBe('kit_sem_dimensao');
+  });
+
+  it('mesmo código em outra família (mais nova e mais barata) não entra: a peça é (PAI, código) (Fable P0)', () => {
+    const intruso = v({ id: 'in', codigo: '00000002', custo: 0.5, preco: 1, atualizado_em: '2026-12-15T00:00:00Z',
+      familias: { ml_item_id: 'MLBOUTRO', origem: 'importado', codigo_pai: 'OUTRO', criado_em: '2026-12-15T00:00:00Z' } });
+    const c = montarCadastro([creme, neutro, intruso], [], 'liquido', new Map(), dois);
+    expect(resolverPack(c, q, null)).toMatchObject({ custo: 20.99, piso: 45, origem: 'nacional' });
+    // peça com PAI que não bate → sem cadastro (nunca o código solto)
+    const errado = kits([{ codigo: '00000006', quantidade: 1 }, { codigo: '00000002', quantidade: 1, codigo_pai: 'X' }]);
+    expect(resolverPack(montarCadastro([creme, neutro], [], 'liquido', new Map(), errado), q, null)).toBeNull();
+  });
+
+  it('menos de 2 peças, quantidade inválida ou peça sem PAI → sem cadastro, sem cair na peça principal', () => {
+    for (const p of [
+      [{ codigo: '00000006', quantidade: 1 }],
+      [],
+      [{ codigo: '00000006', quantidade: 1 }, { codigo: '00000002', quantidade: 0 }],
+      [{ codigo: '00000006', quantidade: 1 }, { codigo: '00000002', quantidade: Number.NaN }],
+      [{ codigo: '00000006', quantidade: 1 }, { codigo: '00000002', quantidade: 1, codigo_pai: '' }],
+    ]) {
+      const c = montarCadastro([creme, neutro], [], 'liquido', new Map(), kits(p));
+      expect(resolverPack(c, q, null)).toBeNull();
+      expect(resolverCor(c, q)).toBeNull();
+    }
+  });
+
+  it('custo arredondado a centavos', () => {
+    const c = montarCadastro([{ ...creme, custo: 1.935400641025641 }, neutro], [], 'liquido', new Map(), dois);
+    expect((resolverPack(c, q, null) as { custo: number }).custo).toBe(9.24);
+  });
+
+  it('par de catálogo do kit resolve pelo composto, nunca pela peça principal (Astra P0)', () => {
+    const c = montarCadastro([creme, neutro], [], 'liquido', new Map(), dois);
+    const cat = { ...q, item_id: 'MLBCATALOGO' };
+    expect(resolverPack(c, cat, null, false, ['MLBKIT'])).toMatchObject({ custo: 20.99, piso: 45 });
+    expect(resolverPack(c, cat, null, false, [{ id: 'MLBKIT', variation_id: 1 }])).toMatchObject({ custo: 20.99 });
+    const doisKits = new Map([...dois, ['MLBKIT2', dois.get('MLBKIT')!]]);
+    expect(resolverPack(montarCadastro([creme, neutro], [], 'liquido', new Map(), doisKits), cat, null, false, ['MLBKIT', 'MLBKIT2'])).toBeNull();
+  });
+
+  it('medida que o ML recusa (placeholder 0,1 cm) → kit_sem_dimensao, nunca o pacote padrão (Astra P0)', () => {
+    const c = montarCadastro([creme, { ...neutro, altura_cm: 0.1 }], [], 'liquido', new Map(), dois);
     expect(resolverPack(c, q, null)).toBe('kit_sem_dimensao');
   });
 

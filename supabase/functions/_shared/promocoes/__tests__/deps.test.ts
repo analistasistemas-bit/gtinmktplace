@@ -53,3 +53,40 @@ describe('criarTarifaEm', () => {
     expect(m.lp.mock.calls).toEqual([[[]]]);
   });
 });
+
+describe('carregarCadastro — Kit Virtual (emenda ADR-0154 2026-12-16)', () => {
+  const fam = { ml_item_id: 'MLBPECA', origem: 'nacional', codigo_pai: 'P', kit_multiplicador: null, kit_base_codigo_pai: null, id: 'f', criado_em: '2026-01-01' };
+  const lin = (id: string, codigo: string, custo: number, preco: number) => ({
+    id, custo, preco, cor: null, codigo, gtin: '789', ml_variation_id: null, peso_gramas: 100, altura_cm: 5, largura_cm: 5,
+    comprimento_cm: 5, atualizado_em: '2026-01-01', familias: fam,
+  });
+  const dados: Record<string, unknown[]> = {
+    variacoes: [lin('a', '1', 10, 20), lin('b', '2', 3, 7)],
+    anuncios_externos_itens: [], kit_variacao_skus: [], kit_variacao_componentes: [],
+    kits_virtuais: [{ ml_item_id: 'MLBKIT', kits_virtuais_componentes: [
+      { codigo_pai: 'P', codigo: '1', quantidade: 1 }, { codigo_pai: 'P', codigo: '2', quantidade: 2 }] }],
+  };
+  const chamadas: { tabela: string; filtros: string[] }[] = [];
+  const admin = {
+    from(tabela: string) {
+      const filtros: string[] = [];
+      chamadas.push({ tabela, filtros });
+      const b: Record<string, unknown> = {};
+      for (const f of ['select', 'not', 'order']) b[f] = () => b;
+      b.eq = (col: string, val: string) => { filtros.push(`${col}=${val}`); return b; };
+      b.range = async (de: number) => ({ data: de === 0 ? dados[tabela] : [], error: null });
+      return b;
+    },
+  };
+
+  it('compõe o kit com org em todas as tabelas e sem filtro de status', async () => {
+    const { carregarCadastro } = await import('../deps.ts');
+    const { resolverPack } = await import('../cadastro.ts');
+    const c = await carregarCadastro(admin as never, 'org1');
+    expect(resolverPack(c, { item_id: 'MLBKIT', variation_id: null, sku: '1', gtin: '789' }, null))
+      .toMatchObject({ custo: 16, piso: 34, origem: 'nacional' });
+    const kv = chamadas.find((x) => x.tabela === 'kits_virtuais')!;
+    expect(kv.filtros).toEqual(['org_id=org1']);
+    expect(chamadas.find((x) => x.tabela === 'variacoes')!.filtros).toEqual(['org_id=org1', 'familias.org_id=org1']);
+  });
+});

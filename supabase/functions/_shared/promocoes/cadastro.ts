@@ -7,6 +7,7 @@
 // aqui precisamos de piso/origem/dimensões/cor.
 import type { PisoPlanilha } from '../preco/tipo-piso.ts';
 import { normGtin } from '../faturamento/venda.ts';
+import { dimensoesValidas } from '../ml/pacote.ts';
 import type { CadastroVariacao, MotivoKit, Origem } from './tipos.ts';
 
 export interface LinhaVariacao {
@@ -45,8 +46,8 @@ const instante = (x: unknown): number => {
 
 /** Kit com variação: código do SKU do kit → peças (código da variação base e quantidade). */
 export type ComposicaoKit = Map<string, { codigo: string; quantidade: number }[]>;
-/** Kit Virtual publicado: ml_item_id do kit → peças (código da variação e quantidade). Emenda ADR-0154 2026-12-16. */
-export type ComposicaoKitVirtual = Map<string, { codigo: string; quantidade: number }[]>;
+/** Kit Virtual: ml_item_id do kit → peças (PAI + código da variação e quantidade). Emenda ADR-0154 2026-12-16. */
+export type ComposicaoKitVirtual = Map<string, { codigo_pai: string; codigo: string; quantidade: number }[]>;
 
 export function montarCadastro(
   variacoes: LinhaVariacao[], itensUp: LinhaItemUp[], modo: PisoPlanilha = 'liquido', composicao: ComposicaoKit = new Map(),
@@ -79,6 +80,8 @@ export function montarCadastro(
   const basePorPai = new Map<string, PorFamilia>();
   const kitsPubliai: { val: CadastroVariacao; base: string }[] = [];
   const exato = new Map<string, PorFamilia>();
+  // Kit Virtual: SKU sozinho não identifica (mesmo código em famílias diferentes); a peça é (codigo_pai, codigo).
+  const porPaiCodigo = new Map<string, PorFamilia>();
 
   for (const r of variacoes) {
     const fam = Array.isArray(r.familias) ? r.familias[0] : r.familias;
@@ -105,6 +108,7 @@ export function montarCadastro(
     if (val.kit > 1 && fam?.kit_base_codigo_pai) kitsPubliai.push({ val, base: fam.kit_base_codigo_pai.trim() });
     else if (val.kit === 1 && fam?.codigo_pai) maisNova(basePorPai, fam.codigo_pai.trim(), famChave, cod, val);
     if (r.codigo?.trim()) maisNova(exato, cod, famChave, cod, val);
+    if (r.codigo?.trim() && fam?.codigo_pai?.trim()) maisNova(porPaiCodigo, `${fam.codigo_pai.trim()}|${cod}`, famChave, cod, val);
     c.porId.set(r.id, val);
     if (r.ml_variation_id != null) recente(c.porVariacaoMl, String(r.ml_variation_id), val);
     if (r.codigo) recente(c.porCodigo, normGtin(r.codigo.trim()), val);
@@ -137,7 +141,10 @@ export function montarCadastro(
   }
   // Kit Virtual (emenda ADR-0154 2026-12-16): o anúncio herda GTIN/SKU da peça principal; sem isto casava a peça 0.
   for (const [item, p] of kitsVirtuais) {
-    const k = kitVirtual(item, p.map((x) => ({ q: x.quantidade, v: exato.get(x.codigo.trim())?.m.get(x.codigo.trim()) })));
+    const k = kitVirtual(item, p.map((x) => {
+      const pai = x.codigo_pai.trim(), cod = x.codigo.trim();
+      return { q: x.quantidade, v: pai && cod ? porPaiCodigo.get(`${pai}|${cod}`)?.m.get(cod) : undefined };
+    }));
     c.porKitVirtual.set(item, k);
     if (k && typeof k !== 'string') c.porId.set(k.variacao_id, k);
   }
@@ -148,17 +155,18 @@ export function montarCadastro(
 
 /** Σ quantidade × peça; campo de peça faltante → nulo no kit; peça fora do cadastro → null; sem medidas → motivo. */
 function kitVirtual(item: string, pecas: { q: number; v: CadastroVariacao | undefined }[]): CadastroVariacao | MotivoKit | null {
-  if (!pecas.length || pecas.some((p) => !p.v || !(p.q >= 1))) return null;
+  // O kit tem 2 a 6 peças (schema); menos que 2 = leitura incompleta → sem cadastro, nunca soma parcial.
+  if (pecas.length < 2 || pecas.some((p) => !p.v || !Number.isInteger(p.q) || p.q < 1)) return null;
   const ps = pecas as { q: number; v: CadastroVariacao }[];
   const soma = (f: (v: CadastroVariacao) => number | null) =>
-    ps.some((p) => f(p.v) == null) ? null : ps.reduce((s, p) => s + p.q * f(p.v)!, 0);
-  if (ps.some((p) => !p.v.dim)) return 'kit_sem_dimensao';
+    ps.some((p) => f(p.v) == null) ? null : Math.round(ps.reduce((s, p) => s + p.q * f(p.v)!, 0) * 100) / 100;
+  // Medida que o ML recusaria (placeholder 0,1 cm) viraria o pacote padrão de 300 g na cotação: recusa a peça.
+  if (ps.some((p) => !p.v.dim || !dimensoesValidas(p.v.dim))) return 'kit_sem_dimensao';
   const origens = new Set(ps.map((p) => p.v.origem));
-  const piso = soma((v) => v.piso);
   return {
     variacao_id: `kit_virtual:${item}`,
     custo: soma((v) => v.custo),
-    piso: piso == null ? null : Math.round(piso * 100) / 100,
+    piso: soma((v) => v.piso),
     origem: origens.size === 1 ? [...origens][0] : null,
     cor: null, codigo: null, kit: 1, ml_item_id: item,
     // ponytail: estimativa conservadora (empilha as peças); conferir contra o frete real das vendas de kit.
@@ -251,7 +259,11 @@ export function resolverPack(
   relacionados: readonly (string | { id: string; variation_id: number })[] = [],
 ): CadastroVariacao | MotivoKit | null {
   // Kit Virtual nunca passa pela cadeia GTIN/SKU nem pela lógica de pacote (o ML não manda UNITS_PER_PACK nele).
-  if (c.porKitVirtual.has(q.item_id)) return c.porKitVirtual.get(q.item_id) ?? null;
+  // O par de catálogo do kit também (Astra P0): relacionado a um kit → o composto dele; a mais de um → sem cadastro.
+  const kits = [...new Set([q.item_id, ...relacionados.map((x) => (typeof x === 'string' ? x : x.id))])]
+    .filter((id) => c.porKitVirtual.has(id));
+  if (kits.length > 1) return null;
+  if (kits.length === 1) return c.porKitVirtual.get(kits[0]) ?? null;
   const r = resolverCor(c, q);
   if (!r) return null;
   // Par por variação (Legacy): o relacionado tem que ser o anúncio da família E a variação exata deste cadastro.

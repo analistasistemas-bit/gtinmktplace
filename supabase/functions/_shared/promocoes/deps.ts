@@ -65,7 +65,7 @@ async function emCache<T>(chave: string, calcular: () => Promise<T>, fresco = fa
 export async function carregarCadastro(admin: SupabaseClient, orgId: string, modo: PisoPlanilha = 'liquido'): Promise<Cadastro> {
   const variacoes = await paginarTudo<LinhaVariacao>((de, ate) => admin.from('variacoes')
     .select('id, custo, preco, cor, codigo, gtin, ml_variation_id, peso_gramas, altura_cm, largura_cm, comprimento_cm, atualizado_em, familias!inner(ml_item_id, origem, kit_multiplicador, codigo_pai, kit_base_codigo_pai, id, criado_em)')
-    .eq('org_id', orgId).order('id').range(de, ate) as never);
+    .eq('org_id', orgId).eq('familias.org_id', orgId).order('id').range(de, ate) as never);
   const itensUp = await paginarTudo<LinhaItemUp>((de, ate) => admin.from('anuncios_externos_itens')
     .select('item_externo_id, variacao_id')
     .eq('org_id', orgId).not('item_externo_id', 'is', null).not('variacao_id', 'is', null)
@@ -84,17 +84,16 @@ export async function carregarCadastro(admin: SupabaseClient, orgId: string, mod
     if (k) porKit.set(k, (porKit.get(k) ?? new Map()).set(p.codigo, Number(p.quantidade)));
   }
   const composicao: ComposicaoKit = new Map([...porKit].map(([k, m]) => [k, [...m].map(([codigo, quantidade]) => ({ codigo, quantidade }))]));
-  // Kit Virtual publicado (emenda ADR-0154 2026-12-16): peças de cada anúncio de kit, org nas duas tabelas.
-  const kvs = await paginarTudo<{ id: string; ml_item_id: string }>((de, ate) => admin.from('kits_virtuais')
-    .select('id, ml_item_id').eq('org_id', orgId).eq('status', 'publicado').not('ml_item_id', 'is', null)
-    .order('id').range(de, ate) as never);
-  const kvComps = await paginarTudo<{ kit_id: string; codigo: string | null; quantidade: number }>((de, ate) =>
-    admin.from('kits_virtuais_componentes').select('kit_id, codigo, quantidade')
-      .eq('org_id', orgId).order('kit_id').order('ordem').range(de, ate) as never);
-  const pecasDoKit = new Map<string, { codigo: string; quantidade: number }[]>();
-  // Peça sem código local vira código vazio: o composto resolve null (sem cadastro), nunca some da soma.
-  for (const p of kvComps) pecasDoKit.set(p.kit_id, [...(pecasDoKit.get(p.kit_id) ?? []), { codigo: p.codigo ?? '', quantidade: Number(p.quantidade) }]);
-  const kitsVirtuais: ComposicaoKitVirtual = new Map(kvs.map((k) => [k.ml_item_id, pecasDoKit.get(k.id) ?? []]));
+  // Kit Virtual (emenda ADR-0154 2026-12-16): todo kit com anúncio (único por org, índice parcial), qualquer
+  // status — kit no ar preso em `publicando` ou encerrado consultado pelo MLB não pode cair na peça principal.
+  // Peças embutidas por kit: offset sobre a tabela de peças poderia pular linha em escrita concorrente.
+  const kvs = await paginarTudo<{ ml_item_id: string; kits_virtuais_componentes: { codigo_pai: string | null; codigo: string | null; quantidade: number }[] | null }>(
+    (de, ate) => admin.from('kits_virtuais')
+      .select('ml_item_id, kits_virtuais_componentes(codigo_pai, codigo, quantidade)')
+      .eq('org_id', orgId).not('ml_item_id', 'is', null).order('id').range(de, ate) as never);
+  // Peça sem PAI ou código vira vazio: o composto resolve null (sem cadastro), nunca some da soma.
+  const kitsVirtuais: ComposicaoKitVirtual = new Map(kvs.map((k) => [k.ml_item_id, (k.kits_virtuais_componentes ?? [])
+    .map((p) => ({ codigo_pai: p.codigo_pai ?? '', codigo: p.codigo ?? '', quantidade: Number(p.quantidade) }))]));
   return montarCadastro(variacoes, itensUp, modo, composicao, kitsVirtuais);
 }
 
