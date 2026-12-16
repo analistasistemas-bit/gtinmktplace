@@ -100,7 +100,8 @@ não é Full. A logística é lida no GET que cada fluxo já faz, e não é guar
   Um SKU com segundo vínculo em UP ilegível fica em retentativa (log `kit_entrada_oferta_falhou`).
 - **Trava inicial da saga cresce com os CREATEs:** cada combinação `criar` já concluída custa uma leitura de oferta por
   invocação. Kit com muitas combinações novas e ML lento pode reenfileirar sem criar (o CREATE exige 60 s livres do passo).
-  Não reproduzido; vigiar o log após o deploy.
+  Nesse caso a saga reagenda em 60 s (antes: 0), registra `saga_sem_folga_create` com o tempo da pré-leitura e do preparo
+  e escala o alerta ao operador se a falta de folga persistir. Também vale para org sem Full quando o preparo das fotos é lento.
 - **`/stock` do UP ilegível é fail-closed:** HTTP de erro ou corpo sem `locations[].type` em texto conta como leitura
   inconclusiva (log `stock_nao_lido`). Se uma conta sem Full não suportar `/stock`, kit vinculado e reativação de kit
   virtual ficam em retentativa.
