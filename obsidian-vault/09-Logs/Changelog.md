@@ -1,6 +1,6 @@
 ---
 tags: [logs, changelog]
-atualizado: 2026-12-15
+atualizado: 2026-12-16
 ---
 
 # Changelog
@@ -8,6 +8,10 @@ atualizado: 2026-12-15
 Linha do tempo real, não redigida. Fonte: `docs/project-history.md` (curado até 2026-06-15) +
 `docs/project-status.md` (snapshot mais recente) + histórico de commits na `main`. Ver
 [[Sprint Atual]], [[Problemas Resolvidos]].
+
+## 2026-12-16
+
+- **Kit Virtual na adesão a promoção: preço de cada peça avulsa** (`main` `184f2afc2`, `operacoes-massa` v78): bloco "Comprando separado" com quantidade × preço de hoje de cada peça e soma contra o preço do kit; peça sem leitura não soma. Kit vinculado intacto.
 
 ## 2026-12-15
 
