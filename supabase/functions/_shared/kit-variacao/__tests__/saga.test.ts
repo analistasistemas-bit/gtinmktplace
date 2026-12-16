@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { MLApiError } from '../../ml/erro-ml.ts';
 import {
@@ -1076,6 +1076,27 @@ describe('avancarSaga: destino sem item (CREATE do kit)', () => {
     expect(c.s.alvos[2]).toMatchObject({ item_criado: 'MLB-NOVO1', up_criado: 'UP-NOVO1', valor_anterior: 0, valor_alvo: 1, fase: 'aumento' });
     expect(c.s.rpcs).toEqual(['reservar', 'creditar', 'finalizar']);
     expect(c.s.saldo).toEqual({ P: 4, B: 4, K: 1 });
+  });
+
+  it('pré-leitura lenta sem folga de 60 s para o CREATE → loga motivo, tempo e folga e reagenda com atraso (R4)', async () => {
+    const c = cenarioCriar();
+    await rodar(c, noPasso('aumentar'));
+    c.s.aoLer = () => { c.s.agora += 31_000; };   // 2 leituras na trava inicial: 62 s de pré-leitura
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const r = await avancarSaga(c.deps, 'T1');
+    expect(criacoes(c)).toBe(0);
+    expect(warn).toHaveBeenCalledWith('saga_sem_folga_create', expect.objectContaining({
+      transferencia: 'T1', codigo: 'K', preLeituraMs: 62_000, folgaMs: 58_000,
+    }));
+    warn.mockRestore();
+    expect(r.acao).toBe('reagendada');
+    expect(c.s.filas.at(-1)).toBeGreaterThan(0);
+    // Rodada seguinte, sem lentidão: a pré-leitura completa roda de novo e o CREATE sai.
+    c.s.aoLer = () => {};
+    c.s.agora += c.s.filas.at(-1)! * 1000;
+    await rodar(c);
+    expect(criacoes(c)).toBe(1);
+    expect(c.s.t.estado).toBe('concluida');
   });
 
   it('origem não confirmada impede o CREATE', async () => {

@@ -219,6 +219,8 @@ interface Ctx {
   token: string;
   /** Instante (ms) depois do qual a invocação não faz mais efeito. */
   limite: number;
+  /** Tempo (ms) da pré-leitura de Full (`travaFull`) nesta invocação: diagnóstico do CREATE sem folga. */
+  preLeituraMs: number;
 }
 
 const iso = (ctx: Ctx, deslocMs = 0) => new Date(ctx.deps.agora().getTime() + deslocMs).toISOString();
@@ -656,7 +658,12 @@ async function criarDestino(ctx: Ctx, alvo: AlvoSaga): Promise<'criou' | 'pronto
       } catch (e) {
         return reagendarComAlerta(ctx, `${alvo.codigo}: não foi possível preparar o item: ${mensagem(e)}`, REAGENDAR_S, ESPERA);
       }
-      if (ctx.limite - ctx.deps.agora().getTime() < FOLGA_CRIAR_MS) return avancar(ctx, ctx.t.passo, 0);
+      const folgaMs = ctx.limite - ctx.deps.agora().getTime();
+      if (folgaMs < FOLGA_CRIAR_MS) {
+        // A pré-leitura completa roda de novo na próxima rodada; o atraso evita o reenvio imediato em sequência.
+        console.warn('saga_sem_folga_create', { transferencia: ctx.t.id, codigo: alvo.codigo, preLeituraMs: ctx.preLeituraMs, folgaMs });
+        return reagendar(ctx, `${alvo.codigo}: sem folga de ${FOLGA_CRIAR_MS / 1000} s para criar o item nesta rodada (pré-leitura de ${Math.round(ctx.preLeituraMs / 1000)} s)`);
+      }
       await salvarAlvo(ctx, alvo, { intencao_escrita_em: iso(ctx), recusa_definitiva_em: null });
       let criado: { itemId: string; upId: string };
       try {
@@ -959,9 +966,11 @@ export async function avancarSaga(deps: DepsSaga, transferenciaId: string): Prom
   if (!(await deps.repo.reivindicar(transferenciaId, token, PRAZO_EXECUCAO_S))) return { passo: null, acao: 'ocupada' };
   try {
     const { transferencia, alvos } = await deps.repo.carregar(transferenciaId);
-    const ctx: Ctx = { deps, t: transferencia, alvos, token, limite };
+    const ctx: Ctx = { deps, t: transferencia, alvos, token, limite, preLeituraMs: 0 };
     try {
+      const inicioLeitura = deps.agora().getTime();
       const ilegiveis = await travaFull(ctx);
+      ctx.preLeituraMs = deps.agora().getTime() - inicioLeitura;
       if (typeof ilegiveis !== 'number') return ilegiveis;
       // Encerrar não move quantidade: passo próprio, antes do pipeline (emenda "Encerrar kit").
       if (transferencia.tipo === 'encerrar') return await passoEncerrar(ctx, { semEscrita: ilegiveis > 0 });
