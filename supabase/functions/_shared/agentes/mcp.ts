@@ -80,6 +80,7 @@ const INSTRUCOES = [
   '"O que está acabando": publiai_estoque_acabando; siga proximo_cursor até vir nulo e cite excluidos (kit compartilhado, SKU ambíguo, sem giro, sem saldo).',
   '"Quanto dinheiro tem em estoque / parado": publiai_estoque_valor. Se parcial for verdadeiro, diga quantos SKUs e unidades ficaram de fora (nao_avaliado, sem custo); sem_venda_registrada não entra no parado: cite à parte.',
   '"O que comprar / repor e quanto": publiai_reposicao, na ordem de urgência da tela Reposição; siga proximo_cursor até vir nulo. modulo_desligado ou sem_configuracao: diga que a Reposição não está disponível, sem estimar. atrasado = pedido de compra vencido; pouco_historico = sugestão menos confiável.',
+  'Estoque: "o que merece atenção hoje" continua em publiai_meu_dia; "o que está acabando" é publiai_estoque_acabando. O saldo é o da casa; o que está no CD do Full não está incluído.',
   AVISO,
 ].join('\n');
 

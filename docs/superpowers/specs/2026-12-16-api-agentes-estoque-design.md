@@ -2,7 +2,7 @@
 
 **Data:** 2026-12-16 · **Status:** formato aprovado (A); builder check feito; aguarda aprovação do documento
 **Vira:** Emenda 9 da [ADR-0210](../../decisions/0210-acesso-de-agentes-mcp.md), escrita antes do código.
-**Não é:** a [ADR-0225](../../decisions/0225-api-de-saldo-de-estoque.md) (escrita de saldo pelo sistema do cliente,
+**Não é:** a ADR-0225 (escrita de saldo pelo sistema do cliente,
 branch `worktree-adr-0225-estoque-api`, guardada para depois).
 **Consultor:** Codex gpt-6.2-sol (high, só leitura), análise estática em 16/12.
 

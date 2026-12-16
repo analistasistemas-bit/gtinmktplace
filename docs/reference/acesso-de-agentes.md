@@ -24,6 +24,7 @@ As ferramentas só leem, com uma exceção: `publiai_pedir_preco` (permissão `p
 | `vendas` | `publiai_meu_dia`, `publiai_vendas`: faturamento, lucro e o resumo do dia (Emenda 7) |
 | `pedir_preco` | `publiai_pedir_preco` (com `margens`, porque a resposta mostra margem) e `publiai_pedido_preco`: o agente prepara um pedido de preço; um administrador aprova no app (ADR-0214) |
 | `ads` | `publiai_ads_periodo`; `publiai_ads_anuncio` (com `margens`) e `publiai_ads_abaixo_do_minimo` (com `catalogo`): gasto, receita atribuída e ROAS do Ads (Emenda 8) |
+| `estoque_leitura` | `publiai_estoque_produto`, `publiai_estoque_acabando`, `publiai_estoque_valor` e `publiai_reposicao`: saldo, o que está acabando, valor em estoque e o que comprar (Emenda 9) |
 
 `publiai_loja` vale para toda chave. Nenhuma permissão escreve no Mercado Livre; `pedir_preco` só grava um pedido no PubliAI. O administrador altera as permissões de uma chave ativa pelo botão **Permissões** da lista; a mudança vale na chamada seguinte. Chave criada antes da Emenda 6 tem `margens` e `catalogo`.
 
@@ -36,6 +37,8 @@ Sem a permissão, `tools/list` esconde a ferramenta e a chamada responde `{ "est
 **`ads` (Emenda 8):** a caixa "Ads (gasto, retorno e ROAS mínimo)" vem **desmarcada** e nunca é dada por omissão. Libera gasto e receita atribuída do Ads, que são dados financeiros. Cada ferramenta exige **todas** as permissões listadas (um anúncio: `ads` + `margens`, porque o ROAS mínimo revela a margem; a varredura: `ads` + `catalogo`). Revalidada a cada requisição como `vendas`: só vale enquanto quem criou a chave continuar administrador ativo da loja. Numa edge antiga (rollback), uma chave com `ads` é lida como inválida e só usa `publiai_loja`.
 
 **`pedir_preco` (ADR-0214):** a quinta caixa, "Pedir mudança de preço (o agente prepara; um administrador aprova no app)", vem **desmarcada** e nunca é dada por omissão. Para **pedir** exige também `margens` (a resposta mostra margem e ROAS mínimo); para **consultar** os pedidos basta `pedir_preco`. Revalidada a cada requisição como `vendas` e `ads`: só vale enquanto quem criou a chave continuar administrador ativo da loja. Numa edge antiga (rollback), uma chave com `pedir_preco` é lida como inválida e só usa `publiai_loja`.
+
+**`estoque_leitura` (Emenda 9):** a sexta caixa, "Estoque (saldo, o que comprar e valor parado)", vem **desmarcada** e nunca é dada por omissão, porque expõe custo de aquisição e plano de compra. É **revalidada a cada requisição**: só vale enquanto quem criou a chave continuar administrador ativo da loja. Sem ela, `tools/list` esconde as quatro ferramentas e a chamada responde `sem_permissao`. O nome `estoque` fica reservado à escrita de saldo da ADR-0225.
 
 A chave tem o formato `pai_<8 hex>_<43 caracteres base64url>` e identifica a conexão e, por ela, a organização. Nenhuma ferramenta recebe organização como argumento.
 
@@ -131,6 +134,27 @@ Passou tudo: `{ estado: "pendente", pedido_id, mlb, antes: { preco_brl, margem_p
 **Limites:** 20 pedidos por dia por loja (todas as chaves somadas, dia de Brasília); validade de 24 h; a preparação consome a cota de leituras e tarifas do agente, como `publiai_simular_margem`.
 
 **O que `pedir_preco` não protege:** a margem do pedido é **sem cupom do vendedor**, então uma venda com cupom pode dar prejuízo mesmo com margem positiva; não há piso de margem (só margem zero ou negativa recusa); o administrador pode aprovar um preço ruim; uma chave com `pedir_preco` e `margens` ainda enche a fila de pendentes até o teto de 20 por dia (não escreve no canal, mas gasta a atenção do administrador). Fora do escopo neste passo: anúncio em promoção, par de catálogo, atacado, Kit Virtual, MLB com mais de uma cor, pedido em lote, pausar ou reativar.
+
+### `publiai_estoque_produto`, `publiai_estoque_acabando`, `publiai_estoque_valor` e `publiai_reposicao` (permissão `estoque_leitura`, Emenda 9)
+
+Somente leitura, **sem nenhuma chamada ao Mercado Livre**: os números vêm do banco e batem com as telas Estoque, Vendas SKU e Reposição. Perguntas naturais: "quanto tem da camiseta azul M?", "o que está acabando?", "quanto dinheiro tenho parado em estoque?", "o que eu preciso comprar?". "O que merece atenção hoje" continua em `publiai_meu_dia`.
+
+| Ferramenta | Argumentos | Devolve |
+|---|---|---|
+| `publiai_estoque_produto` | `identificador` (SKU, MLB, MLBU ou palavras) | uma linha por SKU com saldo; texto devolve candidatos para o usuário escolher |
+| `publiai_estoque_acabando` | `cursor` (opcional) | SKUs com cobertura abaixo de 15 dias, do mais perto de acabar ao mais longe, 50 por página |
+| `publiai_estoque_valor` | nenhum | valor em estoque, valor parado e ranking dos parados |
+| `publiai_reposicao` | `cursor`, `urgencia` (`ruptura`, `vai_faltar`, `pedir_agora`, `em_dia`; opcionais) | famílias com o que pedir, a caminho e atrasado, 20 por página |
+
+- **Saldo da casa (ADR-0223):** toda resposta `ok` traz `saldo_origem: "casa"`. O que está no CD do Mercado Envios Full **não** entra; o espelho casa × CD depende da ADR-0224 (pendente). O agente avisa isso ao usuário.
+- **Saldo negativo** aparece como está, marcado como anomalia do cadastro.
+- **Kit vinculado:** saldo = `floor(base ÷ multiplicador)`, mostrado como compartilhado (`compartilhado_com`). Fica fora de "acabando" (`excluidos.kit_compartilhado`) e nunca soma dinheiro em `publiai_estoque_valor`. **Kit com variação:** cada combinação é um SKU próprio, uma linha a mais.
+- **SKU em 2 ou mais produtos:** `publiai_estoque_produto` devolve os candidatos; as listas o excluem (`excluidos.sku_ambiguo`); `publiai_estoque_valor` o conta uma vez (a tela Estoque somaria por produto: diferença conhecida e deliberada).
+- **`publiai_estoque_acabando`:** corte de cobertura menor que 15 dias, janela de 30 dias terminando agora (dias de Brasília), mesma regra do Vendas SKU. `excluidos`: `kit_compartilhado`, `sku_ambiguo`, `sem_giro` (sem venda na janela) e `sem_saldo`. Siga `proximo_cursor` até vir nulo; cursor inválido → `cursor_invalido`.
+- **`publiai_estoque_valor`:** mesma fórmula do KPI da tela Estoque (saldo positivo × `variacoes.custo`). SKU com saldo e custo nulo nunca vale zero: entra em `nao_avaliado` (SKUs e unidades) e o total sai com `parcial: true`. Parado = última venda faturável há mais de 30 dias; SKU que nunca vendeu fica em `sem_venda_registrada`, fora do parado.
+- **`publiai_reposicao`:** exige o módulo `reposicao` da organização. Estados: `modulo_desligado` e `sem_configuracao`. Sem `urgencia`, lista só as famílias com algo a pedir; com `urgencia`, todas as dessa urgência. `atrasado` = pedido de compra enviado ou parcial com data vencida; `pouco_historico` = sugestão menos confiável. Nunca devolve CNPJ, código de fornecedor nem autoria.
+- **Prazo:** 45 s por chamada; estourou → `indisponivel`, nunca resultado parcial.
+- **Custo:** só `variacoes.custo`; `familias.custo_centavos` é custo de tokens de IA e nunca é usado.
 
 ### `publiai_loja`
 

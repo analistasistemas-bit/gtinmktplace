@@ -708,6 +708,11 @@ describe('estoque do produto (Emenda 9)', () => {
     const txt = ((await tratarMcp(rpc('initialize'), fsEst(), vi.fn(), ['estoque_leitura'])).corpo as { result: { instructions: string } }).result.instructions;
     expect(txt).toContain('publiai_estoque_produto');
     expect(txt).toContain('compartilhado_com');
+    expect(txt).toContain('publiai_estoque_acabando');
+    expect(txt).toContain('publiai_reposicao');
+    expect(txt).toContain('publiai_estoque_valor');
+    expect(txt).toContain('Estoque: "o que merece atenção hoje" continua em publiai_meu_dia');
+    expect(txt).toContain('O saldo é o da casa; o que está no CD do Full não está incluído.');
   });
 
   it('indisponivel (prazo) sai com isError', async () => {

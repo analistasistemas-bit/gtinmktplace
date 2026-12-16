@@ -1190,7 +1190,7 @@ Feito pelo Diego, numa conversa nova do Claude Desktop, com a pergunta "o que me
 
 **Status:** **Aprovada pelo Diego em 2026-12-16** (formato A e desenho). Implementação a seguir; deploy e merge com OK.
 **Desenho completo:** [`docs/superpowers/specs/2026-12-16-api-agentes-estoque-design.md`](../superpowers/specs/2026-12-16-api-agentes-estoque-design.md).
-**Não confundir** com a [ADR-0225](0225-api-de-saldo-de-estoque.md) (escrita de saldo pelo sistema do cliente, proposta guardada),
+**Não confundir** com a ADR-0225 (escrita de saldo pelo sistema do cliente, proposta guardada),
 que reserva o nome de permissão `estoque`.
 
 ### Decisão
