@@ -100,9 +100,18 @@ describe('permissoesDaLinha', () => {
 });
 
 describe('permissões aceitas × padrão (Emenda 7)', () => {
-  it('aceita as cinco (ADR-0214); o padrão nunca inclui vendas, ads nem pedir_preco', () => {
-    expect(PERMISSOES).toEqual(['margens', 'catalogo', 'vendas', 'ads', 'pedir_preco']);
+  it('aceita as seis (Emenda 9); o padrão nunca inclui vendas, ads, pedir_preco nem estoque_leitura', () => {
+    expect(PERMISSOES).toEqual(['margens', 'catalogo', 'vendas', 'ads', 'pedir_preco', 'estoque_leitura']);
     expect(PERMISSOES_PADRAO).toEqual(['margens', 'catalogo']);
+  });
+});
+
+describe('permissão estoque_leitura (Emenda 9)', () => {
+  it('permissoesDaLinha aceita estoque_leitura', () => {
+    expect(permissoesDaLinha(['estoque_leitura'])).toEqual(['estoque_leitura']);
+  });
+  it('criador rebaixado tira estoque_leitura; margens segue', async () => {
+    expect(await permissoesEfetivas(['estoque_leitura', 'margens'], async () => false)).toEqual(['margens']);
   });
 });
 

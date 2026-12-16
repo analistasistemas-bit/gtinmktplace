@@ -179,12 +179,13 @@ describe('SecaoAgentes', () => {
     expect(screen.getByRole('checkbox', { name: ADS })).not.toBeChecked();
   });
 
-  it('Nova conexão abre com pedir_preco desmarcada (quinta caixa); marcar envia margens, catalogo e pedir_preco', async () => {
+  it('Nova conexão abre com pedir_preco desmarcada (quinta caixa; a sexta é Estoque); marcar envia margens, catalogo e pedir_preco', async () => {
     criar.mockResolvedValue({ id: 'c4', chave: CHAVE, prefixo: 'ab12cd34', expira_em: null });
     render(<SecaoAgentes />);
     fireEvent.click(screen.getByRole('button', { name: 'Nova conexão' }));
-    expect(screen.getAllByRole('checkbox')).toHaveLength(5);
+    expect(screen.getAllByRole('checkbox')).toHaveLength(6);
     expect(screen.getByRole('checkbox', { name: PEDIR })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Estoque (saldo, o que comprar e valor parado)' })).not.toBeChecked();
     fireEvent.change(screen.getByLabelText('Nome'), { target: { value: 'Com pedido' } });
     fireEvent.click(screen.getByRole('checkbox', { name: PEDIR }));
     fireEvent.click(screen.getByRole('button', { name: 'Criar' }));

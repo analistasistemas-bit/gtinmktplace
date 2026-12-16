@@ -25,10 +25,10 @@ export function extrairChave(req: Request): string | null {
 
 /** Permissões por chave (Emenda 6). `publiai_loja` não exige nenhuma; nenhuma escreve no ML direto
  *  (`pedir_preco` só prepara um pedido que um administrador aprova no app, ADR-0214). */
-export type Permissao = 'margens' | 'catalogo' | 'vendas' | 'ads' | 'pedir_preco';
+export type Permissao = 'margens' | 'catalogo' | 'vendas' | 'ads' | 'pedir_preco' | 'estoque_leitura';
 /** Aceitas (Emendas 7 e 8, ADR-0214). */
-export const PERMISSOES: readonly Permissao[] = ['margens', 'catalogo', 'vendas', 'ads', 'pedir_preco'];
-/** Campo omitido ao criar (Emendas 7 e 8, ADR-0214): `vendas`, `ads` e `pedir_preco` nunca vêm por omissão, só marcadas de propósito. */
+export const PERMISSOES: readonly Permissao[] = ['margens', 'catalogo', 'vendas', 'ads', 'pedir_preco', 'estoque_leitura'];
+/** Campo omitido ao criar (Emendas 7 a 9, ADR-0214): `vendas`, `ads`, `pedir_preco` e `estoque_leitura` nunca vêm por omissão, só marcadas de propósito. */
 export const PERMISSOES_PADRAO: readonly Permissao[] = ['margens', 'catalogo'];
 
 /** Fecha em dado ruim (Emenda 6): não-lista, lista vazia ou qualquer valor desconhecido → nenhuma; repetidos válidos saem uma vez. */
@@ -38,9 +38,9 @@ export function permissoesDaLinha(x: unknown): Permissao[] {
 }
 
 /** Exigem revalidar o criador a cada requisição (Emendas 7 e 8, ADR-0214). */
-const FINANCEIRAS: Permissao[] = ['vendas', 'ads', 'pedir_preco'];
+const FINANCEIRAS: Permissao[] = ['vendas', 'ads', 'pedir_preco', 'estoque_leitura'];
 
-/** `vendas`, `ads` e `pedir_preco` exigem, a cada requisição, que quem criou a chave continue admin ativo da loja (Emendas 7 e 8).
+/** `vendas`, `ads`, `pedir_preco` e `estoque_leitura` exigem, a cada requisição, que quem criou a chave continue admin ativo da loja (Emendas 7 a 9).
  *  Sem isso (ou com a verificação falhando) a chave segue só com as outras permissões; sem nenhuma delas na
  *  lista, nada é consultado. */
 export async function permissoesEfetivas(p: Permissao[], criadorAtivo: () => Promise<boolean>): Promise<Permissao[]> {
@@ -55,7 +55,7 @@ export async function permissoesEfetivas(p: Permissao[], criadorAtivo: () => Pro
 }
 
 /** `expira_em` null = vale até revogar (Emenda 1). `permissoes` cru do banco: lido por `permissoesDaLinha`.
- *  `criada_por` (Emenda 7): quem criou a chave; `vendas`, `ads` e `pedir_preco` exigem que continue admin ativo da loja. */
+ *  `criada_por` (Emenda 7): quem criou a chave; `vendas`, `ads`, `pedir_preco` e `estoque_leitura` exigem que continue admin ativo da loja. */
 export type LinhaConexao = {
   id: string; org_id: string; expira_em: string | null; revogada_em: string | null; permissoes: unknown;
   criada_por: string | null;
