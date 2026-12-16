@@ -61,6 +61,7 @@
 | criar-kit-vinculado | **true** | HTTP (frontend, **admin ou `criar_kits`** (ADR-0222)) | sim (idempotência por `chave_cadastro`, 1 por kit) |
 | fotos-base-kit | **true** | HTTP (frontend, **admin ou `criar_kits`** (ADR-0222)) | sim (só leitura) |
 | varrer-anuncios-orfaos | false | HTTP (frontend, **admin**, JWT manual) ou QStash (schedule diário → 1 job `{orgId}` por org; aviso Telegram só ao dono) | sim (só leitura: ML + banco, nada escrito) |
+| varrer-familias-presas | false | QStash (schedule a cada 10 min; assinatura presa à URL da edge, ADR-0226) | sim (só marca `erro` com guarda de `status` + `publicando_desde`; nada escrito no ML) |
 | reposicao | **true** | HTTP (frontend; `GET` e ações de membro; `aprovar`, `salvar_config` e `definir_multiplo` **admin**; gate `reposicao`) | sim (`aprovar` por `ref` em `ref_aprovacao`; demais por estado/chave única) |
 | **Preço por Variação (ADR-0161)** ||||
 | migrar-preco-por-variacao | **true** | HTTP (frontend) | sim (dispara migração UPtin no ML) |
@@ -226,6 +227,7 @@ referência para auditar e recriar. Mantê-la atualizada ao mexer em qualquer cr
 | `notificar-carrinho` (ADR-0190) | `*/5 * * * *` | `{"varrer":true}` | 1 — scheduleId: `scd_53L5dtdTKEUJGpP8rwkTGCyzqLc3` |
 | `telegram-bot` (ADR-0190) | `*/5 * * * *` | `{"varrer":true}` | 1 — scheduleId: `scd_51zTvvr5we53EmcYgemFDjUxntpR` |
 | `varrer-anuncios-orfaos` (2026-11-16) | `0 11 * * *` | *(sem body)* | 3 — scheduleId: `scd_5qDkzzyJFMmwxhAunNEdf4Em8MUx` |
+| `varrer-familias-presas` (ADR-0226) | `*/10 * * * *` | *(sem body)* | 3 — scheduleId: pendente (criar no deploy) |
 | `reconciliar-estoque` | `30 12 * * *` | `{}` | 3 |
 | `fechar-mes-plataforma` (ADR-0193 D-10/D-11) | `0 9 1 * *` | `{}` | 3 — `scd_6DQnEroeusFMAa8hdA5215nfZgZk` (criado 2026-11-03; dry_run de 2026-10 validado em prod) |
 | `materializar-metricas` | `15 7 * * *` | *(sem body)* | 3 — `scd_6SBjB6m9pTTS9LepwFWhof76U4Wg` (recriado 2026-12-01; depois do `backfill-faturamento` das 06:30) |[^materializar-metricas-sem-schedule]

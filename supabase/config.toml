@@ -295,6 +295,9 @@ verify_jwt = true
 # não conhece. Só leitura, chamada pelo APP com o JWT do operador.
 [functions.varrer-anuncios-orfaos]
 verify_jwt = false
+# ADR-0226: varredura de famílias presas em publicando. Só a QStash chama (assinatura verificada).
+[functions.varrer-familias-presas]
+verify_jwt = false
 # ADR-0201 (Galeria da cor por IA): pedido de geração. Chamada pela tela com o JWT do operador.
 [functions.galeria-gerar]
 verify_jwt = true

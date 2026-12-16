@@ -7,6 +7,8 @@
 - [x] `toast.error` fica até o operador clicar OK (ponto único em `src/components/ui/sonner.tsx`).
 - [x] Main `732ec0ce2` (CI verde, Vercel Production, revisão Grok 4.7 com 2 achados corrigidos). Só frontend.
 - [ ] `publicar-familias` grava `qstash_message_id` família a família (152 updates sequenciais) — lento em lote grande; não mexido.
+- [x] 2 famílias ficaram presas em `publicando` (worker escreveu no ML, não gravou o status com o banco fora): destravadas à mão; estoque conferido no ML (igual à planilha).
+- [ ] ADR-0226 — varredura `varrer-familias-presas` (a cada 10 min marca `erro` a família presa, sem tocar o ML). Retry do UPDATE reprovado pelo Codex (estoque absoluto). Branch `worktree-varrer-familias-presas`: falta revisão final, merge, `db push`, deploy e schedule QStash.
 
 ## API de agentes: leitura de estoque (Emenda 9 do ADR-0210) — 2026-12-16
 

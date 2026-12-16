@@ -372,6 +372,9 @@ Grupos de colunas:
 - **Fotos do PAI:** `capa_storage_path`/`capa_ml_picture_id` e `capa2_*`, `capa3_*`.
 - **Envio (ADR-0009/0018):** `shipping_mode`, `frete_gratis`, `sale_terms jsonb`.
 - **Resultado:** `ml_item_id`, `ml_permalink`, `publicado_em`.
+- **Varredura de presas (ADR-0226):** `publicando_desde` — preenchida por trigger (`familias_marca_publicando_desde`)
+  quando o status passa a `publicando`; base da edge `varrer-familias-presas`. *Migration
+  `20261216185051_familias_publicando_desde.sql`.*
 - **Auditoria de edição:** `titulo_editado_pelo_operador`, `descricao_editada_pelo_operador`,
   `editado_em`, `observacao_operador`.
 - **Processamento:** `erro_mensagem`, `qstash_message_id`, `variacao_principal_codigo` (ADR-0044).
