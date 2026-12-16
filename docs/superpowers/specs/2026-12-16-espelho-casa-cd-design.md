@@ -1,7 +1,7 @@
 # Espelho do estoque casa × CD do Full — desenho
 
 **Data:** 2026-12-16 · **ADR:** [0224](../../decisions/0224-espelho-estoque-casa-cd-full.md) · **Antecede:** [ADR-0223](../../decisions/0223-protecao-do-estoque-full.md) (branch 1, no ar)
-**Status:** desenho aprovado pendente; código só depois do 1º envio real da org piloto ao CD.
+**Status:** desenho aprovado pelo Diego em 2026-12-16; código só depois do 1º envio real da org piloto ao CD.
 
 ## Intenção
 

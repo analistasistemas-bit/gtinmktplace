@@ -1,6 +1,6 @@
 # ADR-0224 — Espelho do estoque casa × CD do Full
 
-**Status:** Proposto (código só depois do 1º envio real da org piloto ao CD)
+**Status:** Aceito (desenho aprovado em 2026-12-16; código só depois do 1º envio real da org piloto ao CD)
 **Data:** 2026-12-16
 **Decisor:** Diego
 **Relacionado:** [ADR-0223](0223-protecao-do-estoque-full.md) (proteção do Full, branch 1), [ADR-0094](0094-estoque-unico-cadastro-manual.md),
