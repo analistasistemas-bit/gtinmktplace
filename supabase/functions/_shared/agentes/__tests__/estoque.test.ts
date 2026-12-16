@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { estoqueProduto, type RespostaProduto } from '../estoque.ts';
+import { estoqueAcabando, estoqueProduto, type RespostaAcabando, type RespostaProduto } from '../estoque.ts';
 import type { Vinculo } from '../alvo.ts';
 import type { LinhaSaldo } from '../estoque-io.ts';
 
@@ -113,5 +113,67 @@ describe('estoqueProduto', async () => {
     for (const s of ['', '   ', 'ab', 'x\u0000y', 'a'.repeat(201), 'de da']) {
       expect(await E(s, linhas)).toEqual({ estado: 'nao_encontrado' });
     }
+  });
+});
+
+describe('estoqueAcabando', () => {
+  const ORG = 'org-1';
+  const AGORA = new Date('2026-12-16T15:00:00.000Z');
+  const A = (linhas: LinhaSaldo[], u: Record<string, number>, cursor: string | null = null) =>
+    estoqueAcabando(linhas, new Map(Object.entries(u)), cursor, { orgId: ORG, agora: AGORA });
+  const okA = (r: RespostaAcabando) => {
+    if (r.estado !== 'ok') throw new Error(`esperava ok, veio ${r.estado}`);
+    return r;
+  };
+
+  it('ordena por dias_restantes crescente; corte < 15 (14 entra, 15 não); janela real', () => {
+    // u30 = 30 → 1/dia → dias = saldo
+    const r = okA(A([L({ codigo: 'a', saldo: 14 }), L({ codigo: 'b', saldo: 15 }), L({ codigo: 'c', saldo: 3 })], { a: 30, b: 30, c: 30 }));
+    expect(r.itens.map((i) => [i.codigo, i.dias_restantes])).toEqual([['c', 3], ['a', 14]]);
+    expect(r.itens[0]).toEqual({ codigo: 'c', nome: 'Camiseta Lisa', saldo: 3, unidades_30d: 30, dias_restantes: 3 });
+    expect(r.janela).toEqual({ inicio: '2026-11-17T03:00:00.000Z', fim: '2026-12-16T15:00:00.000Z' });
+    expect(r.proximo_cursor).toBeNull();
+  });
+
+  it('sem venda na janela → fora, contado em sem_giro', () => {
+    const r = okA(A([L({ codigo: 'a', saldo: 1 }), L({ codigo: 'b', saldo: 1 })], { b: 0 }));
+    expect(r.itens).toEqual([]);
+    expect(r.excluidos).toEqual({ kit_compartilhado: 0, sku_ambiguo: 0, sem_giro: 2 });
+  });
+
+  it('saldo <= 0 com giro → 0 dias', () => {
+    const r = okA(A([L({ codigo: 'a', saldo: 0 }), L({ codigo: 'b', saldo: -4 })], { a: 5, b: 5 }));
+    expect(r.itens.map((i) => [i.codigo, i.dias_restantes])).toEqual([['a', 0], ['b', 0]]);
+  });
+
+  it('kit vinculado → fora, kit_compartilhado', () => {
+    const r = okA(A([L({ codigo: 'k', tipo: 'kit_vinculado', saldo: null, base: 'a', multiplicador: 2 })], { k: 10 }));
+    expect(r.itens).toEqual([]);
+    expect(r.excluidos.kit_compartilhado).toBe(1);
+  });
+
+  it('SKU em dois codigo_pai → fora, contado uma vez em sku_ambiguo', () => {
+    const r = okA(A([L({ codigo: 'x', saldo: 1 }), L({ codigo: 'x', codigoPai: 'P2', saldo: 1 }), L({ codigo: 'x', codigoPai: 'P3', saldo: 1 })], { x: 30 }));
+    expect(r.itens).toEqual([]);
+    expect(r.excluidos).toEqual({ kit_compartilhado: 0, sku_ambiguo: 1, sem_giro: 0 });
+  });
+
+  it('pagina de 50 com cursor ligado à organização; cursor ruim → cursor_invalido', () => {
+    const linhas = Array.from({ length: 120 }, (_, i) => L({ codigo: `s${String(i).padStart(3, '0')}`, saldo: i % 15 }));
+    const u = Object.fromEntries(linhas.map((l) => [l.codigo, 30]));
+    const vistos: string[] = [];
+    let cursor: string | null = null;
+    for (let n = 0; n < 5; n++) {
+      const r = okA(A(linhas, u, cursor));
+      expect(r.itens.length).toBeLessThanOrEqual(50);
+      vistos.push(...r.itens.map((i) => i.codigo));
+      cursor = r.proximo_cursor;
+      if (!cursor) break;
+    }
+    expect(vistos).toHaveLength(120);
+    expect(new Set(vistos).size).toBe(120);
+    const c1 = okA(A(linhas, u)).proximo_cursor!;
+    expect(estoqueAcabando(linhas, new Map(Object.entries(u)), c1, { orgId: 'outra', agora: AGORA })).toEqual({ estado: 'cursor_invalido' });
+    for (const ruim of ['xyz', '', '!!', btoa('{"o":"org-1","d":99,"c":"a"}')]) expect(A(linhas, u, ruim)).toEqual({ estado: 'cursor_invalido' });
   });
 });

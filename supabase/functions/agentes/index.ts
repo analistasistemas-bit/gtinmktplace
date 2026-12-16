@@ -19,8 +19,9 @@ import { reservarLeituras, reservarPedidoPreco, reservarRecalculoVendas, reserva
 import { permissoesEfetivas } from '../_shared/agentes/credencial.ts';
 import { cacheVendas, type DepsVendas, diaDeOntem, GRAVAR, LIBERAR, meuDia, vendas } from '../_shared/agentes/vendas.ts';
 import { adsAbaixoDoMinimo, adsAnuncio, adsPeriodo, type DepsAds, PRAZO_ADS_MS } from '../_shared/agentes/ads.ts';
-import { estoqueProduto } from '../_shared/agentes/estoque.ts';
-import { comPrazo, lerSaldos, PRAZO_ESTOQUE_MS } from '../_shared/agentes/estoque-io.ts';
+import { estoqueAcabando, estoqueProduto } from '../_shared/agentes/estoque.ts';
+import { VolumeAcimaDoLimite } from '../_shared/platform-admin/metrics-repository.ts';
+import { comPrazo, lerSaldos, lerUnidades30, PRAZO_ESTOQUE_MS } from '../_shared/agentes/estoque-io.ts';
 import { redisEvalInteiro, redisGet, redisSetNX } from '../_shared/redis/client.ts';
 import { lerSecoesResumo } from '../_shared/notificacoes/gerencial/resumo-io.ts';
 import { consultarHoje, consultarMes } from '../_shared/notificacoes/gerencial/consultas.ts';
@@ -199,6 +200,15 @@ Deno.serve((req) => {
         }),
         // Só banco; prazo contado da entrada. Estourou → `indisponivel` (falha para o agente).
         estoqueProduto: (id) => comPrazo(lerSaldos(db, orgId).then((linhas) => estoqueProduto(id, linhas, { vinculos: (f) => vinculos(db, orgId, f) })), agora.getTime() + PRAZO_ESTOQUE_MS),
+        // Volume de vendas acima do limite → indisponível (falha para o agente), nunca número parcial.
+        estoqueAcabando: (cursor) => comPrazo(
+          Promise.all([lerSaldos(db, orgId), lerUnidades30(db, orgId, agora)])
+            .then(([linhas, u30]) => estoqueAcabando(linhas, u30, cursor, { orgId, agora }))
+            .catch((e): { estado: 'indisponivel' } => {
+              if (!(e instanceof VolumeAcimaDoLimite)) throw e;
+              return { estado: 'indisponivel' };
+            }),
+          agora.getTime() + PRAZO_ESTOQUE_MS),
       };
       return await tratarMcp(corpo, ferramentas, (ferramenta, alvo, resultado) =>
         gravarChamada(db, { orgId, conexaoId, ferramenta, alvo, resultado }), efetivas);

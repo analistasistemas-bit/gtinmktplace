@@ -23,6 +23,7 @@ export interface Ferramentas {
   pedidoPreco(id: string | null, temMargens: boolean): Promise<unknown>;
   /** Emenda 9: saldo de estoque da casa (só banco). */
   estoqueProduto(identificador: string): Promise<unknown>;
+  estoqueAcabando(cursor: string | null): Promise<unknown>;
 }
 export type Auditar = (ferramenta: string, alvo: string | null, resultado: string) => Promise<void>;
 type Resposta = { status: number; corpo: unknown | null };
@@ -74,6 +75,7 @@ const INSTRUCOES = [
     'Livre até um administrador aprovar no app; diga isso. Estado depois: `publiai_pedido_preco`.',
   '"Quanto tem de X em estoque": publiai_estoque_produto (saldo da casa; texto devolve candidatos para o usuário escolher). ' +
     'saldo negativo é anomalia do cadastro: avise. Kit com compartilhado_com divide o saldo da peça base.',
+  '"O que está acabando": publiai_estoque_acabando; siga proximo_cursor até vir nulo e cite excluidos (kit compartilhado, SKU ambíguo, sem giro).',
   AVISO,
 ].join('\n');
 
@@ -256,6 +258,16 @@ export const FERRAMENTAS: Record<string, Ferramenta> = {
     schema: { type: 'object', properties: { identificador: str }, required: ['identificador'] },
     comIdentificador: true,
     preparar: (a, f) => (typeof a.identificador === 'string' ? () => f.estoqueProduto(a.identificador as string) : null),
+  },
+  publiai_estoque_acabando: {
+    descricao: 'Produtos que estão acabando: dias restantes no ritmo de venda dos últimos 30 dias (até 15 dias), 50 por página. ' +
+      'Siga proximo_cursor até vir nulo.',
+    permissao: ['estoque_leitura'],
+    schema: {
+      type: 'object',
+      properties: { cursor: { type: 'string', description: 'proximo_cursor da página anterior.' } },
+    },
+    preparar: (a, f) => (a.cursor == null || typeof a.cursor === 'string' ? () => f.estoqueAcabando((a.cursor as string | undefined) ?? null) : null),
   },
 };
 

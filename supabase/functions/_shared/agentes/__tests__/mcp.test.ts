@@ -715,3 +715,36 @@ describe('estoque do produto (Emenda 9)', () => {
     expect(texto(await tratarMcp(chamar('publiai_estoque_produto', { identificador: 'SKU-1' }), f, vi.fn(async () => {}), ['estoque_leitura'])).isError).toBe(true);
   });
 });
+
+describe('estoque acabando (Emenda 9)', () => {
+  const fsAc = (o: Partial<Ferramentas> = {}) => fs({
+    estoqueAcabando: vi.fn(async () => ({ estado: 'ok', itens: [], proximo_cursor: null })),
+    ...o,
+  });
+  it('exige estoque_leitura; descrição sem duplicar o aviso', async () => {
+    expect(FERRAMENTAS.publiai_estoque_acabando.permissao).toEqual(['estoque_leitura']);
+    const f = fsAc();
+    const auditar = vi.fn(async () => {});
+    expect(texto(await tratarMcp(chamar('publiai_estoque_acabando', {}), f, auditar, ['margens'])))
+      .toEqual({ isError: true, json: { estado: 'sem_permissao' } });
+    expect(f.estoqueAcabando).not.toHaveBeenCalled();
+    const t = ((await tratarMcp(rpc('tools/list'), f, vi.fn(), ['estoque_leitura'])).corpo as { result: { tools: { name: string; description: string }[] } })
+      .result.tools.find((x) => x.name === 'publiai_estoque_acabando')!;
+    expect(t.description.endsWith(AVISO)).toBe(true);
+    expect(t.description.split(AVISO)).toHaveLength(2);
+  });
+  it('repassa o cursor (ou null) e recusa cursor que não é texto', async () => {
+    const f = fsAc();
+    const auditar = vi.fn(async () => {});
+    await tratarMcp(chamar('publiai_estoque_acabando', {}), f, auditar, ['estoque_leitura']);
+    await tratarMcp(chamar('publiai_estoque_acabando', { cursor: 'abc' }), f, auditar, ['estoque_leitura']);
+    expect(f.estoqueAcabando).toHaveBeenNthCalledWith(1, null);
+    expect(f.estoqueAcabando).toHaveBeenNthCalledWith(2, 'abc');
+    expect(texto(await tratarMcp(chamar('publiai_estoque_acabando', { cursor: 5 }), f, auditar, ['estoque_leitura'])))
+      .toEqual({ isError: true, json: { erro: 'argumento_invalido' } });
+  });
+  it('indisponivel sai com isError', async () => {
+    const f = fsAc({ estoqueAcabando: vi.fn(async () => ({ estado: 'indisponivel' })) });
+    expect(texto(await tratarMcp(chamar('publiai_estoque_acabando', {}), f, vi.fn(async () => {}), ['estoque_leitura'])).isError).toBe(true);
+  });
+});
