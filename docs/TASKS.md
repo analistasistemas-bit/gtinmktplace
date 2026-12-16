@@ -1,5 +1,11 @@
 # PubliAI — Tasks
 
+## Estoque: ordenar pela coluna — 2026-12-16
+
+- [x] Título de Produto, SKUs, Saldo e Canais vira botão de ordenar (↑/↓, direção no nome acessível); Disponibilidade fica fora (mesma ordem do Saldo).
+- [x] Ordem na URL (`ord=saldo` / `ord=-saldo`) e nas views salvas (ADR-0219); `saldo-asc` antigo continua lido. Seletor "Ordenar por" mostra a ordem vinda do cabeçalho.
+- [x] Main `b75323420` (CI verde, revisão Grok 4.7 sem bug de ordenação). Só frontend: sem edge nem migration.
+
 ## Proteção do estoque Mercado Envios Full (ADR-0223, branch 1) — 2026-12-15
 
 - [x] Item Full (`shipping.logistic_type === 'fulfillment'`, lido no GET) não recebe quantidade nem status automático: push, reativação, UP, UPDATE e galeria; conferência fecha como inconclusiva.
