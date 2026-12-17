@@ -14,6 +14,9 @@ describe('validarCorpo', () => {
     expect(validarCorpo({ familia_id: 'f1', chave: 'x', codigos: ['1'] }).ok).toBe(false);
     expect(validarCorpo({ familia_id: 'f1', chave: CHAVE, codigos: [] }).ok).toBe(false);
     expect(validarCorpo({ familia_id: 'f1', chave: CHAVE, codigos: ['abc'] }).ok).toBe(false);
+    // Codex r3 #2: JSON `null` (ou não-objeto) é 400, não TypeError.
+    expect(validarCorpo(null as never).ok).toBe(false);
+    expect(validarCorpo(7 as never).ok).toBe(false);
   });
 });
 

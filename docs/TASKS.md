@@ -1,5 +1,14 @@
 # PubliAI — Tasks
 
+## Publicar cores novas pendentes pela Revisão (ADR-0129 adendo) — 2026-12-17
+
+- [x] Problema: planilha de estoque com cor nova sem foto atualizava só a reposição; a família ficava `publicado` e as cores novas exigiam subir planilha e fotos de novo.
+- [x] Botão "Publicar N cores novas" na família UPDATE já publicada (admin). Envia as cores com foto, cor e estoque; as sem foto ficam de fora e o botão diz quantas. Família de lote antigo superado mostra o motivo.
+- [x] Edge nova `publicar-cores-pendentes`: clona a família publicada mais recente num lote manual, marca só as cores escolhidas (preço base vivo das irmãs) e encadeia `publicar-familias`. Recusa cor UP no ar fora do clone, grade, origem não publicada e lote em voo.
+- [x] Revisão: Codex Sol 6.2 high, 3 rodadas (achados da branch corrigidos; pré-existentes do ADR-0129 registrados abaixo).
+- [ ] Merge, deploy da edge e aceite real (Fita Cetim PAI 00445916, 4 cores).
+- [ ] Pré-existentes do fluxo ADR-0129 (fora desta entrega): corrida clone × baixa de estoque e estoque absoluto das irmãs na saga UP; duplo envio por duas abas; preço em anúncio migrado para UP sem vínculo local; `lerPrecoBaseVivo` lê só 20 ids; atacado Legacy recalculado com preço local.
+
 ## Atualizar estoque: tela sem rajada, contador e envio ao ML sem repetição (ADR-0227) — 2026-12-17
 
 - [x] Incidente 11:46–11:53 BRT (lote de 171 famílias): aba com versão antiga do app repetiu a rajada de 16/12; `publicar-familias` passou de 150 s e o operador viu erro com tudo enfileirado; worker leu "não encontrada" por timeout e segurou a fila 6 min.

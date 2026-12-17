@@ -10,6 +10,7 @@ type Recusa = { ok: false; status: number; error: string };
 export function validarCorpo(
   body: { familia_id?: unknown; chave?: unknown; codigos?: unknown },
 ): { ok: true; familiaId: string; chave: string; codigos: string[] } | Recusa {
+  if (!body || typeof body !== 'object') return { ok: false, status: 400, error: 'Corpo inválido.' };
   if (typeof body.familia_id !== 'string' || !body.familia_id) return { ok: false, status: 400, error: 'familia_id é obrigatório.' };
   if (typeof body.chave !== 'string' || !UUID.test(body.chave)) return { ok: false, status: 400, error: 'Chave de idempotência ausente ou inválida.' };
   if (!Array.isArray(body.codigos) || body.codigos.length === 0) return { ok: false, status: 400, error: 'Escolha ao menos uma cor.' };

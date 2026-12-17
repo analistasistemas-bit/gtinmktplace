@@ -164,7 +164,9 @@ Deno.serve(async (req) => {
     .eq('org_id', orgId).eq('codigo_pai', codigoPai).order('criado_em', { ascending: false }).limit(1).maybeSingle();
   if (errRecente) return json({ error: `Falha lendo estoque canônico: ${errRecente.message}` }, 500);
   let estoqueCanonico = new Map<string, number>();
-  if (maisRecente && maisRecente.id !== anterior.id) {
+  // Releitura SEMPRE, mesmo quando a mais recente é a publicada (Codex r3 #1): `variacoesVivas` foi
+  // lido antes da chamada ao ML e pode estar defasado.
+  if (maisRecente) {
     const { data: canon, error: errCanon } = await admin.from('variacoes')
       .select('codigo, estoque').eq('familia_id', maisRecente.id as string);
     if (errCanon) return json({ error: `Falha lendo estoque canônico: ${errCanon.message}` }, 500);
