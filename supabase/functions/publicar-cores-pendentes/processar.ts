@@ -54,6 +54,16 @@ export function decidirPendentes(p: {
     if (!v.cor?.trim()) return { ok: false, status: 400, error: `A cor ${c} está sem nome de cor.` };
     if ((p.estoqueCanonico.get(c) ?? v.estoque) <= 0) return { ok: false, status: 400, error: `A cor ${rotulo} está sem estoque.` };
   }
+  // Codex r1 #1: em User Products a saga lê "SKU no ar fora do conjunto marcado" como retirada e
+  // pausa o item. Origem de planilha pode ter omitido cor viva → recusa antes de criar o lote.
+  const fora = [...p.skusVivosNoCanal].filter((s) => !porCodigo.get(s) || porCodigo.get(s)!.excluida_da_publicacao).sort();
+  if (fora.length > 0) {
+    return {
+      ok: false, status: 409,
+      error: `O anúncio tem ${fora.length} cor(es) no ar fora desta família (${fora.slice(0, 5).join(', ')}${fora.length > 5 ? '…' : ''}). `
+        + 'Atualize pelo lote de uma planilha com todas as cores.',
+    };
+  }
   return { ok: true, codigos: p.codigos };
 }
 

@@ -60,6 +60,19 @@ describe('decidirPendentes', () => {
     })).toMatchObject({ ok: false, status: 400 });
   });
 
+  it('recusa quando o anúncio UP tem cor no ar que o clone não leva marcada (Codex r1 #1)', () => {
+    const vivas = [viva({ codigo: '00000002', excluida_da_publicacao: false }), viva({})];
+    // 00000003 está no ar mas não existe na família; 00000002 está e vai marcada → ok.
+    expect(decidirPendentes({ ...base, skusVivosNoCanal: new Set(['00000002', '00000003']), vivas, codigos: ['00000001'] }))
+      .toMatchObject({ ok: false, status: 409 });
+    expect(decidirPendentes({ ...base, skusVivosNoCanal: new Set(['00000002']), vivas, codigos: ['00000001'] }))
+      .toEqual({ ok: true, codigos: ['00000001'] });
+    // no ar mas desmarcada no clone → recusa (o worker recusaria depois de criar o lote)
+    const desmarcada = [viva({ codigo: '00000002', excluida_da_publicacao: true }), viva({})];
+    expect(decidirPendentes({ ...base, skusVivosNoCanal: new Set(['00000002']), vivas: desmarcada, codigos: ['00000001'] }))
+      .toMatchObject({ ok: false, status: 409 });
+  });
+
   it('recusa produto em grade (cor × tamanho)', () => {
     const r = decidirPendentes({ ...base, vivas: [viva({ tamanho: 'M' })], codigos: ['00000001'] });
     expect(r).toMatchObject({ ok: false, status: 409 });

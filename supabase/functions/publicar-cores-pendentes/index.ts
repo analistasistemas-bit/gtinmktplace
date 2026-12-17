@@ -12,7 +12,7 @@ import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
 import { lerPrecoBaseVivo } from '../_shared/preco/preco-base-vivo.ts';
 import { comRetryConcorrencia } from '../_shared/estoque/baixa.ts';
 import {
-  checarNcmDaFamilia, clonarFamilia, clonarVariacao, haFamiliaEmVoo, precoPublicacaoNova,
+  checarNcmDaFamilia, clonarFamilia, clonarVariacao, decidirIncompleto, haFamiliaEmVoo, limparFamiliaOrfa, precoPublicacaoNova,
 } from '../adicionar-variacoes-familia/processar.ts';
 import { decidirPendentes, marcarPendentes, validarCorpo, type VariacaoViva } from './processar.ts';
 
@@ -66,13 +66,25 @@ Deno.serve(async (req) => {
   // Idempotência: retry com a mesma chave reusa o que já foi gravado. Ainda 'pronto' = a 1ª
   // tentativa morreu antes de encadear → encadeia agora (claim de publicar-familias é idempotente).
   const { data: jaExistente } = await admin.from('familias')
-    .select('id, lote_id, status, mudanca_estrutural').eq('org_id', orgId).eq('chave_cadastro', chave).maybeSingle();
+    .select('id, lote_id, status, criado_em, mudanca_estrutural').eq('org_id', orgId).eq('chave_cadastro', chave).maybeSingle();
   if (jaExistente) {
     const gravadas = ((jaExistente.mudanca_estrutural as { novas?: string[] } | null)?.novas ?? []).slice().sort();
     if (gravadas.join() !== corpo.codigos.slice().sort().join()) {
       return json({ error: 'Esta solicitação difere da original. Recarregue a tela.' }, 409);
     }
-    let publicacaoOk = true;
+    // Codex r1 #5: 1ª tentativa morreu entre o insert da família e o das variações → nunca
+    // enfileirar família vazia. Antiga = limpa; recente = pode estar em voo.
+    const { count, error: cErr } = await admin.from('variacoes')
+      .select('id', { count: 'exact', head: true }).eq('familia_id', jaExistente.id as string);
+    if (cErr || count == null) return json({ error: 'Falha conferindo a solicitação anterior.' }, 500);
+    if (count === 0) {
+      if (decidirIncompleto(jaExistente.criado_em as string, new Date()) === 'aguardar') {
+        return json({ error: 'Solicitação em andamento. Tente novamente.' }, 409);
+      }
+      await limparFamiliaOrfa(admin, { id: jaExistente.id as string, lote_id: jaExistente.lote_id as string });
+      return json({ error: 'A tentativa anterior não terminou. Tente novamente.' }, 409);
+    }
+    let publicacaoOk = jaExistente.status !== 'erro';
     if (jaExistente.status === 'pronto') {
       publicacaoOk = await encadearPublicacao(req.headers.get('Authorization')!, jaExistente.id as string);
       await admin.from('lotes').update({ status: publicacaoOk ? 'publicando' : 'revisao' }).eq('id', jaExistente.lote_id as string);
@@ -93,6 +105,10 @@ Deno.serve(async (req) => {
     .eq('org_id', orgId).eq('codigo_pai', codigoPai).not('ml_item_id', 'is', null)
     .order('publicado_em', { ascending: false, nullsFirst: false }).limit(1).maybeSingle();
   if (!anterior) return json({ error: 'Família ainda não publicada no Mercado Livre.' }, 409);
+  // Codex r1 #3: a origem tem de ser a família que está no ar (não uma tentativa em 'erro').
+  if (anterior.status !== 'publicado') {
+    return json({ error: 'A última atualização deste produto não terminou. Resolva pela tela Lotes antes.' }, 409);
+  }
   const { data: variacoesVivas, error: errVivas } = await admin.from('variacoes')
     .select('*').eq('familia_id', anterior.id as string);
   if (errVivas || !variacoesVivas) {
