@@ -1,6 +1,6 @@
 # ADR-0227 — Tela do lote sem realtime por família
 
-**Status:** Proposto
+**Status:** Aceito (17/12, main `e4c3de34e`; migration `20261217163450`; 104 edges)
 **Data:** 2026-12-17
 **Decisor:** Diego
 **Relacionado:** [ADR-0226](0226-varredura-de-familias-presas-em-publicando.md) (famílias presas), [ADR-0034](0034-serializacao-publicacao-ml.md)

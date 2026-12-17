@@ -1,9 +1,13 @@
 ---
 tags: [logs, changelog]
-atualizado: 2026-12-16
+atualizado: 2026-12-17
 ---
 
 # Changelog
+
+## 2026-12-17 — Atualizar estoque sem rajada, com contador (ADR-0227) — main `e4c3de34e`
+- Tela do lote escuta só `lotes`; `familias` fora do realtime (migration `20261217163450`); contador "X de Y concluídas"; descartes com "Ver quais".
+- UPDATE, split e CREATE nunca repetem escrita no ML depois de escrever: desfecho `publicado` ou `erro` "confira". 104 edges redeployadas.
 
 Linha do tempo real, não redigida. Fonte: `docs/project-history.md` (curado até 2026-06-15) +
 `docs/project-status.md` (snapshot mais recente) + histórico de commits na `main`. Ver

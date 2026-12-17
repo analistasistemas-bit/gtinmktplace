@@ -8,7 +8,7 @@
 - [x] `publicar-familias`: lote vira `publicando` logo após enfileirar; ids gravados em segundo plano; leituras paginadas (cortavam em 1000 variações); reservas não enfileiradas liberadas em falha.
 - [x] UPDATE/split/CREATE: depois de escrever no ML nunca há nova tentativa da fila (desfecho `publicado` ou `erro` "confira"); timeouts de banco (15 s) e ML (20 s); prazo antes de cada PUT/POST; token lido 1x; kit vinculado não publica 0 em erro de leitura; escrita adiada interrompida não volta para a fila (emenda ADR-0201); varredura finaliza lote parado (emenda ADR-0226). `sincronizar-estoque` segue convergente (relê o saldo).
 - [x] Revisão: Codex Sol 3 rodadas no início; revisão tripla Fable 5.2 xhigh + Astra 6.3 high (3 rodadas) + Grok 4.7 xhigh.
-- [ ] Merge, migration, deploy de 104 edges e conferência de versão.
+- [x] Merge (main `e4c3de34e`), migration `20261217163450` (`familias` fora do realtime, conferido) e deploy de 104 edges, todas ACTIVE.
 - [ ] Validar com uma aba antiga após o `db push` (deve ficar sem rajada).
 - [ ] Aceite real: próximo "Atualizar estoque" da Avil com o contador andando.
 
