@@ -157,6 +157,27 @@ describe('aplicarEstoqueDerivado', () => {
     expect(r).toEqual([{ codigo: '00000021', estoque: 2 }]);
   });
 
+  // 17/12/2026: leitura com timeout devolvia `estoque: 0` e o 0 ia como PUT absoluto ao ML.
+  it.each([
+    ['família base', { famErro: true }],
+    ['variações da base', { varsErro: true }],
+  ])('erro ao ler %s lança, nunca publica 0', async (_nome, o) => {
+    const q = {
+      select: () => q, eq: () => q, order: () => q, limit: () => q,
+      maybeSingle: () => Promise.resolve(o.famErro
+        ? { data: null, error: { message: 'canceling statement due to statement timeout' } }
+        : { data: { id: 'f-base' }, error: null }),
+      then: (res: (v: unknown) => unknown) => Promise.resolve(o.varsErro
+        ? { data: null, error: { message: 'canceling statement due to statement timeout' } }
+        : { data: [{ estoque: 9 }], error: null }).then(res),
+    };
+    await expect(aplicarEstoqueDerivado(
+      // deno-lint-ignore no-explicit-any
+      { from: () => q } as any, 'org-1',
+      { kit_base_codigo_pai: '00000010', kit_multiplicador: 2 }, [{ codigo: '00000021', estoque: 0 }],
+    )).rejects.toThrow(/statement timeout/);
+  });
+
   it('base zerada publica kit com 0', async () => {
     const vars = [{ codigo: '00000021', estoque: 0 }];
     const r = await aplicarEstoqueDerivado(

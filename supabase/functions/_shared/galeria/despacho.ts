@@ -160,18 +160,28 @@ export async function publicarJobs(admin: SupabaseClient, jobs: Trabalho[], deps
   return aceitos.length;
 }
 
-/** Puro. Ordem das Global Constraints: família fora de `publicando` = job concluído; 240 min → erro; travado → +60 s. */
+/** Rodada 4 (17/12): desfecho da tentativa que assumiu a linha e sumiu sem devolvê-la nem encerrá-la. */
+export const MENSAGEM_ADIADA_INTERROMPIDA = 'Atualização interrompida: o processamento parou sem confirmar o resultado. O Mercado '
+  + 'Livre pode ter recebido parte ou toda a alteração. Confira o anúncio antes de clicar em Reenviar.';
+
+/**
+ * Puro. Ordem das Global Constraints: família fora de `publicando` = job concluído; linha assumida com posse vencida =
+ * interrompida; 240 min → erro; travado → +60 s.
+ * Rodada 4 (17/12): a tentativa que assumiu a linha devolve (retry, nada escrito) ou encerra (desfecho gravado). Posse
+ * vencida sem nenhum dos dois = ela pode ter feito o PUT e não gravou o desfecho: reenfileirar repetiria o estoque absoluto.
+ */
 export function decidirAdiada(
-  a: { adiado_desde: string }, agora: Date, statusFamilia: string | null, travado: boolean,
-): 'concluida' | 'erro' | 'reagendar' | 'enfileirar' {
+  a: { adiado_desde: string; assumida_ate?: string | null }, agora: Date, statusFamilia: string | null, travado: boolean,
+): 'concluida' | 'interrompida' | 'erro' | 'reagendar' | 'enfileirar' {
   if (statusFamilia !== 'publicando') return 'concluida';
+  if (a.assumida_ate != null && Date.parse(a.assumida_ate) <= agora.getTime()) return 'interrompida';
   if (agora.getTime() - Date.parse(a.adiado_desde) >= TETO_ADIADA_MS) return 'erro';
   return travado ? 'reagendar' : 'enfileirar';
 }
 
 export interface Adiada {
   id: string; org_id: string; familia_id: string; lote_id: string; endpoint: string; itens: string[];
-  job: Record<string, unknown>; adiado_desde: string; proxima_em: string;
+  job: Record<string, unknown>; adiado_desde: string; proxima_em: string; assumida_ate?: string | null;
 }
 
 /** Faz o mesmo que a mensagem de acordar: perder a mensagem só atrasa ≤1 min. Nunca escreve no ML. */
@@ -194,9 +204,10 @@ export async function processarAdiada(admin: SupabaseClient, a: Adiada, deps: De
     await deps.enfileirar(fam!.user_id, `${deps.base}/functions/v1/${a.endpoint}`, { ...a.job, adiada_id: a.id });
     return;
   }
-  if (decisao === 'erro') {
+  if (decisao === 'erro' || decisao === 'interrompida') {
     // Nunca sobrescreve sucesso; fora do catch genérico do worker (não toca em variacoes).
-    const { error } = await admin.from('familias').update({ status: 'erro', erro_mensagem: 'item_reservado_galeria' })
+    const erroMensagem = decisao === 'erro' ? 'item_reservado_galeria' : MENSAGEM_ADIADA_INTERROMPIDA;
+    const { error } = await admin.from('familias').update({ status: 'erro', erro_mensagem: erroMensagem })
       .eq('id', a.familia_id).eq('status', 'publicando');
     if (error) throw new Error(error.message);
   }

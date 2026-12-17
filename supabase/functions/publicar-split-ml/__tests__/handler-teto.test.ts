@@ -37,6 +37,8 @@ function builder(tabela: string) {
 }
 
 vi.mock('../../_shared/cors.ts', () => ({ corsHeaders: {}, handleOptions: () => new Response() }));
+// Rodada 3 (17/12): o split usa o cliente com prazo; aqui é o mesmo fake do `adminClient`.
+vi.mock('../../_shared/supabase-prazo.ts', async () => ({ adminClientComPrazo: (await import('../../_shared/supabase.ts')).adminClient }));
 vi.mock('../../_shared/supabase.ts', () => ({
   adminClient: () => ({
     from: (t: string) => builder(t),

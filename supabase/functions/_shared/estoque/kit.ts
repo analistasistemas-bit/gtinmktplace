@@ -115,9 +115,12 @@ export async function aplicarEstoqueDerivado<T extends { codigo: string; estoque
   const base = familia.kit_base_codigo_pai;
   if (n == null || !base) return variacoes;
 
-  const { data: famBase } = await admin.from('familias')
+  // Erro de leitura lança (antes do PUT: o worker repete). Devolver 0 aqui iria como estoque
+  // absoluto ao ML e zeraria o kit num dia de banco lento (17/12/2026).
+  const { data: famBase, error: erroFam } = await admin.from('familias')
     .select('id').eq('org_id', orgId).eq('codigo_pai', base)
     .order('criado_em', { ascending: false }).limit(1).maybeSingle();
+  if (erroFam) throw new Error(`kit: leitura da família base falhou: ${erroFam.message}`);
   if (!famBase) {
     // Base sumiu — a guard da Task 5 deveria ter impedido. Publicar 0 é o único valor
     // seguro: publicar a coluna crua daria o mesmo 0, e inventar saldo venderia o que
@@ -125,8 +128,9 @@ export async function aplicarEstoqueDerivado<T extends { codigo: string; estoque
     console.error('kit_sem_familia_base', { orgId, base });
     return variacoes.map((v) => ({ ...v, estoque: 0 }));
   }
-  const { data: varsBase } = await admin.from('variacoes')
+  const { data: varsBase, error: erroVars } = await admin.from('variacoes')
     .select('estoque').eq('familia_id', famBase.id);
+  if (erroVars) throw new Error(`kit: leitura das variações da base falhou: ${erroVars.message}`);
   // A UMA variação da base — nunca a soma. `baixar_estoque` decrementa UMA linha resolvida
   // por `(org_id, codigo)`; derivar de uma soma faria o publicado e o ledger falarem de
   // números diferentes no dia em que a trava de "só produto sem cor" (D-10) for afrouxada.

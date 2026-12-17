@@ -2,14 +2,16 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { AlertTriangle } from 'lucide-react';
 import { useLote } from '@/hooks/useLotes';
 import { useFamilias, useFamiliasResumo } from '@/hooks/useFamilias';
 import { useLoteRealtime } from '@/hooks/useLoteRealtime';
+import { useStatusFamilias } from '@/hooks/useStatusFamilias';
 import { PageHeader } from '@/components/ui/page-header';
 import { Progress } from '@/components/ui/progress';
 import { Button } from '@/components/ui/button';
 import { JornadaLote } from '@/components/jornada-lote';
+import { ProgressoPublicacao } from '@/components/progresso-publicacao';
+import { AvisoDescartes } from '@/components/lotes/aviso-descartes';
 import { ResumoConfirmacaoMl } from '@/components/lotes/resumo-confirmacao-ml';
 import { resultadoPublicacao } from '@/lib/jornada';
 import { totalAnomalias } from '@/lib/tipos-dominio';
@@ -23,42 +25,48 @@ export default function Progresso() {
   const nav = useNavigate();
   useLoteRealtime(loteId);
 
-  const { data: lote } = useLote(loteId);
-  // Realtime tem race condition se process-familia terminar antes da subscription
-  // estabilizar (~1-2s). Polling de fallback enquanto o lote está em transito.
-  const polling = lote?.status === 'processando' || lote?.status === 'importando';
-  const { data: familias = [] } = useFamiliasResumo(loteId, {
-    refetchInterval: polling ? 2500 : undefined,
+  // Lote também polla em trânsito (leve): se o evento de fim se perder, o trânsito acaba pela leitura e
+  // dispara a recarga final da completa (que não recarrega durante o trânsito).
+  const { data: lote } = useLote(loteId, {
+    refetchInterval: (q) => (q.state.data?.status === 'processando' || q.state.data?.status === 'importando' ? 4000 : false),
   });
+  const { data: familias = [] } = useFamiliasResumo(loteId);
   // Famílias completas (com variações), só pra calcular elegibilidade do atalho de
   // 1-clique (ADR-0089) — o useFamiliasResumo acima não carrega variacoes. `useFamilias`
-  // é bem mais pesada (select * + variacoes(*) + 3 sub-queries, ver fetchFamilias em
-  // queries.ts) — só vale pollar perto do fim do processamento (achado da revisão
-  // code-review-fable5 v1: pollar do início ao fim de lotes grandes desperdiça rede/DB
-  // sem nenhum ganho, já que `elegiveis` só importa no momento da decisão final).
-  const restamProcessando = familias.filter(
-    (f) => f.status === 'pendente' || f.status === 'processando',
-  ).length;
-  const quaseTerminado =
-    polling && familias.length > 0 && restamProcessando <= Math.max(1, Math.ceil(familias.length * 0.1));
-  const { data: familiasCompletas = [], isSuccess: familiasCompletasCarregadas } = useFamilias(loteId, {
-    refetchInterval: quaseTerminado ? 2500 : undefined,
-  });
+  // é bem mais pesada (select * + variacoes(*) + 3 sub-queries, ver fetchFamilias em queries.ts).
+  const { data: familiasCompletas = [], isSuccess: familiasCompletasCarregadas } = useFamilias(loteId);
   const elegiveis = useMemo(
     () => familiasElegiveisEstoqueRapido(familiasCompletas),
     [familiasCompletas],
   );
   const [confirmando, setConfirmando] = useState(false);
+  // Polling leve (só o status das famílias), fallback do realtime: lote em trânsito (o realtime tem
+  // corrida se process-familia terminar antes da subscription estabilizar), família na IA ou na fila, ou
+  // durante o clique de "Atualizar estoque" — o contador anda pelo banco mesmo se a resposta do clique
+  // falhar com tudo já enfileirado (17/12/2026, tela parada em "Atualizando…"). O resumo (lista) recarrega
+  // no máx. a cada 20 s; a completa só serve com o trânsito encerrado (gate e redirect) e recarrega só
+  // uma vez no fim (ADR-0227). Barra e contagem vêm do status vivo.
+  const loteEmTransito = lote?.status === 'processando' || lote?.status === 'importando';
+  const { data: statusEnvio = [] } = useStatusFamilias(loteId, {
+    emTransito: (s) => confirmando || loteEmTransito
+      || s.some((f) => f.status === 'pendente' || f.status === 'processando' || f.status === 'publicando'),
+    intervaloMs: 3000,
+    idadeMinMs: 20_000,
+    pesadas: [QK.familiasResumo(loteId ?? '')],
+    soNoFim: [QK.familias(loteId ?? '')],
+  });
   const qc = useQueryClient();
 
   useEffect(() => {
     if (lote?.status !== 'revisao' && lote?.status !== 'processando') return;
     if (!familiasCompletasCarregadas) return; // espera carregar antes de decidir
-    const prontas = familias.filter((f) => f.status === 'pronto').length;
-    if (prontas > 0 && prontas === familias.length && elegiveis.length === 0) {
+    // Status e elegíveis da MESMA carga (a completa): o resumo pode chegar antes dela no fim do
+    // trânsito, e decidir com elegíveis velhos mandaria para a Revisão um lote com atalho de estoque.
+    const prontas = familiasCompletas.filter((f) => f.status === 'pronto').length;
+    if (prontas > 0 && prontas === familiasCompletas.length && elegiveis.length === 0) {
       nav(`/revisao/${loteId}`);
     }
-  }, [lote, familias, elegiveis, familiasCompletasCarregadas, loteId, nav]);
+  }, [lote, familiasCompletas, elegiveis, familiasCompletasCarregadas, loteId, nav]);
 
   if (!lote) {
     return (
@@ -67,15 +75,16 @@ export default function Progresso() {
   }
 
   const total = lote.totalFamilias;
-  const prontas = familias.filter(
+  const prontas = statusEnvio.filter(
     (f) => f.status === 'pronto' || f.status === 'publicado'
   ).length;
-  const erradas = familias.filter((f) => f.status === 'erro').length;
+  const erradas = statusEnvio.filter((f) => f.status === 'erro').length;
   const pct = total > 0 ? Math.round((prontas / total) * 100) : 0;
 
+  // Status vivo (polling leve), não o resumo: com envio na fila o gate some na hora.
   const mostrarGateEstoqueRapido = deveExibirGateEstoqueRapido({
     loteStatus: lote.status,
-    familias,
+    familias: statusEnvio,
     elegiveis,
   });
 
@@ -91,11 +100,15 @@ export default function Progresso() {
       );
       qc.invalidateQueries({ queryKey: QK.familias(loteId) });
       qc.invalidateQueries({ queryKey: QK.lote(loteId) });
+      qc.invalidateQueries({ queryKey: QK.statusFamilias(loteId) });
       toast.success(`${familiasEnviadas(elegiveis.length, resultado)} família(s) enfileirada(s) para atualização de estoque`, {
         description: 'Acompanhe o andamento no relatório.',
       });
       nav(`/relatorio/${loteId}`);
     } catch (e) {
+      // Antes de desligar o `confirmando`: se a falha veio com tudo já enfileirado, a leitura vê
+      // 'publicando' e o polling do contador segue sozinho.
+      await qc.invalidateQueries({ queryKey: QK.statusFamilias(loteId) });
       toast.error('Falha ao enfileirar a atualização de estoque', {
         description: e instanceof Error ? e.message : String(e),
       });
@@ -123,7 +136,7 @@ export default function Progresso() {
         }
       />
       <div className="mb-6">
-        <JornadaLote status={lote.status} resultado={resultadoPublicacao(familias)} />
+        <JornadaLote status={lote.status} resultado={resultadoPublicacao(statusEnvio)} />
       </div>
       {mostrarGateEstoqueRapido && (
         <div className="mb-4 space-y-3 rounded-lg border border-info/30 bg-info/5 px-4 py-3">
@@ -141,24 +154,9 @@ export default function Progresso() {
           </div>
         </div>
       )}
-      {temAnomalias && (
-        <div className="mb-4 flex items-start gap-2 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning motion-safe:animate-in fade-in-0 duration-(--motion-duration-state) ease-enter">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>
-            Linhas descartadas da planilha:
-            {anomalias.codigos_duplicados.length > 0 && (
-              <> {anomalias.codigos_duplicados.length} código(s) duplicado(s)</>
-            )}
-            {anomalias.filhos_orfaos.length > 0 && (
-              <> · {anomalias.filhos_orfaos.length} variação(ões) órfã(s)</>
-            )}
-            {anomalias.familias_sem_filho.length > 0 && (
-              <> · {anomalias.familias_sem_filho.length} família(s) sem variação</>
-            )}
-          </span>
-        </div>
-      )}
+      {temAnomalias && <AvisoDescartes anomalias={anomalias} />}
       {loteId && <ResumoConfirmacaoMl loteId={loteId} />}
+      <ProgressoPublicacao familias={statusEnvio} />
       <Progress value={pct} className="h-2" />
       <ul className="mt-6 space-y-1 text-sm">
         {familias.map((f) => (

@@ -95,6 +95,14 @@ describe('reservarEscrita', () => {
     expect(upd.proxima_em).toBe(min(3))
   })
 
+  it('travar lança depois de assumir → devolve a posse (nada escrito) e relança', async () => {
+    const b = banco({ ml_escritas_adiadas: [{ id: 'ad1', org_id: 'org1', familia_id: 'fam1', lote_id: 'lote1', endpoint: 'update-familia-ml',
+      itens: ['MLB1'], job: {}, adiado_desde: min(-20), proxima_em: min(4), posse: null, assumida_ate: null }] })
+    b.respostasRpc.ml_travar_itens = () => { throw new Error('statement timeout') }
+    await expect(reservarEscrita(b.admin, pedido({ adiadaId: 'ad1' }), { agora: () => AGORA })).rejects.toThrow(/statement timeout/)
+    expect(b.db.ml_escritas_adiadas[0]).toMatchObject({ posse: null, assumida_ate: null })
+  })
+
   it('job reenfileirado duas vezes → só um assume (o outro encontra assumida_ate vigente e não trava)', async () => {
     const b = banco({ ml_escritas_adiadas: [{ id: 'ad1', org_id: 'org1', familia_id: 'fam1', lote_id: 'lote1', endpoint: 'update-familia-ml',
       itens: ['MLB1'], job: {}, adiado_desde: min(-20), proxima_em: min(4), posse: null, assumida_ate: null }] })
@@ -112,11 +120,15 @@ describe('reservarEscrita', () => {
     expect(b.db.ml_escritas_adiadas).toEqual([])
   })
 
-  it('queda logo depois do claim → assumida_ate vence e outro job assume a mesma linha', async () => {
+  // Rodada 5 (17/12): posse vencida pode ser de um job que já fez o PUT absoluto. Só o despachante decide
+  // ('interrompida' → família 'erro' "confira"); uma mensagem adiada atrasada nunca reassume nem repete o PUT.
+  it('posse vencida → o worker NÃO reassume (sem trava, sem PUT); a linha fica para o despachante', async () => {
     const b = banco({ ml_escritas_adiadas: [{ id: 'ad1', org_id: 'org1', familia_id: 'fam1', lote_id: 'lote1', endpoint: 'update-familia-ml',
       itens: ['MLB1'], job: {}, adiado_desde: min(-20), proxima_em: min(-1), posse: 'morta', assumida_ate: min(-1) }] })
     b.respostasRpc.ml_travar_itens = () => true
-    expect((await reservarEscrita(b.admin, pedido({ adiadaId: 'ad1' }), { agora: () => AGORA })).tipo).toBe('livre')
+    expect(await reservarEscrita(b.admin, pedido({ adiadaId: 'ad1' }), { agora: () => AGORA })).toEqual({ tipo: 'assumida' })
+    expect(b.rpcs.filter((x) => x.nome === 'ml_travar_itens')).toHaveLength(0)
+    expect(b.db.ml_escritas_adiadas[0]).toMatchObject({ posse: 'morta', assumida_ate: min(-1) })
   })
 
   it('reenfileirado que perde a trava de novo → mesma linha, adiado_desde original, proxima_em +60 s, posse solta', async () => {
@@ -219,6 +231,16 @@ describe('controleTrava (soltura só com resposta definitiva)', () => {
       const { b, t } = montar()
       await t.antesDoPut()
       await t.resolver(r)
+      expect(soltou(b)).toBe(esperado)
+    }
+  })
+
+  // Rodada 3 (17/12): 408 é ambíguo como timeout/5xx (o ML pode ter aplicado); 429 respondido é recusa (solta).
+  it('PUT com 408 → trava mantida; 429 respondido → solta', async () => {
+    for (const [status, esperado] of [[408, false], [429, true]] as const) {
+      const { b, t } = montar()
+      await t.antesDoPut()
+      await t.resolver({ ok: false, status })
       expect(soltou(b)).toBe(esperado)
     }
   })

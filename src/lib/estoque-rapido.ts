@@ -1,5 +1,5 @@
 import { familiaPublicavel, casadaNoMl } from './publicavel';
-import type { Familia, FamiliaStatus, LoteStatus, Variacao } from './tipos-dominio';
+import type { Familia, LoteStatus, Variacao } from './tipos-dominio';
 
 // familiaPublicavel só reprova cor nova INCOMPLETA (sem foto/cor/preço) — uma cor nova
 // COMPLETA passa em familiaPublicavel().ok mesmo nunca tendo ido ao ML. Publicá-la
@@ -31,11 +31,12 @@ export function familiasElegiveisEstoqueRapido(familias: Familia[]): Familia[] {
 // processando) — não exige zero erros.
 export function deveExibirGateEstoqueRapido(params: {
   loteStatus: LoteStatus;
-  familias: { status: FamiliaStatus }[];
+  familias: { status: string }[];
   elegiveis: Familia[];
 }): boolean {
+  // 'publicando' = envio já na fila (17/12/2026): um 2º clique mostrava "N enfileiradas" sem enfileirar nada.
   const aindaProcessando = params.familias.some(
-    (f) => f.status === 'pendente' || f.status === 'processando',
+    (f) => f.status === 'pendente' || f.status === 'processando' || f.status === 'publicando',
   );
   return (
     (params.loteStatus === 'revisao' || params.loteStatus === 'processando') &&

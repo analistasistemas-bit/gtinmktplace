@@ -23,6 +23,7 @@ import { useFamilias } from '@/hooks/useFamilias';
 import { useLote } from '@/hooks/useLotes';
 import { useAuth } from '@/hooks/useAuth';
 import { useLoteRealtime } from '@/hooks/useLoteRealtime';
+import { useStatusFamilias } from '@/hooks/useStatusFamilias';
 import { uploadImagensLote } from '@/lib/upload-imagens';
 import { QK, fetchConexoes, fetchKitsDosProdutos } from '@/lib/queries';
 import { familiaPublicavel, idsPublicaveis, loteTemPublicacao, familiaPrecosDivergentes } from '@/lib/publicavel';
@@ -107,9 +108,15 @@ export default function Revisao() {
   // Polling de fallback do realtime (mesma corrida de Progresso): o cadastro de produto
   // entra aqui direto com a família 'pendente' — se o evento de conclusão se perde, a tela
   // congela no estado pré-IA (sem categoria/preço, "em processamento") até o F5.
-  const { data: familias = [], isLoading, error } = useFamilias(loteId, {
-    refetchInterval: (q) =>
-      q.state.data?.some((f) => f.status === 'pendente' || f.status === 'processando') ? 4000 : false,
+  // Polla só o status (leve); a lista completa recarrega no máx. a cada 20 s e no fim da IA (ADR-0227).
+  const { data: familias = [], isLoading, error } = useFamilias(loteId);
+  useStatusFamilias(loteId, {
+    // 'publicando' também (kit reenviado, ou voltar à Revisão durante a publicação): sem isso a linha ficava
+    // presa em "publicando" até o F5. O teto de 20 s da completa continua valendo.
+    emTransito: (s) => s.some((f) => f.status === 'pendente' || f.status === 'processando' || f.status === 'publicando'),
+    intervaloMs: 4000,
+    idadeMinMs: 20_000,
+    pesadas: [QK.familias(loteId ?? '')],
   });
   const { data: lote } = useLote(loteId, {
     refetchInterval: (q) =>
@@ -468,6 +475,8 @@ export default function Revisao() {
       // selecionada)" por ~15s até o worker/realtime tocar a linha, parecendo travado.
       qc.invalidateQueries({ queryKey: QK.familias(loteId) });
       qc.invalidateQueries({ queryKey: QK.lote(loteId) });
+      // Status também: o Relatório parte do cache (staleTime 30 s); com 'pronto' velho ali o polling nem começa.
+      qc.invalidateQueries({ queryKey: QK.statusFamilias(loteId) });
       setSelecionadas(new Set());
       setSomenteEstoqueOverrides(new Set());
       setSnap(null);
@@ -634,7 +643,7 @@ export default function Revisao() {
       <div ref={listaRef} className="flex-1 overflow-auto">
         {isLoading ? (
           <CarregandoMarca variante="compacta" rotulo="Carregando" mensagem="Lendo as famílias…" />
-        ) : error ? (
+        ) : error && familias.length === 0 ? (
           <div role="alert" className="p-8 text-center text-sm text-destructive">
             Erro ao carregar famílias: {(error as Error).message}
           </div>

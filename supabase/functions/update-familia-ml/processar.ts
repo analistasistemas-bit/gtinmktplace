@@ -6,8 +6,9 @@
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { coresDesmarcadasPublicadas, ehFluxoAddVariacao, mensagemCoresDesmarcadas } from '../_shared/update/fluxo-add-variacao.ts';
 import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
-import { resolverConexao } from '../_shared/canais/conexao.ts';
+import { resolverConexaoEstrita } from '../_shared/canais/conexao.ts';
 import type { ChannelConnector } from '../_shared/canais/contrato.ts';
+import { recusaDefinitiva } from '../_shared/canais/mapeamento.ts';
 import { enfileirarVinculacaoCatalogo, enfileirarSincronizacaoFiscal } from '../_shared/queue.ts';
 import type { FaixaAtacado } from '../_shared/ml/atacado.ts';
 import { espelharAnuncioExterno } from '../_shared/anuncios/espelhar.ts';
@@ -16,7 +17,10 @@ import { ehCorIndefinida } from '../_shared/cor/indefinida.ts';
 import { precoAConfirmar } from '../_shared/preco/preco-confirmado.ts';
 import { garantirPrecoUniforme } from '../_shared/preco/grupos.ts';
 import { exigirFiscalCompletoSePreciso } from '../_shared/fiscal/gate.ts';
-import { atualizarFamiliaUP, type AtualizarFamiliaUPArgs, type ResultadoAtualizarUP } from '../_shared/user-products/atualizar-familia-up.ts';
+import {
+  atualizarFamiliaUP, type AtualizarFamiliaUPArgs, type ResultadoAtualizarUP,
+} from '../_shared/user-products/atualizar-familia-up.ts';
+import { gravarAposEscrita, PRAZO_ANTES_DO_PUT_MS, PRAZO_GRAVACAO_MS } from '../_shared/publicacao/prazo.ts';
 import { EMBED_MODULOS, kitLigado, skusParticipantes } from '../_shared/kit-variacao/politica.ts';
 import {
   adotarFamiliaMigrada, type PortasAdocao, type EntradaAdocao, type ResultadoAdocao,
@@ -44,14 +48,18 @@ import {
 
 const CANAL = 'mercado_livre';
 
+// Incidente 17/12/2026 (banco saturado, edge morta em 150 s): o PUT de estoque é absoluto e não idempotente, então a
+// QStash só pode repetir o job ANTES dele. Orçamento (prazos e gravação pós-escrita) em `_shared/publicacao/prazo.ts`.
+
 /** `adiada_id`: job reenfileirado de `ml_escritas_adiadas` (ADR-0201). `acordar`: mensagem de acordar (index.ts). */
 export interface Job { familia_id: string; lote_id: string; somenteEstoque?: boolean; adiada_id?: string; acordar?: boolean }
 
 export type ResultadoProcessar =
   | { tipo: 'familia_inexistente' }
   | { tipo: 'skip'; status: string }
-  | { tipo: 'ok'; itemExternoId: string; novas: number }
-  | { tipo: 'erro'; mensagem: string }
+  // semStatus: escreveu no ML e o desfecho não gravou (ou passou do prazo de gravação) — responde já, sem mais consultas.
+  | { tipo: 'ok'; itemExternoId: string; novas: number; semStatus?: true }
+  | { tipo: 'erro'; mensagem: string; semStatus?: true }
   | { tipo: 'retry'; mensagem: string }
   /** ADR-0201: item travado por outra escrita (galeria/outro importador); adiamento gravado, família segue publicando. */
   | { tipo: 'adiado' };
@@ -70,8 +78,15 @@ export interface ProcessarDeps {
   reservar?: typeof reservarEscrita;
   /** ADR-0223: base do kit vinculado no Full. */
   baseTemFull?: (orgId: string, baseCodigoPai: string) => Promise<boolean | 'erro'>;
+  /** Relógio (ms) do prazo interno; injetável em teste. */
+  agora?: () => number;
+  /** Pausa entre as repetições da gravação pós-PUT; injetável em teste. */
+  esperar?: (ms: number) => Promise<void>;
 }
-export interface ProcessarOpts { tentativas: number }
+/** `inicio`: relógio (ms) do começo da mensagem (index.ts); sem ele, o começo do processamento. */
+export interface ProcessarOpts { tentativas: number; inicio?: number }
+
+interface Relogio { prazoEstourado: () => boolean; podeGravar: () => boolean }
 
 /** ADR-0129 D-11: texto do sino de notificação ao concluir (sucesso) ou errar o UPDATE do lote
  * "Adicionar variação". `erro` (se informado) entra entre parênteses na mensagem de falha. */
@@ -103,14 +118,25 @@ async function notificarConclusaoAddVariacao(
  * sino do ADR-0129 D-11 quando elegível — cobre os dois caminhos (Legacy e mini-saga UP) sem
  * duplicar a checagem de elegibilidade em cada `return` interno. */
 export async function processarAtualizacaoFamilia(deps: ProcessarDeps, job: Job, opts: ProcessarOpts): Promise<ResultadoProcessar> {
+  const agora = deps.agora ?? Date.now;
+  const inicio = opts.inicio ?? agora();
+  const relogio: Relogio = {
+    prazoEstourado: () => agora() - inicio > PRAZO_ANTES_DO_PUT_MS,
+    podeGravar: () => agora() - inicio < PRAZO_GRAVACAO_MS,
+  };
   const adiada: { posse: string | null } = { posse: null };
-  const resultado = await executarAtualizacaoFamilia(deps, job, opts, adiada);
+  const resultado = await executarAtualizacaoFamilia(deps, job, opts, adiada, relogio);
   // ADR-0201: a linha adiada assumida só some depois do desfecho persistido; retry a devolve para a próxima entrega.
+  // Rodada 4 (17/12): desfecho não gravado ou passado o corte (semStatus) não toca na linha — nenhuma consulta depois do
+  // corte; o despachante a encerra (família já fora de `publicando` → concluída; ainda `publicando` → erro "confira").
   if (job.adiada_id && adiada.posse) {
     if (resultado.tipo === 'retry') await devolverEscritaAdiada(deps.admin, job.adiada_id, adiada.posse);
-    else if (resultado.tipo === 'ok' || resultado.tipo === 'erro') await encerrarEscritaAdiada(deps.admin, job.adiada_id, adiada.posse);
+    else if ((resultado.tipo === 'ok' || resultado.tipo === 'erro') && !resultado.semStatus) {
+      await encerrarEscritaAdiada(deps.admin, job.adiada_id, adiada.posse);
+    }
   }
-  if (resultado.tipo === 'ok' || resultado.tipo === 'erro') {
+  // Rodada 3 (17/12): desfecho não gravado ou passado o prazo de gravação → responde já (sem o sino nem leituras).
+  if ((resultado.tipo === 'ok' || resultado.tipo === 'erro') && !resultado.semStatus && relogio.podeGravar()) {
     try {
       await notificarConclusaoAddVariacao(deps.admin, job, resultado);
     } catch (e) {
@@ -121,7 +147,7 @@ export async function processarAtualizacaoFamilia(deps: ProcessarDeps, job: Job,
 }
 
 async function executarAtualizacaoFamilia(
-  deps: ProcessarDeps, job: Job, opts: ProcessarOpts, adiada: { posse: string | null },
+  deps: ProcessarDeps, job: Job, opts: ProcessarOpts, adiada: { posse: string | null }, relogio: Relogio,
 ): Promise<ResultadoProcessar> {
   const { admin, conn } = deps;
   const atualizarUP = deps.atualizarUP ?? atualizarFamiliaUP;
@@ -129,23 +155,49 @@ async function executarAtualizacaoFamilia(
   const descobrir = deps.descobrirUP ?? descobrirFamiliaUP;
   const finalizarLote = deps.finalizarLote ?? ((loteId: string) => talvezFinalizarLote(admin, loteId));
   const { tentativas } = opts;
+  const { prazoEstourado, podeGravar } = relogio;
 
   // ADR-0200: o módulo da org vem embutido (sem consulta nova); `atualizarFamiliaUP` lê o mesmo embed.
-  const { data: familia } = await admin.from('familias').select(`*, ${EMBED_MODULOS}`).eq('id', job.familia_id).single();
+  // Incidente 17/12: erro de leitura (ex.: statement timeout) nunca é "não encontrada" — nada foi escrito, retry.
+  const { data: familia, error: familiaErr } = await admin.from('familias')
+    .select(`*, ${EMBED_MODULOS}`).eq('id', job.familia_id).maybeSingle();
+  if (familiaErr) return { tipo: 'retry', mensagem: `ler família ${job.familia_id}: ${familiaErr.message}` };
   if (!familia) return { tipo: 'familia_inexistente' };
 
-  const conexao = await resolverConexao(admin, familia.org_id, 'mercado_livre');
-  const ctx = {
-    getToken: () => conexao
-      ? getValidAccessTokenConexao(conexao)
-      : Promise.reject(new Error('Organização sem conexão com o Mercado Livre')),
-  };
+  let conexao: Awaited<ReturnType<typeof resolverConexaoEstrita>>;
+  try {
+    conexao = await resolverConexaoEstrita(admin, familia.org_id, 'mercado_livre');
+  } catch (e) {
+    return { tipo: 'retry', mensagem: (e as Error).message };
+  }
 
   // Idempotência: só processa o claim ativo ('publicando'). Re-entrega do QStash após
   // o lote já ter sido finalizado (status 'publicado'/'erro') é ignorada sem reprocessar.
   if (familia.status !== 'publicando') {
     return { tipo: 'skip', status: familia.status };
   }
+
+  // Rodada 3 (17/12): o token é lido UMA vez por mensagem, antes de qualquer envio — nenhuma leitura de banco sem
+  // limite (token.ts usa o cliente comum) entre os PUTs. Renovado com folga de 5 min, vale a mensagem inteira (150 s).
+  // Falha aqui: nada foi escrito. Transitória (banco/rede/5xx) → retry; definitiva (token morto, invalid_grant 400/401)
+  // → `erro` já na 1ª tentativa (rodada 4: retry só queimaria a fila serial). Sem gravar o erro, retry.
+  let token: string | null = null;
+  if (conexao) {
+    try { token = await getValidAccessTokenConexao(conexao); }
+    catch (e) {
+      const mensagem = `token do Mercado Livre: ${(e as Error).message}`;
+      if (decidirRetryTransitorio(e, tentativas) === 'retentar') return { tipo: 'retry', mensagem };
+      const { error } = await admin.from('familias').update({ status: 'erro', erro_mensagem: mensagem }).eq('id', job.familia_id);
+      if (error) return { tipo: 'retry', mensagem };
+      await finalizarLote(job.lote_id);
+      return { tipo: 'erro', mensagem };
+    }
+  }
+  const ctx = {
+    getToken: () => token != null
+      ? Promise.resolve(token)
+      : Promise.reject(new Error('Organização sem conexão com o Mercado Livre')),
+  };
 
   // Caches de foto efêmeros subidos NESTE attempt: se a publicação falhar, são limpos
   // no catch para o retry re-subir (upload de foto não anexado a um item expira no ML
@@ -156,6 +208,10 @@ async function executarAtualizacaoFamilia(
   let fiscalAtivo = false;
   // ADR-0201: trava de escrita do item (null = dispensado ou ainda não adquirida).
   let trava: ReturnType<typeof controleTrava> | null = null;
+  // Incidente 17/12: o ML já foi escrito (PUT ok ou saga UP concluída). Daqui em diante nada devolve retry.
+  let escreveuNoML = false;
+  // PUT liberado sem resposta definitiva (timeout/rede/5xx/408): a trava não é solta (vence sozinha). 429 é recusa.
+  let putAmbiguo = false;
 
   try {
     // ADR-0135 D-7: mesmo gate do publish, antes de QUALQUER escrita no ML. `somenteEstoque`
@@ -310,7 +366,18 @@ async function executarAtualizacaoFamilia(
       const r = await atualizarUP({
         admin, conn, ctx, conexao, familia, raiz: raiz as never, variacoes: variacoes as never,
         somenteEstoque: !!job.somenteEstoque, preservarPublicadas, tentativas, marcaProduto: (familia.marca as string | null) ?? null,
+        prazoEstourado, podeGravar, esperar: deps.esperar,
       });
+      // `retry` da saga segue a regra dela (incompleto/filho ilegível, ADR-0223); ok/erro = desfecho já gravado.
+      if (r.estado !== 'retry') escreveuNoML = true;
+      // Desfecho não gravado (semStatus) ou passado o prazo de gravação: responde já, sem conferência, lote nem aviso
+      // (a varredura ADR-0226 destrava). A edge morta com a família `publicando` faria a QStash repetir a saga.
+      if ((r.estado !== 'retry' && r.semStatus) || !podeGravar()) {
+        if (r.estado === 'retry') return { tipo: 'retry', mensagem: r.mensagem };
+        return r.estado === 'ok'
+          ? { tipo: 'ok', itemExternoId: familia.ml_item_id, novas: r.adicionadas, semStatus: true }
+          : { tipo: 'erro', mensagem: r.mensagem, semStatus: true };
+      }
       // ADR-0223: retry/erro também podem trazer irmãos já escritos (filho ilegível na reposição).
       if (r.enviados) await conferir(enviadoEm, r.enviados);
       if (r.estado === 'retry') return { tipo: 'retry', mensagem: r.mensagem };
@@ -467,6 +534,17 @@ async function executarAtualizacaoFamilia(
     const skusSemQuantidade = [...await skusParticipantes(
       admin, familia.org_id as string, [...casadas, ...novasComFoto].map((v) => v.codigo as string), kitLigado(familia),
     )];
+    // Gancho chamado pelo conector imediatamente antes do PUT, também sem trava (somente estoque). O prazo vem
+    // antes da trava: barrado aqui, a trava não é estendida e o `resolver` abaixo a solta.
+    let prazoBarrouPut = false;
+    // Revisão Fable (17/12): `true` aqui = o PUT vai sair. Vale também sem trava (somente estoque).
+    let putLiberado = false;
+    const antesDoPut = async (): Promise<boolean> => {
+      if (prazoEstourado()) { prazoBarrouPut = true; return false; }
+      const ok = trava ? await trava.antesDoPut() : true;
+      if (ok) putLiberado = true;
+      return ok;
+    };
     const res = await conn.atualizarAnuncio(ctx, {
       itemExternoId: familia.ml_item_id,
       existentes: casadas.map((v) => ({ sku: v.codigo, estoque: v.estoque, cor: v.cor })),
@@ -485,10 +563,18 @@ async function executarAtualizacaoFamilia(
       somenteEstoque: job.somenteEstoque,
       preservarPublicadas,
       skusSemQuantidade,
-      antesDoPut: trava?.antesDoPut,
+      antesDoPut,
     });
-    // Solta só com resposta definitiva (ou se nenhum PUT saiu); timeout/5xx mantém a trava até vencer.
-    await trava?.resolver({ ok: res.ok, status: res.erro?.status });
+    // Revisão Fable (17/12): liberado o PUT, só um 4xx respondido (fora 408; 429 incluso) prova que nada foi escrito.
+    // Timeout, rede, 5xx e 408 contam como escrito: o desfecho é `erro` "confira no ML", nunca retry (repetiria o PUT).
+    putAmbiguo = !res.ok && (res.erro?.putSaiu === true || (putLiberado && !recusaDefinitiva(res.erro?.status)));
+    if (res.ok || putAmbiguo) escreveuNoML = true;
+    // Solta só com resposta definitiva (ou se nenhum PUT saiu); timeout/5xx mantém a trava até vencer. No sucesso, só
+    // depois de gravar o desfecho (incidente 17/12: nenhuma consulta entre o PUT e o `publicado`).
+    if (!res.ok) await trava?.resolver({ ok: false, status: res.erro?.status });
+    if (prazoBarrouPut) {
+      return { tipo: 'retry', mensagem: 'Prazo interno do worker esgotado antes do envio ao Mercado Livre; nada foi enviado.' };
+    }
     if (!res.ok) {
       const e = res.erro!;
       // ── ADR-0104: o GET ao vivo revelou que o ML migrou esta família para User Products ───────
@@ -600,25 +686,31 @@ async function executarAtualizacaoFamilia(
         }
         return await rodarUP(raizAdotada as { id: string; titulo: string | null });
       }
-      const err = new Error(e.mensagemOperador);
+      const err = new Error(putAmbiguo
+        ? 'O Mercado Livre não confirmou o envio: o anúncio pode ter recebido parte ou toda a alteração. Confira o '
+          + `anúncio antes de clicar em Reenviar. (${e.mensagemOperador})`
+        : e.mensagemOperador);
       // Repassa status + retentavel p/ o catch: 5xx/429 ou foto ainda propagando → retenta.
       (err as { status?: number }).status = e.status;
       (err as { retentavel?: boolean }).retentavel = e.retentavel;
       throw err;
     }
 
-    // Logo depois do PUT: se algo abaixo falhar, o estoque já foi ao ML e a conferência continua valendo.
-    const itemConferir = itemConfirmarLegacy(familia.ml_item_id, res.valor!, variacoes);
-    if (itemConferir) await conferir(enviadoEm, [itemConferir]);
-
     // Casa o ml_variation_id das cores novas (idempotente). variacoesExternas: sku → id externo.
+    // Incidente 16/12: a gravação é checada (repete só ela). Sem o vínculo gravado, o próximo UPDATE criaria a cor de novo.
     const persistidas = new Set<string>();
+    const vinculoNaoGravado: string[] = [];
     for (const [codigo, variationId] of Object.entries(res.valor!.variacoesExternas)) {
       if (novasComFoto.some((v) => v.codigo === codigo)) {
-        await admin.from('variacoes').update({ ml_variation_id: variationId })
-          .eq('familia_id', job.familia_id).eq('codigo', codigo);
-        persistidas.add(codigo);
+        const gravou = await gravarAposEscrita(() => admin.from('variacoes').update({ ml_variation_id: variationId })
+          .eq('familia_id', job.familia_id).eq('codigo', codigo), `ml_variation_id ${codigo}`, deps.esperar, podeGravar);
+        if (gravou) persistidas.add(codigo);
+        else vinculoNaoGravado.push(codigo);
       }
+    }
+    if (vinculoNaoGravado.length > 0) {
+      throw Object.assign(new Error(`As cores novas ${vinculoNaoGravado.join(', ')} foram criadas no Mercado Livre, mas o vínculo `
+        + 'não foi gravado no banco. Confira o anúncio no ML antes de republicar para não duplicar (400)'), { status: 400 });
     }
     // Se ainda assim alguma cor nova não tem vínculo, NÃO marca publicado (evita duplicar
     // no próximo UPDATE). Falha explícita para o operador conferir antes de republicar.
@@ -629,121 +721,152 @@ async function executarAtualizacaoFamilia(
       throw err;
     }
 
-    // ADR-0078 F1: grava o preço confirmado por SKU (base do badge "preço alterado"). Só no
-    // sucesso do PUT; em "somente estoque" confirma o preço vivo (não o recalculado). Chaveia
-    // pelos SKUs que o ML confirmou no anúncio (variacoesExternas) — existentes + novas.
-    const confirmado = precoAConfirmar({
-      somenteEstoque: !!job.somenteEstoque || preservarPublicadas,
-      precoVivo: res.valor!.precoVivo ?? null,
-      precoEnviado: precoFamilia,
-    });
-    if (confirmado != null) {
-      await admin.from('variacoes')
-        .update({ preco_publicado_ml: confirmado })
-        .eq('familia_id', job.familia_id)
-        .in('codigo', Object.keys(res.valor!.variacoesExternas));
-    }
-
-    // Sincroniza a descrição do anúncio (ADR-0016 adendo 2026-06-07): cor nova (seção de cores
-    // muda) ou descrição corrigida/regenerada (texto muda). Reposição pura → não reenvia. O
-    // conector resolve contra a descrição ao vivo e devolve a nova a persistir (ou null).
-    if (familia.descricao_ml) {
-      // Exclui cor indefinida ('Outra' do Vision, ADR-0044/lote #31) — não é cor real,
-      // não pode entrar na lista de cores da descrição (mesmo guard do CREATE).
-      const cores = [...new Set(variacoes.map((v) => v.cor).filter((c): c is string => !ehCorIndefinida(c)))];
-      const nova = await conn.sincronizarDescricao(ctx, familia.ml_item_id, familia.descricao_ml as string, cores);
-      if (nova) {
-        await admin.from('familias').update({ descricao_ml: nova }).eq('id', job.familia_id);
-      }
-    }
-
-    await admin.from('familias').update({
+    // Incidente 16-17/12: `publicado` logo depois do PUT e do vínculo, checado e repetido (só a gravação). Tudo o que
+    // vem depois é best-effort: falha ali não pode virar retry (repetiria o PUT absoluto) nem `erro`.
+    const gravouPublicado = await gravarAposEscrita(() => admin.from('familias').update({
       status: 'publicado',
       publicado_em: new Date().toISOString(),
       // ADR-0223: concluiu sem escrever a quantidade (item no Full); a tela mostra o aviso em vez de "atualizado" mudo.
       ...(res.valor!.estoqueNoFull ? { erro_mensagem: AVISO_ESTOQUE_FULL } : {}),
-    }).eq('id', job.familia_id);
+    }).eq('id', job.familia_id), `status publicado (${job.familia_id})`, deps.esperar, podeGravar);
+    // Sem gravar, a família fica `publicando`: responde 200 já, sem mais consultas (a varredura ADR-0226 a marca
+    // erro; a trava vence sozinha). Gravado, uma reentrega cai no `skip` e o resto não tem pressa.
+    if (!gravouPublicado) {
+      console.error(`família ${job.familia_id} ficou publicando após o PUT (varredura ADR-0226 destrava)`);
+      return { tipo: 'ok', itemExternoId: familia.ml_item_id, novas: novasComFoto.length, semStatus: true };
+    }
+    // Passou do prazo de gravação: o desfecho já está gravado; responde já (a trava vence sozinha; conferência e efeitos
+    // ficam de fora).
+    if (!podeGravar()) return { tipo: 'ok', itemExternoId: familia.ml_item_id, novas: novasComFoto.length, semStatus: true };
+    await trava?.resolver({ ok: true });
 
-    // Atacado (PxQ): sincroniza com o preço atual. Com faixas → reaplica; sem faixas mas já
-    // aplicado antes → limpa (envia só a base). Best-effort, não derruba o update.
-    // Base do PxQ = precoFamilia (cores incluídas compartilham o mesmo preço, ADR-0041).
-    // ADR-0078 F1: em "somente estoque" NÃO reaplica — aplicarAtacado recalcula amount a partir
-    // de precoFamilia, empurrando B2B a um preço que o operador escolheu NÃO publicar. O PxQ vivo
-    // no ML é preservado (coerente com não mexer em preço).
-    if (!job.somenteEstoque) {
-      try {
-        const faixasAtacado = Array.isArray(familia.atacado) ? (familia.atacado as FaixaAtacado[]) : [];
-        const jaAplicado = familia.atacado_status === 'aplicado';
-        const aplicandoFaixas = faixasAtacado.length > 0;
-        if (aplicandoFaixas || jaAplicado) {
-          if (aplicandoFaixas && precoFamilia == null) {
-            const m = 'Atacado sem preço-base: sem preço novo nem preço vivo conhecido';
-            await admin.from('familias').update({ atacado_status: 'erro', atacado_erro: m }).eq('id', job.familia_id);
-          } else {
-            // Limpar (faixas vazias) não precisa de preço-base real: montarFaixasPxQ ignora
-            // precoBase quando faixas=[] (o POST vira {prices:[]} de qualquer forma).
-            try {
-              await conn.aplicarAtacado(ctx, familia.ml_item_id, precoFamilia ?? 0, faixasAtacado);
-              await admin.from('familias')
-                .update({ atacado_status: aplicandoFaixas ? 'aplicado' : null, atacado_erro: null })
-                .eq('id', job.familia_id);
-            } catch (e) {
-              const m = e instanceof Error ? e.message : String(e);
-              console.error(`atacado (update) falhou para ${familia.ml_item_id}:`, m);
+    // ADR-0195: o estoque já foi ao ML; a conferência vale mesmo se algo abaixo falhar.
+    const itemConferir = itemConfirmarLegacy(familia.ml_item_id, res.valor!, variacoes);
+    if (itemConferir) await conferir(enviadoEm, [itemConferir]);
+
+    try {
+      // ADR-0078 F1: grava o preço confirmado por SKU (base do badge "preço alterado"). Só no
+      // sucesso do PUT; em "somente estoque" confirma o preço vivo (não o recalculado). Chaveia
+      // pelos SKUs que o ML confirmou no anúncio (variacoesExternas) — existentes + novas.
+      const confirmado = precoAConfirmar({
+        somenteEstoque: !!job.somenteEstoque || preservarPublicadas,
+        precoVivo: res.valor!.precoVivo ?? null,
+        precoEnviado: precoFamilia,
+      });
+      if (confirmado != null) {
+        await admin.from('variacoes')
+          .update({ preco_publicado_ml: confirmado })
+          .eq('familia_id', job.familia_id)
+          .in('codigo', Object.keys(res.valor!.variacoesExternas));
+      }
+
+      // Sincroniza a descrição do anúncio (ADR-0016 adendo 2026-06-07): cor nova (seção de cores
+      // muda) ou descrição corrigida/regenerada (texto muda). Reposição pura → não reenvia. O
+      // conector resolve contra a descrição ao vivo e devolve a nova a persistir (ou null).
+      if (familia.descricao_ml) {
+        // Exclui cor indefinida ('Outra' do Vision, ADR-0044/lote #31) — não é cor real,
+        // não pode entrar na lista de cores da descrição (mesmo guard do CREATE).
+        const cores = [...new Set(variacoes.map((v) => v.cor).filter((c): c is string => !ehCorIndefinida(c)))];
+        const nova = await conn.sincronizarDescricao(ctx, familia.ml_item_id, familia.descricao_ml as string, cores);
+        if (nova) {
+          await admin.from('familias').update({ descricao_ml: nova }).eq('id', job.familia_id);
+        }
+      }
+
+      // Atacado (PxQ): sincroniza com o preço atual. Com faixas → reaplica; sem faixas mas já
+      // aplicado antes → limpa (envia só a base). Best-effort, não derruba o update.
+      // Base do PxQ = precoFamilia (cores incluídas compartilham o mesmo preço, ADR-0041).
+      // ADR-0078 F1: em "somente estoque" NÃO reaplica — aplicarAtacado recalcula amount a partir
+      // de precoFamilia, empurrando B2B a um preço que o operador escolheu NÃO publicar. O PxQ vivo
+      // no ML é preservado (coerente com não mexer em preço).
+      if (!job.somenteEstoque) {
+        try {
+          const faixasAtacado = Array.isArray(familia.atacado) ? (familia.atacado as FaixaAtacado[]) : [];
+          const jaAplicado = familia.atacado_status === 'aplicado';
+          const aplicandoFaixas = faixasAtacado.length > 0;
+          if (aplicandoFaixas || jaAplicado) {
+            if (aplicandoFaixas && precoFamilia == null) {
+              const m = 'Atacado sem preço-base: sem preço novo nem preço vivo conhecido';
               await admin.from('familias').update({ atacado_status: 'erro', atacado_erro: m }).eq('id', job.familia_id);
+            } else {
+              // Limpar (faixas vazias) não precisa de preço-base real: montarFaixasPxQ ignora
+              // precoBase quando faixas=[] (o POST vira {prices:[]} de qualquer forma).
+              try {
+                await conn.aplicarAtacado(ctx, familia.ml_item_id, precoFamilia ?? 0, faixasAtacado);
+                await admin.from('familias')
+                  .update({ atacado_status: aplicandoFaixas ? 'aplicado' : null, atacado_erro: null })
+                  .eq('id', job.familia_id);
+              } catch (e) {
+                const m = e instanceof Error ? e.message : String(e);
+                console.error(`atacado (update) falhou para ${familia.ml_item_id}:`, m);
+                await admin.from('familias').update({ atacado_status: 'erro', atacado_erro: m }).eq('id', job.familia_id);
+              }
             }
           }
+        } catch (e) {
+          console.error('atacado (bloco update) falhou inesperadamente:', e instanceof Error ? e.message : String(e));
         }
-      } catch (e) {
-        console.error('atacado (bloco update) falhou inesperadamente:', e instanceof Error ? e.message : String(e));
       }
-    }
 
-    // Catálogo (ADR-0021): reconcilia o vínculo das cores de forma DEFERIDA (mesmo motivo do
-    // CREATE: a elegibilidade de cor nova leva minutos). Enfileira o job com delay/retry;
-    // variações já vinculadas são puladas (idempotente). Best-effort.
-    try {
-      await enfileirarVinculacaoCatalogo(job.familia_id);
+      // Catálogo (ADR-0021): reconcilia o vínculo das cores de forma DEFERIDA (mesmo motivo do
+      // CREATE: a elegibilidade de cor nova leva minutos). Enfileira o job com delay/retry;
+      // variações já vinculadas são puladas (idempotente). Best-effort.
+      try {
+        await enfileirarVinculacaoCatalogo(job.familia_id);
+      } catch (e) {
+        console.error(`enfileirar catálogo (update) falhou para ${familia.ml_item_id}:`, e);
+      }
+
+      // E2 (ADR-0025): espelha o estado atualizado em anuncios_externos (best-effort).
+      const { data: varsEspelho } = await admin.from('variacoes')
+        .select('codigo, ml_variation_id, catalog_product_id, catalog_listing_id, catalog_status')
+        .eq('familia_id', job.familia_id);
+      await espelharAnuncioExterno(admin, {
+        user_id: familia.user_id,
+        org_id: familia.org_id,
+        codigo_pai: familia.codigo_pai,
+        ml_item_id: familia.ml_item_id,
+        ml_permalink: familia.ml_permalink ?? null,
+        publicado_em: new Date().toISOString(),
+      }, varsEspelho ?? []);
+
+      // ADR-0135: push fiscal pós-atualização. Falha de enqueue NÃO desfaz o UPDATE (spec §3).
+      if (fiscalAtivo) {
+        try { await enfileirarSincronizacaoFiscal(job.familia_id); }
+        catch (e) { console.error('enfileirar push fiscal falhou:', (e as Error).message); }
+      }
     } catch (e) {
-      console.error(`enfileirar catálogo (update) falhou para ${familia.ml_item_id}:`, e);
-    }
-
-    // E2 (ADR-0025): espelha o estado atualizado em anuncios_externos (best-effort).
-    const { data: varsEspelho } = await admin.from('variacoes')
-      .select('codigo, ml_variation_id, catalog_product_id, catalog_listing_id, catalog_status')
-      .eq('familia_id', job.familia_id);
-    await espelharAnuncioExterno(admin, {
-      user_id: familia.user_id,
-      org_id: familia.org_id,
-      codigo_pai: familia.codigo_pai,
-      ml_item_id: familia.ml_item_id,
-      ml_permalink: familia.ml_permalink ?? null,
-      publicado_em: new Date().toISOString(),
-    }, varsEspelho ?? []);
-
-    // ADR-0135: push fiscal pós-atualização. Falha de enqueue NÃO desfaz o UPDATE (spec §3).
-    if (fiscalAtivo) {
-      try { await enfileirarSincronizacaoFiscal(job.familia_id); }
-      catch (e) { console.error('enfileirar push fiscal falhou:', (e as Error).message); }
+      console.error(`pós-PUT best-effort falhou (${job.familia_id}):`, e instanceof Error ? e.message : String(e));
     }
 
     await finalizarLote(job.lote_id);
     return { tipo: 'ok', itemExternoId: familia.ml_item_id, novas: novasComFoto.length };
   } catch (err) {
-    // ADR-0201: exceção antes de qualquer PUT solta a trava; depois de um PUT, ela vence sozinha.
-    await trava?.abandonar();
     const msg = err instanceof Error ? err.message : String(err);
-    const retentavelFoto = (err as { retentavel?: boolean }).retentavel === true;
-    // 5xx/429 ou foto ainda propagando (item.pictures.unavailable): reusa as fotos já subidas e
-    // retenta via QStash (o retryDelay cobre a propagação, ADR-0033). NÃO limpa aqui — re-subir
-    // reinicia o relógio de propagação (lote #31).
-    if (decidirRetryTransitorio(err, tentativas) === 'retentar') {
-      return { tipo: 'retry', mensagem: msg };
+    if (escreveuNoML) {
+      // Incidente 17/12: depois da escrita no ML, nunca retry (reenviaria o estoque absoluto). O erro é gravado antes
+      // de qualquer outra consulta; sem gravar, responde já (a varredura ADR-0226 destrava).
+      const gravou = await gravarAposEscrita(() => admin.from('familias').update({ status: 'erro', erro_mensagem: msg })
+        .eq('id', job.familia_id), `status erro (${job.familia_id})`, deps.esperar, podeGravar);
+      if (!gravou) return { tipo: 'erro', mensagem: msg, semStatus: true };
+      // Passou do prazo de gravação: o `erro` já está gravado; responde já (trava, fotos e lote ficam de fora).
+      if (!podeGravar()) return { tipo: 'erro', mensagem: msg, semStatus: true };
+      if (!putAmbiguo) await trava?.resolver({ ok: true });
+    } else {
+      // ADR-0201: exceção antes de qualquer PUT solta a trava; depois de um PUT, ela vence sozinha.
+      await trava?.abandonar();
+      const retentavelFoto = (err as { retentavel?: boolean }).retentavel === true;
+      // 5xx/429 ou foto ainda propagando (item.pictures.unavailable): reusa as fotos já subidas e
+      // retenta via QStash (o retryDelay cobre a propagação, ADR-0033). NÃO limpa aqui — re-subir
+      // reinicia o relógio de propagação (lote #31).
+      if (decidirRetryTransitorio(err, tentativas) === 'retentar') {
+        return { tipo: 'retry', mensagem: msg };
+      }
+      await admin.from('familias').update({
+        status: 'erro',
+        erro_mensagem: retentavelFoto ? mensagemErroFotoRecuperavel(msg) : msg,
+      }).eq('id', job.familia_id);
     }
-    await admin.from('familias').update({
-      status: 'erro',
-      erro_mensagem: retentavelFoto ? mensagemErroFotoRecuperavel(msg) : msg,
-    }).eq('id', job.familia_id);
     // Esgotou os retries: limpa os caches de foto efêmeros p/ o próximo attempt manual re-subir
     // fresco (cobre picture id inválido/expirado — "Picture id does not exist"): cores novas ainda
     // não anexadas (ml_variation_id null) e as capas subidas neste attempt.

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { enfileirarEmBlocos } from '../enfileirar-em-blocos.ts';
+import { enfileirarEmBlocos, enfileirarGrupos } from '../enfileirar-em-blocos.ts';
 
 interface Job { familia_id: string; lote_id: string }
 
@@ -94,5 +94,30 @@ describe('enfileirarEmBlocos', () => {
     const ids = await enfileirarEmBlocos([], (body) => ({ url: 'https://x', body, retries: 3 }), publicar);
     expect(publicar).not.toHaveBeenCalled();
     expect(ids).toEqual([]);
+  });
+});
+
+// Rodada 4 (17/12): um grupo por alvo (publish/update/split). Falha no 2º grupo não pode apagar o 1º, já aceito pelo QStash
+// (publicar-familias marcaria 'erro' ou liberaria a reserva de família com mensagem viva).
+describe('enfileirarGrupos', () => {
+  it('2º grupo falha → `enfileirados` traz o 1º grupo inteiro + o prefixo aceito do 2º', async () => {
+    const g1 = [job('a'), job('b')];
+    const g2 = [job('c'), job('d')];
+    const enfileirarGrupo = vi.fn(async (g: Job[]) => {
+      if (g === g2) {
+        const e = new Error('qstash fora') as Error & { enfileirados?: Job[] };
+        e.enfileirados = [g2[0]];
+        throw e;
+      }
+      return g.map((j) => `m-${j.familia_id}`);
+    });
+    const erro = await enfileirarGrupos([g1, g2], enfileirarGrupo).catch((e) => e);
+    expect(erro).toBeInstanceOf(Error);
+    expect((erro as { enfileirados: Job[] }).enfileirados.map((j) => j.familia_id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('todos aceitos → ids por grupo, na ordem', async () => {
+    const r = await enfileirarGrupos([[job('a')], [job('b'), job('c')]], async (g) => g.map((j) => j.familia_id));
+    expect(r).toEqual([['a'], ['b', 'c']]);
   });
 });

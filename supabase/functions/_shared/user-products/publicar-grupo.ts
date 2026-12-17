@@ -9,6 +9,7 @@
 
 import type { BuscaSku } from '../ml/buscar-item.ts';
 import { ehFull } from '../ml/full.ts';
+import { MSG_CRIACAO_NAO_CONFIRMADA } from '../ml/erro-ml.ts';
 
 // ── Regra de agregação de estado (função TOTAL, pura) ───────────────────────────────────────
 
@@ -172,6 +173,15 @@ async function itensNoFull(portas: PortasSaga, ids: string[], vistos: Vistos): P
   return new Set(ids.filter((i) => ehFull(log[i])));
 }
 
+/**
+ * Compensação de exceção: pausa o que esta execução conhece. Nunca lança (rodada 5, 17/12): se a listagem falhar, o
+ * erro original (ex.: POST ambíguo, que vira 'erro' "confira" e nunca retry) é o que sobe, não o da compensação.
+ */
+async function compensar(portas: PortasSaga, id: string, criadosAgora: ReadonlySet<string>, vistos: Vistos): Promise<void> {
+  try { await pausarTodos(portas, await portas.listar(id), criadosAgora, vistos); }
+  catch (c) { console.error(`[saga UP] compensação (pausar) falhou em ${id}:`, c instanceof Error ? c.message : String(c)); }
+}
+
 export async function publicarGrupo(portas: PortasSaga, entrada: EntradaSaga): Promise<ResultadoSaga> {
   const { anuncioExternoId: id, skusEsperados } = entrada;
 
@@ -212,7 +222,16 @@ export async function publicarGrupo(portas: PortasSaga, entrada: EntradaSaga): P
       // nenhum match → POST (cria ativo por padrão), persiste ANTES de outra chamada, depois pausa.
       const criado = await portas.criarPlano(sku);
       criadosAgora.add(criado.itemExternoId);
-      await portas.salvarCriado(id, sku, criado.itemExternoId); // tira de criacao_incerta.
+      // Revisão Grok/Fable (17/12): o item existe no ML e o id não gravou (ex.: timeout do banco) → nunca volta para a fila
+      // como transitório: a busca por SKU não prova que o item não existe e a fila recriaria o anúncio. Só este caso;
+      // outros erros depois de criar (429, 400, RecusaKit) sobem como estão: o id já gravado é reaproveitado no retry.
+      await portas.salvarCriado(id, sku, criado.itemExternoId).catch(async (e) => { // tira de criacao_incerta.
+        console.error(`[saga UP] id ${criado.itemExternoId} criado e não gravado em ${id}:`, e instanceof Error ? e.message : String(e));
+        // A compensação lista ids do banco, onde este não está: pausa aqui para não ficar ativo e solto no ML.
+        await portas.mudarStatus(criado.itemExternoId, 'pausado').catch((p) =>
+          console.error(`[saga UP] pausar ${criado.itemExternoId} falhou:`, p instanceof Error ? p.message : String(p)));
+        throw Object.assign(new Error(MSG_CRIACAO_NAO_CONFIRMADA), { postAmbiguo: true, retentavel: false });
+      });
       await portas.mudarStatus(criado.itemExternoId, 'pausado'); // staging (chamada seguinte).
     }
   } catch (e) {
@@ -223,7 +242,7 @@ export async function publicarGrupo(portas: PortasSaga, entrada: EntradaSaga): P
     // terminal NÃO é decidido aqui — a linha fica em `criacao_incerta` (marcada ANTES do POST) e é
     // resolvida pela PRÓPRIA saga na próxima execução (retry QStash/"Reenviar"), refazendo a busca
     // por SKU antes de recriar. Re-lançar sinaliza falha ao worker → reprocesso; nunca engole o erro.
-    await pausarTodos(portas, await portas.listar(id), criadosAgora, vistos);
+    await compensar(portas, id, criadosAgora, vistos);
     throw e;
   }
 
@@ -269,7 +288,7 @@ export async function publicarGrupo(portas: PortasSaga, entrada: EntradaSaga): P
     // 4. ativar todos — grava estado_desejado='ativando' ANTES do 1º PUT de ativação.
     await portas.salvarEstadoDesejado(id, 'ativando');
   } catch (e) {
-    await pausarTodos(portas, await portas.listar(id), criadosAgora, vistos);
+    await compensar(portas, id, criadosAgora, vistos);
     throw e;
   }
   try {

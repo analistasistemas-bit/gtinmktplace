@@ -6,6 +6,7 @@ import type {
 import { lerVendasML } from '../ml/vendas.ts';
 import { montarPayloadItem } from '../ml/publicar.ts';
 import { lerSchemaAtributos } from '../categoria/schema.ts';
+import { correrNoPrazo } from '../publicacao/prazo.ts';
 import { criarItemML, garantirDescricaoML, buscarDescricaoML, resolverDescricaoUpdate } from '../ml/criar-item.ts';
 import { precisaItemPlano, precisaGtinDePack } from '../ml/erro-ml.ts';
 import { categoriaExigeFamilyName } from '../categoria/atributos.ts';
@@ -18,7 +19,7 @@ import { caminhoMultiget, comoEnvelopeAntigo } from '../ml/multiget.ts';
 import { ehFull, MSG_FULL_OPERADOR } from '../ml/full.ts';
 import { subirFotoML } from '../ml/fotos.ts';
 import { aplicarPxQ, type FaixaAtacado } from '../ml/atacado.ts';
-import { mapearVariacoesExternas, mapearVariacoesPorSku, classificarErroCanal } from './mapeamento.ts';
+import { mapearVariacoesExternas, mapearVariacoesPorSku, classificarErroCanal, recusaDefinitiva } from './mapeamento.ts';
 import { caparEstoque, LIMITE_ESTOQUE_ML } from '../split/capar-estoque.ts';
 import type { EnviadoSku } from '../confirmacao/avaliar.ts';
 
@@ -127,9 +128,14 @@ export const mercadoLivreConnector: ChannelConnector = {
     // Falha de leitura → undefined → montarPayloadItem cai no helper hard-coded dos aviamentos.
     let aceitaEmptyGtin: boolean | undefined;
     try {
-      const schema = await lerSchemaAtributos(token, a.categoriaId ?? '');
+      // Rodada 5 (17/12): teto de 20 s (Redis + GET do ML); estourou = fallback, como falha de leitura.
+      const schema = await correrNoPrazo(() => lerSchemaAtributos(token, a.categoriaId ?? ''), 20_000);
       if (schema.length) aceitaEmptyGtin = schema.some((s) => s.id === 'EMPTY_GTIN_REASON');
     } catch { /* fallback hard-coded */ }
+    if (a.antesDoPost && !a.antesDoPost()) {
+      return { ok: false, erro: { codigo: 'INDISPONIVEL', retentavel: true, status: 503,
+        mensagemOperador: 'Prazo interno esgotado antes de enviar ao Mercado Livre; nada foi enviado.' } };
+    }
     // Cap de estoque (ADR-0048): o ML rejeita anúncio cuja soma de available_quantity passa de
     // 99.999. No-op quando a soma cabe; senão capa as cores de maior estoque (estoque real intacto
     // no banco). Aplicado sobre o conjunto que vai ao ML — aqui, todas as variações do anúncio.
@@ -204,6 +210,9 @@ export const mercadoLivreConnector: ChannelConnector = {
 
   async atualizarAnuncio(ctx: ContextoCanal, a: AtualizacaoCanonica): Promise<ResultadoCanal<ResultadoAtualizacao>> {
     const token = await ctx.getToken();
+    // Incidente 17/12/2026: `putLiberado` = o gancho liberou e o PUT foi chamado; `putOk` = o ML respondeu 2xx.
+    let putLiberado = false;
+    let putOk = false;
     try {
       // GET estado real → reenviar TODAS as variações (o ML deleta as omitidas).
       const atual = await buscarItemML(token, a.itemExternoId);
@@ -266,10 +275,12 @@ export const mercadoLivreConnector: ChannelConnector = {
         const semQuantidade = ehFull(atual.logisticType) || !!a.skusSemQuantidade?.includes(existente.sku);
         if (!semQuantidade || precoDesejado != null) {
           if (a.antesDoPut && !(await a.antesDoPut())) return travaPerdida(a.itemExternoId);
+          putLiberado = true;
           await atualizarItemPlanoML(token, a.itemExternoId, {
             ...(semQuantidade ? {} : { available_quantity: estoqueDesejado }),
             ...(precoDesejado != null ? { price: precoDesejado } : {}),
           });
+          putOk = true;
         }
         return {
           ok: true,
@@ -362,13 +373,20 @@ export const mercadoLivreConnector: ChannelConnector = {
         ? [...new Set([...atual.pictures, ...novasPicIds])]
         : undefined;
       if (a.antesDoPut && !(await a.antesDoPut())) return travaPerdida(a.itemExternoId);
+      putLiberado = true;
       const resultado = await atualizarItemML(token, a.itemExternoId, [...existentes, ...novasPut], atributosItem, pictures);
+      putOk = true;
       // O PUT nem sempre ecoa seller_custom_field nas variações criadas; o GET ecoa de forma
       // confiável — então relemos o item para casar as novas quando há cores novas.
       let varsParaCasar = resultado.variations;
       if (a.novas.length > 0) {
-        const refetch = await buscarItemML(token, a.itemExternoId);
-        varsParaCasar = refetch.variations;
+        // Incidente 17/12/2026: a releitura falhando não pode virar erro retentável (a reentrega repetiria o PUT e
+        // recriaria a cor). Fica o eco do PUT; cor nova sem vínculo nele vira "confira no ML" no worker.
+        try {
+          varsParaCasar = (await buscarItemML(token, a.itemExternoId)).variations;
+        } catch (e) {
+          console.error(`releitura pós-PUT de ${a.itemExternoId} falhou; usando o eco do PUT:`, (e as Error).message);
+        }
       }
       const variacoesExternas = mapearVariacoesPorSku(varsParaCasar);
       if (a.preservarPublicadas) return { ok: true, valor: { variacoesExternas, precoVivo } };
@@ -388,7 +406,9 @@ export const mercadoLivreConnector: ChannelConnector = {
       }
       return { ok: true, valor: { variacoesExternas, precoVivo, enviados } };
     } catch (e) {
-      return { ok: false, erro: classificarErroCanal(e) };
+      const erro = classificarErroCanal(e);
+      // PUT possivelmente aplicado nunca é retentável, para qualquer consumidor (publicar-anuncio olha só `retentavel`).
+      return { ok: false, erro: putOk || (putLiberado && !recusaDefinitiva(erro.status)) ? { ...erro, retentavel: false, putSaiu: true } : erro };
     }
   },
 
@@ -402,6 +422,10 @@ export const mercadoLivreConnector: ChannelConnector = {
   ): Promise<ResultadoCanal<{ capados?: number; full?: boolean }>> {
     if (estoques.length === 0) return { ok: true };
     const token = await ctx.getToken();
+    // Revisão 17/12/2026: antes do PUT nada foi escrito (leitura que falha, até timeout sem status, é retentável).
+    // Exceção decidida (rodada 3): só quem chama é o sincronizar-estoque, push CONVERGENTE que relê o saldo do banco a
+    // cada tentativa. PUT ambíguo (timeout/5xx/408) volta a ser retentável: a reentrega manda o saldo relido.
+    let putLiberado = false;
     try {
       const atual = await buscarItemML(token, itemExternoId);
 
@@ -448,6 +472,7 @@ export const mercadoLivreConnector: ChannelConnector = {
           };
         }
         const pedido = estoques[0].estoque;
+        putLiberado = true;
         await atualizarItemPlanoML(token, itemExternoId, { available_quantity: Math.min(pedido, LIMITE_ESTOQUE_ML) });
         return pedido > LIMITE_ESTOQUE_ML ? { ok: true, valor: { capados: 1 } } : { ok: true };
       }
@@ -455,6 +480,7 @@ export const mercadoLivreConnector: ChannelConnector = {
       // Item com variações: reenvia TODAS (o ML deleta as omitidas), só available_quantity.
       const desejados = estoques.map((e) => ({ codigo: e.sku, estoque: e.estoque }));
       const variations = montarVariacoesUpdate(atual.variations, desejados, undefined, null, undefined, true);
+      putLiberado = true;
       if (variations.reduce((s, v) => s + v.available_quantity, 0) <= LIMITE_ESTOQUE_ML) {
         await atualizarItemML(token, itemExternoId, variations);
         return { ok: true };
@@ -467,7 +493,13 @@ export const mercadoLivreConnector: ChannelConnector = {
       const capados = capadas.filter((v, i) => v.available_quantity < variations[i].available_quantity).length;
       return { ok: true, valor: { capados } };
     } catch (e) {
-      return { ok: false, erro: classificarErroCanal(e) };
+      const erro = classificarErroCanal(e);
+      // Rodada 5: 408 antes do PUT é o mesmo que timeout sem status (nada escrito).
+      if (!putLiberado) return { ok: false, erro: erro.status == null || erro.status === 408 ? { ...erro, retentavel: true } : erro };
+      if (recusaDefinitiva(erro.status)) return { ok: false, erro };
+      console.error(`push de estoque ${itemExternoId}: PUT sem resposta definitiva (${erro.mensagemOperador}); `
+        + 'retentável: a reentrega relê o saldo do banco.');
+      return { ok: false, erro: { ...erro, retentavel: true } };
     }
   },
 

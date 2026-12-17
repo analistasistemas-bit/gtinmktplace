@@ -108,3 +108,11 @@ Decisões de implementação registradas pelo plano `docs/superpowers/plans/2026
 - **(r) Anúncio em revisão no ML (2026-12-11).** Item `under_review` recusa o PUT de fotos (400 `field_not_updatable`). O GET de elegibilidade lê o `status` e o plano de ida recusa com `em_revisao`, no preparo e antes do PUT; a tela diz que o anúncio está em revisão e que as imagens aprovadas continuam salvas. A volta (desfazer) segue o caminho de sempre.
 
 **Emenda 2026-12-05:** a correção do operador ao gerar de novo a imagem por IA está no [ADR-0215](0215-correcao-do-operador-na-imagem-ia.md).
+
+## Emenda — 2026-12-17 (ADR-0227): tentativa interrompida não volta para a fila
+
+Uma linha de escrita adiada que foi **assumida** por um worker e cuja posse venceu não é reenfileirada. O worker pode ter
+escrito no ML (PUT de estoque absoluto) e caído antes de gravar o status e apagar a linha; reenfileirar repetiria o PUT.
+O despachante marca a família `erro` *"Atualização interrompida… Confira o anúncio antes de clicar em Reenviar"*,
+reavalia o lote e apaga a linha. O worker também não reassume linha com posse vencida (responde sem escrever e deixa
+para o despachante). Linha nunca assumida segue o fluxo normal.

@@ -70,3 +70,13 @@ describe('mensagemErroFotoRecuperavel', () => {
     expect(mensagemErroFotoRecuperavel('Problema nas fotos')).toMatch(/reenviadas/i);
   });
 });
+
+// Rodada 4 (17/12): 408 ANTES de qualquer escrita é transitório como 5xx (depois do PUT os workers nunca chegam aqui).
+describe('408 é transitório', () => {
+  it('decidirRetryPorErro(408) retenta', () => {
+    expect(decidirRetryPorErro({ status: 408 })).toBe(true);
+  });
+  it('GET 408 antes do PUT → retentar enquanto houver tentativa', () => {
+    expect(decidirRetryTransitorio({ status: 408 }, 0)).toBe('retentar');
+  });
+});

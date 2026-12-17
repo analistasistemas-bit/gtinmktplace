@@ -373,6 +373,25 @@ describe('escritas adiadas', () => {
     expect(db.ml_escritas_adiadas).toEqual([])
   })
 
+  // Rodada 4 (17/12): a tentativa assumiu a linha e não devolveu nem encerrou (PUT feito, gravação e delete com o banco
+  // fora). Reenfileirar repetiria o PUT absoluto: vira 'erro' "confira" e a linha é encerrada.
+  it('decidirAdiada: linha assumida com posse vencida → interrompida (antes de travado/livre)', () => {
+    const a = { adiado_desde: min(-30), assumida_ate: min(-1) }
+    expect(decidirAdiada(a, agora, 'publicando', false)).toBe('interrompida')
+    expect(decidirAdiada(a, agora, 'publicando', true)).toBe('interrompida')
+    expect(decidirAdiada(a, agora, 'publicado', false)).toBe('concluida')
+  })
+
+  it('linha assumida com posse vencida e família publicando → erro "confira", lote recalculado, linha apagada, nunca enfileira', async () => {
+    db.ml_escritas_adiadas.push(adiada({ posse: 'morta', assumida_ate: min(-1) }))
+    await rodar()
+    expect(enfileirados).toEqual([])
+    expect(db.familias[0].status).toBe('erro')
+    expect(String(db.familias[0].erro_mensagem)).toMatch(/Confira o anúncio antes de clicar em Reenviar/)
+    expect(db.lotes[0].status).toBe('revisao')
+    expect(db.ml_escritas_adiadas).toEqual([])
+  })
+
   it('família já fora de publicando → finaliza o lote e apaga, sem gravar erro', async () => {
     db.familias[0].status = 'publicado'
     db.ml_escritas_adiadas.push(adiada())

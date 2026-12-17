@@ -323,7 +323,7 @@ export async function publicarFamiliaUP(args: PublicarFamiliaUPArgs): Promise<Re
 
   const portas = criarPortasSupabase({
     admin, getToken: ctx.getToken, sellerId: conexao.contaExternaId ?? '',
-    orgId: familia.org_id, categoriaId, familyName, desdeMs, montarPayloadPlano,
+    orgId: familia.org_id, categoriaId, familyName, desdeMs, montarPayloadPlano, antesDoPost: anuncio.antesDoPost,
   });
   if (ehKit) {
     const { criarPlano, buscarPorSku, salvarEstadoDesejado } = portas;

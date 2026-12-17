@@ -8,7 +8,7 @@ const antiga = new Date(AGORA - 60 * 60_000).toISOString();
 type Linha = Record<string, unknown>;
 
 /** Banco falso: `familias` é a fonte; o UPDATE só casa se TODOS os filtros eq baterem na linha atual. */
-function fakeAdmin(opts: { familias?: Linha[]; profiles?: Linha[]; adiadas?: string[]; erroCandidatas?: boolean; falharUpdate?: string } = {}) {
+function fakeAdmin(opts: { familias?: Linha[]; profiles?: Linha[]; adiadas?: string[]; erroCandidatas?: boolean; falharUpdate?: string; lotes?: Linha[] } = {}) {
   const familias = opts.familias ?? [
     { id: 'f1', user_id: 'u1', org_id: 'o1', lote_id: 'l1', codigo_pai: '001', status: 'publicando', publicando_desde: antiga },
     { id: 'f2', user_id: 'u2', org_id: 'o2', lote_id: 'l2', codigo_pai: '002', status: 'publicando', publicando_desde: antiga },
@@ -38,6 +38,7 @@ function fakeAdmin(opts: { familias?: Linha[]; profiles?: Linha[]; adiadas?: str
           return ok(familias.filter(casa).filter((l) => !rec.lt || (l[rec.lt[0]] as string) < rec.lt[1]).map((l) => ({ ...l })));
         }
         if (table === 'profiles') return ok(profiles.filter(casa));
+        if (table === 'lotes') return ok((opts.lotes ?? []).filter(casa).filter((l) => !rec.lt || (l[rec.lt[0]] as string) < rec.lt[1]));
         if (table === 'ml_escritas_adiadas') return ok((opts.adiadas ?? []).map((familia_id) => ({ familia_id })));
         return ok([]);
       },
@@ -143,5 +144,22 @@ describe('varrerFamiliasPresas (ADR-0226)', () => {
     const { admin } = fakeAdmin();
     const d = { ...deps(admin), notificar: async () => { throw new Error('telegram fora'); } };
     expect((await varrerFamiliasPresas(d)).marcadas).toBe(2);
+  });
+
+  // Rodada 4 (17/12): o worker que passa do corte de 130 s responde sem finalizar o lote; se era a última família, o lote
+  // ficava 'publicando' para sempre. A varredura reavalia o lote parado (talvezFinalizarLote não mexe se ainda há
+  // família publicando).
+  it('lote "publicando" parado há mais de 10 min é reavaliado, mesmo sem família presa; lote recente não', async () => {
+    const { admin } = fakeAdmin({
+      familias: [],
+      lotes: [
+        { id: 'lp', status: 'publicando', atualizado_em: new Date(AGORA - 15 * 60_000).toISOString() },
+        { id: 'lr', status: 'publicando', atualizado_em: new Date(AGORA - 2 * 60_000).toISOString() },
+        { id: 'lc', status: 'concluido', atualizado_em: antiga },
+      ],
+    });
+    const d = deps(admin);
+    await varrerFamiliasPresas(d);
+    expect(d.finalizarLote.mock.calls.map((c) => c[0])).toEqual(['lp']);
   });
 });

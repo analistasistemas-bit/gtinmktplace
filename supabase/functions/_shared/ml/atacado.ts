@@ -50,6 +50,8 @@ export async function aplicarPxQ(
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ prices }),
+    // Rodada 4 (17/12): sem prazo, segurava a cauda do UPDATE/split até a edge morrer (150 s).
+    signal: AbortSignal.timeout(20_000),
   });
   if (!resp.ok) throw new Error(`PxQ (${resp.status}): ${await resp.text()}`);
 }

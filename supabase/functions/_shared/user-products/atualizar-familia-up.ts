@@ -6,6 +6,8 @@
 // UPDATE UP é 100% GET-ao-vivo (não usa o cache de formato, ADR §"UPDATE permanece 100% GET"):
 // a detecção de UP é a existência das linhas filhas; o family_id/status vêm por GET.
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
+import { recusaDefinitiva } from '../canais/mapeamento.ts';
+import { gravarAposEscrita } from '../publicacao/prazo.ts';
 import type { AtributoItem, ChannelConnector, ContextoCanal, FaixaAtacado } from '../canais/contrato.ts';
 import type { ConexaoCanal } from '../canais/conexao.ts';
 import { montarPayloadItem } from '../ml/publicar.ts';
@@ -104,13 +106,22 @@ export interface AtualizarFamiliaUPArgs {
   garantirChartFn?: typeof garantirChart;
   executarSaga?: (portas: PortasComposicao, entrada: Parameters<typeof atualizarComposicao>[1]) => Promise<ResultadoComposicao>;
   now?: () => string;
+  /** Incidente 17/12/2026: prazo interno do worker. `true` antes da 1ª escrita no ML = nada saiu, devolve retry. */
+  prazoEstourado?: () => boolean;
+  /** Incidente 17/12/2026: ainda há tempo para tentar gravar no banco antes do corte da edge (150 s). */
+  podeGravar?: () => boolean;
+  /** Injetável em teste: pausa entre as repetições de `gravarAposEscrita`. */
+  esperar?: (ms: number) => Promise<void>;
 }
 
 export type ResultadoAtualizarUP =
-  | { estado: 'ok'; adicionadas: number; enviados?: ItemConfirmar[] }  // enviados: ADR-0195, para a conferência
+  // enviados: ADR-0195, para a conferência. semStatus: `publicado` não gravou (sem tempo/banco fora) — o chamador
+  // responde já, sem mais consultas, para a edge não morrer com a família `publicando` (a QStash repetiria a saga).
+  | { estado: 'ok'; adicionadas: number; enviados?: ItemConfirmar[]; semStatus?: true }
   // enviados em retry/erro (ADR-0223): irmãos escritos antes de um filho ilegível — a conferência não os perde.
   | { estado: 'retry'; mensagem: string; enviados?: ItemConfirmar[] }
-  | { estado: 'erro'; mensagem: string; semItem?: number; enviados?: ItemConfirmar[] };  // semItem: ADR-0195, cores sem anúncio
+  // semItem: ADR-0195, cores sem anúncio. semStatus: escreveu no ML e o `erro` não gravou — o chamador responde já.
+  | { estado: 'erro'; mensagem: string; semItem?: number; enviados?: ItemConfirmar[]; semStatus?: true };
 
 const num = (v: number | string | null | undefined): number | null =>
   v == null ? null : Number(v);
@@ -178,8 +189,11 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
     .map((v) => v.codigo);
 
   // family_id esperado: das cores vivas (não-retiradas) já confirmadas — valida a cor nova.
-  const { data: filhosRaw } = await admin.from(ITENS)
+  const { data: filhosRaw, error: filhosErr } = await admin.from(ITENS)
     .select('sku, status, retirado, item_externo_id, family_id').eq('anuncio_externo_id', rootId);
+  // Lista vazia por falha esvaziaria `jaAtivos` (preço iria a todas as irmãs no Adicionar variação). Antes de
+  // qualquer escrita: lança e o worker retenta.
+  if (filhosErr) throw new Error(`${ITENS} (filhos da raiz): ${filhosErr.message}`);
   const filhos = (filhosRaw ?? []) as Array<Record<string, unknown>>;
   const familyIdEsperado = familyIdDeReferencia(filhos);
   const jaAtivos = new Set(filhos.filter((f) => !f.retirado && f.status === 'ativo' && f.item_externo_id).map((f) => f.sku as string));
@@ -306,6 +320,54 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
     );
   })());
 
+  // Incidente 17/12/2026 (rodada 3): a 1ª escrita no ML desta mensagem (criar, ativar, pausar ou repor) é o ponto sem
+  // volta. Antes dela, prazo estourado = 503 (retry, nada enviado); depois, exceção vira `erro` (abaixo), nunca retry —
+  // a reentrega repetiria o estoque absoluto. Só a recusa respondida (4xx fora 408, inclusive 429) não conta.
+  let escreveuNoML = false;
+  // Itens que receberam (ou podem ter recebido) o PUT de reposição nesta execução — base do "ficou sem atualizar".
+  const repostos = new Set<string>();
+  const esperar = args.esperar ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const faltaram = () => filhos
+    .filter((f) => !f.retirado && f.item_externo_id && skusDesejados.includes(f.sku as string)
+      && !repostos.has(f.item_externo_id as string))
+    .map((f) => f.item_externo_id as string);
+  // 429 respondido = recusa (nada escrito): espera o Retry-After (2 a 5 s; sem ele, 3 s) e repete só este envio.
+  const pausa429 = (e: unknown): number => {
+    const ra = Number((e as { retryAfter?: unknown }).retryAfter);
+    return Math.min(5, Math.max(2, Number.isFinite(ra) && ra > 0 ? ra : 3)) * 1000;
+  };
+  /** Toda escrita da saga no ML. Ordem: token (1 leitura por mensagem, `ctx` do worker), prazo, envio. */
+  const enviarAoML = async <T>(envio: (token: string) => Promise<T>, itemRepor?: string): Promise<T> => {
+    for (;;) {
+      const token = await ctx.getToken();
+      if (args.prazoEstourado?.()) {
+        if (!escreveuNoML) {
+          throw Object.assign(new Error('Prazo interno do worker esgotado antes de enviar ao Mercado Livre; nada foi enviado.'), { status: 503 });
+        }
+        // Já escreveu e o prazo passou: para antes do corte da edge (que faria a QStash repetir tudo). Cai no catch da
+        // saga, que grava `erro` "confira"; nunca retry.
+        throw new Error('Prazo interno do worker esgotado no meio da atualização; ficaram sem atualizar: '
+          + `${faltaram().join(', ') || itemRepor || 'a mudança de cores'}.`);
+      }
+      try {
+        const r = await envio(token);
+        escreveuNoML = true;
+        if (itemRepor) repostos.add(itemRepor);
+        return r;
+      } catch (e) {
+        const status = (e as { status?: number }).status;
+        if (!recusaDefinitiva(status)) {
+          escreveuNoML = true;
+          if (itemRepor) repostos.add(itemRepor);
+          throw e;
+        }
+        // 429 antes de qualquer escrita sobe (o worker devolve retry); depois dela, repete só este envio no prazo.
+        if (status === 429 && escreveuNoML) { await esperar(pausa429(e)); continue; }
+        throw e;
+      }
+    }
+  };
+
   // criarPlano: mesma disciplina de foto do caminho Legacy `novas` — sobe a foto da cor nova
   // (idempotente via ml_picture_id), depois monta o payload plano com o family_name da partição.
   const criarPlano = async (sku: string): Promise<{ itemExternoId: string; permalink: string }> => {
@@ -356,7 +418,7 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
       familia.capa_ml_picture_id, familia.capa2_ml_picture_id, familia.capa3_ml_picture_id,
       undefined, dimensoes, aceitaEmptyGtin, 'plano',
     );
-    const r = await criarItemML(await ctx.getToken(), payload);
+    const r = await enviarAoML((token) => criarItemML(token, payload));
     return { itemExternoId: r.id, permalink: r.permalink };
   };
 
@@ -438,9 +500,9 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
       if (!item.familyId) return { ok: false, status: item.status };
       return { ok: true, status: item.status, familyId: item.familyId, userProductId: item.userProductId, permalink: item.permalink };
     },
-    ativar: (itemExternoId) => ctx.getToken().then((t) => atualizarStatusML(t, itemExternoId, 'active')),
-    pausar: (itemExternoId) => ctx.getToken().then((t) => atualizarStatusML(t, itemExternoId, 'paused')),
-    repor: (itemExternoId, patch) => ctx.getToken().then((t) => atualizarItemPlanoML(t, itemExternoId, patch)),
+    ativar: (itemExternoId) => enviarAoML((t) => atualizarStatusML(t, itemExternoId, 'active')),
+    pausar: (itemExternoId) => enviarAoML((t) => atualizarStatusML(t, itemExternoId, 'paused')),
+    repor: (itemExternoId, patch) => enviarAoML((t) => atualizarItemPlanoML(t, itemExternoId, patch), itemExternoId),
     // ADR-0160 (I4): confirma o preço DAQUELE sku assim que o PUT dele passa. Base do badge
     // "preço alterado" (ADR-0078 F1), que no caminho UP nunca era alimentado.
     confirmarPreco: async (sku, preco) => {
@@ -571,11 +633,9 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
       if (!ok) {
         await alertarFalhaLoud(`⚠️ Descrição da família ${familia.codigo_pai}\n\n${partes.map((p) => `• ${p}`).join('\n')}\n\nA lista de cores publicada pode estar desatualizada.`);
       }
-      // Revisão (Codex, 3ª rodada): a própria gravação do estado durável falhando em silêncio
-      // reintroduziria o problema um nível abaixo. Diferente do resto de efeitosPosComposicao
-      // (best-effort, "não derruba o desfecho ok"), ESTA gravação é o estado LOUD que a revisão
-      // toda existe pra garantir — se ela falhar, propaga (o worker aplica o orçamento de retry
-      // já existente via QStash; o push em si é idempotente, retry é seguro).
+      // Revisão (Codex, 3ª rodada): a própria gravação do estado durável não pode falhar em silêncio — lança.
+      // Incidente 17/12/2026: quem chama (abaixo) só loga. Retentar via QStash rodaria a saga de novo e repetiria
+      // a reposição de estoque (valor absoluto) já feita, desfazendo vendas no meio.
       if (statusErr) {
         throw new Error(`descrição UP (update): persistir descricao_status falhou (${familia.id}): ${statusErr.message}`);
       }
@@ -664,6 +724,11 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
     }
   };
 
+  // Prazo interno (incidente 17/12): a saga é a primeira escrita no ML. Estourado aqui, nada saiu: retry.
+  if (args.prazoEstourado?.()) {
+    return { estado: 'retry', mensagem: 'Prazo interno do worker esgotado antes de enviar ao Mercado Livre; nada foi enviado.' };
+  }
+
   let resultado: ResultadoComposicao;
   try {
     resultado = await executarSaga(portas, {
@@ -680,6 +745,20 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
           : atributosFamiliaMl,
     });
   } catch (e) {
+    // Incidente 17/12/2026: exceção depois de uma reposição no ML não volta como retry (repetiria o estoque absoluto).
+    // A família vira erro para o operador conferir; o erro é gravado ANTES da limpeza da flag (é o que impede a QStash
+    // de repetir a saga se a edge cair). Sem tempo ou sem banco: responde já (varredura ADR-0226).
+    let erroAposEscrita: string | null = null;
+    if (escreveuNoML) {
+      erroAposEscrita = 'Atualização interrompida depois de enviar ao Mercado Livre: o anúncio pode ter recebido parte ou '
+        + `toda a alteração. Confira o anúncio antes de clicar em Reenviar. (${e instanceof Error ? e.message : String(e)})`;
+      console.error(`saga UP falhou após repor no ML (${familia.id}):`, e);
+      const gravou = await gravarAposEscrita(
+        () => admin.from('familias').update({ status: 'erro', erro_mensagem: erroAposEscrita }).eq('id', familia.id),
+        `status erro UP (${familia.id})`, args.esperar, args.podeGravar,
+      );
+      if (!gravou) return { estado: 'erro', mensagem: erroAposEscrita, semStatus: true };
+    }
     // Fix 1: exceção não tratada com a composição já iniciada — limpa a flag (best-effort, nunca
     // falha por causa disso) ANTES de re-propagar. Deliberadamente NÃO marca filhos `erro`: um erro
     // transitório é retentável (o worker aplica o orçamento) e marcar `erro` bloquearia o próprio
@@ -693,32 +772,58 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
         .then((r: { error: { message: string } | null }) => r, (err: unknown) => ({ error: { message: String(err) } }));
       if (errLimpar) console.error(`limpar mudando_composicao (catch) falhou (${rootId}):`, errLimpar.message);
     }
+    if (erroAposEscrita) return { estado: 'erro', mensagem: erroAposEscrita };
     throw e;
   }
 
   if (resultado.tipo === 'sem_mudanca' && resultado.falhaLeitura) {
     // ADR-0223: filho ilegível (ou 404) na reposição pura: os irmãos já foram escritos e seguem para a conferência; a
     // família não vira `publicado` — retentável enquanto houver orçamento, depois erro (mesma regra do 503 lançado).
-    const mensagem = resultado.falhaLeitura.message;
+    // Revisão Fable (17/12): irmã já escrita = nunca retry (a reentrega repetiria o estoque absoluto nela).
+    const escreveu = escreveuNoML || resultado.skusComQuantidade.length > 0;
+    const mensagem = escreveu
+      ? `Atualização parcial no Mercado Livre: ${resultado.falhaLeitura.message} Os demais anúncios já foram atualizados. `
+        + 'Confira o anúncio antes de clicar em Reenviar.'
+      : resultado.falhaLeitura.message;
     const enviados = args.preservarPublicadas ? undefined : await itensEnviados(resultado.skusComQuantidade);
     const extra = enviados?.length ? { enviados } : {};
-    if (decidirRetryTransitorio(resultado.falhaLeitura, args.tentativas) === 'retentar') return { estado: 'retry', mensagem, ...extra };
-    await admin.from('familias').update({ status: 'erro', erro_mensagem: mensagem }).eq('id', familia.id);
+    if (!escreveu && decidirRetryTransitorio(resultado.falhaLeitura, args.tentativas) === 'retentar') {
+      return { estado: 'retry', mensagem, ...extra };
+    }
+    if (escreveu) {
+      const gravou = await gravarAposEscrita(() => admin.from('familias').update({ status: 'erro', erro_mensagem: mensagem })
+        .eq('id', familia.id), `status erro UP (${familia.id})`, args.esperar, args.podeGravar);
+      // Sem gravar: responde já, sem a leitura da conferência (a varredura ADR-0226 destrava).
+      if (!gravou) return { estado: 'erro', mensagem, semStatus: true };
+    } else {
+      await admin.from('familias').update({ status: 'erro', erro_mensagem: mensagem }).eq('id', familia.id);
+    }
     return { estado: 'erro', mensagem, ...extra };
   }
   if (resultado.tipo === 'sem_mudanca' || resultado.tipo === 'concluido') {
     const criadas = resultado.tipo === 'concluido' ? resultado.criadas : [];
-    // Fix 5: efeitos que o UPDATE Legacy já faz — best-effort, não derrubam o desfecho ok.
-    await efeitosPosComposicao(criadas, resultado.tipo === 'concluido');
     const mantidos = resultado.mantidosKit ?? [];
-    await admin.from('familias').update({
+    // Incidente 16-17/12/2026: `publicado` logo depois da saga, checado e repetido (só a gravação), antes dos efeitos.
+    const gravou = await gravarAposEscrita(() => admin.from('familias').update({
       status: 'publicado', publicado_em: now(),
       // ADR-0200: aviso no lote (Relatório), não erro — a publicação seguiu. ADR-0223: filho Full sem quantidade
       // escrita também avisa; um só aviso por coluna, e o do kit (pede ação) tem precedência.
       ...(mantidos.length > 0
         ? { erro_mensagem: `SKU em kit com variação (${mantidos.join(', ')}) ficou no anúncio mesmo fora da planilha: remova pelo Gerenciar kit.` }
         : resultado.estoqueNoFull ? { erro_mensagem: AVISO_ESTOQUE_FULL } : {}),
-    }).eq('id', familia.id);
+    }).eq('id', familia.id), `status publicado UP (${familia.id})`, args.esperar, args.podeGravar);
+    // Sem gravar, a família fica `publicando`: responde já (a varredura ADR-0226 a marca erro). Nunca retry daqui.
+    if (!gravou) {
+      console.error(`família ${familia.id} ficou publicando após a escrita no ML (varredura ADR-0226 destrava)`);
+      return { estado: 'ok', adicionadas, semStatus: true };
+    }
+    // Fix 5: efeitos que o UPDATE Legacy já faz — best-effort, não derrubam o desfecho ok. O ML já foi escrito:
+    // exceção aqui só loga (incidente 17/12; nunca retry que repetiria a reposição).
+    try {
+      await efeitosPosComposicao(criadas, resultado.tipo === 'concluido');
+    } catch (e) {
+      console.error(`efeitos pós-composição falharam (${familia.id}):`, e instanceof Error ? e.message : String(e));
+    }
     const enviados = args.preservarPublicadas ? undefined : await itensEnviados(resultado.skusComQuantidade);
     return { estado: 'ok', adicionadas, ...(enviados?.length ? { enviados } : {}) };
   }
@@ -727,7 +832,10 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
     // persiste (flag fica ligada, família 'publicando') e a próxima execução retoma. Esgotado o
     // orçamento, converte para erro terminal VISÍVEL (senão retentaria pra sempre um 404/deletado)
     // — e limpa a flag, senão o gate do caso 0 esconderia o erro pra sempre.
-    if (decidirRetryTransitorio({ retentavel: true }, args.tentativas) === 'retentar') {
+    // Decisão da rodada 3 (17/12): `incompleto` é a espera planejada do family_id (incidente 08/12), não falha. A guarda
+    // olha só a reposição (o PUT absoluto): criar/ativar/pausar já escritos são retomados sem repetir (criacao_incerta +
+    // busca por SKU; ativar/pausar levam ao mesmo estado). Hoje a reposição só roda depois de a composição fechar.
+    if (repostos.size === 0 && decidirRetryTransitorio({ retentavel: true }, args.tentativas) === 'retentar') {
       return { estado: 'retry', mensagem: 'Mudança de composição em andamento — retomando.' };
     }
     const { error: errLimpar } = await admin.from(RAIZ)

@@ -44,3 +44,26 @@ export async function enfileirarEmBlocos<TJob, TMsg>(
   }
   return ids;
 }
+
+/**
+ * Vários grupos em sequência (um por alvo: publish/update/split). Rodada 4 (17/12): falha num grupo leva em `enfileirados`
+ * também os grupos anteriores, já aceitos pelo QStash — sem isso o caller marcava 'erro' ou liberava a reserva de família
+ * com mensagem viva.
+ */
+export async function enfileirarGrupos<TJob>(
+  grupos: TJob[][], enfileirarGrupo: (grupo: TJob[]) => Promise<string[]>,
+): Promise<string[][]> {
+  const ids: string[][] = [];
+  const aceitos: TJob[] = [];
+  for (const grupo of grupos) {
+    try {
+      ids.push(await enfileirarGrupo(grupo));
+    } catch (e) {
+      const erro = e as Error & { enfileirados?: TJob[] };
+      erro.enfileirados = [...aceitos, ...(erro.enfileirados ?? [])];
+      throw erro;
+    }
+    aceitos.push(...grupo);
+  }
+  return ids;
+}

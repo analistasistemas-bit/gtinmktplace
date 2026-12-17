@@ -81,6 +81,10 @@ function humanizarCausa(c: Causa): string {
   return GENERICO;
 }
 
+/** Rodada 4b (17/12): POST /items sem resposta definitiva (timeout, rede, 5xx, 408) — o anúncio pode ter nascido. */
+export const MSG_CRIACAO_NAO_CONFIRMADA = 'O Mercado Livre não confirmou a criação do anúncio. Confira em Publicados/ML se '
+  + 'ele existe antes de clicar em Reenviar.';
+
 // O ML às vezes recusa o item por um erro TRANSIENTE de processamento de imagem
 // ("Ocorreu um erro ao processar a foto. Por favor, envie-a novamente.") — vem como
 // 4xx, mas some no retry. Detecta o pedido explícito de reenvio/retry (PT/ES/EN) em

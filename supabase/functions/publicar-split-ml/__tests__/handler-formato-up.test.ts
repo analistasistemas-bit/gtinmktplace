@@ -39,6 +39,8 @@ function builder(tabela: string) {
 }
 
 vi.mock('../../_shared/cors.ts', () => ({ corsHeaders: {}, handleOptions: () => new Response() }));
+// Rodada 3 (17/12): o split usa o cliente com prazo; aqui é o mesmo fake do `adminClient`.
+vi.mock('../../_shared/supabase-prazo.ts', async () => ({ adminClientComPrazo: (await import('../../_shared/supabase.ts')).adminClient }));
 vi.mock('../../_shared/supabase.ts', () => ({
   adminClient: () => ({
     from: (t: string) => builder(t),
@@ -74,7 +76,8 @@ vi.mock('../../_shared/canais/registry.ts', () => ({
     criarAnuncio: async (_c: unknown, a: { categoriaId: string; variacoes: Array<{ sku: string }> }) => {
       f.criados.push(a);
       if (f.erroFotoRetentavel) {
-        return { ok: false, erro: { codigo: 'FOTO', mensagemOperador: 'item.pictures.unavailable', retentavel: true } };
+        // Como em produção: o ML respondeu 400 (criarItemML sempre anexa o status). Rodada 4: POST sem status = ambíguo.
+        return { ok: false, erro: { codigo: 'FOTO', mensagemOperador: 'item.pictures.unavailable', retentavel: true, status: 400 } };
       }
       if (f.formatoIncompativel && a.variacoes.length > 1 && f.criados.length > f.okPrimeiros) {
         return {

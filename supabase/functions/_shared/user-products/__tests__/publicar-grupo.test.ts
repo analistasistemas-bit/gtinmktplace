@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   publicarGrupo, type PortasSaga, type FilhoRow, type StatusFilho, type ConfirmacaoRemota,
 } from '../publicar-grupo';
@@ -321,5 +321,76 @@ describe('publicarGrupo — item Full (ADR-0223 §4)', () => {
     expect(m.chamadas.mudarStatus.filter((c) => c.id === 'MLB-X')).toEqual([]);
     const criados = [...m.remoto.keys()].filter((k) => k !== 'MLB-X');
     expect(criados.every((k) => m.remoto.get(k)!.status === 'pausado')).toBe(true);
+  });
+});
+
+// Rodada 5 (17/12): POST ambíguo (pode ter criado o item) + compensação que falha ao listar → o erro que sobe é o
+// ORIGINAL (postAmbiguo), nunca o da compensação: o worker grava 'erro' "confira" em vez de devolver retry (repetiria o POST).
+describe('publicarGrupo — POST ambíguo com compensação falhando', () => {
+  it('criarPlano ambíguo + listar rejeitando → relança o erro ambíguo original', async () => {
+    const m = fakeMundo();
+    const ambiguo = Object.assign(new Error('O Mercado Livre não confirmou a criação'), { postAmbiguo: true, retentavel: false });
+    m.portas.criarPlano = () => Promise.reject(ambiguo);
+    let listagens = 0;
+    const listar = m.portas.listar;
+    m.portas.listar = (id) => (listagens++ === 0 ? listar(id) : Promise.reject(new Error('statement timeout')));
+    const erroLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(publicarGrupo(m.portas, { anuncioExternoId: 'p0', skusEsperados: ['s1'] })).rejects.toBe(ambiguo);
+    expect(erroLog).toHaveBeenCalled();
+    erroLog.mockRestore();
+  });
+});
+
+// Revisão Grok (17/12): o POST criou o item e a gravação do id falhou (timeout do banco, sem status) → o erro não pode
+// voltar para a fila como transitório: a busca por SKU não prova que o item não existe e a fila recriaria o anúncio.
+describe('publicarGrupo — item criado e id não gravado', () => {
+  it('salvarCriado rejeitando após POST ok → erro sobe marcado postAmbiguo, 1 POST', async () => {
+    const m = fakeMundo();
+    let posts = 0;
+    const criar = m.portas.criarPlano;
+    m.portas.criarPlano = (sku) => { posts++; return criar(sku); };
+    m.portas.salvarCriado = () => Promise.reject(new Error('canceling statement due to statement timeout'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const e = await publicarGrupo(m.portas, { anuncioExternoId: 'p0', skusEsperados: ['s1'] }).catch((x) => x);
+    expect((e as { postAmbiguo?: boolean }).postAmbiguo).toBe(true);
+    expect((e as { retentavel?: boolean }).retentavel).toBe(false);
+    expect(posts).toBe(1);
+    // item criado e sem vínculo no banco é pausado (não fica ativo e solto no ML)
+    expect([...m.remoto.values()].every((i) => i.status === 'pausado')).toBe(true);
+  });
+});
+
+// Rodada 6 (17/12): prazo da edge esgotado antes do 2º POST. O 1º item já tem id gravado (salvarCriado antes de seguir) e o
+// 2º não saiu: o erro sobe como está (retentável), sem virar "não confirmou" — o retry reaproveita o id e cria só o que falta.
+describe('publicarGrupo — prazo esgotado antes do próximo POST', () => {
+  it('2º criarPlano barrado pelo prazo → relança o erro de prazo, 1 POST, id do 1º gravado; retry cria só o 2º', async () => {
+    const m = fakeMundo();
+    const criar = m.portas.criarPlano;
+    let n = 0;
+    const prazo = Object.assign(new Error('prazo'), { status: 503, prazoAntesDoPost: true });
+    m.portas.criarPlano = (sku) => (n++ === 0 ? criar(sku) : Promise.reject(prazo));
+    await expect(publicarGrupo(m.portas, { anuncioExternoId: 'p0', skusEsperados: ['s1', 's2'] })).rejects.toBe(prazo);
+    expect(m.chamadas.criarPlano).toBe(1);
+    expect(m.db.get('s1')?.itemExternoId).toBeTruthy();
+    m.portas.criarPlano = criar;
+    const r = await publicarGrupo(m.portas, { anuncioExternoId: 'p0', skusEsperados: ['s1', 's2'] });
+    expect(r.estado).toBe('ativo');
+    expect(m.chamadas.criarPlano).toBe(2);
+  });
+});
+
+// Revisão Fable (17/12): só o id não gravado vira "confira"; outro erro depois de criar (ex.: 429 no POST seguinte) sobe
+// como está (o worker retenta e a saga reaproveita o id já gravado, sem POST duplicado).
+describe('publicarGrupo — erro após criar que não é o id não gravado', () => {
+  it('POST do 2º SKU recusado (429) após o 1º criado → erro original, sem postAmbiguo', async () => {
+    const m = fakeMundo();
+    const criar = m.portas.criarPlano;
+    let n = 0;
+    const recusa = Object.assign(new Error('ML 429'), { status: 429 });
+    m.portas.criarPlano = (sku) => (n++ === 0 ? criar(sku) : Promise.reject(recusa));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const e = await publicarGrupo(m.portas, { anuncioExternoId: 'p0', skusEsperados: ['s1', 's2'] }).catch((x) => x);
+    expect(e).toBe(recusa);
+    expect((e as { postAmbiguo?: boolean }).postAmbiguo).toBeUndefined();
   });
 });

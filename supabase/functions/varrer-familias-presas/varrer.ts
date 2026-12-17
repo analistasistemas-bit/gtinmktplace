@@ -7,6 +7,10 @@ import { familiasPresas, PRESA_APOS_MIN, type EstadoFila } from './decidir.ts';
 export const MENSAGEM_PRESA = 'Atualização interrompida: o processamento parou sem confirmar o resultado. O Mercado Livre '
   + 'pode ter recebido parte ou toda a alteração. Confira o anúncio antes de clicar em Reenviar.';
 
+/** Rodada 4 (17/12): lote 'publicando' sem mudança há este tempo é reavaliado (o trigger update_lote_counters toca o lote,
+ * e com ele `atualizado_em`, a cada mudança de status de família). */
+export const LOTE_PARADO_APOS_MIN = 10;
+
 // Blocos de 100 ids mantêm cada `.in()` abaixo do limite de ~16 KB da URL do PostgREST.
 const BLOCO_IN = 100;
 
@@ -40,7 +44,32 @@ async function donosDaOrg(admin: SupabaseClient, orgId: string): Promise<Set<str
   return new Set([...membros.map((m) => m.id), ...familias.map((f) => f.user_id)]);
 }
 
+/**
+ * Rodada 4 (17/12): o worker que passa do corte de 130 s responde sem finalizar o lote; se era a última família, o lote
+ * ficava 'publicando' para sempre. `finalizarLote` (talvezFinalizarLote) não mexe enquanto houver família publicando.
+ */
+async function reavaliarLotesParados(d: DepsVarredura): Promise<string[]> {
+  const limite = new Date(d.agora - LOTE_PARADO_APOS_MIN * 60_000).toISOString();
+  const lotes = await paginarTudo<{ id: string }>((de, ate) => d.admin.from('lotes')
+    .select('id').eq('status', 'publicando').lt('atualizado_em', limite).order('id').range(de, ate))
+    .catch((e: Error) => { throw new Error(`ler lotes parados: ${e.message}`); });
+  const falhas: string[] = [];
+  for (const l of lotes) {
+    try { await d.finalizarLote(l.id); } catch (e) { falhas.push(`finalizar lote ${l.id}: ${(e as Error).message}`); }
+  }
+  return falhas;
+}
+
 export async function varrerFamiliasPresas(d: DepsVarredura): Promise<{ candidatas: number; marcadas: number }> {
+  // Depois das famílias (as marcadas agora já entram na contagem do lote); roda mesmo se a parte das famílias falhar.
+  const r = await varrerSoFamilias(d).catch((e: Error) => e);
+  const falhasLotes = await reavaliarLotesParados(d);
+  if (r instanceof Error) throw r;
+  if (falhasLotes.length) throw new Error(`reavaliar lotes parados falhou: ${falhasLotes.join('; ')}`);
+  return r;
+}
+
+async function varrerSoFamilias(d: DepsVarredura): Promise<{ candidatas: number; marcadas: number }> {
   const limite = new Date(d.agora - PRESA_APOS_MIN * 60_000).toISOString();
   // Todas as candidatas, sem corte: um corte antes da checagem de fila deixaria uma org bloqueada ocupar toda rodada.
   const candidatas = await paginarTudo<Candidata>((de, ate) => d.admin.from('familias')

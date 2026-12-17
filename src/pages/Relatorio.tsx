@@ -4,12 +4,14 @@ import { AlertTriangle, CheckCircle2, Loader2, XCircle } from 'lucide-react';
 import { useLote } from '@/hooks/useLotes';
 import { useFamilias, useFamiliasResumo } from '@/hooks/useFamilias';
 import { useLoteRealtime } from '@/hooks/useLoteRealtime';
+import { useStatusFamilias } from '@/hooks/useStatusFamilias';
+import { QK } from '@/lib/queries';
 import { calcularZerados } from '@/lib/estoque-rapido';
 import { Button } from '@/components/ui/button';
 import { PageHeader } from '@/components/ui/page-header';
 import { Breadcrumbs } from '@/components/ui/breadcrumbs';
-import { Progress } from '@/components/ui/progress';
 import { JornadaLote } from '@/components/jornada-lote';
+import { ProgressoPublicacao } from '@/components/progresso-publicacao';
 import { ResumoConfirmacaoMl } from '@/components/lotes/resumo-confirmacao-ml';
 import { resultadoPublicacao } from '@/lib/jornada';
 import { CarregandoMarca } from '@/components/ui/carregando-marca';
@@ -19,44 +21,37 @@ export default function Relatorio() {
   const nav = useNavigate();
   useLoteRealtime(loteId);
 
-  const { data: lote } = useLote(loteId);
-  // Poll enquanto houver família não-terminal. Guiar pelo status das famílias
-  // (não pelo do lote) evita a tela congelar em "publicando": o lote vira
-  // "concluido" ~0,8s antes do realtime entregar o status final das famílias,
-  // e se esse evento se perde o polling já teria parado. Aqui o próprio polling
-  // captura a transição final e só então para.
-  const { data: familias = [] } = useFamiliasResumo(loteId, {
-    refetchInterval: (query) => {
-      const fams = query.state.data ?? [];
-      const algumAtivo = fams.some(
-        (f) =>
-          f.status === 'pendente' ||
-          f.status === 'processando' ||
-          f.status === 'publicando'
-      );
-      return algumAtivo || lote?.status === 'publicando' ? 2500 : false;
-    },
+  // Lote polla em 'publicando' (leve): se o evento de fim se perder, o trânsito acaba pela leitura.
+  const { data: lote } = useLote(loteId, {
+    refetchInterval: (q) => (q.state.data?.status === 'publicando' ? 4000 : false),
   });
-
+  const { data: familias = [] } = useFamiliasResumo(loteId);
   // Famílias completas (com variações + estoqueAnterior), só pra calcular o relatório
   // de zerados (ADR-0089) — o useFamiliasResumo acima não carrega variacoes.
   const { data: familiasCompletas = [] } = useFamilias(loteId);
   const zerados = useMemo(() => calcularZerados(familiasCompletas), [familiasCompletas]);
 
-  const publicadas = familias.filter((f) => f.status === 'publicado').length;
-  const emPublicacao = familias.filter((f) => f.status === 'publicando').length;
-  const comErro = familias.filter((f) => f.status === 'erro').length;
+  // Poll (leve, só o status) enquanto houver família não-terminal. Guiar pelo status das famílias
+  // (não pelo do lote) evita a tela congelar em "publicando": o lote vira "concluido" ~0,8s antes
+  // da última família, e se o evento se perde o polling já teria parado. Aqui o próprio polling
+  // captura a transição final e só então para. A lista (resumo) recarrega no máx. a cada 15 s; os zerados
+  // (completa) só fazem sentido no fim e recarregam só então, uma vez (ADR-0227). Contador, cartões e
+  // stepper usam o status vivo.
+  const { data: statusFamilias = [] } = useStatusFamilias(loteId, {
+    emTransito: (s) => lote?.status === 'publicando'
+      || s.some((f) => f.status === 'pendente' || f.status === 'processando' || f.status === 'publicando'),
+    intervaloMs: 2500,
+    idadeMinMs: 15_000,
+    pesadas: [QK.familiasResumo(loteId ?? '')],
+    soNoFim: [QK.familias(loteId ?? '')],
+  });
+
+  const publicadas = statusFamilias.filter((f) => f.status === 'publicado').length;
+  const emPublicacao = statusFamilias.filter((f) => f.status === 'publicando').length;
+  const comErro = statusFamilias.filter((f) => f.status === 'erro').length;
 
   if (!lote) return <div className="p-4 sm:p-6"><CarregandoMarca rotulo="Carregando" mensagem="Lendo o relatório do lote…" /></div>;
 
-  // Famílias que entraram na publicação (selecionadas) = publicado + publicando + erro.
-  // A barra avança conforme cada uma termina (sucesso OU erro). Guiada pelo status das
-  // famílias + do lote para não sumir no intervalo em que o lote já virou 'concluido'
-  // mas ainda restam famílias 'publicando' (ver comentário do refetchInterval acima).
-  const totalPublicacao = publicadas + emPublicacao + comErro;
-  const processadas = publicadas + comErro;
-  const publicando = lote.status === 'publicando' || emPublicacao > 0;
-  const pctPublicacao = totalPublicacao > 0 ? Math.round((processadas / totalPublicacao) * 100) : 0;
 
   return (
     <div className="p-4 sm:p-6">
@@ -66,7 +61,7 @@ export default function Relatorio() {
       <div className="mb-6">
         {/* Contadores das famílias (não os do lote): é a mesma fonte dos cartões logo abaixo,
             então o stepper nunca diz "Publicado" ao lado de "0 publicada(s) · 1 com erro". */}
-        <JornadaLote status={lote.status} resultado={resultadoPublicacao(familias)} />
+        <JornadaLote status={lote.status} resultado={resultadoPublicacao(statusFamilias)} />
       </div>
       {(zerados.variacoes.length > 0 || zerados.familias.length > 0) && (
         <div className="mb-6 space-y-3 rounded-lg border border-warning/30 bg-warning/10 px-4 py-3 text-sm">
@@ -102,23 +97,7 @@ export default function Relatorio() {
           )}
         </div>
       )}
-      {publicando && (
-        <div className="mb-6 space-y-2 rounded-lg border border-info/30 bg-info/5 px-4 py-3">
-          <div className="flex items-center justify-between text-sm">
-            <span className="flex items-center gap-2 font-medium text-info">
-              <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
-              Publicando no Mercado Livre…
-            </span>
-            <span className="tabular-nums text-muted-foreground">
-              {processadas} de {totalPublicacao} ({pctPublicacao}%)
-            </span>
-          </div>
-          <Progress value={pctPublicacao} className="h-2" />
-          <p className="text-xs text-muted-foreground">
-            Não feche esta tela — o status de cada família atualiza automaticamente.
-          </p>
-        </div>
-      )}
+      <ProgressoPublicacao familias={statusFamilias} loteStatus={lote.status} />
       <div className="mb-6 grid grid-cols-3 gap-3 text-sm">
         <div className="flex items-center gap-2 rounded-lg border border-success/30 bg-success/10 px-3 py-2 text-success">
           <CheckCircle2 className="h-4 w-4 shrink-0" />

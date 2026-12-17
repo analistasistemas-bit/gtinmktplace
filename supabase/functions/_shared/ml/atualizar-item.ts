@@ -41,13 +41,19 @@ export interface ItemMLAtual {
 
 const SUB_STATUS_MORTO = new Set(['deleted', 'forbidden']);
 
+/** Revisão Fable (17/12/2026): sem prazo, um fetch preso segurava a edge até o corte de 150 s e a reentrega repetia o
+ *  PUT absoluto. Estourado, o fetch rejeita sem `status`: antes do PUT vira retry; depois, ambíguo (= escrito). */
+const PRAZO_FETCH_ML_MS = 20_000;
+
 export function itemJaExcluidoML(item: Pick<ItemMLAtual, 'subStatus'>): boolean {
   return item.subStatus.some((s) => SUB_STATUS_MORTO.has(s));
 }
 
-function erroML(status: number, json: unknown): Error {
+/** `retryAfter`: header do 429 (rodada 3, 17/12) — a saga UP espera esse tempo antes de repetir o envio recusado. */
+function erroML(status: number, json: unknown, retryAfter?: string | null): Error {
   const e = new Error(humanizarErroML(status, json));
   (e as { status?: number }).status = status;
+  if (retryAfter) (e as { retryAfter?: string }).retryAfter = retryAfter;
   return e;
 }
 
@@ -68,7 +74,7 @@ export async function buscarItemML(accessToken: string, itemId: string): Promise
   const url = `https://api.mercadolibre.com/items/${itemId}`
     + '?attributes=id,variations,pictures,price,available_quantity,status,sub_status,sold_quantity'
     + ',family_id,family_name,seller_id,title,category_id,tags,shipping';
-  const resp = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
+  const resp = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(PRAZO_FETCH_ML_MS) });
   const json = await resp.json();
   if (!resp.ok) throw erroML(resp.status, json);
   const variations = (json.variations ?? []).map((v: Record<string, unknown>) => ({
@@ -123,9 +129,10 @@ export async function atualizarItemPlanoML(
     method: 'PUT',
     headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(patch),
+    signal: AbortSignal.timeout(PRAZO_FETCH_ML_MS),
   });
   const json = await resp.json().catch(() => ({}));
-  if (!resp.ok) throw erroML(resp.status, json);
+  if (!resp.ok) throw erroML(resp.status, json, resp.headers?.get('retry-after'));
 }
 
 /** Corpo do PUT de fotos (galeria da cor): Legacy = pictures + todas as variations; UP/plano = só pictures. */
@@ -176,9 +183,10 @@ export async function atualizarItemML(
     method: 'PUT',
     headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(PRAZO_FETCH_ML_MS),
   });
   const json = await resp.json().catch(() => ({}));
-  if (!resp.ok) throw erroML(resp.status, json);
+  if (!resp.ok) throw erroML(resp.status, json, resp.headers?.get('retry-after'));
   return { variations: (json as { variations?: ResultadoUpdate['variations'] }).variations ?? [] };
 }
 
@@ -190,9 +198,10 @@ export async function atualizarStatusML(accessToken: string, itemId: string, sta
     method: 'PUT',
     headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ status }),
+    signal: AbortSignal.timeout(PRAZO_FETCH_ML_MS),
   });
   const json = await resp.json().catch(() => ({}));
-  if (!resp.ok) throw erroML(resp.status, json);
+  if (!resp.ok) throw erroML(resp.status, json, resp.headers?.get('retry-after'));
 }
 
 // ADR-0060 (aditivo 2026-10-01): o anúncio de catálogo é OUTRO item (`item_relations`, estoque

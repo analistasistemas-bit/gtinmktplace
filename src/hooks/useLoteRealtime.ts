@@ -8,6 +8,11 @@ import { QK } from '@/lib/queries';
 // `familias + variacoes(*)` esgotaram o pool e o sistema todo deu 504 por ~10 min.
 // Por isso os eventos são agrupados numa janela e a recarga não cancela a que está em voo
 // (cancelar só aborta no navegador; a consulta segue rodando no Postgres).
+// 17/12/2026: mesmo agrupada, 1 recarga de `familias + variacoes(*)` (~5 s) por janela saturou o banco
+// Micro num lote de 171 famílias. ADR-0227: só `lotes` está no realtime (o trigger dos contadores gera
+// 1 UPDATE de lote por mudança de família); o evento recarrega só lote + status das famílias (leves). As
+// pesadas só ficam marcadas como velhas: a recarga de fim de trânsito é só de `useStatusFamilias`, que vê
+// a mudança no status recarregado aqui (recarregar daqui também dava 2 cargas da pesada no fim).
 const JANELA_MS = 1_000;
 
 export function useLoteRealtime(loteId: string | undefined) {
@@ -31,6 +36,7 @@ export function useLoteRealtime(loteId: string | undefined) {
       for (const k of chaves) pendentes.set(JSON.stringify(k), k);
       timer ??= setTimeout(descarregar, JANELA_MS);
     };
+    const pesadas = [QK.familias(loteId), QK.familiasResumo(loteId)];
 
     const channel = supabase
       .channel(`lote-${loteId}`)
@@ -39,20 +45,13 @@ export function useLoteRealtime(loteId: string | undefined) {
         {
           event: '*',
           schema: 'public',
-          table: 'familias',
-          filter: `lote_id=eq.${loteId}`,
-        },
-        () => agendar(QK.familias(loteId), QK.familiasResumo(loteId), QK.lote(loteId)),
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
           table: 'lotes',
           filter: `id=eq.${loteId}`,
         },
-        () => agendar(QK.lote(loteId)),
+        () => {
+          for (const queryKey of pesadas) qc.invalidateQueries({ queryKey, refetchType: 'none' });
+          agendar(QK.lote(loteId), QK.statusFamilias(loteId));
+        },
       )
       .subscribe();
     return () => {

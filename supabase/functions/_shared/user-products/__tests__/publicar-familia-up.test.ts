@@ -341,6 +341,15 @@ describe('publicarFamiliaUP — kit com variação (saga real publicarGrupo)', (
     expect(m.famStatus()).toContain('publicado');
   });
 
+  // Rodada 6 (17/12): o prazo da edge é checado imediatamente antes de cada POST da saga (anuncio.antesDoPost).
+  it('prazo do anúncio chega à porta real (checado lá, depois do token, antes de cada POST)', async () => {
+    const m = montar();
+    const antesDoPost = () => true;
+    criarPortasSpy.mockClear();
+    await m.rodar({ anuncio: { ...ANUNCIO, antesDoPost } });
+    expect(criarPortasSpy).toHaveBeenCalledWith(expect.objectContaining({ antesDoPost }));
+  });
+
   it('SKU de kit sem variação canônica: recusa antes de criar e solta', async () => {
     const m = montar({ saldoCanonico: {} });
     const r = await m.rodar();

@@ -1,7 +1,7 @@
 // Trava de escrita por MLB dos escritores comuns (ADR-0201, Global Constraints "Trava de escrita por MLB").
 // `update-familia-ml` e `publicar-split-ml` travam (`ml_travar_itens`, tipo `escritor`, TTL 600 s) TODOS os itens que
 // vão escrever ANTES do GET em que baseiam o PUT; o gancho `antesDoPut` do conector estende a trava por 900 s
-// imediatamente antes de cada PUT; a trava só é solta com resposta definitiva do ML (2xx/4xx). Conflito → o job não faz
+// imediatamente antes de cada PUT; a trava só é solta com resposta definitiva do ML (2xx/4xx, fora 408). Conflito → o job não faz
 // GET nem PUT: grava o adiamento durável em `ml_escritas_adiadas` e agenda um "acordar" fora da fila serial.
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { decidirAdiada, processarAdiada, type Adiada, type DepsDespacho } from '../galeria/despacho.ts';
@@ -63,7 +63,7 @@ export interface PedidoEscrita {
 }
 export type Reserva =
   | { tipo: 'livre'; dono: string; posseAdiada: string | null }
-  /** Outro job vivo assumiu a linha adiada: responde 200 sem escrever. */
+  /** Linha já assumida (job vivo ou posse vencida, que é do despachante): responde 200 sem escrever. */
   | { tipo: 'assumida' }
   /** Conflito: adiamento gravado. Responde 200, família continua `publicando`. */
   | { tipo: 'adiada'; adiadaId: string };
@@ -80,21 +80,28 @@ export async function reservarEscrita(admin: SupabaseClient, p: PedidoEscrita, d
   const dono = donoEscritor(p.endpoint, p.familiaId, p.loteId);
   let posse: string | null = null;
   if (p.adiadaId) {
+    // Rodada 5 (17/12): só linha nunca assumida (ou devolvida antes do PUT). Posse vencida pode ser de um job que já
+    // escreveu no ML: é do despachante ('interrompida' → 'erro' "confira"); reassumir aqui repetiria o PUT absoluto.
     posse = crypto.randomUUID();
     const { data, error } = await admin.from('ml_escritas_adiadas')
       .update({ posse, assumida_ate: new Date(agora.getTime() + ASSUMIDA_MS).toISOString(), trava_dono: dono })
-      .eq('id', p.adiadaId).or(`assumida_ate.is.null,assumida_ate.lt.${agora.toISOString()}`).select('id');
+      .eq('id', p.adiadaId).is('assumida_ate', null).select('id');
     if (error) throw new Error(`assumir escrita adiada: ${error.message}`);
     if ((data ?? []).length !== 1) return { tipo: 'assumida' };
   }
-  if (await travarItens(admin, p.orgId, p.itens, dono)) return { tipo: 'livre', dono, posseAdiada: posse };
+  // Revisão Fable (17/12): falha entre assumir e travar/reagendar devolve a posse (nada foi escrito); senão a reentrega
+  // veria 'assumida' e o despachante marcaria 'erro' "confira" sem motivo.
+  let livre: boolean;
+  try { livre = await travarItens(admin, p.orgId, p.itens, dono); }
+  catch (e) { if (posse) await devolverEscritaAdiada(admin, p.adiadaId!, posse); throw e; }
+  if (livre) return { tipo: 'livre', dono, posseAdiada: posse };
 
   const proxima = new Date(agora.getTime() + REAGENDAR_MS).toISOString();
   let adiadaId = p.adiadaId;
   if (posse) {
     const { error } = await admin.from('ml_escritas_adiadas')
       .update({ proxima_em: proxima, posse: null, assumida_ate: null }).eq('id', p.adiadaId!).eq('posse', posse);
-    if (error) throw new Error(`reagendar escrita adiada: ${error.message}`);
+    if (error) { await devolverEscritaAdiada(admin, p.adiadaId!, posse); throw new Error(`reagendar escrita adiada: ${error.message}`); }
   } else {
     const { adiada_id: _, acordar: __, ...job } = p.job;
     const { data, error } = await admin.from('ml_escritas_adiadas').upsert({
@@ -146,10 +153,11 @@ export function controleTrava(admin: SupabaseClient, orgId: string, itens: strin
       if (ok) putSaiu = true;
       return ok;
     },
-    /** `status` da última resposta do ML (undefined = sem resposta/timeout ou 2xx implícito via `ok`). */
+    /** `status` da última resposta do ML (undefined = sem resposta/timeout ou 2xx implícito via `ok`; 408 = ambíguo). */
     async resolver(r: { ok: boolean; status?: number }) {
       if (solta) return;
-      const definitivo = r.ok || (r.status != null && r.status < 500);
+      // 408 é ambíguo como timeout/5xx (o ML pode ter aplicado): mantém a trava (rodada 3, 17/12).
+      const definitivo = r.ok || (r.status != null && r.status < 500 && r.status !== 408);
       if (!putSaiu || definitivo) { solta = true; await soltarItens(admin, orgId, dono); }
     },
     /** Saída por exceção: só solta se nenhum PUT saiu. */

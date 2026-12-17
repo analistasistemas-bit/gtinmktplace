@@ -2,6 +2,8 @@
 // no Mercado Livre (CREATE) e — ADR-0088 — roteia famílias multi-cor em categorias User Products
 // (item plano) para a saga `publicarFamiliaUP`. O caminho de 1 cor e o multi-cor Legacy ficam
 // EXATAMENTE como antes (retry de 1 cor do ADR-0087 intocado).
+import { MSG_CRIACAO_NAO_CONFIRMADA } from '../_shared/ml/erro-ml.ts';
+import { gravarAposEscrita, PRAZO_ANTES_DO_PUT_MS, PRAZO_GRAVACAO_MS } from '../_shared/publicacao/prazo.ts';
 import { temItemNoML } from '../_shared/user-products/item-no-ml.ts';
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
@@ -71,7 +73,8 @@ export interface ProcessarDeps {
   /** ADR-0223: a base do kit vinculado tem item no Full? Ausente = leitura real pelo multiget. */
   baseTemFull?: (orgId: string, baseCodigoPai: string) => Promise<boolean | 'erro'>;
 }
-export interface ProcessarOpts { tentativas: number }
+/** `inicio`: começo do request (orçamento da edge, `_shared/publicacao/prazo.ts`); ausente = agora. */
+export interface ProcessarOpts { tentativas: number; inicio?: number }
 
 /** GTIN da unidade que o kit multiplica (ADR-0151 D-5 revisada). Escopo por `org_id` — a mesma
  *  base pode ter homônimo em outra org, e filtrar só por `codigo_pai` vazaria entre tenants.
@@ -128,6 +131,10 @@ export async function processarFamiliaML(deps: ProcessarDeps, job: Job, opts: Pr
   const publicarUP = deps.publicarUP ?? publicarFamiliaUP;
   const finalizarLote = deps.finalizarLote ?? ((loteId: string) => talvezFinalizarLote(admin, loteId));
   const { tentativas } = opts;
+  const inicio = opts.inicio ?? Date.now();
+  const podeGravar = () => Date.now() - inicio < PRAZO_GRAVACAO_MS;
+  // Rodada 5 (17/12): o POST de criação saiu com sucesso (item criado). Daqui em diante nunca retry (duplicaria).
+  let itemCriado: string | null = null;
 
   // ADR-0200: o módulo da org vem embutido (sem consulta nova); `publicarFamiliaUP` lê o mesmo embed.
   const { data: familia } = await admin.from('familias').select(`*, ${EMBED_MODULOS}`).eq('id', job.familia_id).single();
@@ -176,6 +183,18 @@ export async function processarFamiliaML(deps: ProcessarDeps, job: Job, opts: Pr
     admin, orgId: familia.org_id as string, familiaId: job.familia_id, codigo: codigoGaleria, galeriaUsada, tentativas,
     erro, notificar: deps.notificar,
   });
+  // Rodada 4b (17/12): desfecho do POST de criação sem resposta definitiva (Legacy e saga UP). Sem limpar fotos: o
+  // anúncio que pode ter nascido usa esses ids.
+  // Rodada 5: nunca lança — banco fora aqui viraria retry no catch. Sem gravar, responde 200 (varredura ADR-0226).
+  const erroPostAmbiguo = async (): Promise<ResultadoProcessar> => {
+    const gravou = await gravarAposEscrita(() => admin.from('familias')
+      .update({ status: 'erro', erro_mensagem: MSG_CRIACAO_NAO_CONFIRMADA }).eq('id', job.familia_id),
+    `status erro POST ambíguo (${job.familia_id})`, undefined, podeGravar);
+    if (gravou && podeGravar()) {
+      await finalizarLote(job.lote_id).catch((e) => console.error('finalizar lote (POST ambíguo):', (e as Error).message));
+    }
+    return { tipo: 'erro', mensagem: MSG_CRIACAO_NAO_CONFIRMADA };
+  };
   try {
     // Spec reajuste C2: reajuste de preço em massa ativo → 400 definitivo (erro de consulta retenta).
     await exigirSemReajusteAtivo(admin, familia.org_id as string, familia.codigo_pai as string);
@@ -280,6 +299,9 @@ export async function processarFamiliaML(deps: ProcessarDeps, job: Job, opts: Pr
       admin, familia.org_id as string, familia as never, variacoes,
     );
     const anuncio = await montarAnuncioCanonico(admin, conn, ctx, familia, variacoesParaPublicar, job.listing_type_id);
+    // Rodada 6 (17/12): fotos e leituras vêm antes; nenhum POST (Legacy ou saga UP) sai depois de 75 s do início do request.
+    // Barrado = nada criado → retry. Sem isso a edge podia morrer depois do POST e antes de gravar o ml_item_id.
+    anuncio.antesDoPost = () => Date.now() - inicio <= PRAZO_ANTES_DO_PUT_MS;
 
     // ADR-0151 D-5 (revisada): o kit continua publicando SEM GTIN por padrão. Só se o canal
     // recusar o item por GTIN obrigatório (alimentos e afins) o conector reenvia com o código da
@@ -405,9 +427,12 @@ export async function processarFamiliaML(deps: ProcessarDeps, job: Job, opts: Pr
     }
 
     let res = await conn.criarAnuncio(ctx, anuncio);
+    // Rodada 4b (17/12): POST sem resposta definitiva (timeout/rede/5xx/408) pode ter criado o anúncio. Nunca reenvia
+    // (nem o reenvio da galeria abaixo, nem retry da QStash): 'erro' com a mensagem do erro-ml.ts, conferência manual.
+    const postAmbiguo = (r: typeof res) => !r.ok && (r.erro!.raw as { postAmbiguo?: boolean } | undefined)?.postAmbiguo === true;
     // ADR-0204 item 4: foto recusada com a galeria no payload → zera a coluna e reenvia já, só com a capa (4xx = nada
     // criado). FORMATO_INCOMPATIVEL fica fora: vai para a saga UP como sempre. Falha do 2º POST segue o caminho abaixo.
-    if (!res.ok && res.erro!.codigo !== 'FORMATO_INCOMPATIVEL' && await rebaixarGaleria({
+    if (!res.ok && !postAmbiguo(res) && res.erro!.codigo !== 'FORMATO_INCOMPATIVEL' && await rebaixarGaleria({
       status: res.erro!.status,
       mlCauses: (res.erro!.raw as { mlCauses?: unknown } | undefined)?.mlCauses,
       retentavel: res.erro!.codigo === 'FOTO',
@@ -416,6 +441,7 @@ export async function processarFamiliaML(deps: ProcessarDeps, job: Job, opts: Pr
       galeriaUsada = false;
       res = await conn.criarAnuncio(ctx, anuncio);
     }
+    if (postAmbiguo(res)) return await erroPostAmbiguo();
     if (!res.ok) {
       const e = res.erro!;
       // ADR-0088: o ML rejeitou o payload `variations` numa categoria UP multi-cor. Decisão:
@@ -447,6 +473,7 @@ export async function processarFamiliaML(deps: ProcessarDeps, job: Job, opts: Pr
       return { tipo: 'erro', mensagem: msg };
     }
     const ref = res.valor!;
+    itemCriado = ref.itemExternoId;
 
     // ADR-0195: multi-cor aceito com `variations` prova Legacy, e é esse registro que libera a divisão
     // por soma em `publicar-familias`. 1 cor não prova nada: item plano também passa. Best-effort.
@@ -458,14 +485,17 @@ export async function processarFamiliaML(deps: ProcessarDeps, job: Job, opts: Pr
       }
     }
 
-    const { error: upErr } = await admin.from('familias').update({
+    // Rodada 5: sem o ml_item_id gravado, um retry criaria outro anúncio. Repete só a gravação; não gravou → 200 já
+    // (família fica `publicando`; a varredura do ADR-0226 a destrava) e nada mais roda.
+    const gravouItem = await gravarAposEscrita(() => admin.from('familias').update({
       ml_item_id: ref.itemExternoId,
       ml_permalink: ref.permalink,
       status: 'publicado',
       publicado_em: new Date().toISOString(),
-    }).eq('id', job.familia_id);
-    if (upErr) {
-      console.error(`CRÍTICO: item ${ref.itemExternoId} criado no ML mas falhou ao persistir: ${upErr.message}`);
+    }).eq('id', job.familia_id), `ml_item_id ${ref.itemExternoId} (${job.familia_id})`, undefined, podeGravar);
+    if (!gravouItem) {
+      console.error(`CRÍTICO: item ${ref.itemExternoId} criado no ML mas falhou ao persistir`);
+      return { tipo: 'ok', itemExternoId: ref.itemExternoId };
     }
 
     if (familia.descricao_ml) {
@@ -581,6 +611,14 @@ export async function processarFamiliaML(deps: ProcessarDeps, job: Job, opts: Pr
     await finalizarLote(job.lote_id);
     return { tipo: 'ok', itemExternoId: ref.itemExternoId };
   } catch (err) {
+    // Rodada 4b (17/12): POST do item plano da saga UP sem resposta definitiva — o item pode ter nascido. Nunca retry
+    // automático: a busca por SKU da saga não prova que ele não existe (o índice de busca do ML atrasa).
+    if ((err as { postAmbiguo?: boolean } | null)?.postAmbiguo === true) return await erroPostAmbiguo();
+    // Rodada 5: item já criado nesta mensagem (ml_item_id gravado): falha num passo seguinte só loga, nunca retry.
+    if (itemCriado) {
+      console.error(`passo pós-CREATE falhou para ${itemCriado}:`, err instanceof Error ? err.message : String(err));
+      return { tipo: 'ok', itemExternoId: itemCriado };
+    }
     const msg = err instanceof Error ? err.message : String(err);
     const retentavelFoto = (err as { retentavel?: boolean }).retentavel === true;
     // ADR-0204 item 4 (rota UP: `criarPlano` lança cru com `mlCauses`): foto recusada com a galeria → coluna zerada; o

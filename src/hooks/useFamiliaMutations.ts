@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import {
   updateVariacaoPreco,
   voltarPrecoAutomatico,
@@ -105,11 +105,19 @@ export function useSugerirModelo(loteId: string) {
   });
 }
 
+// Ação que muda o status da família: recarrega também lote + status (leves). Sem o status, se o evento
+// do lote se perder, o polling de `useStatusFamilias` nunca começa e a tela fica parada (ADR-0227).
+function invalidarAndamento(qc: QueryClient, loteId: string) {
+  for (const queryKey of [QK.familias(loteId), QK.statusFamilias(loteId), QK.lote(loteId)]) {
+    qc.invalidateQueries({ queryKey });
+  }
+}
+
 export function useRegenerarCopy(loteId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (familiaId: string) => regenerarCopyFamilia(familiaId),
-    onSuccess: () => qc.invalidateQueries({ queryKey: QK.familias(loteId) }),
+    onSuccess: () => invalidarAndamento(qc, loteId),
   });
 }
 
@@ -119,7 +127,7 @@ export function useReprocessar(loteId: string) {
   return useMutation({
     mutationFn: (alvo: { familiaId: string } | { loteId: string }) =>
       reprocessarFamilia(alvo),
-    onSuccess: () => qc.invalidateQueries({ queryKey: QK.familias(loteId) }),
+    onSuccess: () => invalidarAndamento(qc, loteId),
   });
 }
 

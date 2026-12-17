@@ -61,7 +61,7 @@
 | criar-kit-vinculado | **true** | HTTP (frontend, **admin ou `criar_kits`** (ADR-0222)) | sim (idempotência por `chave_cadastro`, 1 por kit) |
 | fotos-base-kit | **true** | HTTP (frontend, **admin ou `criar_kits`** (ADR-0222)) | sim (só leitura) |
 | varrer-anuncios-orfaos | false | HTTP (frontend, **admin**, JWT manual) ou QStash (schedule diário → 1 job `{orgId}` por org; aviso Telegram só ao dono) | sim (só leitura: ML + banco, nada escrito) |
-| varrer-familias-presas | false | QStash (schedule a cada 10 min; assinatura presa à URL da edge, ADR-0226) | sim (só marca `erro` com guarda de `status` + `publicando_desde`; nada escrito no ML) |
+| varrer-familias-presas | false | QStash (schedule a cada 10 min; assinatura presa à URL da edge, ADR-0226) | sim (só marca `erro` com guarda de `status` + `publicando_desde`; também finaliza lote `publicando` parado há 10 min, emenda ADR-0227; nada escrito no ML) |
 | reposicao | **true** | HTTP (frontend; `GET` e ações de membro; `aprovar`, `salvar_config` e `definir_multiplo` **admin**; gate `reposicao`) | sim (`aprovar` por `ref` em `ref_aprovacao`; demais por estado/chave única) |
 | **Preço por Variação (ADR-0161)** ||||
 | migrar-preco-por-variacao | **true** | HTTP (frontend) | sim (dispara migração UPtin no ML) |

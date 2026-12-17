@@ -1,6 +1,7 @@
 import type { PayloadItem } from './publicar.ts';
 import { ordenarCoresAlfabetica } from '../cor/ordenar.ts';
-import { humanizarErroML, ehErroRetentavel } from './erro-ml.ts';
+import { humanizarErroML, ehErroRetentavel, MSG_CRIACAO_NAO_CONFIRMADA } from './erro-ml.ts';
+import { recusaDefinitiva } from '../canais/mapeamento.ts';
 
 export interface ResultadoItem {
   id: string;
@@ -8,13 +9,39 @@ export interface ResultadoItem {
   variations: Array<{ id: string | number; seller_custom_field?: string }>;
 }
 
+/**
+ * Rodada 4b (17/12): POST sem resposta definitiva (timeout, rede, 5xx, 408) pode ter criado o anúncio. O erro sai marcado
+ * `postAmbiguo` com a mensagem pt-BR de `erro-ml.ts` (texto cru só no log): quem chama nunca repete o POST sozinho.
+ * Só um 4xx respondido (fora 408; 429 incluso) prova que nada foi criado.
+ */
+function postAmbiguo(causa: string, status?: number): Error {
+  console.error('POST /items sem resposta definitiva:', causa);
+  return Object.assign(new Error(MSG_CRIACAO_NAO_CONFIRMADA), { postAmbiguo: true, retentavel: false, status });
+}
+
 export async function criarItemML(accessToken: string, payload: PayloadItem): Promise<ResultadoItem> {
-  const resp = await fetch('https://api.mercadolibre.com/items', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  const json = await resp.json();
+  let resp: Response;
+  try {
+    resp = await fetch('https://api.mercadolibre.com/items', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      // Rodada 4 (17/12): sem prazo, o POST segurava a edge até 150 s. Timeout = POST sem resposta (pode ter criado).
+      signal: AbortSignal.timeout(20_000),
+    });
+  } catch (e) {
+    throw postAmbiguo(e instanceof Error ? `${e.name}: ${e.message}` : String(e));
+  }
+  if (!resp.ok && !recusaDefinitiva(resp.status)) {
+    throw postAmbiguo(`${resp.status} ${await resp.text().catch(() => '')}`, resp.status);
+  }
+  let json;
+  try { json = await resp.json(); }
+  catch (e) {
+    // 2xx com corpo ilegível: criou, mas sem o id. Recusa (4xx) com corpo ilegível segue como recusa.
+    if (resp.ok) throw postAmbiguo(`${resp.status} corpo ilegível: ${(e as Error).message}`, resp.status);
+    json = {};
+  }
   if (!resp.ok) {
     console.error('ML recusou POST /items:', JSON.stringify(json));
     const e = new Error(humanizarErroML(resp.status, json));

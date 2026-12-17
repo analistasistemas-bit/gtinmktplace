@@ -19,6 +19,7 @@ vi.mock('@/hooks/useLotes', () => ({
 vi.mock('@/hooks/useFamilias', () => ({
   useFamilias: () => ({ data: [], isLoading: false, error: null, isSuccess: true }),
 }));
+vi.mock('@/hooks/useStatusFamilias', () => ({ useStatusFamilias: () => ({ data: [] }) }));
 vi.mock('@/hooks/useCanaisHabilitados', () => ({
   useCanaisHabilitados: () => ({ data: ['mercado_livre'], isLoading: false }),
 }));

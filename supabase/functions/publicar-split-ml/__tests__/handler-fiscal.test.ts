@@ -55,6 +55,8 @@ vi.mock('../../_shared/queue.ts', () => ({
   enfileirarVinculacaoCatalogo: vi.fn(async () => { f.chamadasML.push('enfileirarVinculacaoCatalogo'); }),
   enfileirarSincronizacaoFiscal: (id: string, opts?: { split?: boolean }) => f.enfileirarFiscal(id, opts),
 }));
+// Rodada 3 (17/12): o split usa o cliente com prazo; aqui é o mesmo fake do `adminClient`.
+vi.mock('../../_shared/supabase-prazo.ts', async () => ({ adminClientComPrazo: (await import('../../_shared/supabase.ts')).adminClient }));
 vi.mock('../../_shared/supabase.ts', () => ({
   adminClient: () => ({
     from: (t: string) => builder(t),
@@ -236,7 +238,7 @@ describe('publicar-split-ml — push fiscal pós-publicação (C1)', () => {
     const r = await post()
     expect(r.status).toBe(200);
     const erro = f.escritas.find((w) => w.tabela === 'familias' && w.payload.status === 'erro');
-    expect(erro?.payload.erro_mensagem).toBe('ML recusou');
+    expect(erro?.payload.erro_mensagem).toMatch(/Confira o anúncio antes de clicar em Reenviar.*ML recusou/); // rodada 3: partição já escrita → sempre "confira"
     expect(f.enfileirarFiscal).toHaveBeenCalledWith('fam-1', { split: true });
   });
 
@@ -311,7 +313,9 @@ describe('publicar-split-ml — conferência no ML (ADR-0195)', () => {
     expect(f.agendar).toHaveBeenCalledTimes(1);
   });
 
-  it('erro retentável não agenda: a próxima tentativa reescreve', async () => {
+  // Revisão 17/12: P0 já escrita nesta mensagem — retry repetiria o PUT absoluto dela. Erro (200) e a conferência de
+  // P0 é agendada.
+  it('erro retentável depois de uma partição escrita → erro (200), nunca retry; agenda a conferência', async () => {
     cenario();
     f.conn.atualizarAnuncio = async (_ctx: unknown, a: unknown) => (
       (a as { itemExternoId: string }).itemExternoId === 'MLB-P0'
@@ -319,8 +323,8 @@ describe('publicar-split-ml — conferência no ML (ADR-0195)', () => {
         : { ok: false, erro: { status: 503, retentavel: true, mensagemOperador: 'ML fora' } }
     );
     const r = await post({ somenteEstoque: true });
-    expect(r.status).toBe(500);
-    expect(f.agendar).not.toHaveBeenCalled();
+    expect(r.status).toBe(200);
+    expect(f.agendar).toHaveBeenCalledTimes(1);
   });
 
   it('erro antes de escrever: nada registrado nem agendado', async () => {

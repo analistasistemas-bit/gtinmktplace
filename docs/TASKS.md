@@ -1,12 +1,24 @@
 # PubliAI — Tasks
 
+## Atualizar estoque: tela sem rajada, contador e envio ao ML sem repetição (ADR-0227) — 2026-12-17
+
+- [x] Incidente 11:46–11:53 BRT (lote de 171 famílias): aba com versão antiga do app repetiu a rajada de 16/12; `publicar-familias` passou de 150 s e o operador viu erro com tudo enfileirado; worker leu "não encontrada" por timeout e segurou a fila 6 min.
+- [x] Migration `20261217163450`: `familias` fora da publicação realtime; a tela escuta só `lotes`. Evento recarrega só lote e status leve; consultas pesadas só no fim do envio (`useStatusFamilias`).
+- [x] Contador "X de Y concluídas · na fila · com erro" no Progresso e no Relatório; aviso de linhas descartadas com "Ver quais" (códigos e motivo).
+- [x] `publicar-familias`: lote vira `publicando` logo após enfileirar; ids gravados em segundo plano; leituras paginadas (cortavam em 1000 variações); reservas não enfileiradas liberadas em falha.
+- [x] UPDATE/split/CREATE: depois de escrever no ML nunca há nova tentativa da fila (desfecho `publicado` ou `erro` "confira"); timeouts de banco (15 s) e ML (20 s); prazo antes de cada PUT/POST; token lido 1x; kit vinculado não publica 0 em erro de leitura; escrita adiada interrompida não volta para a fila (emenda ADR-0201); varredura finaliza lote parado (emenda ADR-0226). `sincronizar-estoque` segue convergente (relê o saldo).
+- [x] Revisão: Codex Sol 3 rodadas no início; revisão tripla Fable 5.2 xhigh + Astra 6.3 high (3 rodadas) + Grok 4.7 xhigh.
+- [ ] Merge, migration, deploy de 104 edges e conferência de versão.
+- [ ] Validar com uma aba antiga após o `db push` (deve ficar sem rajada).
+- [ ] Aceite real: próximo "Atualizar estoque" da Avil com o contador andando.
+
 ## Tela do lote derrubou o banco + toast de erro sumia — 2026-12-16
 
 - [x] Incidente 13:50–14:00 BRT: "Atualizar estoque" de 152 famílias gerou 152 eventos realtime; `useLoteRealtime` recarregava `familias + variacoes(*)`, resumo e lote a cada evento (cancelando a anterior só no navegador) → ~136 consultas pesadas simultâneas, pool esgotado, 504 em todas as edges. `publicar-familias` passou de 150 s, mas enfileirou; a fila serial drenou depois.
 - [x] `useLoteRealtime`: janela de 1 s, `cancelRefetch: false`, espera consulta em voo; ao sair da tela só marca como velho. Teste: 152 eventos → 3 recargas (antes 457).
 - [x] `toast.error` fica até o operador clicar OK (ponto único em `src/components/ui/sonner.tsx`).
 - [x] Main `732ec0ce2` (CI verde, Vercel Production, revisão Grok 4.7 com 2 achados corrigidos). Só frontend.
-- [ ] `publicar-familias` grava `qstash_message_id` família a família (152 updates sequenciais) — lento em lote grande; não mexido.
+- [x] `publicar-familias` grava `qstash_message_id` família a família (152 updates sequenciais) — resolvido em 17/12 (ADR-0227).
 - [x] 2 famílias ficaram presas em `publicando` (worker escreveu no ML, não gravou o status com o banco fora): destravadas à mão; estoque conferido no ML (igual à planilha).
 - [x] ADR-0226 — varredura `varrer-familias-presas` (a cada 10 min marca `erro` a família presa, sem tocar o ML). Retry do UPDATE reprovado pelo Codex (estoque absoluto). NO AR 16/12 16:40 BRT: main `a7fa874c0`, migration `20261216185051`, edge v1, schedule `scd_51E1tWKw7TRcDTB8SqJT6ke7oc9H` (1ª rodada 200). Revisão: Codex 3 rodadas + Fable 5.2 aprovado.
 - [ ] Aceite real: 1ª família presa marcada sozinha (só acontece em nova instabilidade).

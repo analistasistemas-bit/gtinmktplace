@@ -11,7 +11,7 @@ import Revisao from '@/pages/Revisao';
 import type { Familia, Variacao } from '@/lib/tipos-dominio';
 
 // ADR-0219 F9 (CRÍTICA): filtro facetado na URL e publicar só o que o operador viu ou incluiu.
-const dados: { familias: Familia[] } = { familias: [] };
+const dados: { familias: Familia[]; erro?: Error } = { familias: [] };
 const publicar = vi.fn();
 const promo = { carregando: false };
 
@@ -20,10 +20,11 @@ vi.mock('@/hooks/useLotes', () => ({
   useLote: () => ({ data: { id: 'lote-1', status: 'revisao', userId: 'outro' }, isLoading: false, error: null }),
 }));
 vi.mock('@/hooks/useFamilias', () => ({
-  useFamilias: () => ({ data: dados.familias, isLoading: false, error: null, isSuccess: true }),
+  useFamilias: () => ({ data: dados.familias, isLoading: false, error: dados.erro ?? null, isSuccess: true }),
 }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
 vi.mock('@/hooks/useImageUrl', () => ({ useImageUrl: () => ({ data: undefined }) }));
+vi.mock('@/hooks/useStatusFamilias', () => ({ useStatusFamilias: () => ({ data: [] }) }));
 vi.mock('@/hooks/useCanaisHabilitados', () => ({
   useCanaisHabilitados: () => ({ data: ['mercado_livre'], isLoading: false }),
 }));
@@ -97,11 +98,28 @@ const confirmar = () => fireEvent.click(within(dialogo()).getByRole('button', { 
 beforeEach(() => {
   Element.prototype.scrollTo = () => {};
   dados.familias = [criar, atualizar];
+  dados.erro = undefined;
   publicar.mockReset();
   promo.carregando = false;
   publicar.mockResolvedValue({ enfileiradas: 2 });
 });
 afterEach(() => vi.restoreAllMocks());
+
+describe('Revisão — falha na recarga de fundo', () => {
+  it('com dados na tela, a falha mantém a lista (não troca pela tela de erro)', async () => {
+    dados.erro = new Error('statement timeout');
+    montar();
+    expect(await screen.findByText('Toalha Azul')).toBeInTheDocument();
+    expect(screen.queryByText(/Erro ao carregar famílias/)).toBeNull();
+  });
+
+  it('sem dados, a falha mostra a tela de erro', async () => {
+    dados.familias = [];
+    dados.erro = new Error('statement timeout');
+    montar();
+    expect(await screen.findByText(/Erro ao carregar famílias: statement timeout/)).toBeInTheDocument();
+  });
+});
 
 describe('Revisão — filtro facetado na URL (F9)', () => {
   it('faceta Tipo grava na URL e filtra; Limpar volta tudo', async () => {
@@ -168,6 +186,17 @@ describe('Revisão — publicar só o alvo (F9, crítico)', () => {
     confirmar();
     await waitFor(() => expect(publicar).toHaveBeenCalledTimes(1));
     expect(publicar.mock.calls[0][0]).toEqual(['a', 'b']);
+  });
+
+  it('publicar invalida o status das famílias (o Relatório não parte de status velho)', async () => {
+    const inval = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
+    montar();
+    await screen.findByText('Toalha Azul');
+    marcar('Toalha Azul');
+    abrirPublicar();
+    confirmar();
+    await waitFor(() => expect(publicar).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(inval).toHaveBeenCalledWith({ queryKey: QK.statusFamilias('lote-1') }));
   });
 
   it('exceção de "somente estoque" de família não incluída não vai no payload', async () => {

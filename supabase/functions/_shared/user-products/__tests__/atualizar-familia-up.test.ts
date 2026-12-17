@@ -277,8 +277,10 @@ describe('atualizarFamiliaUP — Fix 5: efeitos pós-composição', () => {
     it('consulta dos itens finais falha → NÃO trata como sucesso (não persiste, não empurra, notifica LOUD)', async () => {
       const conn = fakeConn({ descricaoSeparada: true, atacado: true });
       const { admin, writes } = fakeAdmin();
+      // A 1ª leitura (filhos, antes da saga) passa; a dos itens finais, depois da saga, falha.
+      let leiturasItens = 0;
       admin.from = ((table: string) => {
-        if (table === 'anuncios_externos_itens') {
+        if (table === 'anuncios_externos_itens' && leiturasItens++ > 0) {
           return { select: () => ({ eq: () => Promise.resolve({ data: null, error: { message: 'timeout' } }) }) };
         }
         return fakeAdmin().admin.from(table);
@@ -317,7 +319,7 @@ describe('atualizarFamiliaUP — Fix 5: efeitos pós-composição', () => {
       expect(notificarSpy).toHaveBeenCalledWith(admin, 'org-1', 'integracao', expect.stringContaining('persistir'));
     });
 
-    it('erro ao persistir o PRÓPRIO descricao_status (estado durável) → propaga (revisão Codex 3ª rodada: worker aplica orçamento de retry via QStash em vez de mascarar)', async () => {
+    it('erro ao persistir o PRÓPRIO descricao_status → loga e segue para publicado (incidente 17/12: retry repetiria a reposição absoluta)', async () => {
       const conn = fakeConn({ descricaoSeparada: true });
       const { admin } = fakeAdmin([{ sku: 'A', status: 'ativo', retirado: false, item_externo_id: 'MLB1', family_id: 'F' }]);
       const originalFrom = admin.from;
@@ -333,8 +335,11 @@ describe('atualizarFamiliaUP — Fix 5: efeitos pós-composição', () => {
         }
         return api;
       }) as never;
-      await expect(atualizarFamiliaUP(args({ admin, conn: conn as never, executarSaga: async () => ({ tipo: 'concluido', criadas: ['B'] }) })))
-        .rejects.toThrow(/descricao_status/);
+      const erroLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const r = await atualizarFamiliaUP(args({ admin, conn: conn as never, executarSaga: async () => ({ tipo: 'concluido', criadas: ['B'] }) }));
+      expect(r.estado).toBe('ok');
+      expect(erroLog.mock.calls.some((c) => String(c[1]).includes('descricao_status'))).toBe(true);
+      erroLog.mockRestore();
     });
   });
 
@@ -883,18 +888,31 @@ describe('atualizarFamiliaUP — devolve o que enviou para a conferência (ADR-0
     expect((r as { enviados?: Array<{ itemExternoId: string }> }).enviados?.map((e) => e.itemExternoId)).toEqual(['MLB-B']);
   });
 
-  // N4: B com 404/ilegível depois do PUT de A — A segue em `enviados`; a família fica retentável e, esgotada, em erro.
+  // N4: B com 404/ilegível depois do PUT de A — A segue em `enviados`. Revisão Fable (17/12): A já foi escrito, então
+  // nunca retry (a reentrega repetiria o PUT absoluto em A): erro "confira" já na 1ª tentativa.
   const falha = Object.assign(new Error('MLB-B não existe mais no Mercado Livre (anúncio apagado): nada foi enviado a esse item. (503)'), { status: 503 });
-  it.each([[0, 'retry'], [10, 'erro']] as const)('falha de leitura parcial (tentativas %i) → %s com enviados de A', async (tentativas, estado) => {
+  it.each([0, 10])('falha de leitura parcial depois de escrever A (tentativas %i) → erro com enviados de A, nunca retry', async (tentativas) => {
     const { admin, writes } = fakeAdmin(filhos);
     const r = await atualizarFamiliaUP(args({
-      admin, variacoes, somenteEstoque: true, tentativas,
+      admin, variacoes, somenteEstoque: true, tentativas, esperar: async () => {},
       executarSaga: async () => ({ tipo: 'sem_mudanca', skusComQuantidade: ['A'], falhaLeitura: falha }),
     }));
-    expect(r).toMatchObject({ estado, mensagem: falha.message });
+    expect(r.estado).toBe('erro');
+    expect((r as { mensagem: string }).mensagem).toContain(falha.message);
+    expect((r as { mensagem: string }).mensagem).toMatch(/Confira o anúncio antes de clicar em Reenviar/);
     expect((r as { enviados?: Array<{ itemExternoId: string }> }).enviados?.map((e) => e.itemExternoId)).toEqual(['MLB-A']);
     expect(writes.some((w) => w.table === 'familias' && w.payload.status === 'publicado')).toBe(false);
-    expect(writes.some((w) => w.table === 'familias' && w.payload.status === 'erro')).toBe(estado === 'erro');
+    expect(writes.some((w) => w.table === 'familias' && w.payload.status === 'erro')).toBe(true);
+  });
+
+  it('falha de leitura sem nenhuma escrita (todos ilegíveis) → retry enquanto houver tentativa', async () => {
+    const { admin, writes } = fakeAdmin(filhos);
+    const r = await atualizarFamiliaUP(args({
+      admin, variacoes, somenteEstoque: true, tentativas: 0,
+      executarSaga: async () => ({ tipo: 'sem_mudanca', skusComQuantidade: [], falhaLeitura: falha }),
+    }));
+    expect(r.estado).toBe('retry');
+    expect(writes.some((w) => w.table === 'familias' && 'status' in w.payload)).toBe(false);
   });
 
   it('Adicionar variação não registra', async () => {
@@ -908,9 +926,11 @@ describe('atualizarFamiliaUP — devolve o que enviou para a conferência (ADR-0
 
   it('falha ao ler os filhos não derruba o desfecho', async () => {
     const base = fakeAdmin(filhos).admin as unknown as { from: (t: string) => unknown; storage: unknown };
+    // A 1ª leitura (filhos, antes da saga) passa; a da conferência, depois da saga, falha.
+    let leiturasItens = 0;
     const admin = {
       ...base,
-      from: (t: string) => (t === 'anuncios_externos_itens'
+      from: (t: string) => (t === 'anuncios_externos_itens' && leiturasItens++ > 0
         ? { select: () => ({ eq: async () => ({ data: null, error: { message: 'boom' } }) }) }
         : base.from(t)),
     } as never;
@@ -946,5 +966,282 @@ describe('atualizarFamiliaUP — skusDesejadosOverride (reconciliador de converg
     };
     await atualizarFamiliaUP(args({ admin, executarSaga }));
     expect(entradaVista!.skusDesejados).toEqual(['A']); // default de FAMILIA/args()
+  });
+});
+
+// Incidente 17/12/2026: o estoque vai em valor absoluto; retry só antes de qualquer escrita no ML.
+describe('atualizarFamiliaUP — retry só antes da saga (incidente 17/12)', () => {
+  const FILHO = { sku: 'A', status: 'ativo', retirado: false, item_externo_id: 'MLB1', family_id: 'F' };
+
+  it('erro ao ler os filhos da raiz → lança antes da saga (o worker retenta; nada foi escrito)', async () => {
+    const base = fakeAdmin([FILHO]).admin as unknown as { from: (t: string) => unknown; storage: unknown };
+    const admin = {
+      ...base,
+      from: (t: string) => (t === 'anuncios_externos_itens'
+        ? { select: () => ({ eq: async () => ({ data: null, error: { message: 'statement timeout' } }) }) }
+        : base.from(t)),
+    } as never;
+    const executarSaga = vi.fn();
+    await expect(atualizarFamiliaUP(args({ admin, executarSaga }))).rejects.toThrow(/statement timeout/);
+    expect(executarSaga).not.toHaveBeenCalled();
+  });
+
+  it('prazo interno estourado → retry sem rodar a saga', async () => {
+    const executarSaga = vi.fn();
+    const r = await atualizarFamiliaUP(args({ executarSaga, prazoEstourado: () => true }));
+    expect(r.estado).toBe('retry');
+    expect(executarSaga).not.toHaveBeenCalled();
+  });
+
+  it('saga lança DEPOIS de repor um filho → erro (confira o anúncio), nunca throw/retry', async () => {
+    const { admin, writes } = fakeAdmin([FILHO]);
+    const repor = vi.fn();
+    const executarSaga = vi.fn(async (portas: PortasComposicao) => {
+      await portas.repor('MLB1', { available_quantity: 3 }).catch(() => {});
+      repor();
+      throw new Error('ML 503 no 2º filho');
+    });
+    const erroLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
+    const r = await atualizarFamiliaUP(args({ admin, executarSaga, esperar: async () => {} }));
+    erroLog.mockRestore();
+    expect(r.estado).toBe('erro');
+    expect((r as { mensagem: string }).mensagem).toMatch(/Confira o anúncio antes de clicar em Reenviar/);
+    expect(executarSaga).toHaveBeenCalledTimes(1);
+    expect(writes.some((w) => w.table === 'familias' && w.payload.status === 'erro')).toBe(true);
+  });
+
+  it('prazo estourado na 1ª escrita da saga → 503 lançado (retry), nada escrito', async () => {
+    let prazo = false;
+    const executarSaga = vi.fn(async (portas: PortasComposicao) => {
+      prazo = true;   // a saga gastou o tempo lendo
+      await portas.repor('MLB1', { available_quantity: 3 });
+      return { tipo: 'sem_mudanca' as const };
+    });
+    await expect(atualizarFamiliaUP(args({ executarSaga, prazoEstourado: () => prazo })))
+      .rejects.toMatchObject({ status: 503 });
+  });
+
+  it('gravar "publicado" falha 2x → repete só a gravação; saga roda uma vez e o desfecho é ok', async () => {
+    const { admin, writes } = fakeAdmin([FILHO]);
+    let falhas = 2;
+    const original = (admin as unknown as { from: (t: string) => Record<string, unknown> }).from;
+    (admin as unknown as { from: unknown }).from = (t: string) => {
+      const api = original(t);
+      if (t !== 'familias') return api;
+      return { ...api, update: (p: Record<string, unknown>) => (p.status === 'publicado' && falhas-- > 0
+        ? { eq: () => Promise.resolve({ data: null, error: { message: 'timeout' } }) }
+        : (api.update as (p: Record<string, unknown>) => unknown)(p)) };
+    };
+    const executarSaga = vi.fn(async () => ({ tipo: 'sem_mudanca' as const }));
+    const erroLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const r = await atualizarFamiliaUP(args({ admin, executarSaga, somenteEstoque: true, esperar: async () => {} }));
+    erroLog.mockRestore();
+    expect(r.estado).toBe('ok');
+    expect(executarSaga).toHaveBeenCalledTimes(1);
+    expect(writes.filter((w) => w.table === 'familias' && w.payload.status === 'publicado')).toHaveLength(1);
+  });
+
+  it('gravar "publicado" falha sempre → ok mesmo assim (varredura ADR-0226 destrava), nunca retry nem throw', async () => {
+    const base = fakeAdmin([FILHO]).admin as unknown as { from: (t: string) => Record<string, unknown>; storage: unknown };
+    const admin = {
+      ...base,
+      from: (t: string) => (t === 'familias'
+        ? { ...base.from(t), update: () => ({ eq: () => Promise.reject(new Error('fetch failed')) }) }
+        : base.from(t)),
+    } as never;
+    const erroLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const r = await atualizarFamiliaUP(args({ admin, somenteEstoque: true, esperar: async () => {}, executarSaga: async () => ({ tipo: 'sem_mudanca' }) }));
+    erroLog.mockRestore();
+    expect(r.estado).toBe('ok');
+  });
+});
+
+// Revisão Fable (17/12): saga REAL com fetch simulado. Cada PUT de reposição é absoluto e sai no máximo uma vez.
+describe('atualizarFamiliaUP — reposição com escrita parcial (revisão Fable 17/12)', () => {
+  const filho = (sku: string) => ({ sku, status: 'ativo', retirado: false, item_externo_id: `MLB-${sku}`, family_id: 'F' });
+  const vars = (...skus: string[]) => skus.map((codigo) => ({ codigo, cor: codigo, estoque: 2, preco_publicacao: 10 })) as never;
+  /** Multiget: ids em `ilegiveis` voltam 404; o resto, legível. PUT por item: resposta de `put`. Conta PUT por item. */
+  function stubML(put: (id: string, n: number) => Promise<Response>, ilegiveis: string[] = []) {
+    const puts: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      if (u.includes('/items/bulk')) {
+        const ids = decodeURIComponent(u.split('ids=')[1].split('&')[0]).split(',');
+        return new Response(JSON.stringify(ids.map((id) => (ilegiveis.includes(id)
+          ? { status_code: 404 } : { status_code: 200, body: { id, shipping: { logistic_type: 'drop_off' } } }))), { status: 200 });
+      }
+      if (init?.method === 'PUT') {
+        const id = u.split('/items/')[1];
+        puts.push(id);
+        return put(id, puts.length);
+      }
+      return new Response('{}', { status: 200 });
+    }));
+    return puts;
+  }
+  const ok = () => Promise.resolve(new Response('{}', { status: 200 }));
+  let erroLog: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => { erroLog = vi.spyOn(console, 'error').mockImplementation(() => {}); });
+  afterEach(() => { erroLog.mockRestore(); });
+
+  it('irmã ilegível (404) depois do PUT da outra → erro "confira", 1 PUT por irmã legível, nenhum retry', async () => {
+    const { admin, writes } = fakeAdmin([filho('A'), filho('B')]);
+    const puts = stubML(ok, ['MLB-B']);
+    const r = await atualizarFamiliaUP(args({ admin, variacoes: vars('A', 'B'), somenteEstoque: true, tentativas: 0, esperar: async () => {} }));
+    expect(r.estado).toBe('erro');
+    expect((r as { mensagem: string }).mensagem).toMatch(/Confira o anúncio antes de clicar em Reenviar/);
+    expect(puts).toEqual(['MLB-A']);
+    expect(writes.some((w) => w.table === 'familias' && w.payload.status === 'erro')).toBe(true);
+  });
+
+  it('prazo estoura no meio do laço → para, erro listando o que ficou sem atualizar, nenhum retry', async () => {
+    const { admin, writes } = fakeAdmin([filho('A'), filho('B'), filho('C')]);
+    const puts = stubML(ok);
+    const r = await atualizarFamiliaUP(args({
+      admin, variacoes: vars('A', 'B', 'C'), somenteEstoque: true, esperar: async () => {},
+      prazoEstourado: () => puts.length >= 1,   // o tempo acaba logo depois do 1º PUT
+    }));
+    expect(r.estado).toBe('erro');
+    expect(puts).toEqual(['MLB-A']);
+    const m = (r as { mensagem: string }).mensagem;
+    expect(m).toMatch(/Confira o anúncio antes de clicar em Reenviar/);
+    expect(m).toContain('MLB-B');
+    expect(m).toContain('MLB-C');
+    expect(writes.some((w) => w.table === 'familias' && w.payload.status === 'erro')).toBe(true);
+  });
+
+  it('429 respondido no 1º PUT → rejeita com 429 (o worker retenta), nada considerado escrito', async () => {
+    const { admin, writes } = fakeAdmin([filho('A'), filho('B')]);
+    const puts = stubML(() => Promise.resolve(new Response(JSON.stringify({ message: 'too many requests' }), { status: 429 })));
+    await expect(atualizarFamiliaUP(args({ admin, variacoes: vars('A', 'B'), somenteEstoque: true, esperar: async () => {} })))
+      .rejects.toMatchObject({ status: 429 });
+    expect(puts).toEqual(['MLB-A']);
+    expect(writes.some((w) => w.table === 'familias' && 'status' in w.payload)).toBe(false);
+  });
+
+  it('1º PUT sem resposta (timeout/rede) → conta como escrito: erro "confira", nunca retry', async () => {
+    const { admin } = fakeAdmin([filho('A'), filho('B')]);
+    const puts = stubML(() => Promise.reject(new TypeError('fetch failed')));
+    const r = await atualizarFamiliaUP(args({ admin, variacoes: vars('A', 'B'), somenteEstoque: true, esperar: async () => {} }));
+    expect(r.estado).toBe('erro');
+    expect((r as { mensagem: string }).mensagem).toMatch(/Confira o anúncio antes de clicar em Reenviar/);
+    expect(puts).toEqual(['MLB-A']);
+  });
+});
+
+// Rodada 3 (17/12): toda escrita da saga no ML (criar, ativar, pausar, repor) conta; 429 respondido depois da 1ª
+// escrita espera e repete só aquele envio, dentro do prazo.
+describe('atualizarFamiliaUP — escritas da composição e 429 no meio (rodada 3, 17/12)', () => {
+  const filho = (sku: string) => ({ sku, status: 'ativo', retirado: false, item_externo_id: `MLB-${sku}`, family_id: 'F' });
+  const vars = (...skus: string[]) => skus.map((codigo) => ({ codigo, cor: codigo, estoque: 2, preco_publicacao: 10 })) as never;
+  const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+    Promise.resolve(new Response(JSON.stringify(body), { status, headers }));
+  /** PUT/POST no ML: resposta de `escrita` (n = ordem da chamada); GET/multiget: item comum, fora do Full. */
+  function stubML(escrita: (url: string, n: number) => Promise<Response>) {
+    const envios: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      if (u.includes('/items/bulk')) {
+        const ids = decodeURIComponent(u.split('ids=')[1].split('&')[0]).split(',');
+        return json(ids.map((id) => ({ status_code: 200, body: { id, shipping: { logistic_type: 'drop_off' } } })));
+      }
+      if (init?.method === 'PUT' || init?.method === 'POST') {
+        envios.push(`${init.method} ${u.split('mercadolibre.com')[1]}`);
+        return escrita(u, envios.length);
+      }
+      return json({});
+    }));
+    return envios;
+  }
+  let erroLog: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => { erroLog = vi.spyOn(console, 'error').mockImplementation(() => {}); });
+  afterEach(() => { erroLog.mockRestore(); });
+
+  it('429 no 2º item → espera o Retry-After e repete só ele; 1 escrita por item, desfecho ok', async () => {
+    const { admin } = fakeAdmin([filho('A'), filho('B'), filho('C')]);
+    const envios = stubML((_u, n) => (n === 2 ? json({ message: 'too many requests' }, 429, { 'Retry-After': '4' }) : json({})));
+    const esperar = vi.fn(async () => {});
+    const r = await atualizarFamiliaUP(args({ admin, variacoes: vars('A', 'B', 'C'), somenteEstoque: true, esperar }));
+    expect(r.estado).toBe('ok');
+    expect(envios).toEqual(['PUT /items/MLB-A', 'PUT /items/MLB-B', 'PUT /items/MLB-B', 'PUT /items/MLB-C']);
+    expect(esperar).toHaveBeenCalledWith(4000);
+  });
+
+  it('429 no 2º item e o prazo acaba na espera → erro listando o que faltou, nunca retry', async () => {
+    const { admin, writes } = fakeAdmin([filho('A'), filho('B'), filho('C')]);
+    const envios = stubML((_u, n) => (n >= 2 ? json({ message: 'too many requests' }, 429) : json({})));
+    let acabou = false;
+    const r = await atualizarFamiliaUP(args({
+      admin, variacoes: vars('A', 'B', 'C'), somenteEstoque: true,
+      esperar: async () => { acabou = true; }, prazoEstourado: () => acabou,
+    }));
+    expect(r.estado).toBe('erro');
+    expect(envios).toEqual(['PUT /items/MLB-A', 'PUT /items/MLB-B']);
+    const m = (r as { mensagem: string }).mensagem;
+    expect(m).toMatch(/Confira o anúncio antes de clicar em Reenviar/);
+    expect(m).toContain('MLB-B');
+    expect(m).toContain('MLB-C');
+    expect(m).not.toContain('MLB-A,');
+    expect(writes.some((w) => w.table === 'familias' && w.payload.status === 'erro')).toBe(true);
+  });
+
+  it.each([
+    ['ativar', (p: PortasComposicao) => p.ativar('MLB-A')],
+    ['pausar', (p: PortasComposicao) => p.pausar('MLB-A')],
+    ['criar', (p: PortasComposicao) => p.criarPlano('A')],
+  ])('%s escreve no ML e algo falha depois → erro "confira", nunca throw/retry', async (_n, escrever) => {
+    const { admin } = fakeAdmin([filho('A')]);
+    const envios = stubML(() => json({ id: 'MLB-N', permalink: 'p' }));
+    const r = await atualizarFamiliaUP(args({
+      admin, esperar: async () => {},
+      executarSaga: async (portas) => { await escrever(portas); throw new Error('statement timeout'); },
+    }));
+    expect(envios).toHaveLength(1);
+    expect(r.estado).toBe('erro');
+    expect((r as { mensagem: string }).mensagem).toMatch(/Confira o anúncio antes de clicar em Reenviar/);
+  });
+
+  it('ativar recusado com 400 (nada escrito) e falha depois → lança (o worker decide o retry)', async () => {
+    const { admin } = fakeAdmin([filho('A')]);
+    stubML(() => json({ message: 'invalid' }, 400));
+    await expect(atualizarFamiliaUP(args({
+      admin, esperar: async () => {},
+      executarSaga: async (portas) => { await portas.ativar('MLB-A').catch(() => {}); throw new Error('statement timeout'); },
+    }))).rejects.toThrow(/statement timeout/);
+  });
+
+  it('prazo estourado antes de ativar (nada escrito) → 503 lançado, nenhum envio', async () => {
+    const envios = stubML(() => json({}));
+    await expect(atualizarFamiliaUP(args({
+      prazoEstourado: (() => { let n = 0; return () => n++ > 0; })(),   // passa na entrada da saga, estoura no envio
+      executarSaga: async (portas) => { await portas.ativar('MLB-A'); return { tipo: 'sem_mudanca' as const }; },
+    }))).rejects.toMatchObject({ status: 503 });
+    expect(envios).toEqual([]);
+  });
+
+  it('incompleto (lag do family_id) depois de criar a cor → retry (nenhuma reposição saiu)', async () => {
+    const { admin } = fakeAdmin([filho('A')]);
+    stubML(() => json({ id: 'MLB-N', permalink: 'p' }));
+    const r = await atualizarFamiliaUP(args({
+      admin, executarSaga: async (portas) => { await portas.criarPlano('A'); return { tipo: 'incompleto' as const }; },
+    }));
+    expect(r.estado).toBe('retry');
+  });
+
+  it('escreveu e o `erro` não grava → erro com semStatus (o worker responde já)', async () => {
+    const base = fakeAdmin([filho('A')]).admin as unknown as { from: (t: string) => Record<string, unknown>; storage: unknown };
+    const admin = {
+      ...base,
+      from: (t: string) => (t === 'familias'
+        ? { ...base.from(t), update: () => ({ eq: () => Promise.resolve({ data: null, error: { message: 'timeout' } }) }) }
+        : base.from(t)),
+    } as never;
+    stubML(() => json({}));
+    const r = await atualizarFamiliaUP(args({
+      admin, esperar: async () => {},
+      executarSaga: async (portas) => { await portas.repor('MLB-A', { available_quantity: 1 }); throw new Error('boom'); },
+    }));
+    expect(r).toMatchObject({ estado: 'erro', semStatus: true });
   });
 });

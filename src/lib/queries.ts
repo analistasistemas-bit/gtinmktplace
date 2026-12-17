@@ -37,6 +37,7 @@ export const QK = {
   lote: (loteId: string) => ['lote', loteId] as const,
   familias: (loteId: string) => ['familias', loteId] as const,
   familiasResumo: (loteId: string) => ['familias-resumo', loteId] as const,
+  statusFamilias: (loteId: string) => ['status-familias', loteId] as const,
   confirmacoesMl: (loteId: string) => ['confirmacoes-ml', loteId] as const,
   familia: (familiaId: string) => ['familia', familiaId] as const,
   publicados: ['publicados'] as const,
@@ -357,6 +358,17 @@ export function familiaResumoFromRow(
   };
 }
 
+/** Só o status de cada família do lote: base do contador de envio, barata o bastante para polling de 3 s. */
+export async function fetchStatusFamilias(loteId: string): Promise<{ status: string }[]> {
+  // Paginado: o PostgREST corta em 1000 linhas sem avisar (lote grande ficaria com contagem errada).
+  return buscarTodasPaginas((de, ate) => supabase
+    .from('familias')
+    .select('status')
+    .eq('lote_id', loteId)
+    .order('id')
+    .range(de, ate));
+}
+
 export async function fetchFamiliasResumo(loteId: string): Promise<FamiliaResumo[]> {
   const { data, error } = await supabase
     .from('familias')
@@ -366,18 +378,20 @@ export async function fetchFamiliasResumo(loteId: string): Promise<FamiliaResumo
   if (error) throw error;
   const rows = (data ?? []) as FamiliaResumoRow[];
   const publicadas = rows.filter((r) => r.status === 'publicado');
-  // Itens UP + estoque só das publicadas (é o que tem link); tela faz poll de 2,5s.
+  // Itens UP só das publicadas (é o que tem link).
   const codigosPublicados = [...new Set(publicadas.map((r) => r.codigo_pai))];
-  const [porCodigo, itensUp, familiasEstoque] = await Promise.all([
+  const [porCodigo, itensUp] = await Promise.all([
     fetchAnunciosPorCodigoPai([...new Set(rows.map((r) => r.codigo_pai))]),
     fetchItensAtivosUP(codigosPublicados),
-    // Estoque vigente = família mais recente do produto (criado_em desc), como em Publicados:
-    // o saldo deste lote fica defasado depois de outro lote/venda (revisão Grok).
-    codigosPublicados.length === 0 ? [] : buscarTodasPaginas<{
-      codigo_pai: string; variacoes: { codigo: string; estoque: number | null }[] | null;
-    }>((de, ate) => supabase.from('familias').select('codigo_pai, variacoes(codigo, estoque)')
-      .in('codigo_pai', codigosPublicados).order('criado_em', { ascending: false }).order('id').range(de, ate)),
   ]);
+  // Estoque só escolhe a cor do link /up/ (linkPaginaUP): lido só de quem tem item com User Product.
+  // Estoque vigente = família mais recente do produto (criado_em desc), como em Publicados:
+  // o saldo deste lote fica defasado depois de outro lote/venda (revisão Grok).
+  const codigosUP = codigosPublicados.filter((c) => itensUp.get(c)?.some((i) => i.userProductId));
+  const familiasEstoque = codigosUP.length === 0 ? [] : await buscarTodasPaginas<{
+    codigo_pai: string; variacoes: { codigo: string; estoque: number | null }[] | null;
+  }>((de, ate) => supabase.from('familias').select('codigo_pai, variacoes(codigo, estoque)')
+    .in('codigo_pai', codigosUP).order('criado_em', { ascending: false }).order('id').range(de, ate));
   const estoqueVigente = new Map<string, Map<string, number>>();
   for (const f of familiasEstoque) {
     const porSku = estoqueVigente.get(f.codigo_pai) ?? new Map<string, number>();

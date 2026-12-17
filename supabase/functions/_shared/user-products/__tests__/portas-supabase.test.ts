@@ -156,6 +156,19 @@ describe('criarPortasSupabase — adapter real das portas da saga', () => {
     expect(fetchSpy).toHaveBeenCalledWith('https://api.mercadolibre.com/items', expect.objectContaining({ method: 'POST' }));
   });
 
+  it('criarPlano: prazo checado depois do token → barrado lança 503 prazoAntesDoPost, nenhum POST', async () => {
+    const { admin } = fakeAdmin();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const ordem: string[] = [];
+    const p = criarPortasSupabase({ admin, ...BASE,
+      getToken: async () => { ordem.push('token'); return 'tok'; },
+      antesDoPost: () => { ordem.push('prazo'); return false; },
+      montarPayloadPlano: (sku) => ({ seller_custom_field: sku } as unknown as PayloadItem) });
+    await expect(p.criarPlano('s1')).rejects.toMatchObject({ status: 503, prazoAntesDoPost: true });
+    expect(ordem).toEqual(['token', 'prazo']);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
   it('mudarStatus: PUT de status (ativo→active, pausado→paused)', async () => {
     const { admin } = fakeAdmin();
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({}), { status: 200 }));

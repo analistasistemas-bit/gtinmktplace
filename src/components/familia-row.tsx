@@ -109,6 +109,9 @@ export function FamiliaRow({ familia, selecionada, expandida, onSelecionar, onEx
       toast.success('Kit reenviado para publicação');
       qcKit.invalidateQueries({ queryKey: ['lotes'] });
       qcKit.invalidateQueries({ queryKey: QK.kitsDoProdutoRaiz });
+      // Status do lote do kit também: sem ele o polling de andamento não começa se o evento se perder.
+      qcKit.invalidateQueries({ queryKey: QK.familias(familia.loteId) });
+      qcKit.invalidateQueries({ queryKey: QK.statusFamilias(familia.loteId) });
     },
     onError: (e) => toast.error('Falha ao reenviar', {
       description: e instanceof Error ? e.message : String(e),

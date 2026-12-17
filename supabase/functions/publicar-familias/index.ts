@@ -18,6 +18,8 @@ import { reservarFamilias, mensagemTudoRecusado, type FamiliaRecusada } from './
 import { recusasDoLote } from '../_shared/publicacao/trava-oferta.ts';
 import { recusasCategoriaDoLote } from '../_shared/publicacao/trava-categoria.ts';
 import { EMBED_MODULOS, kitLigado, versoesKit } from '../_shared/kit-variacao/politica.ts';
+import { gravarMessageIds } from './gravar-message-ids.ts';
+import { paginarTudo } from '../_shared/pagina.ts';
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return handleOptions();
@@ -72,6 +74,46 @@ try { ({ userId, orgId } = context = await requireUserOrg(req, { access: 'write'
     const reprovadas = new Set([...recusasOferta, ...recusasCategoria].map((r) => r.familia_id));
     const liberadas = (familia_ids as string[]).filter((id) => !reprovadas.has(id));
 
+    // Rodada 3 (17/12): status anterior das famílias, para devolver as reservas se algo falhar antes de enfileirar (o RPC
+    // do claim não devolve o status anterior e zera `erro_mensagem`). Falha aqui: nada foi reservado, 500.
+    const anteriores = new Map<string, { status: string; erro_mensagem: string | null }>();
+    try {
+      for (let i = 0; i < liberadas.length; i += 100) {
+        const { data, error } = await admin.from('familias').select('id, status, erro_mensagem')
+          .eq('org_id', orgId).in('id', liberadas.slice(i, i + 100));
+        if (error) throw new Error(error.message);
+        for (const r of (data ?? []) as Array<{ id: string; status: string; erro_mensagem: string | null }>) {
+          anteriores.set(r.id, { status: r.status, erro_mensagem: r.erro_mensagem });
+        }
+      }
+    } catch (e) {
+      await auditarOperacaoSuporte(admin, context, target, 'failed');
+      return new Response(`Erro ao ler as famílias: ${(e as Error).message}`, { status: 500, headers: corsHeaders });
+    }
+    // Reservadas (em 'publicando') que ainda não têm mensagem na fila. Uma falha entre a reserva e o enfileiramento as
+    // devolve ao status anterior: sem isso ficariam presas em 'publicando' sem nenhum worker para processá-las.
+    const reservadasIds = new Set<string>();
+    const enfileiradasIds = new Set<string>();
+    const falhaAposReserva = async (mensagem: string): Promise<Response> => {
+      const pendentes = [...reservadasIds].filter((id) => !enfileiradasIds.has(id));
+      const grupos = new Map<string, { status: string; erro_mensagem: string | null; ids: string[] }>();
+      for (const id of pendentes) {
+        // Sem leitura do anterior (não deveria acontecer): 'erro' é reenviável e diz o que houve.
+        const a = anteriores.get(id) ?? { status: 'erro', erro_mensagem: `Nada foi enviado ao Mercado Livre: ${mensagem}` };
+        const chave = `${a.status}\u0000${a.erro_mensagem ?? ''}`;
+        (grupos.get(chave) ?? grupos.set(chave, { ...a, ids: [] }).get(chave)!).ids.push(id);
+      }
+      for (const g of grupos.values()) {
+        for (let i = 0; i < g.ids.length; i += 100) {
+          const { error } = await admin.from('familias').update({ status: g.status, erro_mensagem: g.erro_mensagem })
+            .in('id', g.ids.slice(i, i + 100)).eq('status', 'publicando');
+          if (error) console.error('devolver reservas ao status anterior falhou:', error.message);
+        }
+      }
+      await auditarOperacaoSuporte(admin, context, target, 'failed');
+      return new Response(mensagem, { status: 500, headers: corsHeaders });
+    };
+
     // Claim CREATE: 'pronto'/'erro', ainda não publicado. Escopo da operação (sem filtro por
     // user.id): qualquer membro publica as famílias selecionadas (ADR-0047/0056).
     // Via RPC (spec reajuste C2): mesmos filtros de antes, sob o lock do produto; produto com
@@ -81,13 +123,12 @@ try { ({ userId, orgId } = context = await requireUserOrg(req, { access: 'write'
       await auditarOperacaoSuporte(admin, context, target, 'failed');
       return new Response(`Erro no claim CREATE: ${errC.message}`, { status: 500, headers: corsHeaders });
     }
+    for (const f of novos ?? []) reservadasIds.add(f.id);
 
     // Claim UPDATE: 'pronto'/'erro', já publicado (tem ml_item_id herdado).
     const { reservadas: updates, recusadas: recU, error: errU } = await reservarFamilias(admin, orgId, liberadas, 'UPDATE');
-    if (errU) {
-      await auditarOperacaoSuporte(admin, context, target, 'failed');
-      return new Response(`Erro no claim UPDATE: ${errU.message}`, { status: 500, headers: corsHeaders });
-    }
+    if (errU) return await falhaAposReserva(`Erro no claim UPDATE: ${errU.message}`);
+    for (const f of updates ?? []) reservadasIds.add(f.id);
     recusadas.push(...recC, ...recU);
 
     // Serializa as escritas no ML por CONTA de vendedor (ADR-0034): parallelism=1 evita
@@ -95,8 +136,10 @@ try { ({ userId, orgId } = context = await requireUserOrg(req, { access: 'write'
     // pelo dono da família (familias.user_id = conta ML da operação, ADR-0056) — o mesmo id que
     // o worker usa para resolver o token —, não pelo chamador. Publica uma de cada vez.
     const donos = [...new Set([...(novos ?? []), ...(updates ?? [])].map((f) => f.user_id as string))];
-    for (const dono of donos) {
-      await garantirFilaSerial(dono);
+    try {
+      for (const dono of donos) await garantirFilaSerial(dono);
+    } catch (e) {
+      return await falhaAposReserva(`Erro ao preparar a fila: ${(e as Error).message}`);
     }
 
     // Split (ADR-0048 + ADR-0078 F2): >100 cores, OU preços divergentes entre as cores
@@ -112,14 +155,17 @@ try { ({ userId, orgId } = context = await requireUserOrg(req, { access: 'write'
     let kitNaOrg = false;
     if (idsParaEnfileirar.length > 0) {
       // ADR-0200: `codigo` e o módulo da org (embed, sem consulta nova) para capturar a versão da política do kit.
-      const { data: vrs, error: errVrs } = await admin.from('variacoes')
-        .select(`familia_id, codigo, preco_publicacao, tamanho, estoque, ${EMBED_MODULOS}`)
-        .in('familia_id', idsParaEnfileirar).eq('excluida_da_publicacao', false);
-      if (errVrs) {
-        await auditarOperacaoSuporte(admin, context, target, 'failed');
-        return new Response(`Erro ao carregar preços das variações: ${errVrs.message}`, { status: 500, headers: corsHeaders });
+      // Paginado com ordem estável: o PostgREST corta em 1000 linhas e o split decidiria com dado parcial.
+      let vrs;
+      try {
+        vrs = await paginarTudo((de, ate) => admin.from('variacoes')
+          .select(`familia_id, codigo, preco_publicacao, tamanho, estoque, ${EMBED_MODULOS}`)
+          .in('familia_id', idsParaEnfileirar).eq('excluida_da_publicacao', false)
+          .order('id').range(de, ate));
+      } catch (e) {
+        return await falhaAposReserva(`Erro ao carregar preços das variações: ${(e as Error).message}`);
       }
-      for (const v of vrs ?? []) {
+      for (const v of vrs) {
         (precosPorFamilia.get(v.familia_id) ?? precosPorFamilia.set(v.familia_id, []).get(v.familia_id)!)
           .push(precoCentavos(v.preco_publicacao));
         if (v.tamanho) temTamanhoPorFamilia.add(v.familia_id);
@@ -134,8 +180,7 @@ try { ({ userId, orgId } = context = await requireUserOrg(req, { access: 'write'
       const codigosNovos = (novos ?? []).flatMap((f) => codigosPorFamilia.get(f.id as string) ?? []);
       versoes = await versoesKit(admin, orgId, codigosNovos, kitNaOrg);
     } catch (e) {
-      await auditarOperacaoSuporte(admin, context, target, 'failed');
-      return new Response(`Erro ao ler a política do kit: ${(e as Error).message}`, { status: 500, headers: corsHeaders });
+      return await falhaAposReserva(`Erro ao ler a política do kit: ${(e as Error).message}`);
     }
     const versoesDaFamilia = (familiaId: string) => {
       const doKit = (codigosPorFamilia.get(familiaId) ?? []).filter((c) => c in versoes);
@@ -144,15 +189,17 @@ try { ({ userId, orgId } = context = await requireUserOrg(req, { access: 'write'
     const paiPorFamilia = new Map(todas.map((f) => [f.id as string, f.codigo_pai as string]));
     const particoesPorPai = new Map<string, number>();
     if (todas.length > 0) {
-      const { data: parts, error: errParts } = await admin.from('anuncios_externos')
-        .select('codigo_pai, particao')
-        .eq('org_id', orgId).eq('canal', 'mercado_livre')
-        .in('codigo_pai', [...new Set(paiPorFamilia.values())]);
-      if (errParts) {
-        await auditarOperacaoSuporte(admin, context, target, 'failed');
-        return new Response(`Erro ao carregar partições existentes: ${errParts.message}`, { status: 500, headers: corsHeaders });
+      let parts;
+      try {
+        parts = await paginarTudo((de, ate) => admin.from('anuncios_externos')
+          .select('codigo_pai, particao')
+          .eq('org_id', orgId).eq('canal', 'mercado_livre')
+          .in('codigo_pai', [...new Set(paiPorFamilia.values())])
+          .order('id').range(de, ate));
+      } catch (e) {
+        return await falhaAposReserva(`Erro ao carregar partições existentes: ${(e as Error).message}`);
       }
-      for (const p of parts ?? []) {
+      for (const p of parts) {
         particoesPorPai.set(p.codigo_pai, (particoesPorPai.get(p.codigo_pai) ?? 0) + 1);
       }
     }
@@ -162,17 +209,19 @@ try { ({ userId, orgId } = context = await requireUserOrg(req, { access: 'write'
     // mesmo para uma família Legacy que o ML ainda não migrou — e aí o worker Legacy a barraria.
     const paisUP = new Set<string>();
     if (todas.length > 0) {
-      const { data: itensUP, error: errItensUP } = await admin.from('anuncios_externos')
-        .select('codigo_pai, anuncios_externos_itens!inner(id)')
-        .eq('org_id', orgId).eq('canal', 'mercado_livre')
-        .in('codigo_pai', [...new Set(paiPorFamilia.values())]);
       // Fail-closed: sem saber quem é UP, tratar todos como Legacy manteria o comportamento
       // anterior (split), que é conservador — mas silenciosamente. Erro de query é erro.
-      if (errItensUP) {
-        await auditarOperacaoSuporte(admin, context, target, 'failed');
-        return new Response(`Erro ao carregar itens User Products: ${errItensUP.message}`, { status: 500, headers: corsHeaders });
+      let itensUP;
+      try {
+        itensUP = await paginarTudo((de, ate) => admin.from('anuncios_externos')
+          .select('codigo_pai, anuncios_externos_itens!inner(id)')
+          .eq('org_id', orgId).eq('canal', 'mercado_livre')
+          .in('codigo_pai', [...new Set(paiPorFamilia.values())])
+          .order('id').range(de, ate));
+      } catch (e) {
+        return await falhaAposReserva(`Erro ao carregar itens User Products: ${(e as Error).message}`);
       }
-      for (const r of itensUP ?? []) paisUP.add(r.codigo_pai as string);
+      for (const r of itensUP) paisUP.add(r.codigo_pai as string);
     }
     // ADR-0160 (emenda 2026-11-09): o cache de formato é lido só no CREATE (`novos`). Categoria
     // `user_products` conhecida → `ehUP`: preço divergente vai à saga (`publish`), não ao split.
@@ -229,6 +278,10 @@ try { ({ userId, orgId } = context = await requireUserOrg(req, { access: 'write'
       porDono.get(dono)!.push(it);
     }
 
+    // Gravação dos ids termina depois da resposta (o EdgeRuntime segura a instância). Registrada assim
+    // que começa: um `throw` de outro dono mais adiante não a descarta. Fora do runtime (testes), espera no fim.
+    const runtime = (globalThis as { EdgeRuntime?: { waitUntil(p: Promise<unknown>): void } }).EdgeRuntime;
+    const gravacoes: Promise<void>[] = [];
     for (const [dono, itens] of porDono) {
       let messageIds: string[];
       try {
@@ -241,6 +294,7 @@ try { ({ userId, orgId } = context = await requireUserOrg(req, { access: 'write'
           ((e as Error & { enfileirados?: { job: { familia_id: string } }[] }).enfileirados ?? [])
             .map((x) => x.job.familia_id),
         );
+        for (const id of enfileirados) enfileiradasIds.add(id);
         const orfas = itens.filter((it) => !enfileirados.has(it.f.id as string)).map((it) => it.f.id as string);
         if (orfas.length > 0) {
           await admin.from('familias')
@@ -248,17 +302,25 @@ try { ({ userId, orgId } = context = await requireUserOrg(req, { access: 'write'
             .in('id', orfas)
             .eq('status', 'publicando');
         }
-        throw e;
+        // Rodada 3 (17/12): as dos donos seguintes também não têm mensagem — voltam ao status anterior.
+        return await falhaAposReserva(`Falha ao enfileirar: ${(e as Error).message}`);
       }
-      for (const [i, it] of itens.entries()) {
-        await admin.from('familias').update({ qstash_message_id: messageIds[i] }).eq('id', it.f.id);
+      // Sem await: o código da mensagem é só diagnóstico e não pode segurar a resposta nem o lote.
+      const gravacao = gravarMessageIds(itens.map((it, i) => ({ id: it.f.id as string, messageId: messageIds[i] })), async (id, messageId) => {
+        const { error } = await admin.from('familias').update({ qstash_message_id: messageId }).eq('id', id);
+        if (error) throw new Error(error.message);
+      });
+      if (runtime) runtime.waitUntil(gravacao); else gravacoes.push(gravacao);
+      for (const it of itens) {
         loteId = it.f.lote_id as string;
         enfileiradas++;
+        enfileiradasIds.add(it.f.id as string);
       }
     }
     if (loteId) {
       await admin.from('lotes').update({ status: 'publicando' }).eq('id', loteId);
     }
+    await Promise.all(gravacoes);
   }
 
   // ─── Fan-out dos canais ≠ ML (E6/ADR-0061): cada (família, canal) tem claim próprio na

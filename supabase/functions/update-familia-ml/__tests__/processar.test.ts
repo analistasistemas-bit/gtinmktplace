@@ -1,8 +1,9 @@
 import { AVISO_ESTOQUE_FULL, MSG_FULL_OPERADOR } from '../../_shared/ml/full.ts';
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 // Cadeia de imports reais (token/queue/espelhar) puxa jsr/QStash — mockado para o vitest.
-vi.mock('../../_shared/ml/token.ts', () => ({ getValidAccessTokenConexao: async () => 'fake-token' }));
+const { tokenSpy } = vi.hoisted(() => ({ tokenSpy: vi.fn(async () => 'fake-token') }));
+vi.mock('../../_shared/ml/token.ts', () => ({ getValidAccessTokenConexao: tokenSpy }));
 const { enfileirarSpy, espelharSpy, enfileirarFiscalSpy } = vi.hoisted(() => ({
   enfileirarSpy: vi.fn(), espelharSpy: vi.fn(), enfileirarFiscalSpy: vi.fn(async () => 'msg-1'),
 }));
@@ -68,7 +69,11 @@ function fakeAdmin(over: {
    *  Revisão entre duas leituras do worker. Linha com `excluida_da_publicacao: true` = cor desmarcada. */
   variacoesLeituras?: Record<string, unknown>[][];
   variacoesErr?: boolean; // a leitura das variações falha
+  familiaErr?: boolean;    // a leitura da família falha (ex.: statement timeout)
+  conexaoErr?: boolean;    // a leitura da conexão ML falha
+  familiaUpdateFalhas?: number; // as N primeiras gravações em familias falham; as seguintes passam
 } = {}) {
+  let falhasFamilia = over.familiaUpdateFalhas ?? 0;
   const leituras = [...(over.variacoesLeituras ?? [])];
   const rpcs: Array<{ fn: string; args: unknown }> = [];
   const writes: Array<{ table: string; payload: Record<string, unknown>; filters: Record<string, unknown> }> = [];
@@ -109,10 +114,16 @@ function fakeAdmin(over: {
       single: async () => ({ data: ler(), error: null }),
       maybeSingle: async () => {
         if (table === 'anuncios_externos' && over.raizErr) return { data: null, error: { message: 'boom-raiz' } };
+        if (table === 'familias' && over.familiaErr) return { data: null, error: { message: 'canceling statement due to statement timeout' } };
+        if (table === 'marketplace_connections' && over.conexaoErr) return { data: null, error: { message: 'boom-conexao' } };
         return { data: ler(), error: null };
       },
       then: (resolve: (v: unknown) => unknown) => {
         if (rec.op === 'update') writes.push({ table, payload: rec.payload, filters: rec.filters });
+        if (rec.op === 'update' && table === 'familias' && falhasFamilia > 0) {
+          falhasFamilia--;
+          return Promise.resolve({ data: null, error: { message: 'boom-familia-n' } }).then(resolve);
+        }
         if (rec.op === 'update' && table === 'familias' && over.familiaUpdateErr) {
           return Promise.resolve({ data: null, error: { message: 'boom-familia' } }).then(resolve);
         }
@@ -157,7 +168,7 @@ function baseDeps(admin: never, extra: Partial<ProcessarDeps> = {}): ProcessarDe
 beforeEach(() => {
   fakeConnector.reset(); enfileirarSpy.mockReset(); espelharSpy.mockReset();
   notificarCategoriaSpy.mockReset(); enfileirarFiscalSpy.mockClear();
-  registrarSpy.mockClear(); agendarSpy.mockClear();
+  registrarSpy.mockClear(); agendarSpy.mockClear(); tokenSpy.mockClear();
 });
 
 describe('processarAtualizacaoFamilia — registra a conferência no ML (ADR-0195)', () => {
@@ -1243,14 +1254,15 @@ describe('UPDATE Legacy × trava de escrita da galeria (ADR-0201)', () => {
     expect(chamadasConector()).toHaveLength(0);
   });
 
-  it('somenteEstoque sem cor nova → dispensado da trava (não reserva, PUT sai, sem gancho)', async () => {
-    const { admin } = fakeAdmin();
+  it('somenteEstoque sem cor nova → dispensado da trava (não reserva, PUT sai; o gancho só confere o prazo)', async () => {
+    const { admin, rpcs } = fakeAdmin();
     const reservar = vi.fn();
     const r = await processarAtualizacaoFamilia(baseDeps(admin, { reservar }), { ...JOB, somenteEstoque: true }, { tentativas: 0 });
     expect(r.tipo).toBe('ok');
     expect(reservar).not.toHaveBeenCalled();
-    const a = fakeConnector.chamadas.find((c) => c.metodo === 'atualizarAnuncio')!.args as { antesDoPut?: unknown };
-    expect(a.antesDoPut).toBeUndefined();
+    const a = fakeConnector.chamadas.find((c) => c.metodo === 'atualizarAnuncio')!.args as { antesDoPut?: () => Promise<boolean> };
+    expect(await a.antesDoPut!()).toBe(true);
+    expect(rpcs.some((c) => c.fn === 'ml_estender_trava')).toBe(false);
   });
 
   it('somenteEstoque COM cor nova (criandoNovas) em item reservado → adiado', async () => {
@@ -1283,7 +1295,8 @@ describe('UPDATE Legacy × trava de escrita da galeria (ADR-0201)', () => {
     expect(rpcs.find((x) => x.fn === 'ml_estender_trava')!.args).toMatchObject({ p_itens: ['MLB-EXISTENTE'], p_dono: 'dono-job', p_seg: 900 });
   });
 
-  it('PUT sem resposta (timeout, sem status) → retry e a trava NÃO é solta', async () => {
+  // Revisão Fable (17/12): o PUT liberado pode ter sido aplicado; retry o repetiria (estoque absoluto).
+  it('PUT sem resposta (timeout, sem status) → erro "confira no ML", nunca retry, e a trava NÃO é solta', async () => {
     const { admin, rpcs } = fakeAdmin();
     const spy = vi.spyOn(fakeConnector, 'atualizarAnuncio').mockImplementation(async (_c, a) => {
       await a.antesDoPut!();
@@ -1291,7 +1304,8 @@ describe('UPDATE Legacy × trava de escrita da galeria (ADR-0201)', () => {
     });
     const r = await processarAtualizacaoFamilia(baseDeps(admin), JOB, { tentativas: 0 });
     spy.mockRestore();
-    expect(r.tipo).toBe('retry');
+    expect(r.tipo).toBe('erro');
+    expect((r as { mensagem: string }).mensagem).toMatch(/Confira o anúncio antes de clicar em Reenviar/);
     expect(rpcs.some((x) => x.fn === 'ml_soltar_itens')).toBe(false);
   });
 
@@ -1364,5 +1378,416 @@ describe('processarAtualizacaoFamilia — kit vinculado com base no Full (ADR-02
     const baseTemFull = vi.fn(async () => true as const);
     await processarAtualizacaoFamilia(baseDeps(admin, { baseTemFull }), JOB, { tentativas: 0 });
     expect(baseTemFull).not.toHaveBeenCalled();
+  });
+});
+
+// Incidente 17/12/2026: banco saturado. O UPDATE de estoque no ML é ABSOLUTO — repetir o PUT depois de uma
+// venda desfaz a venda. Retry da QStash só antes de qualquer escrita; depois do PUT, nunca.
+describe('processarAtualizacaoFamilia — retry só antes do PUT (incidente 17/12)', () => {
+  const semEspera = async () => {};
+  // Imita o conector real: o gancho roda imediatamente antes do PUT; `false` = o PUT não sai.
+  function conectorContandoPuts() {
+    const puts = { n: 0 };
+    const spy = vi.spyOn(fakeConnector, 'atualizarAnuncio').mockImplementation(async (_ctx, a) => {
+      if (a.antesDoPut && !(await a.antesDoPut())) {
+        return { ok: false, erro: { codigo: 'DESCONHECIDO', retentavel: false, status: 409, mensagemOperador: 'trava' } };
+      }
+      puts.n++;
+      return { ok: true, valor: { variacoesExternas: { V1: 'MLV1' }, precoVivo: null } };
+    });
+    return { puts, spy };
+  }
+  const statusGravados = (writes: Array<{ table: string; payload: Record<string, unknown> }>) =>
+    writes.filter((w) => w.table === 'familias' && 'status' in w.payload).map((w) => w.payload.status);
+
+  it('erro ao ler a família (statement timeout) → retry, nunca "não encontrada", e nenhum PUT', async () => {
+    const { admin } = fakeAdmin({ familiaErr: true });
+    const { puts, spy } = conectorContandoPuts();
+    const r = await processarAtualizacaoFamilia(baseDeps(admin), JOB, { tentativas: 0 });
+    spy.mockRestore();
+    expect(r.tipo).toBe('retry');
+    expect(puts.n).toBe(0);
+  });
+
+  it('erro ao ler a conexão → retry e nenhum PUT', async () => {
+    const { admin, writes } = fakeAdmin({ conexaoErr: true });
+    const { puts, spy } = conectorContandoPuts();
+    const r = await processarAtualizacaoFamilia(baseDeps(admin), JOB, { tentativas: 0 });
+    spy.mockRestore();
+    expect(r.tipo).toBe('retry');
+    expect(puts.n).toBe(0);
+    expect(statusGravados(writes)).toEqual([]);
+  });
+
+  it('erro ao ler as variações → retry e nenhum PUT', async () => {
+    const { admin } = fakeAdmin({ variacoesErr: true });
+    const { puts, spy } = conectorContandoPuts();
+    const r = await processarAtualizacaoFamilia(baseDeps(admin), JOB, { tentativas: 0 });
+    spy.mockRestore();
+    expect(r.tipo).toBe('retry');
+    expect(puts.n).toBe(0);
+  });
+
+  it('prazo interno estourado na hora do PUT → retry, nenhum PUT e a trava é solta', async () => {
+    const { admin, rpcs } = fakeAdmin();
+    const { puts, spy } = conectorContandoPuts();
+    let t = 0;
+    const agora = () => { const v = t; t += 101_000; return v; };   // 1ª leitura = início; a próxima já passou de 100 s
+    const r = await processarAtualizacaoFamilia(baseDeps(admin, { agora }), JOB, { tentativas: 0 });
+    spy.mockRestore();
+    expect(r.tipo).toBe('retry');
+    expect(puts.n).toBe(0);
+    expect(rpcs.some((c) => c.fn === 'ml_estender_trava')).toBe(false);
+    expect(rpcs.some((c) => c.fn === 'ml_soltar_itens')).toBe(true);
+  });
+
+  it('prazo estourado também barra o PUT em "somente estoque" (sem trava)', async () => {
+    const { admin } = fakeAdmin();
+    const { puts, spy } = conectorContandoPuts();
+    let t = 0;
+    const agora = () => { const v = t; t += 101_000; return v; };
+    const r = await processarAtualizacaoFamilia(baseDeps(admin, { agora }), { ...JOB, somenteEstoque: true }, { tentativas: 0 });
+    spy.mockRestore();
+    expect(r.tipo).toBe('retry');
+    expect(puts.n).toBe(0);
+  });
+
+  it('gravar "publicado" falha 2x → repete só a gravação e termina ok com UM único PUT', async () => {
+    const { admin, writes } = fakeAdmin({ familiaUpdateFalhas: 2 });
+    const { puts, spy } = conectorContandoPuts();
+    const r = await processarAtualizacaoFamilia(baseDeps(admin, { esperar: semEspera }), JOB, { tentativas: 0 });
+    spy.mockRestore();
+    expect(r.tipo).toBe('ok');
+    expect(puts.n).toBe(1);
+    expect(statusGravados(writes)).toEqual(['publicado', 'publicado', 'publicado']);
+  });
+
+  it('gravar "publicado" falha sempre → loga e responde ok (a varredura ADR-0226 cobre); nunca retry', async () => {
+    const { admin } = fakeAdmin({ familiaUpdateErr: true });
+    const { puts, spy } = conectorContandoPuts();
+    const erroLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const r = await processarAtualizacaoFamilia(baseDeps(admin, { esperar: semEspera }), JOB, { tentativas: 0 });
+    spy.mockRestore();
+    erroLog.mockRestore();
+    expect(r.tipo).toBe('ok');
+    expect(puts.n).toBe(1);
+  });
+
+  it('falha depois do PUT (GET da descrição) → nenhum segundo PUT e resposta não-retry', async () => {
+    const { admin, writes } = fakeAdmin();
+    const { puts, spy } = conectorContandoPuts();
+    const desc = vi.spyOn(fakeConnector, 'sincronizarDescricao').mockRejectedValue(new Error('fetch failed'));
+    const erroLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const r = await processarAtualizacaoFamilia(baseDeps(admin, { esperar: semEspera }), JOB, { tentativas: 0 });
+    spy.mockRestore(); desc.mockRestore(); erroLog.mockRestore();
+    expect(r.tipo).not.toBe('retry');
+    expect(puts.n).toBe(1);
+    expect(statusGravados(writes)).toEqual(['publicado']);
+  });
+
+  it('somente estoque: "publicado" gravado logo após o PUT; descrição que falha não vira retry nem erro', async () => {
+    const { admin, writes } = fakeAdmin();
+    const { puts, spy } = conectorContandoPuts();
+    const desc = vi.spyOn(fakeConnector, 'sincronizarDescricao').mockRejectedValue(Object.assign(new Error('503'), { status: 503 }));
+    const erroLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const r = await processarAtualizacaoFamilia(baseDeps(admin, { esperar: semEspera }), { ...JOB, somenteEstoque: true }, { tentativas: 0 });
+    spy.mockRestore(); desc.mockRestore(); erroLog.mockRestore();
+    expect(r.tipo).toBe('ok');
+    expect(puts.n).toBe(1);
+    expect(statusGravados(writes)).toEqual(['publicado']);
+  });
+
+  it('cor nova cujo ml_variation_id não grava → erro (confira no ML), nunca publicado nem retry', async () => {
+    const NOVA = { ...VAR_CASADA, codigo: 'V2', cor: 'Verde', ml_variation_id: null, ml_picture_id: 'PIC2' };
+    const { admin, writes } = fakeAdmin({ variacoes: [{ ...VAR_CASADA }, NOVA] });
+    const original = admin as unknown as { from: (t: string) => Record<string, unknown> };
+    const from = original.from;
+    original.from = (t: string) => {
+      const api = from(t);
+      if (t !== 'variacoes') return api;
+      return { ...api, update: (p: Record<string, unknown>) => ('ml_variation_id' in p
+        ? { eq: () => ({ eq: () => Promise.resolve({ data: null, error: { message: 'timeout' } }) }) }
+        : (api.update as (p: Record<string, unknown>) => unknown)(p)) };
+    };
+    const spy = vi.spyOn(fakeConnector, 'atualizarAnuncio').mockImplementation(async (_c, a) => {
+      await a.antesDoPut?.();
+      return { ok: true, valor: { variacoesExternas: { V1: 'MLV1', V2: 'MLV2' }, precoVivo: null } };
+    });
+    const erroLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const r = await processarAtualizacaoFamilia(baseDeps(admin, { esperar: semEspera }), JOB, { tentativas: 0 });
+    spy.mockRestore(); erroLog.mockRestore();
+    expect(r.tipo).toBe('erro');
+    expect(statusGravados(writes)).toEqual(['erro']);
+  });
+
+  it('relógio passa de 130 s logo depois do PUT → um PUT, resposta não-retry e nenhuma gravação começada depois do corte', async () => {
+    const { admin, writes } = fakeAdmin();
+    let t = 0;
+    let depoisDoPut = false;
+    const agora = () => (depoisDoPut ? 131_000 : t);
+    const puts = { n: 0 };
+    const spy = vi.spyOn(fakeConnector, 'atualizarAnuncio').mockImplementation(async (_c, a) => {
+      if (a.antesDoPut && !(await a.antesDoPut())) return { ok: false, erro: { codigo: 'DESCONHECIDO', retentavel: false, status: 409, mensagemOperador: 'x' } };
+      puts.n++; depoisDoPut = true;
+      return { ok: true, valor: { variacoesExternas: { V1: 'MLV1' }, precoVivo: null } };
+    });
+    const erroLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const r = await processarAtualizacaoFamilia(baseDeps(admin, { agora, esperar: semEspera }), JOB, { tentativas: 0 });
+    spy.mockRestore(); erroLog.mockRestore();
+    t = 0;
+    expect(r.tipo).toBe('ok');
+    expect(puts.n).toBe(1);
+    expect(statusGravados(writes)).toEqual([]);
+    expect(registrarSpy).not.toHaveBeenCalled();
+  });
+
+  it('caminho UP: `publicado` não gravou (semStatus) → responde já, sem conferência nem finalizar lote', async () => {
+    const { admin } = fakeAdmin({ raizUP: { id: 'root-1', titulo: 'T' }, itensUP: [{ id: 'i1', item_externo_id: 'MLB1', retirado: false }] });
+    const finalizarLote = vi.fn(async () => {});
+    const atualizarUP = vi.fn(async () => ({ estado: 'ok' as const, adicionadas: 0, semStatus: true as const }));
+    const r = await processarAtualizacaoFamilia(baseDeps(admin, { atualizarUP: atualizarUP as never, finalizarLote }), JOB, { tentativas: 0 });
+    expect(r.tipo).toBe('ok');
+    expect(finalizarLote).not.toHaveBeenCalled();
+  });
+
+  it('caminho UP: atualizarUP recebe o prazo; estourado, o worker devolve retry', async () => {
+    const { admin } = fakeAdmin({ raizUP: { id: 'root-1', titulo: 'T' }, itensUP: [{ id: 'i1', item_externo_id: 'MLB1', retirado: false }] });
+    let t = 0;
+    const agora = () => { const v = t; t += 101_000; return v; };
+    const atualizarUP = vi.fn(async (a: { prazoEstourado?: () => boolean }) => (
+      a.prazoEstourado?.() ? { estado: 'retry' as const, mensagem: 'prazo' } : { estado: 'ok' as const, adicionadas: 0 }
+    ));
+    const r = await processarAtualizacaoFamilia(baseDeps(admin, { agora, atualizarUP: atualizarUP as never }), JOB, { tentativas: 0 });
+    expect(r.tipo).toBe('retry');
+  });
+});
+
+// Revisão Fable (17/12): conector REAL com fetch simulado. Depois que o PUT foi liberado, nenhum desfecho é retry.
+describe('processarAtualizacaoFamilia — Legacy com PUT ambíguo ou releitura falha (incidente 17/12)', () => {
+  const ITEM = {
+    id: 'MLB-EXISTENTE', status: 'active', sub_status: [], tags: [], pictures: [{ id: 'CAPA' }],
+    variations: [{ id: 'MLV1', seller_custom_field: 'V1', available_quantity: 9, price: 29.9, picture_ids: [], attribute_combinations: [{ id: 'COLOR', value_name: 'Azul' }] }],
+  };
+  const VAR_NOVA = { ...VAR_CASADA, codigo: 'N1', cor: 'Rosa', ml_variation_id: null, ml_picture_id: 'PN' };
+  type Resp = () => Promise<Response>;
+  const json = (body: unknown, status = 200): Resp => () => Promise.resolve(new Response(JSON.stringify(body), { status }));
+  const rede: Resp = () => Promise.reject(new TypeError('fetch failed'));
+  /** GETs do item em ordem (o último se repete); conta só PUT no item. */
+  function stubML(gets: Resp[], put: Resp) {
+    const n = { put: 0, get: 0 };
+    vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
+      if (!String(url).includes('/items/MLB-EXISTENTE')) return json({})();
+      if (init?.method === 'PUT') { n.put++; return put(); }
+      const r = gets[Math.min(n.get, gets.length - 1)];
+      n.get++;
+      return r();
+    }));
+    return n;
+  }
+  const deps = async (admin: never) => {
+    const { mercadoLivreConnector } = await import('../../_shared/canais/mercado-livre');
+    return baseDeps(admin, { conn: mercadoLivreConnector, esperar: async () => {} });
+  };
+  const statusGravados = (writes: Array<{ table: string; payload: Record<string, unknown> }>) =>
+    writes.filter((w) => w.table === 'familias' && 'status' in w.payload).map((w) => w.payload.status);
+  let erroLog: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => { erroLog = vi.spyOn(console, 'error').mockImplementation(() => {}); });
+  afterEach(() => { erroLog.mockRestore(); vi.unstubAllGlobals(); });
+
+  it('cor nova: PUT ok e releitura falha → 1 PUT, publicado com o vínculo do eco', async () => {
+    const { admin, writes } = fakeAdmin({ familia: { ...FAMILIA_BASE, descricao_ml: null }, variacoes: [{ ...VAR_CASADA }, VAR_NOVA] });
+    const eco = { variations: [...ITEM.variations, { id: 'MLV2', seller_custom_field: 'N1' }] };
+    const n = stubML([json(ITEM), json({ message: 'boom' }, 503)], json(eco));
+    const r = await processarAtualizacaoFamilia(await deps(admin), JOB, { tentativas: 0 });
+    expect(n.put).toBe(1);
+    expect(r.tipo).toBe('ok');
+    expect(writes.some((w) => w.table === 'variacoes' && w.payload.ml_variation_id === 'MLV2')).toBe(true);
+    expect(statusGravados(writes)).toEqual(['publicado']);
+  });
+
+  it('cor nova: PUT ok, eco sem vínculo e releitura falha → 1 PUT, erro "confira", nunca retry', async () => {
+    const { admin, writes } = fakeAdmin({ familia: { ...FAMILIA_BASE, descricao_ml: null }, variacoes: [{ ...VAR_CASADA }, VAR_NOVA] });
+    const n = stubML([json(ITEM), rede], json({ variations: [{ id: 'MLV1' }, { id: 'MLV2' }] }));
+    const r = await processarAtualizacaoFamilia(await deps(admin), JOB, { tentativas: 0 });
+    expect(n.put).toBe(1);
+    expect(r.tipo).toBe('erro');
+    expect((r as { mensagem: string }).mensagem).toMatch(/confira no ML/i);
+    expect(statusGravados(writes)).toEqual(['erro']);
+  });
+
+  it.each([
+    ['5xx', json({ message: 'boom' }, 500)],
+    ['408', json({ message: 'timeout' }, 408)],
+    ['timeout/rede', rede],
+  ])('PUT com resposta ambígua (%s) → 1 PUT, erro "confira no ML", nunca retry', async (_n, put) => {
+    const { admin, writes } = fakeAdmin({ familia: { ...FAMILIA_BASE, descricao_ml: null } });
+    const n = stubML([json(ITEM)], put);
+    const r = await processarAtualizacaoFamilia(await deps(admin), JOB, { tentativas: 0 });
+    expect(n.put).toBe(1);
+    expect(r.tipo).toBe('erro');
+    expect((r as { mensagem: string }).mensagem).toMatch(/Confira o anúncio antes de clicar em Reenviar/);
+    expect(statusGravados(writes)).toEqual(['erro']);
+  });
+
+  // Ação em massa: o ML devolve 429 e não escreve. Retry, não 'erro' manual.
+  it('PUT com 429 respondido → retry, 1 tentativa de PUT e nada considerado escrito', async () => {
+    const { admin, writes } = fakeAdmin({ familia: { ...FAMILIA_BASE, descricao_ml: null } });
+    const n = stubML([json(ITEM)], json({ message: 'too many requests' }, 429));
+    const r = await processarAtualizacaoFamilia(await deps(admin), JOB, { tentativas: 0 });
+    expect(n.put).toBe(1);
+    expect(r.tipo).toBe('retry');
+    expect(statusGravados(writes)).toEqual([]);
+  });
+
+  it('GET antes do PUT falha (5xx) → retry, nenhum PUT', async () => {
+    const { admin } = fakeAdmin({ familia: { ...FAMILIA_BASE, descricao_ml: null } });
+    const n = stubML([json({ message: 'boom' }, 500)], json({}));
+    const r = await processarAtualizacaoFamilia(await deps(admin), JOB, { tentativas: 0 });
+    expect(n.put).toBe(0);
+    expect(r.tipo).toBe('retry');
+  });
+});
+
+// Rodada 3 (17/12): orçamento de 150 s da edge. Latência acumulada simulada: cada chamada ao banco custa 1 s.
+describe('processarAtualizacaoFamilia — orçamento e token (rodada 3, 17/12)', () => {
+  const semEspera = async () => {};
+  function conectorContandoPuts() {
+    const puts = { n: 0 };
+    const spy = vi.spyOn(fakeConnector, 'atualizarAnuncio').mockImplementation(async (_ctx, a) => {
+      if (a.antesDoPut && !(await a.antesDoPut())) {
+        return { ok: false, erro: { codigo: 'DESCONHECIDO', retentavel: false, status: 409, mensagemOperador: 'trava' } };
+      }
+      puts.n++;
+      return { ok: true, valor: { variacoesExternas: { V1: 'MLV1' }, precoVivo: null } };
+    });
+    return { puts, spy };
+  }
+  /** Relógio injetado que anda 1 s por chamada ao banco; `pular(ms)` simula latência longa (PUT, gravação lenta). */
+  function cronometrado(admin: never) {
+    let t = 0;
+    const chamadas: Array<{ alvo: string; t: number }> = [];
+    const a = admin as unknown as { from: (tb: string) => Record<string, unknown>; rpc: (...x: unknown[]) => unknown };
+    const from = a.from;
+    const rpc = a.rpc;
+    let aoGravar: ((p: Record<string, unknown>) => void) | null = null;
+    a.from = (tb: string) => {
+      chamadas.push({ alvo: tb, t }); t += 1000;
+      const api = from(tb);
+      if (tb !== 'familias') return api;
+      const update = api.update as (p: Record<string, unknown>) => unknown;
+      return { ...api, update: (p: Record<string, unknown>) => { aoGravar?.(p); return update(p); } };
+    };
+    a.rpc = (...x: unknown[]) => { chamadas.push({ alvo: `rpc:${String(x[0])}`, t }); t += 1000; return rpc(...x); };
+    return {
+      agora: () => t,
+      pular: (ms: number) => { t += ms; },
+      irPara: (ms: number) => { t = ms; },
+      depoisDoCorte: () => chamadas.filter((c) => c.t >= 130_000),
+      quandoGravar: (f: (p: Record<string, unknown>) => void) => { aoGravar = f; },
+    };
+  }
+  const FAMILIA_ADD = { ...FAMILIA_BASE, operacao: 'UPDATE' };   // elegível ao sino do Adicionar variação (lote manual)
+
+  it('Legacy: a gravação de "publicado" cruza 130 s → responde ok já; nenhuma consulta, sino ou lote depois', async () => {
+    const { admin } = fakeAdmin({ familia: FAMILIA_ADD, lote: { origem: 'manual' } });
+    const relogio = cronometrado(admin);
+    relogio.quandoGravar((p) => { if (p.status === 'publicado') relogio.irPara(131_000); });
+    const finalizarLote = vi.fn(async () => {});
+    const spy = vi.spyOn(fakeConnector, 'atualizarAnuncio').mockImplementation(async (_c, a) => {
+      if (a.antesDoPut && !(await a.antesDoPut())) return { ok: false, erro: { codigo: 'DESCONHECIDO', retentavel: false, status: 409, mensagemOperador: 'x' } };
+      relogio.pular(60_000);   // PUT + releitura lentos
+      return { ok: true, valor: { variacoesExternas: { V1: 'MLV1' }, precoVivo: null } };
+    });
+    const r = await processarAtualizacaoFamilia(baseDeps(admin, { agora: relogio.agora, finalizarLote, esperar: semEspera }), JOB, { tentativas: 0 });
+    spy.mockRestore();
+    expect(r.tipo).toBe('ok');
+    expect(relogio.depoisDoCorte()).toEqual([]);
+    expect(notificarCategoriaSpy).not.toHaveBeenCalled();
+    expect(finalizarLote).not.toHaveBeenCalled();
+    expect(registrarSpy).not.toHaveBeenCalled();
+  });
+
+  it('Legacy de controle: sem cruzar o corte, o sino e o lote rodam', async () => {
+    const { admin } = fakeAdmin({ familia: FAMILIA_ADD, lote: { origem: 'manual' } });
+    const relogio = cronometrado(admin);
+    const finalizarLote = vi.fn(async () => {});
+    const r = await processarAtualizacaoFamilia(baseDeps(admin, { agora: relogio.agora, finalizarLote, esperar: semEspera }), JOB, { tentativas: 0 });
+    expect(r.tipo).toBe('ok');
+    expect(finalizarLote).toHaveBeenCalled();
+    expect(notificarCategoriaSpy).toHaveBeenCalled();
+  });
+
+  it('UP: a saga termina depois de 130 s → responde já; nenhuma consulta, conferência, sino ou lote depois', async () => {
+    const { admin } = fakeAdmin({
+      familia: FAMILIA_ADD, lote: { origem: 'manual' },
+      raizUP: { id: 'root-1', titulo: 'T' }, itensUP: [{ id: 'i1', item_externo_id: 'MLB1', retirado: false }],
+    });
+    const relogio = cronometrado(admin);
+    const finalizarLote = vi.fn(async () => {});
+    const atualizarUP = vi.fn(async () => {
+      relogio.irPara(131_000);
+      return { estado: 'erro' as const, mensagem: 'confira', enviados: [{ itemExternoId: 'MLB1', modelo: 'item' as const, enviado: {}, capados: 0 }] };
+    });
+    const r = await processarAtualizacaoFamilia(baseDeps(admin, { agora: relogio.agora, atualizarUP: atualizarUP as never, finalizarLote }), JOB, { tentativas: 0 });
+    expect(r.tipo).toBe('erro');
+    expect(relogio.depoisDoCorte()).toEqual([]);
+    expect(notificarCategoriaSpy).not.toHaveBeenCalled();
+    expect(finalizarLote).not.toHaveBeenCalled();
+    expect(registrarSpy).not.toHaveBeenCalled();
+  });
+
+  it('UP: `erro` que a saga não gravou (semStatus) → responde já, mesmo antes de 130 s', async () => {
+    const { admin } = fakeAdmin({ raizUP: { id: 'root-1', titulo: 'T' }, itensUP: [{ id: 'i1', item_externo_id: 'MLB1', retirado: false }] });
+    const finalizarLote = vi.fn(async () => {});
+    const atualizarUP = vi.fn(async () => ({ estado: 'erro' as const, mensagem: 'confira', semStatus: true as const, semItem: 2 }));
+    const r = await processarAtualizacaoFamilia(baseDeps(admin, { atualizarUP: atualizarUP as never, finalizarLote }), JOB, { tentativas: 0 });
+    expect(r.tipo).toBe('erro');
+    expect(finalizarLote).not.toHaveBeenCalled();
+    expect(notificarCategoriaSpy).not.toHaveBeenCalled();
+  });
+
+  it('prazo de 75 s: passou dele antes do PUT → retry, nenhum PUT', async () => {
+    const { admin } = fakeAdmin();
+    const relogio = cronometrado(admin);
+    const { puts, spy } = conectorContandoPuts();
+    const r = await processarAtualizacaoFamilia(baseDeps(admin, { agora: relogio.agora }), JOB, { tentativas: 0, inicio: -76_000 });
+    spy.mockRestore();
+    expect(r.tipo).toBe('retry');
+    expect(puts.n).toBe(0);
+  });
+
+  it('token lido uma vez por mensagem, por mais envios que a saga faça', async () => {
+    const { admin } = fakeAdmin({ raizUP: { id: 'root-1', titulo: 'T' }, itensUP: [{ id: 'i1', item_externo_id: 'MLB1', retirado: false }] });
+    const atualizarUP = vi.fn(async (a: { ctx: { getToken: () => Promise<string> } }) => {
+      for (let i = 0; i < 3; i++) expect(await a.ctx.getToken()).toBe('fake-token');
+      return { estado: 'ok' as const, adicionadas: 0 };
+    });
+    const r = await processarAtualizacaoFamilia(baseDeps(admin, { atualizarUP: atualizarUP as never }), JOB, { tentativas: 0 });
+    expect(r.tipo).toBe('ok');
+    expect(tokenSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('token ilegível (banco fora) → retry antes de qualquer envio', async () => {
+    tokenSpy.mockRejectedValueOnce(new Error('get_connection_tokens: timeout'));
+    const { admin } = fakeAdmin();
+    const { puts, spy } = conectorContandoPuts();
+    const r = await processarAtualizacaoFamilia(baseDeps(admin), JOB, { tentativas: 0 });
+    spy.mockRestore();
+    expect(r.tipo).toBe('retry');
+    expect(puts.n).toBe(0);
+  });
+
+  // Rodada 4 (17/12): token morto (invalid_grant) não volta sozinho — antes da rodada 3 virava 'erro' na 1ª tentativa.
+  it('token morto (invalid_grant, 400) → erro na 1ª tentativa, nada enviado, lote reavaliado', async () => {
+    tokenSpy.mockRejectedValueOnce(Object.assign(new Error('ML /oauth/token 400: invalid_grant'), { status: 400, oauthError: 'invalid_grant' }));
+    const { admin, writes } = fakeAdmin();
+    const { puts, spy } = conectorContandoPuts();
+    let finalizou = false;
+    const r = await processarAtualizacaoFamilia(baseDeps(admin, { finalizarLote: async () => { finalizou = true; } }), JOB, { tentativas: 0 });
+    spy.mockRestore();
+    expect(r.tipo).toBe('erro');
+    expect(puts.n).toBe(0);
+    expect(writes.find((w) => w.table === 'familias' && w.payload.status === 'erro')?.payload.erro_mensagem).toMatch(/invalid_grant/);
+    expect(finalizou).toBe(true);
   });
 });

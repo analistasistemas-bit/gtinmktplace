@@ -22,6 +22,9 @@ import type { ResultadoUP } from '../../_shared/user-products/publicar-familia-u
 import { enfileirarSincronizacaoFiscal, enfileirarPublicacoes } from '../../_shared/queue';
 import { MSG_FULL_OPERADOR } from '../../_shared/ml/full';
 import { MAX_RETRIES_TRANSIENTES } from '../../_shared/publicacao/retry';
+import { criarItemML } from '../../_shared/ml/criar-item';
+import { classificarErroCanal } from '../../_shared/canais/mapeamento';
+import { MSG_CRIACAO_NAO_CONFIRMADA } from '../../_shared/ml/erro-ml';
 
 // ── Fake admin: familias/variacoes/marketplace_connections (o caminho UP é injetado, não toca DB). ──
 function fakeAdmin(over: {
@@ -37,6 +40,8 @@ function fakeAdmin(over: {
   filhosUP?: Record<string, unknown>[]; // anuncios_externos_itens (família UP já publicada)
   filhosErro?: boolean;
   kitComponentes?: string[]; // ADR-0200: SKUs usados em kit com variação
+  /** Rodada 5: update em `familias` falha ('erro' = `{ error }`, 'rejeita' = exceção/timeout do cliente). */
+  familiaUpdate?: 'erro' | 'rejeita';
 } = {}) {
   const writes: Array<{ table: string; payload: Record<string, unknown>; filters: Record<string, unknown> }> = [];
   const familia = over.familia ?? { ...FAMILIA_BASE };
@@ -69,7 +74,13 @@ function fakeAdmin(over: {
       // `aplicarEstoqueDerivado` (kit) e a busca do GTIN da base encadeiam order/limit.
       order: () => api,
       limit: () => api,
-      then: (resolve: (v: unknown) => unknown) => {
+      then: (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) => {
+        if (table === 'familias' && rec.op === 'update' && over.familiaUpdate && !('kit_base_codigo_pai' in rec.filters)) {
+          writes.push({ table: 'familias(falhou)', payload: rec.payload, filters: rec.filters });
+          return over.familiaUpdate === 'erro'
+            ? Promise.resolve({ data: null, error: { message: 'statement timeout' } }).then(resolve)
+            : Promise.reject(new DOMException('The signal has been aborted', 'TimeoutError')).then(resolve, reject);
+        }
         // GTIN da unidade-base (ADR-0151 D-5 revisada): select em `variacoes` com join na família
         // da base — distinguido das variações da própria família pelo filtro do join.
         if (table === 'variacoes' && 'familias.codigo_pai' in rec.filters) {
@@ -1120,5 +1131,154 @@ describe('kit vinculado: obrigatório novo da categoria na publicação/Reenviar
     const lerSchema = vi.fn(async () => SCHEMA as never);
     await processarFamiliaML(baseDeps(admin, { lerSchema }), JOB, { tentativas: 0 });
     expect(lerSchema).not.toHaveBeenCalled();
+  });
+});
+
+// Rodada 4b (17/12): POST de criação sem resposta definitiva (timeout/rede/5xx/408) = o anúncio pode ter nascido no ML.
+// Nunca retry da QStash (duplicaria): 'erro' com a mensagem pt-BR do erro-ml.ts. 4xx/429 respondidos seguem como antes.
+describe('processarFamiliaML — POST de criação ambíguo (rodada 4b)', () => {
+  beforeEach(() => fakeConnector.reset());
+  /** Erro que o criarItemML REAL lança para a resposta dada (fetch stubado). */
+  async function erroDoPost(resposta: () => Promise<Response>): Promise<unknown> {
+    const original = globalThis.fetch;
+    globalThis.fetch = resposta as typeof fetch;
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try { await criarItemML('tok', {} as never); return null; } catch (e) { return e; }
+    finally { globalThis.fetch = original; log.mockRestore(); }
+  }
+  /** Conector cujo criarAnuncio devolve o erro classificado como o conector real faz. */
+  function connPost(resposta: () => Promise<Response>) {
+    return {
+      ...fakeConnector,
+      criarAnuncio: async (_c: unknown, anuncio: unknown) => {
+        fakeConnector.chamadas.push({ metodo: 'criarAnuncio', args: anuncio });
+        return { ok: false, erro: classificarErroCanal(await erroDoPost(resposta)) };
+      },
+    } as never;
+  }
+  const posts = () => fakeConnector.chamadas.filter((c) => c.metodo === 'criarAnuncio').length;
+
+  it('Legacy: POST com timeout → erro com a mensagem, 1 POST, nunca retry', async () => {
+    const { admin, writes } = fakeAdmin();
+    const r = await processarFamiliaML(baseDeps(admin, {
+      conn: connPost(() => Promise.reject(new DOMException('The signal has been aborted', 'TimeoutError'))),
+    }), JOB, { tentativas: 0 });
+    expect(r).toEqual({ tipo: 'erro', mensagem: MSG_CRIACAO_NAO_CONFIRMADA });
+    expect(posts()).toBe(1);
+    expect(writes.find((w) => w.table === 'familias' && w.payload.status === 'erro')?.payload.erro_mensagem)
+      .toBe(MSG_CRIACAO_NAO_CONFIRMADA);
+  });
+
+  it('Legacy: POST 503 → erro com a mensagem, nunca retry', async () => {
+    const { admin } = fakeAdmin();
+    const r = await processarFamiliaML(baseDeps(admin, {
+      conn: connPost(() => Promise.resolve(new Response('<html/>', { status: 503 }))),
+    }), JOB, { tentativas: 0 });
+    expect(r).toEqual({ tipo: 'erro', mensagem: MSG_CRIACAO_NAO_CONFIRMADA });
+    expect(posts()).toBe(1);
+  });
+
+  it('Legacy: POST 400 → erro normal (mensagem humanizada do ML, não a de "não confirmou")', async () => {
+    const { admin } = fakeAdmin();
+    const r = await processarFamiliaML(baseDeps(admin, {
+      conn: connPost(() => Promise.resolve(new Response(JSON.stringify({ message: 'Validation error' }), { status: 400 }))),
+    }), JOB, { tentativas: 0 });
+    expect(r.tipo).toBe('erro');
+    expect((r as { mensagem: string }).mensagem).not.toBe(MSG_CRIACAO_NAO_CONFIRMADA);
+  });
+
+  it('Legacy: POST 429 respondido (recusado, nada criado) → retry', async () => {
+    const { admin } = fakeAdmin();
+    const r = await processarFamiliaML(baseDeps(admin, {
+      conn: connPost(() => Promise.resolve(new Response(JSON.stringify({ message: 'too many' }), { status: 429 }))),
+    }), JOB, { tentativas: 0 });
+    expect(r.tipo).toBe('retry');
+  });
+
+  it('saga UP do CREATE: POST do item plano com timeout → erro com a mensagem, nunca retry', async () => {
+    const { admin, writes } = fakeAdmin({ variacoes: multiCor() });
+    const { repo } = fakeFormatoRepo('user_products');
+    const erro = await erroDoPost(() => Promise.reject(new DOMException('The signal has been aborted', 'TimeoutError')));
+    const r = await processarFamiliaML(baseDeps(admin, { formatoRepo: repo, publicarUP: async () => { throw erro; } }), JOB, { tentativas: 0 });
+    expect(r).toEqual({ tipo: 'erro', mensagem: MSG_CRIACAO_NAO_CONFIRMADA });
+    expect(writes.find((w) => w.table === 'familias' && w.payload.status === 'erro')?.payload.erro_mensagem)
+      .toBe(MSG_CRIACAO_NAO_CONFIRMADA);
+  });
+
+  // Rodada 5 (17/12): depois do POST (ambíguo ou ok), banco fora nunca vira retry (repetiria o POST = duplicado).
+  it.each(['erro', 'rejeita'] as const)('Legacy: POST ambíguo + gravação do erro falhando (%s) → erro, 1 POST, nunca retry', async (modo) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { admin, writes } = fakeAdmin({ familiaUpdate: modo });
+    const r = await processarFamiliaML(baseDeps(admin, {
+      conn: connPost(() => Promise.reject(new DOMException('The signal has been aborted', 'TimeoutError'))),
+    }), JOB, { tentativas: 0 });
+    log.mockRestore();
+    expect(r).toEqual({ tipo: 'erro', mensagem: MSG_CRIACAO_NAO_CONFIRMADA });
+    expect(posts()).toBe(1);
+    expect(writes.filter((w) => w.table === 'familias(falhou)' && w.payload.status === 'erro')).toHaveLength(3);
+  });
+
+  it('saga UP: POST ambíguo + gravação do erro rejeitando → erro, nunca retry', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { admin } = fakeAdmin({ variacoes: multiCor(), familiaUpdate: 'rejeita' });
+    const { repo } = fakeFormatoRepo('user_products');
+    const erro = await erroDoPost(() => Promise.reject(new DOMException('The signal has been aborted', 'TimeoutError')));
+    const r = await processarFamiliaML(baseDeps(admin, { formatoRepo: repo, publicarUP: async () => { throw erro; } }), JOB, { tentativas: 0 });
+    log.mockRestore();
+    expect(r).toEqual({ tipo: 'erro', mensagem: MSG_CRIACAO_NAO_CONFIRMADA });
+  });
+
+  it.each(['erro', 'rejeita'] as const)('Legacy: POST ok + gravação do ml_item_id falhando (%s) → não-retry, 1 POST', async (modo) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { admin, writes } = fakeAdmin({ familiaUpdate: modo });
+    const r = await processarFamiliaML(baseDeps(admin), JOB, { tentativas: 0 });
+    log.mockRestore();
+    expect(r.tipo).toBe('ok');
+    expect(posts()).toBe(1);
+    expect(writes.filter((w) => w.table === 'familias(falhou)' && w.payload.ml_item_id)).toHaveLength(3);
+  });
+
+  // Rodada 6 (17/12): fotos e leituras antes do POST podem levar o envio para perto dos 150 s da edge.
+  it('Legacy: prazo esgotado antes do POST → retry, 0 POST', async () => {
+    const { admin } = fakeAdmin();
+    let postou = 0;
+    const conn = { ...fakeConnector, criarAnuncio: async (_c: unknown, a: { antesDoPost?: () => boolean }) => {
+      if (a.antesDoPost && !a.antesDoPost()) {
+        return { ok: false, erro: { codigo: 'INDISPONIVEL', mensagemOperador: 'prazo', retentavel: true, status: 503 } };
+      }
+      postou++;
+      return { ok: true, valor: { itemExternoId: 'MLBX', variacoesExternas: {} } };
+    } } as never;
+    const r = await processarFamiliaML(baseDeps(admin, { conn }), JOB, { tentativas: 0, inicio: Date.now() - 80_000 });
+    expect(r.tipo).toBe('retry');
+    expect(postou).toBe(0);
+  });
+
+  it('Legacy: dentro do prazo → antesDoPost libera o POST', async () => {
+    const { admin } = fakeAdmin();
+    let liberou: boolean | undefined;
+    const conn = { ...fakeConnector, criarAnuncio: async (_c: unknown, a: { antesDoPost?: () => boolean }) => {
+      liberou = a.antesDoPost?.();
+      return { ok: true, valor: { itemExternoId: 'MLBX', variacoesExternas: {} } };
+    } } as never;
+    const r = await processarFamiliaML(baseDeps(admin, { conn }), JOB, { tentativas: 0 });
+    expect(r.tipo).toBe('ok');
+    expect(liberou).toBe(true);
+  });
+
+  it('saga UP: prazo esgotado antes do 2º POST (ids gravados) → retry', async () => {
+    const { admin } = fakeAdmin({ variacoes: multiCor() });
+    const { repo } = fakeFormatoRepo('user_products');
+    const prazo = Object.assign(new Error('prazo'), { status: 503, prazoAntesDoPost: true });
+    const r = await processarFamiliaML(baseDeps(admin, { formatoRepo: repo, publicarUP: async () => { throw prazo; } }), JOB, { tentativas: 0 });
+    expect(r.tipo).toBe('retry');
+  });
+
+  it('saga UP do CREATE: POST 408 → erro com a mensagem (408 não é transitório no POST)', async () => {
+    const { admin } = fakeAdmin({ variacoes: multiCor() });
+    const { repo } = fakeFormatoRepo('user_products');
+    const erro = await erroDoPost(() => Promise.resolve(new Response('', { status: 408 })));
+    const r = await processarFamiliaML(baseDeps(admin, { formatoRepo: repo, publicarUP: async () => { throw erro; } }), JOB, { tentativas: 0 });
+    expect(r).toEqual({ tipo: 'erro', mensagem: MSG_CRIACAO_NAO_CONFIRMADA });
   });
 });

@@ -31,10 +31,18 @@ export function mapearVariacoesPorSku(
 
 /** Converte um erro nativo (lançado por criarItemML etc.) no formato unificado.
  *  retentável = pedido explícito de reenvio (foto transiente) OU 5xx/429. */
+/** Incidente 17/12/2026: um 4xx respondido (inclusive 429, fora 408) prova que o canal recusou a escrita sem aplicar.
+ *  Sem resposta (rede/timeout), 5xx e 408 são ambíguos: depois de um PUT liberado, contam como escrito. */
+export function recusaDefinitiva(status: number | undefined): boolean {
+  return typeof status === 'number' && status >= 400 && status < 500 && status !== 408;
+}
+
 export function classificarErroCanal(e: unknown): ErroCanal {
   const status = (e as { status?: number }).status;
   const retentavelNativo = (e as { retentavel?: boolean }).retentavel === true;
-  const retentavel = retentavelNativo || (typeof status === 'number' && (status >= 500 || status === 429));
+  // Rodada 4b (17/12): POST de criação sem resposta definitiva nunca é retentável (repetir duplicaria o anúncio).
+  const postAmbiguo = (e as { postAmbiguo?: boolean } | null)?.postAmbiguo === true;
+  const retentavel = !postAmbiguo && (retentavelNativo || (typeof status === 'number' && (status >= 500 || status === 429)));
   const mensagemOperador = e instanceof Error ? e.message : String(e);
   // E6 (ADR-0061/D-E6.6): 401/403 e 429 mudam a decisão de retry/reconexão — só esses dois
   // códigos novos além de FOTO/DESCONHECIDO (YAGNI nos outros 9 de ErroCanalCodigo).

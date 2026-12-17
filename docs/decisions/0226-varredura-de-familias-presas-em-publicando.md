@@ -56,3 +56,11 @@ operador decide o "Reenviar".
 - Custo: 1 consulta indexada a cada 10 min; chamadas à QStash só quando há candidata (uma por dono).
 - Fora de escopo: as gravações de status sem checagem nos workers continuam como estão; a varredura cobre qualquer causa
   (banco fora, CPU exceeded, fila esgotada).
+
+## Emenda 1 — 2026-12-17 (ADR-0227)
+
+- **Lote parado.** A varredura também reavalia lotes em `publicando` sem mudança há mais de 10 min (`talvezFinalizarLote`,
+  leitura paginada). Cobre o worker que gravou o status da última família mas respondeu antes de finalizar o lote, por
+  ter passado do orçamento de tempo (ADR-0227). Roda mesmo se a parte das famílias falhar.
+- O "fora de escopo" acima mudou: os workers de UPDATE agora conferem e repetem a gravação de status (ADR-0227). A
+  varredura continua como rede de segurança.

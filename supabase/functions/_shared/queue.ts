@@ -1,5 +1,5 @@
 import { Client, Receiver } from 'npm:@upstash/qstash@^2';
-import { enfileirarEmBlocos } from './enfileirar-em-blocos.ts';
+import { enfileirarEmBlocos, enfileirarGrupos } from './enfileirar-em-blocos.ts';
 import { memoizarPorChave } from './memoizar-por-chave.ts';
 
 let cachedClient: Client | null = null;
@@ -155,20 +155,22 @@ export async function enfileirarPublicacoes(
     porAlvo.get(it.alvo)!.push({ indice, job: it.job });
   }
 
-  for (const [alvo, grupo] of porAlvo) {
-    const target = `${url}/functions/v1/${WORKER_POR_ALVO[alvo]}`;
-    const messageIds = await enfileirarEmBlocos(
+  // Falha num alvo leva em `enfileirados` também os alvos anteriores, já aceitos (rodada 4, 17/12).
+  const alvos = [...porAlvo.entries()];
+  const idsPorAlvo = await enfileirarGrupos(alvos.map(([alvo, grupo]) => grupo.map((g) => ({ ...g, alvo }))), (grupo) =>
+    enfileirarEmBlocos(
       grupo,
-      ({ job }) => ({
-        url: target,
+      ({ job, alvo }) => ({
+        url: `${url}/functions/v1/${WORKER_POR_ALVO[alvo]}`,
         body: job,
         queueName,
         retries: RETRIES_PUBLICACAO_ML,
         retryDelay: RETRY_DELAY_PUBLICACAO_ML,
       }),
       (msgs) => qstashClient().batchJSON(msgs),
-    );
-    for (const [i, { indice }] of grupo.entries()) ids[indice] = messageIds[i];
+    ));
+  for (const [a, [, grupo]] of alvos.entries()) {
+    for (const [i, { indice }] of grupo.entries()) ids[indice] = idsPorAlvo[a][i];
   }
   return ids;
 }

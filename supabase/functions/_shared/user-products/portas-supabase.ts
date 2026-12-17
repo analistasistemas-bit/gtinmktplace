@@ -25,6 +25,8 @@ export interface PortasSupabaseDeps {
   montarPayloadPlano(sku: string): PayloadItem;
   /** Injetável em teste; produção usa o fetch global. */
   fetchLike?: FetchLike;
+  /** Rodada 6 (17/12): prazo da edge, checado depois do token e colado no POST de cada criação. false = não envia. */
+  antesDoPost?: () => boolean;
 }
 
 const ITENS = 'anuncios_externos_itens';
@@ -82,7 +84,13 @@ export function criarPortasSupabase(deps: PortasSupabaseDeps): PortasSaga {
       buscarItemPorSku(fetchLike, { accessToken, sellerId, categoriaId, familyName, desdeMs }, sku)),
 
     async criarPlano(sku) {
-      const r = await criarItemML(await getToken(), montarPayloadPlano(sku));
+      const token = await getToken();
+      // Barrado = nada enviado: retentável (503); a saga reaproveita na reentrega os ids já gravados.
+      if (deps.antesDoPost && !deps.antesDoPost()) {
+        throw Object.assign(new Error('Prazo interno do worker esgotado antes de criar o anúncio no Mercado Livre; '
+          + 'nada foi enviado.'), { status: 503, prazoAntesDoPost: true });
+      }
+      const r = await criarItemML(token, montarPayloadPlano(sku));
       return { itemExternoId: r.id, permalink: r.permalink };
     },
 

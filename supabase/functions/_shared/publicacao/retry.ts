@@ -25,7 +25,8 @@ export function decidirRetryPorErro(err: unknown): boolean {
   const retentavel = (err as { retentavel?: boolean } | null)?.retentavel === true;
   if (retentavel) return true;
   if (status === undefined) return true;
-  if (status >= 500 || status === 429) return true;
+  // 408 (rodada 4, 17/12): sem resposta do ML, como 5xx. Depois de uma escrita os workers decidem antes de chegar aqui.
+  if (status >= 500 || status === 429 || status === 408) return true;
   return false;
 }
 

@@ -56,6 +56,15 @@ describe('aplicarPxQ', () => {
     });
   });
 
+  // Rodada 4 (17/12): sem prazo, o PxQ segurava a cauda do split até a edge morrer (150 s).
+  it('o POST sai com AbortSignal (timeout de 20 s)', async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, text: async () => '' }));
+    vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
+    await aplicarPxQ('tok', 'MLB1', 100, []);
+    const init = (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1];
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+
   it('faixas vazias → POST { prices: [] } (limpa)', async () => {
     const fetchMock = vi.fn(async () => ({ ok: true, status: 200, text: async () => '' }));
     vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);

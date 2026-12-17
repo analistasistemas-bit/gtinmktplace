@@ -201,6 +201,17 @@ describe('deveExibirGateEstoqueRapido', () => {
     ).toBe(false);
   });
 
+  // 17/12/2026: com envio na fila, um 2º clique mostrava "N enfileiradas" sem enfileirar nada.
+  test('false quando há família publicando (envio em andamento), mesmo com elegíveis', () => {
+    expect(
+      deveExibirGateEstoqueRapido({
+        loteStatus: 'revisao',
+        familias: [{ status: 'pronto' }, { status: 'publicando' }],
+        elegiveis: elegivel,
+      }),
+    ).toBe(false);
+  });
+
   // Regressão a evitar: o bug real que motivou este teste.
   test('true mesmo com 1 família em erro, desde que haja elegíveis', () => {
     expect(

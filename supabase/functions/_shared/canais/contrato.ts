@@ -66,6 +66,9 @@ export interface ErroCanal {
   /** HTTP status nativo, quando houver — o worker decide retry (5xx/429) sem garimpar `raw`. */
   status?: number;
   raw?: unknown;
+  /** Incidente 17/12/2026: o PUT foi liberado e pode ter sido aplicado (respondeu ok, ou sem resposta/timeout/5xx/408;
+   *  429 respondido é recusa, não conta). Quem chama nunca repete a escrita (estoque absoluto): `erro` "confira no canal". */
+  putSaiu?: true;
   /** ADR-0104: só em `MIGRADO_PARA_UP` — o que o GET ao vivo observou no item migrado. A
    *  orquestração precisa disto para buscar os irmãos (family_name é critério da busca por SKU)
    *  e para validar o vendedor. */
@@ -137,6 +140,9 @@ export interface AnuncioCanonico {
   /** ADR-0204: picture_ids da galeria da base, só para kit vinculado e só preenchido em `publish-familia-ml`
    *  (já revalidados no ML). Vai ao fim das fotos no CREATE; nunca no UPDATE. Ausente em todo o resto. */
   galeriaFotoIds?: string[];
+  /** Rodada 5 (17/12): chamado imediatamente antes do POST (depois do schema). `false` → o POST não sai e o resultado é
+   *  erro sem escrita. Só o split usa (prazo da edge antes de criar a partição seguinte). */
+  antesDoPost?: () => boolean;
 }
 
 /** Status do anúncio no modelo canônico (generaliza StatusParsed de ml/status). */
