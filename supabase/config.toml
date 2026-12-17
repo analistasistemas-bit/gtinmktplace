@@ -56,6 +56,9 @@ verify_jwt = true
 # ADR-0129: adicionar variação a família publicada, direto da tela Estoque.
 [functions.adicionar-variacoes-familia]
 verify_jwt = true
+# ADR-0129 adendo 17/12: publicar cores pendentes da planilha pela Revisão. APP com JWT do admin.
+[functions.publicar-cores-pendentes]
+verify_jwt = true
 # ADR-0151: criação de kit vinculado. Chamada pelo APP com o JWT do admin.
 [functions.criar-kit-vinculado]
 verify_jwt = true

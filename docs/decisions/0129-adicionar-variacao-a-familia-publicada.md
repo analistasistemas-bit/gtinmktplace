@@ -313,3 +313,31 @@ de cores da descrição) e foi descartada em favor da recusa.
 
 **Limite conhecido.** A cor retirada que volta num lote manual ainda recebe o preço local na
 reposição (`preservarPublicadas` só zera o preço das ativas). Não foi tratado aqui.
+
+## Adendo 2026-12-17 — publicar as cores pendentes da planilha pela Revisão
+
+**Problema.** Planilha de estoque traz cor nova sem foto: o UPDATE vai ao ar só com a reposição e a
+família fica `publicado`. Na Revisão a cor aparece em "Variações pendentes" com o botão de foto,
+mas a família não é mais publicável (`familiaPublicavel` só aceita `pronto`/`erro`). Este ADR não
+servia: o fluxo do Estoque exige CODIGO novo e a cor já existe no banco (conflito de SKU, D-5).
+Único caminho era subir planilha e fotos de novo.
+
+**Decisão (Diego, 17/12).**
+
+1. Botão **"Publicar N cores novas"** na família publicada (UPDATE) da Revisão. Admin-only no botão
+   e na edge (D-7). Envia as cores pendentes com estoque > 0, foto e cor. As que faltam foto
+   ficam de fora e o botão diz quantas.
+2. Edge nova **`publicar-cores-pendentes`**, não um modo da `adicionar-variacoes-familia` (que já
+   carrega nota fiscal e grade). Reaproveita os helpers deste ADR: clona a família publicada mais
+   recente num lote `origem='manual'` (D-1/D-3), guard de lote em voo (D-8), NCM, código de 8
+   dígitos, idempotência por `chave`, e encadeia `publicar-familias` (D-10, sem Revisão).
+3. Diferença para o fluxo do Estoque: **nenhuma linha nova**. As cores escolhidas já estão no clone
+   (vieram da planilha, desmarcadas): só são marcadas (`excluida_da_publicacao=false`) e ganham o
+   preço. Sem reserva de código e sem ledger (o estoque já é o canônico da família).
+4. **Preço = preço BASE vivo das irmãs** (adendo 2026-11-12): User Products lê o ML, fail-closed
+   (503 sem leitura); Legacy usa o menor `preco_publicacao` das irmãs incluídas.
+5. Cores já publicadas seguem todas marcadas (adendo 2026-11-12 (2)) e o worker não as toca
+   (`preservarPublicadas`, lote manual).
+6. A edge só aceita a família **mais recente publicada** do produto. Família de lote antigo, já
+   superada, recebe 409, e a tela mostra o motivo em vez do botão.
+7. Fora do escopo: produto em grade (cor × tamanho) recebe 409 e segue pelo lote da planilha.

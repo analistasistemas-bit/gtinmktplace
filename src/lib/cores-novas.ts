@@ -1,5 +1,6 @@
-import type { Familia } from './tipos-dominio';
+import type { Familia, Variacao } from './tipos-dominio';
 import { casadaNoMl } from './publicavel';
+import { coresNovasComEstoque } from './revisao-variacoes';
 
 export interface FamiliaCorNova {
   codigoPai: string;
@@ -28,4 +29,13 @@ export function coresNovasSemFoto(familias: Familia[]): FamiliaCorNova[] {
 
 export function totalCoresNovasSemFoto(familias: Familia[]): number {
   return coresNovasSemFoto(familias).reduce((acc, f) => acc + f.codigos.length, 0);
+}
+
+// ADR-0129 adendo 17/12: na família UPDATE já publicada, as cores novas com estoque que podem ir
+// ao ar agora (foto + nome de cor) e quantas seguem pendentes. Mesma base do selo "cor(es) nova(s)".
+export function coresNovasParaPublicar(familia: Familia): { prontas: Variacao[]; pendentes: number } {
+  if (familia.status !== 'publicado') return { prontas: [], pendentes: 0 };
+  const novas = coresNovasComEstoque(familia);
+  const prontas = novas.filter((v) => !!v.fotoPath && !!v.cor?.trim());
+  return { prontas, pendentes: novas.length };
 }

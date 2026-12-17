@@ -19,6 +19,7 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
 import { VariacaoCard } from '@/components/variacao-card';
+import { PublicarCoresNovas } from '@/components/publicar-cores-novas';
 import { StatusInline, type SaveStatus } from '@/components/status-inline';
 import { FotoCapaFamilia } from '@/components/foto-capa-familia';
 import { PainelAnalise } from '@/components/painel-analise';
@@ -692,6 +693,9 @@ export function FamiliaExpanded({ familia, focoCodigo, onFocoConcluido, ocultarS
           )}
           <span className="text-muted-foreground">Edições aqui só vão ao ar num novo UPDATE.</span>
         </div>
+      )}
+      {familia.status === 'publicado' && familia.operacao === 'UPDATE' && (
+        <PublicarCoresNovas familia={{ ...familia, variacoes }} />
       )}
       <div className="mb-4 flex flex-col gap-4 border-b pb-4">
         {/* Faixa fina de fotos: a Análise (abaixo) é o foco da tela, então as fotos

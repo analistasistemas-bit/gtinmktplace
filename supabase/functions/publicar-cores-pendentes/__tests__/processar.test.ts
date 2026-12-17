@@ -1,0 +1,84 @@
+// ADR-0129 adendo 2026-12-17: publicar pela Revisão as cores pendentes da planilha.
+import { describe, expect, it } from 'vitest';
+import { decidirPendentes, marcarPendentes, validarCorpo } from '../processar.ts';
+
+const CHAVE = '11111111-2222-3333-4444-555555555555';
+
+describe('validarCorpo', () => {
+  it('aceita corpo válido e normaliza/deduplica códigos', () => {
+    expect(validarCorpo({ familia_id: 'f1', chave: CHAVE, codigos: ['123', '00000123', '456'] }))
+      .toEqual({ ok: true, familiaId: 'f1', chave: CHAVE, codigos: ['00000123', '00000456'] });
+  });
+  it('recusa sem familia_id, chave inválida ou lista vazia', () => {
+    expect(validarCorpo({ chave: CHAVE, codigos: ['1'] }).ok).toBe(false);
+    expect(validarCorpo({ familia_id: 'f1', chave: 'x', codigos: ['1'] }).ok).toBe(false);
+    expect(validarCorpo({ familia_id: 'f1', chave: CHAVE, codigos: [] }).ok).toBe(false);
+    expect(validarCorpo({ familia_id: 'f1', chave: CHAVE, codigos: ['abc'] }).ok).toBe(false);
+  });
+});
+
+const viva = (o: Partial<Parameters<typeof decidirPendentes>[0]['vivas'][number]>) => ({
+  codigo: '00000001', cor: 'Azul', tamanho: null, estoque: 5, imagem_path: 'u/f.jpg',
+  ml_variation_id: null, excluida_da_publicacao: true, ...o,
+});
+
+describe('decidirPendentes', () => {
+  const base = {
+    familiaIdRecebida: 'pub', anteriorId: 'pub', skusVivosNoCanal: new Set<string>(),
+    estoqueCanonico: new Map<string, number>(),
+  };
+
+  it('aceita cor pendente com foto, cor e estoque', () => {
+    const r = decidirPendentes({ ...base, vivas: [viva({})], codigos: ['00000001'] });
+    expect(r).toEqual({ ok: true, codigos: ['00000001'] });
+  });
+
+  it('recusa família que não é a publicada mais recente (lote antigo superado)', () => {
+    const r = decidirPendentes({ ...base, familiaIdRecebida: 'velha', vivas: [viva({})], codigos: ['00000001'] });
+    expect(r).toMatchObject({ ok: false, status: 409 });
+  });
+
+  it('recusa código que não está na família', () => {
+    const r = decidirPendentes({ ...base, vivas: [viva({})], codigos: ['00000009'] });
+    expect(r).toMatchObject({ ok: false, status: 400 });
+  });
+
+  it('recusa cor já no anúncio (ml_variation_id ou SKU vivo em User Products)', () => {
+    expect(decidirPendentes({ ...base, vivas: [viva({ ml_variation_id: '99' })], codigos: ['00000001'] }))
+      .toMatchObject({ ok: false, status: 409 });
+    expect(decidirPendentes({ ...base, skusVivosNoCanal: new Set(['00000001']), vivas: [viva({})], codigos: ['00000001'] }))
+      .toMatchObject({ ok: false, status: 409 });
+  });
+
+  it('recusa sem foto, sem cor ou sem estoque (estoque canônico vence o da linha)', () => {
+    expect(decidirPendentes({ ...base, vivas: [viva({ imagem_path: null })], codigos: ['00000001'] }))
+      .toMatchObject({ ok: false, status: 400 });
+    expect(decidirPendentes({ ...base, vivas: [viva({ cor: '  ' })], codigos: ['00000001'] }))
+      .toMatchObject({ ok: false, status: 400 });
+    expect(decidirPendentes({
+      ...base, estoqueCanonico: new Map([['00000001', 0]]), vivas: [viva({ estoque: 5 })], codigos: ['00000001'],
+    })).toMatchObject({ ok: false, status: 400 });
+  });
+
+  it('recusa produto em grade (cor × tamanho)', () => {
+    const r = decidirPendentes({ ...base, vivas: [viva({ tamanho: 'M' })], codigos: ['00000001'] });
+    expect(r).toMatchObject({ ok: false, status: 409 });
+  });
+});
+
+describe('marcarPendentes', () => {
+  it('marca só as escolhidas, com o preço dado; publicadas e demais ficam como estão', () => {
+    const clones = [
+      { codigo: 'A', excluida_da_publicacao: false, preco_publicacao: 20 },
+      { codigo: 'B', excluida_da_publicacao: true, preco_publicacao: null },
+      { codigo: 'C', excluida_da_publicacao: true, preco_publicacao: null },
+    ];
+    const r = marcarPendentes(clones, ['B'], 23.9);
+    expect(r).toEqual([
+      { codigo: 'A', excluida_da_publicacao: false, preco_publicacao: 20 },
+      { codigo: 'B', excluida_da_publicacao: false, preco_publicacao: 23.9 },
+      { codigo: 'C', excluida_da_publicacao: true, preco_publicacao: null },
+    ]);
+    expect(Object.keys(r[1]).sort()).toEqual(Object.keys(clones[1]).sort());
+  });
+});
