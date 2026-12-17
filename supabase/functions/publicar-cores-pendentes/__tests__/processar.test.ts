@@ -86,12 +86,22 @@ describe('marcarPendentes', () => {
       { codigo: 'B', excluida_da_publicacao: true, preco_publicacao: null },
       { codigo: 'C', excluida_da_publicacao: true, preco_publicacao: null },
     ];
-    const r = marcarPendentes(clones, ['B'], 23.9);
+    const r = marcarPendentes(clones, ['B'], 23.9, (c) => c === 'A');
     expect(r).toEqual([
       { codigo: 'A', excluida_da_publicacao: false, preco_publicacao: 20 },
       { codigo: 'B', excluida_da_publicacao: false, preco_publicacao: 23.9 },
       { codigo: 'C', excluida_da_publicacao: true, preco_publicacao: null },
     ]);
     expect(Object.keys(r[1]).sort()).toEqual(Object.keys(clones[1]).sort());
+  });
+
+  it('desmarca cor nova não escolhida que veio marcada (Codex r2 #2); publicada fica marcada', () => {
+    const clones = [
+      { codigo: 'A', excluida_da_publicacao: false, preco_publicacao: 20 },
+      { codigo: 'Z', excluida_da_publicacao: false, preco_publicacao: 15 },
+      { codigo: 'B', excluida_da_publicacao: true, preco_publicacao: null },
+    ];
+    const r = marcarPendentes(clones, ['B'], 23.9, (c) => c === 'A');
+    expect(r.map((c) => [c.codigo, c.excluida_da_publicacao])).toEqual([['A', false], ['Z', true], ['B', false]]);
   });
 });

@@ -53,8 +53,8 @@ export function PublicarCoresNovas({ familia }: { familia: Familia }) {
           description: 'Acompanhe pelo novo lote na tela Lotes.',
         });
       } else {
-        toast.warning('Lote criado, mas a publicação não começou', {
-          description: 'Reenvie pelo novo lote na tela Lotes.',
+        toast.warning('Lote criado, mas a publicação não confirmou', {
+          description: 'Confira o status e reenvie, se preciso, pelo novo lote na tela Lotes.',
         });
       }
     },

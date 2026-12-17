@@ -67,12 +67,17 @@ export function decidirPendentes(p: {
   return { ok: true, codigos: p.codigos };
 }
 
-/** Marca as escolhidas no clone com o preço dado. Mesmas chaves do clone (insert homogêneo). */
+/** Marca as escolhidas no clone com o preço dado. Cor nova (fora do ar) não escolhida é desmarcada
+ *  (Codex r2 #2): só vai ao ML o que o operador mandou. A que está no ar não muda (invariante
+ *  do adendo 2026-11-12 (2)). Mesmas chaves do clone (insert homogêneo). */
 export function marcarPendentes<T extends { codigo: unknown; excluida_da_publicacao: unknown; preco_publicacao: unknown }>(
-  clones: T[], codigos: string[], preco: number,
+  clones: T[], codigos: string[], preco: number, estaNoAr: (codigo: string) => boolean,
 ): T[] {
   const alvo = new Set(codigos);
-  return clones.map((c) => (alvo.has(c.codigo as string)
-    ? { ...c, excluida_da_publicacao: false, preco_publicacao: preco }
-    : c));
+  return clones.map((c) => {
+    const codigo = c.codigo as string;
+    if (alvo.has(codigo)) return { ...c, excluida_da_publicacao: false, preco_publicacao: preco };
+    if (!estaNoAr(codigo)) return { ...c, excluida_da_publicacao: true };
+    return c;
+  });
 }

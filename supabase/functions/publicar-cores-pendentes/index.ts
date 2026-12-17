@@ -141,23 +141,7 @@ Deno.serve(async (req) => {
       .eq('anuncio_externo_id', raiz.id as string).eq('retirado', false).not('item_externo_id', 'is', null)
     : { data: [] as { sku: string; item_externo_id: string }[], error: null };
   if (itensErr || !itens) return json({ error: msg503 }, 503);
-
-  // Estoque canônico = família mais recente do produto (mesma regra do adicionar-variacoes-familia).
-  const { data: maisRecente } = await admin.from('familias').select('id')
-    .eq('org_id', orgId).eq('codigo_pai', codigoPai).order('criado_em', { ascending: false }).limit(1).maybeSingle();
-  let estoqueCanonico = new Map<string, number>();
-  if (maisRecente && maisRecente.id !== anterior.id) {
-    const { data: canon, error: errCanon } = await admin.from('variacoes')
-      .select('codigo, estoque').eq('familia_id', maisRecente.id as string);
-    if (errCanon) return json({ error: `Falha lendo estoque canônico: ${errCanon.message}` }, 500);
-    estoqueCanonico = new Map((canon ?? []).map((v) => [v.codigo as string, v.estoque as number]));
-  }
-
-  const decisao = decidirPendentes({
-    familiaIdRecebida, anteriorId: anterior.id as string, vivas: variacoesVivas as unknown as VariacaoViva[],
-    codigos: corpo.codigos, skusVivosNoCanal: new Set(itens.map((i) => i.sku as string)), estoqueCanonico,
-  });
-  if (!decisao.ok) return json({ error: decisao.error }, decisao.status);
+  const skusVivos = new Set(itens.map((i) => i.sku as string));
 
   // Preço BASE vivo das irmãs (adendo 2026-11-12). Legacy: menor preco_publicacao das incluídas
   // (garantirPrecoUniforme no worker).
@@ -173,6 +157,25 @@ Deno.serve(async (req) => {
     );
     if (preco <= 0) return json({ error: 'Não achei o preço das cores já publicadas.' }, 409);
   }
+
+  // Estoque canônico = família mais recente do produto (mesma regra do adicionar-variacoes-familia).
+  // Lido DEPOIS da chamada de preço ao ML (Codex r2 #1): a janela até o insert fica igual à de lá.
+  const { data: maisRecente, error: errRecente } = await admin.from('familias').select('id')
+    .eq('org_id', orgId).eq('codigo_pai', codigoPai).order('criado_em', { ascending: false }).limit(1).maybeSingle();
+  if (errRecente) return json({ error: `Falha lendo estoque canônico: ${errRecente.message}` }, 500);
+  let estoqueCanonico = new Map<string, number>();
+  if (maisRecente && maisRecente.id !== anterior.id) {
+    const { data: canon, error: errCanon } = await admin.from('variacoes')
+      .select('codigo, estoque').eq('familia_id', maisRecente.id as string);
+    if (errCanon) return json({ error: `Falha lendo estoque canônico: ${errCanon.message}` }, 500);
+    estoqueCanonico = new Map((canon ?? []).map((v) => [v.codigo as string, v.estoque as number]));
+  }
+
+  const decisao = decidirPendentes({
+    familiaIdRecebida, anteriorId: anterior.id as string, vivas: variacoesVivas as unknown as VariacaoViva[],
+    codigos: corpo.codigos, skusVivosNoCanal: skusVivos, estoqueCanonico,
+  });
+  if (!decisao.ok) return json({ error: decisao.error }, decisao.status);
 
   const { data: loteNovo, error: loteErr } = await admin.from('lotes')
     .insert({ user_id: userId, org_id: orgId, status: 'publicando', origem: 'manual' }).select('id').single();
@@ -203,7 +206,8 @@ Deno.serve(async (req) => {
     { familiaId, userId, estoqueCanonico: estoqueCanonico.get(v.codigo as string) },
   )) as Array<Record<string, unknown> & { codigo: unknown; excluida_da_publicacao: unknown; preco_publicacao: unknown }>;
   const { error: varErr } = await comRetryConcorrencia(
-    () => admin.from('variacoes').insert(marcarPendentes(clones, decisao.codigos, preco!)),
+    () => admin.from('variacoes').insert(marcarPendentes(clones, decisao.codigos, preco, (c) => skusVivos.has(c)
+      || !!(variacoesVivas.find((v) => v.codigo === c)?.ml_variation_id))),
   );
   if (varErr) {
     await admin.from('familias').delete().eq('id', familiaId);
