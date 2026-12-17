@@ -199,6 +199,7 @@ Plano: `docs/superpowers/plans/2026-12-06-telas-views.md` (revisão Fable 5.2 + 
 - [x] Sem foto: ícone atual, sem lupa e sem ação. Fora do escopo: Reposição e Importar nota. Só front, sem migration nem edge.
 - [x] Revisão Codex gpt-6.2-sol high: 4 achados. Corrigidos: toque no fundo não fechava a foto no celular (valia também para o Publicados), reserva da foto do ML, área de clique esticada. Em parte: lupa sobre o ícone de falha do Estoque abre "Foto indisponível".
 - [x] No ar 05/12 (main `ecc7ca7c`, CI verde). Conferido com Playwright em 1280 e 375px (Promoções com participação simulada por route mock: conta de validação sem itens em promoção).
+- [x] Detalhe da campanha (`PromocaoDetalhe`): lupa na tabela e no cartão mobile. No cartão a foto fica sobreposta, fora do `<button>` do card (linha do cartão passou a alinhar pelo topo). No ar 16/12 (main `6c34c416d`, CI verde); sem conferência em navegador.
 - [ ] Conferir na conta real: foto de variação com imagem no Estoque e card de sugestão das Promoções (não havia dado na conta de validação).
 
 ## Miniatura da foto no Publicados — 2026-12-05
