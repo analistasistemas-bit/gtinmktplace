@@ -6,7 +6,8 @@
 - [x] Botão "Publicar N cores novas" na família UPDATE já publicada (admin). Envia as cores com foto, cor e estoque; as sem foto ficam de fora e o botão diz quantas. Família de lote antigo superado mostra o motivo.
 - [x] Edge nova `publicar-cores-pendentes`: clona a família publicada mais recente num lote manual, marca só as cores escolhidas (preço base vivo das irmãs) e encadeia `publicar-familias`. Recusa cor UP no ar fora do clone, grade, origem não publicada e lote em voo.
 - [x] Revisão: Codex Sol 6.2 high, 3 rodadas (achados da branch corrigidos; pré-existentes do ADR-0129 registrados abaixo).
-- [ ] Merge, deploy da edge e aceite real (Fita Cetim PAI 00445916, 4 cores).
+- [x] Merge (main `e4621c2c6`) e deploy da edge `publicar-cores-pendentes` v1, ACTIVE; sem token responde 401; front na Vercel ok.
+- [ ] Aceite real (Fita Cetim PAI 00445916, 4 cores).
 - [ ] Pré-existentes do fluxo ADR-0129 (fora desta entrega): corrida clone × baixa de estoque e estoque absoluto das irmãs na saga UP; duplo envio por duas abas; preço em anúncio migrado para UP sem vínculo local; `lerPrecoBaseVivo` lê só 20 ids; atacado Legacy recalculado com preço local.
 
 ## Atualizar estoque: tela sem rajada, contador e envio ao ML sem repetição (ADR-0227) — 2026-12-17

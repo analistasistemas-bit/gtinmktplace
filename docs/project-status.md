@@ -2,7 +2,13 @@
 
 > Documento vivo. Este e o retrato curto do estado atual do projeto. Historico detalhado fica em `project-history.md`.
 
-**Ultima atualizacao:** 2026-12-15
+**Ultima atualizacao:** 2026-12-17
+
+## Publicar cores novas pendentes pela Revisão (ADR-0129 adendo 2026-12-17): no ar desde 2026-12-17, aceite real pendente
+
+- Família UPDATE já atualizada com cor nova que veio sem foto: depois de subir a foto na Revisão, o admin clica "Publicar N cores novas". Não precisa subir a planilha de novo.
+- Edge `publicar-cores-pendentes` (v1): lote manual clonado da família publicada mais recente, só as cores escolhidas, preço base vivo das irmãs; cores já no ar não são tocadas.
+- Aceite pendente: 1ª rodada real (produto de 4 cores novas da planilha de 17/12).
 
 ## Proteção do estoque Mercado Envios Full (ADR-0223, branch 1): no ar desde 2026-12-15, aceite real pendente
 
