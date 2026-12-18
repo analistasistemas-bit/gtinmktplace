@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { ChevronDown, Copy } from 'lucide-react';
+import { AlertTriangle, ChevronDown, Copy } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { codigosCoresNovas, textoCoresNovasAgrupado, type FamiliaCorNova } from '@/lib/cores-novas';
@@ -23,8 +23,9 @@ export function AvisoCoresNovas({ coresNovas, totalCoresNovas, onVerFamilia }: A
   );
 
   return (
-    <div className="border-b border-warning/40 bg-warning/10 px-4 py-2 text-xs text-warning">
+    <div className="border-b border-warning/30 bg-warning/10 px-4 py-3 text-sm text-warning motion-safe:animate-in fade-in-0 duration-(--motion-duration-state) ease-enter">
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <AlertTriangle aria-hidden className="h-4 w-4 shrink-0" />
         <p className="min-w-0 flex-1">
           <strong>{totalCoresNovas} cor(es) nova(s)</strong> vieram na planilha e precisam de foto
           para publicar.
