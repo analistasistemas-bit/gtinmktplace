@@ -15,7 +15,7 @@ import {
 export interface FilhoCatalogoUP extends ItemCatalogoRow {
   variacao_id: string | null;
   sku: string;
-  cor: string | null; // derivado do join com variacoes; usado só no alerta no-match (ADR-0036)
+  cor: string | null; // join com variacoes; alerta no-match (ADR-0036) e trava de cor da ficha (ADR-0228)
 }
 
 /** GTIN do filho por variacao_id (quando presente no mapa), com fallback por sku. null se nenhum. */
@@ -47,28 +47,41 @@ export async function carregarFilhosCatalogoUP(
   if (rootIds.length === 0) return [];
 
   const { data: itens, error: errItens } = await admin.from('anuncios_externos_itens')
-    .select('id, item_externo_id, variacao_id, sku, catalog_product_id, catalog_listing_id')
+    .select('id, item_externo_id, variacao_id, sku, catalog_product_id, catalog_listing_id, catalog_status, catalog_erro')
     .in('anuncio_externo_id', rootIds).eq('retirado', false);
   if (errItens) throw new Error(`carregarFilhosCatalogoUP (itens): ${errItens.message}`);
   if (!itens || itens.length === 0) return [];
 
-  const { data: variacoes } = await admin.from('variacoes')
+  // Sem as variações, GTIN e cor viram null e a trava de cor deixa de valer (ADR-0228, revisão r2):
+  // propaga para o retry do worker em vez de avaliar os filhos às cegas.
+  const { data: variacoes, error: errVariacoes } = await admin.from('variacoes')
     .select('id, codigo, gtin, cor').eq('familia_id', args.familiaId);
+  if (errVariacoes) throw new Error(`carregarFilhosCatalogoUP (variações): ${errVariacoes.message}`);
   const porVariacaoId = new Map<string, string | null>();
   const porSku = new Map<string, string | null>();
   const corPorSku = new Map<string, string | null>();
+  const corPorId = new Map<string, string | null>();
   for (const v of (variacoes ?? []) as Array<{ id: string; codigo: string; gtin: string | null; cor: string | null }>) {
     porVariacaoId.set(v.id, v.gtin);
     porSku.set(v.codigo, v.gtin);
     corPorSku.set(v.codigo, v.cor);
+    corPorId.set(v.id, v.cor);
   }
+  // Mesma resolução do GTIN (variacao_id, depois sku); sem nenhuma, o filho fica pendente (ADR-0228).
+  const casa = (variacaoId: string | null, sku: string) =>
+    (variacaoId != null && porVariacaoId.has(variacaoId)) || porSku.has(sku);
+  const corDe = (variacaoId: string | null, sku: string) =>
+    variacaoId != null && corPorId.has(variacaoId) ? corPorId.get(variacaoId) ?? null : corPorSku.get(sku) ?? null;
 
   return (itens as Array<Record<string, unknown>>).map((it) => ({
     id: it.id as string,
     item_externo_id: (it.item_externo_id as string | null) ?? null,
     variacao_id: (it.variacao_id as string | null) ?? null,
     sku: it.sku as string,
-    cor: corPorSku.get(it.sku as string) ?? null,
+    cor: corDe((it.variacao_id as string | null) ?? null, it.sku as string),
+    sem_variacao_local: !casa((it.variacao_id as string | null) ?? null, it.sku as string),
+    catalog_status: (it.catalog_status as string | null) ?? null,
+    catalog_erro: (it.catalog_erro as string | null) ?? null,
     gtin: resolverGtinFilho({ variacao_id: (it.variacao_id as string | null) ?? null, sku: it.sku as string }, porVariacaoId, porSku),
     catalog_product_id: (it.catalog_product_id as string | null) ?? null,
     catalog_listing_id: (it.catalog_listing_id as string | null) ?? null,
@@ -154,9 +167,11 @@ export async function rodarVinculacaoCatalogo(
     return { tipo: 'up', resumo, filhos };
   }
 
-  const { data: variacoes } = await admin.from('variacoes')
-    .select('id, codigo, gtin, ml_variation_id, catalog_product_id, catalog_listing_id')
+  const { data: variacoes, error: errVariacoes } = await admin.from('variacoes')
+    .select('id, codigo, gtin, cor, ml_variation_id, catalog_product_id, catalog_listing_id, catalog_status, catalog_erro')
     .eq('familia_id', familia.id).eq('excluida_da_publicacao', false);
+  // Falha de leitura não é "sem variações": propaga para o retry do worker (ADR-0228, revisão r4).
+  if (errVariacoes) throw new Error(`variações da família ${familia.id}: ${errVariacoes.message}`);
   if (!variacoes || variacoes.length === 0) return { tipo: 'sem_variacoes' };
 
   const resumo = await vincularLegacy(token, admin, familia.ml_item_id, variacoes as unknown as VarCatalogoRow[]);

@@ -95,8 +95,9 @@ function stubFetch(opts: {
 }
 
 const READY = { status: 'READY_FOR_OPTIN', buy_box_eligible: true };
-const FICHA_UNIDADE = { id: 'MLB-PROD-1', attributes: [{ id: 'SALE_FORMAT', value_name: 'Unidade' }] };
-const FICHA_KIT = { id: 'MLB-PROD-KIT', attributes: [{ id: 'UNITS_PER_PACK', value_name: '5' }] };
+// As fichas trazem o GTIN do filho() para virarem candidatas ao opt-in (ADR-0228).
+const FICHA_UNIDADE = { id: 'MLB-PROD-1', attributes: [{ id: 'SALE_FORMAT', value_name: 'Unidade' }, { id: 'GTIN', value_name: '7891234567895' }] };
+const FICHA_KIT = { id: 'MLB-PROD-KIT', attributes: [{ id: 'UNITS_PER_PACK', value_name: '5' }, { id: 'GTIN', value_name: '7891234567895' }] };
 
 function filho(over: Partial<ItemCatalogoRow> = {}): ItemCatalogoRow {
   return {
@@ -141,12 +142,13 @@ describe('vincularItensCatalogoUP — vinculação por item (não por variação
     expect(writes.length).toBe(0); // "não perguntei" não é estado do item — nada a persistir
   });
 
-  it('filho já com catalog_listing_id → pula, ZERO chamada de rede', async () => {
+  it('filho já com catalog_listing_id → confere a ficha da cópia (ADR-0228) e, sem leitura dela, fica pendente sem POST', async () => {
     const calls = stubFetch({ elig: READY, ficha: FICHA_UNIDADE });
     const { admin, writes } = fakeAdmin();
     const resumo = await vincularItensCatalogoUP('tok', admin, [filho({ catalog_listing_id: 'MLB-JA' })]);
-    expect(resumo.pulou).toBe(1);
-    expect(calls.length).toBe(0);
+    expect(resumo.pendente).toBe(1);
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+    expect(calls.some((c) => c.url.includes('/catalog_listing_eligibility'))).toBe(false);
     expect(writes.length).toBe(0);
   });
 
@@ -271,20 +273,25 @@ describe('vincularItensCatalogoUP — catálogo automático do ML', () => {
     });
   });
 
-  it('falha ao ler o produto (429) → não compara (nada de falso divergente), segue o fluxo antigo', async () => {
+  // ADR-0228 (revisão Codex r1): falha de leitura não cai mais no fluxo de elegibilidade — lá um
+  // FLEX_PRODUCT virava `vinculado` sem conferir a ficha. Fica pendente (retentável).
+  it('falha ao ler o produto (429) → pendente, sem falso divergente e sem vincular às cegas', async () => {
     const calls = stubAuto({ item: ITEM_AUTO, produtoStatus: 429 });
-    const { admin } = fakeAdmin();
+    const { admin, writes } = fakeAdmin();
     const resumo = await vincularItensCatalogoUP('tok', admin, [filho()]);
     expect(resumo.auto_divergentes ?? []).toEqual([]);
     expect(resumo.ficha_divergente).toBe(0);
-    expect(calls.some((u) => u.includes('/catalog_listing_eligibility'))).toBe(true);
+    expect(resumo.pendente).toBe(1);
+    expect(writes.length).toBe(0);
+    expect(calls.some((u) => u.includes('/catalog_listing_eligibility'))).toBe(false);
   });
 
-  it('falha ao ler o item (500) → segue o fluxo antigo', async () => {
+  it('falha ao ler o item (500) → pendente', async () => {
     const calls = stubAuto({ itemStatus: 500 });
     const { admin } = fakeAdmin();
     const resumo = await vincularItensCatalogoUP('tok', admin, [filho()]);
     expect(resumo.auto_divergentes ?? []).toEqual([]);
-    expect(calls.some((u) => u.includes('/catalog_listing_eligibility'))).toBe(true);
+    expect(resumo.pendente).toBe(1);
+    expect(calls.some((u) => u.includes('/catalog_listing_eligibility'))).toBe(false);
   });
 });

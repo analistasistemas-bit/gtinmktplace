@@ -100,3 +100,18 @@ describe('montarMensagemCatalogoNoMatch', () => {
     expect(msg).not.toContain('Sugestão:');
   });
 });
+
+describe('montarMensagemCatalogoVinculoDivergente (ADR-0228)', () => {
+  it('manda encerrar só a cópia, com SKU, cores e ficha', async () => {
+    const { montarMensagemCatalogoVinculoDivergente } = await import('../telegram');
+    const msg = montarMensagemCatalogoVinculoDivergente({
+      titulo: 'Linha Fina Cores',
+      itens: [{ sku: '00844993', cor: 'Hortelã 5807', catalogo: 'MLB70092587', corFicha: '2676 - VERDE CANDY', motivo: 'cor_x', copia: 'MLB7218306284' }],
+    });
+    expect(msg).toContain('00844993 (Hortelã 5807)');
+    expect(msg).toContain('MLB7218306284');
+    expect(msg).toContain('2676 - VERDE CANDY');
+    expect(msg).toContain('pause ou encerre só o anúncio de catálogo');
+    expect(msg).not.toContain('Publicar no catálogo');
+  });
+});

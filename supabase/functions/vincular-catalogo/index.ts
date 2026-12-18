@@ -5,7 +5,7 @@ import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
 import { resolverConexao } from '../_shared/canais/conexao.ts';
 import { decidirResultadoRodadaCatalogo, decidirMotivoAlertaCatalogo, normalizarTentativaCatalogo } from '../_shared/ml/catalogo.ts';
 import { espelharAnuncioExterno } from '../_shared/anuncios/espelhar.ts';
-import { montarMensagemCatalogoNoMatch, montarMensagemCatalogoAutoDivergente } from '../_shared/notificacoes/telegram.ts';
+import { montarMensagemCatalogoNoMatch, montarMensagemCatalogoAutoDivergente, montarMensagemCatalogoVinculoDivergente } from '../_shared/notificacoes/telegram.ts';
 import { notificarCategoria } from '../_shared/notificacoes/config.ts';
 import { rodarVinculacaoCatalogo, guardKitVinculado, anuncioSemVariacao, variacoesDoEspelho, type FilhoCatalogoUP } from './vinculacao.ts';
 
@@ -22,17 +22,19 @@ async function coresNoMatchUP(
   // Itens do alerta de catálogo automático: a orientação do no-match ("Publicar no catálogo") não
   // serve para eles (revisão Codex — família mista).
   excluirItens: Set<string> = new Set(),
+  excluirSkus: Set<string> = new Set(),
 ): Promise<string[]> {
   const { data: raizes } = await admin.from('anuncios_externos')
     .select('id').eq('org_id', familia.org_id).eq('codigo_pai', familia.codigo_pai).eq('canal', CANAL);
   const rootIds = (raizes ?? []).map((r: { id: string }) => r.id);
   if (rootIds.length === 0) return [];
   const { data: itens } = await admin.from('anuncios_externos_itens')
-    .select('sku, catalog_status, item_externo_id').in('anuncio_externo_id', rootIds).eq('retirado', false);
+    .select('sku, catalog_status, item_externo_id, catalog_listing_id').in('anuncio_externo_id', rootIds).eq('retirado', false);
   const corPorSku = new Map(filhos.map((f) => [f.sku, f.cor]));
   return [...new Set((itens ?? [])
-    .filter((i: { catalog_status: string | null; item_externo_id: string | null }) =>
-      i.catalog_status != null && NO_MATCH.has(i.catalog_status) && !excluirItens.has(i.item_externo_id ?? ''))
+    .filter((i: { catalog_status: string | null; item_externo_id: string | null; sku: string; catalog_listing_id: string | null }) =>
+      i.catalog_status != null && NO_MATCH.has(i.catalog_status) && !excluirItens.has(i.item_externo_id ?? '') &&
+      !excluirSkus.has(i.sku) && !i.catalog_listing_id)
     .map((i: { sku: string }) => corPorSku.get(i.sku))
     .filter((c): c is string => !!c))];
 }
@@ -92,6 +94,18 @@ Deno.serve(async (req) => {
     const resumo = vinc.resumo;
     console.log(`catálogo (job) ${familia.ml_item_id} [${vinc.tipo}]: ${JSON.stringify(resumo)}`);
 
+    // Cópia vendendo o estoque de outro produto (ADR-0228): alerta na hora, mesmo que a rodada vá
+    // reagendar por outro SKU; só as divergências NOVAS (as já gravadas não realertam).
+    const novosDivergentes = (resumo.vinculos_divergentes ?? []).filter((d) => d.novo);
+    if (novosDivergentes.length && !silencioso) {
+      try {
+        await notificarCategoria(admin, familia.org_id, 'moderacao',
+          montarMensagemCatalogoVinculoDivergente({ titulo: familia.nome_pai ?? null, itens: novosDivergentes }));
+      } catch (e) {
+        console.error(`alerta vínculo de catálogo divergente falhou para ${familia.ml_item_id}:`, (e as Error).message);
+      }
+    }
+
     const tentativaAtual = normalizarTentativaCatalogo(job.tentativa as number);
     const resultado = decidirResultadoRodadaCatalogo(resumo, tentativaAtual);
 
@@ -118,6 +132,9 @@ Deno.serve(async (req) => {
     // não derruba o opt-in. Espelho variacoes_externas é Legacy-only: no UP o estado de catálogo já
     // vive granularmente em anuncios_externos_itens.catalog_* (não há um único ml_item_id/variação
     // para mapear); espelhar N itens num só ml_item_id fabricaria estrutura — pulado de propósito.
+    // Cópias já no catálogo com ficha divergente têm alerta próprio (ADR-0228): ficam fora do no-match,
+    // cuja orientação ("publicar no catálogo") não serve para elas.
+    const skusVinculoDivergente = new Set((resumo.vinculos_divergentes ?? []).map((d) => d.sku));
     let cores: string[] = [];
     let semVariacao: boolean;
     if (vinc.tipo === 'legacy') {
@@ -141,13 +158,15 @@ Deno.serve(async (req) => {
         }, variacoesDoEspelho(varsEspelho ?? [], particoes ?? []));
       }
       cores = [...new Set((varsEspelho ?? [])
+        // Linha com cópia de catálogo já está no catálogo: "publicar no catálogo" nunca serve para ela.
+        .filter((v) => !skusVinculoDivergente.has(v.codigo) && !v.catalog_listing_id)
         .filter((v) => v.catalog_status === 'ficha_divergente' || v.catalog_status === 'sem_produto' || v.catalog_status === 'nao_elegivel' || v.catalog_status === 'pendente')
         .map((v) => (v as { cor?: string | null }).cor)
         .filter((c): c is string => !!c))];
       semVariacao = anuncioSemVariacao({ tipo: 'legacy', mlItemId: familia.ml_item_id, variacoes: varsEspelho ?? [] });
     } else {
       cores = await coresNoMatchUP(admin, familia, vinc.filhos,
-        new Set((resumo.auto_divergentes ?? []).map((a) => a.item)));
+        new Set((resumo.auto_divergentes ?? []).map((a) => a.item)), skusVinculoDivergente);
       semVariacao = anuncioSemVariacao({ tipo: 'up', mlItemId: familia.ml_item_id, qtdItensUP: vinc.filhos.length });
     }
 
