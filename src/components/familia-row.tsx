@@ -218,6 +218,9 @@ export function FamiliaRow({ familia, selecionada, expandida, onSelecionar, onEx
           )}
           <span className="sm:hidden font-medium text-foreground flex items-center gap-1 border rounded px-1.5 py-0.5">
             {familia.operacao} · R$ {fmtBRLSemSimbolo(precoVendaMin)}
+            {familia.precoAbaixo20pc && (
+              <AlertTriangle className="h-3.5 w-3.5 text-destructive" aria-label="Preço abaixo de 20% do seu preço da planilha" />
+            )}
           </span>
           {emErro && (
             <>

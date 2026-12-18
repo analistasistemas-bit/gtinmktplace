@@ -251,7 +251,10 @@ export default function Revisao() {
 
   const irPara = (p: number) => {
     pag.irPara(p);
-    listaRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    // Desktop: a lista rola sozinha. Celular: rola a página (app-shell), então leva o topo da lista à vista.
+    const el = listaRef.current;
+    if (el && el.scrollHeight > el.clientHeight) el.scrollTo({ top: 0, behavior: 'smooth' });
+    else el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   // Mudar filtro/busca volta para a página 1. (idsSelecionaveis continua derivando de `visiveis`, a lista
@@ -502,7 +505,8 @@ export default function Revisao() {
   }
 
   return (
-    <div className="flex h-full flex-col">
+    // Celular: a página toda rola (filtros e avisos sobem junto); de md para cima só a lista rola.
+    <div className="flex flex-col md:h-full">
       <div className="border-b bg-background px-4 pt-4 pb-0">
         <PageHeader
           title="Revisão"
@@ -666,7 +670,7 @@ export default function Revisao() {
           )}
         </div>
       )}
-      <div ref={listaRef} className="flex-1 overflow-auto">
+      <div ref={listaRef} className="md:flex-1 md:overflow-auto">
         {isLoading ? (
           <CarregandoMarca variante="compacta" rotulo="Carregando" mensagem="Lendo as famílias…" />
         ) : error && familias.length === 0 ? (
@@ -688,11 +692,14 @@ export default function Revisao() {
                   checked={todasSelecionadas ? true : algumaSelecionada ? 'indeterminate' : false}
                   onCheckedChange={(v) => toggleTodas(v === true)}
                   disabled={idsSelecionaveis.length === 0}
-                  aria-label="Selecionar todas as famílias publicáveis"
+                  aria-label="Selecionar todas as famílias publicáveis do filtro, em todas as páginas"
                 />
                 <label htmlFor="sel-todos" className="cursor-pointer select-none text-sm text-muted-foreground">
                   {todasSelecionadas ? 'Desmarcar todos' : 'Selecionar todos'}
-                  {idsSelecionaveis.length > 0 && ` (${idsSelecionaveis.length})`}
+                  {/* Marca o filtro inteiro, não só a página à vista: avisa quando há mais de uma página. */}
+                  {idsSelecionaveis.length > 0 && (visiveis.length > pag.itensPagina.length
+                    ? ` (${idsSelecionaveis.length}, em todas as páginas)`
+                    : ` (${idsSelecionaveis.length})`)}
                 </label>
               </div>
             )}

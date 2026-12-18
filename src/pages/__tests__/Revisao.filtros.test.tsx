@@ -266,7 +266,7 @@ describe('Revisão — publicar só o alvo (F9, crítico)', () => {
       </QueryClientProvider></ThemeProvider>,
     );
     await screen.findByText('Toalha Azul');
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar todas as famílias publicáveis' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar todas as famílias publicáveis do filtro, em todas as páginas' }));
     abrirPublicar();
     expect(dialogo()).toHaveTextContent('1 selecionada(s) ficam de fora deste envio');
     expect(within(dialogo()).getByRole('checkbox', { name: 'Incluir PAI-a Toalha Azul' })).not.toBeChecked();
@@ -276,7 +276,9 @@ describe('Revisão — publicar só o alvo (F9, crítico)', () => {
     dados.familias = Array.from({ length: 12 }, (_, i) => fam(`f${i}`, `Produto ${String(i).padStart(2, '0')}`));
     montar();
     await screen.findAllByText(/Produto \d\d/);
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar todas as famílias publicáveis' }));
+    // Mais de uma página: o rótulo avisa que marca o filtro inteiro.
+    expect(screen.getByText(/Selecionar todos \(12, em todas as páginas\)/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar todas as famílias publicáveis do filtro, em todas as páginas' }));
     abrirPublicar();
     const lista = within(dialogo()).getByRole('list', { name: 'Famílias do envio' });
     expect(within(lista).getAllByRole('listitem')).toHaveLength(12);
@@ -400,7 +402,7 @@ describe('Revisão — cache, toast e páginas (F9)', () => {
     dados.familias = Array.from({ length: 60 }, (_, i) => fam(`f${i}`, `Produto ${String(i).padStart(2, '0')}`));
     montar();
     await screen.findAllByText(/Produto \d\d/);
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar todas as famílias publicáveis' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar todas as famílias publicáveis do filtro, em todas as páginas' }));
     expect(screen.getByText(/^60 família\(s\)/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Próxima página' }));
     expect(screen.queryByText('Produto 00')).toBeNull();

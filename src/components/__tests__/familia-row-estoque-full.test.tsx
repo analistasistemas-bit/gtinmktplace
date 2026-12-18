@@ -33,3 +33,12 @@ describe('FamiliaRow: UPDATE em item Full', () => {
     expect(screen.getByText('✓ atualizado')).toBeInTheDocument();
   });
 });
+
+describe('FamiliaRow: preço mais de 20% abaixo', () => {
+  it('alerta também no selo de celular (a coluna de preço some abaixo de sm)', () => {
+    row(fam({ status: 'pronto', precoAbaixo20pc: true }));
+    const alertas = screen.getAllByLabelText('Preço abaixo de 20% do seu preço da planilha');
+    expect(alertas).toHaveLength(2);
+    expect(alertas.some((a) => a.closest('.sm\\:hidden'))).toBe(true);
+  });
+});

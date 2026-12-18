@@ -100,6 +100,7 @@ describe('FamiliaRow', () => {
         onExpandir={() => {}}
       />
     );
-    expect(screen.getByLabelText(/preço abaixo de 20%/i)).toBeInTheDocument();
+    // Um na coluna de preço (desktop) e um no selo de celular.
+    expect(screen.getAllByLabelText(/preço abaixo de 20%/i)).toHaveLength(2);
   });
 });
