@@ -1,14 +1,14 @@
 // ADR-0129 adendo 17/12: família UPDATE já publicada com cores novas da planilha que vieram sem foto.
 // Depois de subir as fotos aqui na Revisão, este botão manda as cores prontas ao ML num lote manual
 // (edge `publicar-cores-pendentes`), sem subir a planilha de novo. Admin-only (D-7).
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Send } from 'lucide-react';
+import { Copy, Send } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { supabase } from '@/lib/supabase';
 import { corpoDoErroDaEdge } from '@/lib/edge-erro';
-import { coresNovasParaPublicar } from '@/lib/cores-novas';
+import { coresNovasParaPublicar, textoSemFotoParaCopiar } from '@/lib/cores-novas';
 import { QK } from '@/lib/queries';
 import { usePodeExecutarOperacao } from '@/hooks/useOperacoes';
 import type { Familia } from '@/lib/tipos-dominio';
@@ -17,7 +17,8 @@ export function PublicarCoresNovas({ familia }: { familia: Familia }) {
   const qc = useQueryClient();
   const podeExecutar = usePodeExecutarOperacao();
   const chave = useRef<string>(crypto.randomUUID());
-  const { prontas, pendentes } = coresNovasParaPublicar(familia);
+  const { prontas, semFoto: listaSemFoto, pendentes } = coresNovasParaPublicar(familia);
+  const [verSemFoto, setVerSemFoto] = useState(false);
 
   // A edge só aceita a publicada mais recente do produto; lote antigo superado mostra o motivo.
   const { data: maisRecenteId } = useQuery({
@@ -63,7 +64,12 @@ export function PublicarCoresNovas({ familia }: { familia: Familia }) {
 
   if (pendentes === 0) return null;
   const superada = maisRecenteId != null && maisRecenteId !== familia.id;
-  const semFoto = pendentes - prontas.length;
+  const semFoto = listaSemFoto.length;
+  const textoSemFoto = textoSemFotoParaCopiar(listaSemFoto);
+  const copiar = () => navigator.clipboard.writeText(textoSemFoto).then(
+    () => toast.success(`${semFoto} SKU(s) copiado(s)`),
+    () => toast.error('Não consegui copiar. Selecione a lista e copie manualmente.'),
+  );
   const motivo = !podeExecutar
     ? 'Só administradores publicam cores novas'
     : superada
@@ -78,7 +84,20 @@ export function PublicarCoresNovas({ familia }: { familia: Familia }) {
         {superada
           ? 'As cores novas deste produto seguem pelo lote mais recente dele.'
           : `${pendentes} cor(es) nova(s) ainda fora do anúncio.`}
-        {!superada && semFoto > 0 && ` ${semFoto} sem foto fica(m) de fora deste envio.`}
+        {!superada && semFoto > 0 && (
+          <>
+            {' '}
+            <button
+              type="button"
+              onClick={() => setVerSemFoto((v) => !v)}
+              aria-expanded={verSemFoto}
+              className="font-medium underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {semFoto} sem foto
+            </button>{' '}
+            fica(m) de fora deste envio.
+          </>
+        )}
       </span>
       {!superada && (
         <Button
@@ -90,6 +109,22 @@ export function PublicarCoresNovas({ familia }: { familia: Familia }) {
           <Send className="mr-2 h-4 w-4" />
           {publicar.isPending ? 'Enviando…' : `Publicar ${prontas.length} cor(es) nova(s)`}
         </Button>
+      )}
+      {!superada && verSemFoto && semFoto > 0 && (
+        <div className="flex w-full flex-col gap-2">
+          <textarea
+            readOnly
+            value={textoSemFoto}
+            rows={Math.min(semFoto, 10)}
+            onFocus={(e) => e.currentTarget.select()}
+            aria-label="SKUs sem foto"
+            className="w-full resize-none rounded-md border bg-background p-2 font-mono text-xs text-foreground"
+          />
+          <Button size="sm" variant="outline" className="self-start" onClick={copiar}>
+            <Copy className="mr-2 h-4 w-4" />
+            Copiar lista
+          </Button>
+        </div>
       )}
     </div>
   );
