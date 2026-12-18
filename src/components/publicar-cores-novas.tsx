@@ -5,7 +5,9 @@ import { useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Copy, Send } from 'lucide-react';
 import { toast } from 'sonner';
+import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
+import { BorderTrail } from '@/components/ui/border-trail';
 import { supabase } from '@/lib/supabase';
 import { corpoDoErroDaEdge } from '@/lib/edge-erro';
 import { coresNovasParaPublicar, textoSemFotoParaCopiar } from '@/lib/cores-novas';
@@ -19,6 +21,9 @@ export function PublicarCoresNovas({ familia }: { familia: Familia }) {
   const chave = useRef<string>(crypto.randomUUID());
   const { prontas, semFoto: listaSemFoto, pendentes } = coresNovasParaPublicar(familia);
   const [verSemFoto, setVerSemFoto] = useState(false);
+  // Lote criado: a publicação no ML segue em segundo plano. A aura fica até a família ser superada (o
+  // componente some) ou a tela recarregar. ponytail: sem poll do lote; o link leva ao progresso real.
+  const [loteEnviado, setLoteEnviado] = useState<string | null>(null);
 
   const publicar = useMutation({
     mutationFn: async () => {
@@ -29,10 +34,11 @@ export function PublicarCoresNovas({ familia }: { familia: Familia }) {
         const detalhe = await corpoDoErroDaEdge(error);
         throw new Error(String(detalhe?.corpo.error ?? (error as Error).message));
       }
-      return data as { publicacaoOk: boolean; codigos: string[] };
+      return data as { loteId: string; publicacaoOk: boolean; codigos: string[] };
     },
     onSuccess: (r) => {
       chave.current = crypto.randomUUID();
+      if (r.publicacaoOk) setLoteEnviado(r.loteId);
       qc.invalidateQueries({ queryKey: QK.familias(familia.loteId) });
       if (r.publicacaoOk) {
         toast.success(`${r.codigos.length} cor(es) enviada(s) ao Mercado Livre`, {
@@ -80,15 +86,23 @@ export function PublicarCoresNovas({ familia }: { familia: Familia }) {
           </>
         )}
       </span>
-      <Button
-        size="sm"
-        disabled={!!motivo || publicar.isPending}
-        title={motivo}
-        onClick={() => publicar.mutate()}
-      >
-        <Send className="mr-2 h-4 w-4" />
-        {publicar.isPending ? 'Enviando…' : `Publicar ${prontas.length} cor(es) nova(s)`}
-      </Button>
+      <BorderTrail active={publicar.isPending || !!loteEnviado} radius="var(--radius)">
+        <Button
+          size="sm"
+          disabled={!!motivo || publicar.isPending || !!loteEnviado}
+          title={motivo}
+          aria-busy={publicar.isPending || !!loteEnviado}
+          onClick={() => publicar.mutate()}
+        >
+          <Send className="mr-2 h-4 w-4" />
+          {publicar.isPending ? 'Enviando…' : loteEnviado ? 'Publicando no Mercado Livre…' : `Publicar ${prontas.length} cor(es) nova(s)`}
+        </Button>
+      </BorderTrail>
+      {loteEnviado && (
+        <Link to={`/progresso/${loteEnviado}`} className="font-medium underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          Acompanhar
+        </Link>
+      )}
       {verSemFoto && semFoto > 0 && (
         <div className="flex w-full flex-col gap-2">
           <textarea

@@ -34,7 +34,7 @@ import { FiltroFacetado } from '@/components/filtro-facetado';
 import { useUrlViva } from '@/hooks/useUrlViva';
 import { useTextoBusca } from '@/hooks/useTextoBusca';
 import {
-  chaveFiltroRevisao, escreverEstadoRevisao, lerEstadoRevisao, recorteRevisao, type EstadoRevisao,
+  chaveFiltroRevisao, escreverEstadoRevisao, lerEstadoRevisao, recorteRevisao, type CoresRevisao, type EstadoRevisao,
 } from '@/lib/revisao-url';
 import { publicarFamilias, familiasEnviadas, type ListingType } from '@/lib/publicar';
 import { contarKitsAguardandoPorPai } from '@/lib/kit';
@@ -100,6 +100,12 @@ function BadgeKitsAguardando({ qtd }: { qtd: number }) {
   );
 }
 
+const FILTROS_CORES: readonly { valor: CoresRevisao; rotulo: string; dica: string }[] = [
+  { valor: 'novas', rotulo: 'Só com cores novas', dica: 'Famílias com cores novas da planilha que ainda não estão no anúncio' },
+  { valor: 'prontas', rotulo: 'Prontas para publicar', dica: 'Famílias com ao menos uma cor nova com foto e nome, pronta para ir ao Mercado Livre' },
+  { valor: 'sem_foto', rotulo: 'Precisam de imagem', dica: 'Famílias com ao menos uma cor nova ainda sem foto ou sem nome de cor' },
+];
+
 export default function Revisao() {
   const { loteId } = useParams();
   const nav = useNavigate();
@@ -142,9 +148,9 @@ export default function Revisao() {
   };
   const mudarEstado = (e: Partial<EstadoRevisao>) =>
     url.atualizarUrl((p) => escreverEstadoRevisao(p, { ...lerEstadoRevisao(p), ...e }));
-  const filtrando = !!(estado.tipo || estado.situacao || estado.coresNovas || busca);
+  const filtrando = !!(estado.tipo || estado.situacao || estado.cores || busca);
   const limparFiltros = () =>
-    url.atualizarUrl((p) => { escreverEstadoRevisao(p, { tipo: null, situacao: null, coresNovas: false }); p.delete('q'); return p; });
+    url.atualizarUrl((p) => { escreverEstadoRevisao(p, { tipo: null, situacao: null, cores: null }); p.delete('q'); return p; });
   // Ligado por padrão: o operador foca nas cores com estoque; as zeradas (catálogo
   // que dorme até reposição) ficam escondidas até ele clicar para mostrá-las.
   const [ocultarSemEstoque, setOcultarSemEstoque] = useState(true);
@@ -651,7 +657,7 @@ export default function Revisao() {
           /* Entrada única no mount real dos resultados (contrato §8.1): o wrapper só é
              montado na transição loading→dados; filtro/paginação/refetch não re-animam. */
           <div className="motion-safe:animate-in fade-in-0 slide-in-from-bottom-2 duration-(--motion-duration-enter) ease-enter">
-            {(visiveis.length > 0 || estado.coresNovas) && (
+            {(visiveis.length > 0 || estado.cores) && (
               <div className="flex items-center gap-3 border-b bg-muted/30 px-4 py-2">
                 <Checkbox
                   id="sel-todos"
@@ -664,18 +670,26 @@ export default function Revisao() {
                   {todasSelecionadas ? 'Desmarcar todos' : 'Selecionar todos'}
                   {idsSelecionaveis.length > 0 && ` (${idsSelecionaveis.length})`}
                 </label>
-                <Button
-                  variant={estado.coresNovas ? 'default' : 'outline'}
-                  size="sm"
-                  className="ml-2"
-                  aria-pressed={estado.coresNovas}
-                  disabled={!estado.coresNovas && recorte.contagens.coresNovas === 0}
-                  onClick={() => mudarEstado({ coresNovas: !estado.coresNovas })}
-                  title="Mostra só as famílias que têm cores novas (precisam de foto)"
-                >
-                  Só com cores novas
-                  {recorte.contagens.coresNovas > 0 && ` (${recorte.contagens.coresNovas})`}
-                </Button>
+                <div role="group" aria-label="Filtrar por cores novas" className="ml-2 flex flex-wrap gap-2">
+                  {FILTROS_CORES.map(({ valor, rotulo, dica }) => {
+                    const ativo = estado.cores === valor;
+                    const qtd = recorte.contagens.cores.get(valor) ?? 0;
+                    return (
+                      <Button
+                        key={valor}
+                        variant={ativo ? 'default' : 'outline'}
+                        size="sm"
+                        aria-pressed={ativo}
+                        disabled={!ativo && qtd === 0}
+                        onClick={() => mudarEstado({ cores: ativo ? null : valor })}
+                        title={dica}
+                      >
+                        {rotulo}
+                        {qtd > 0 && ` (${qtd})`}
+                      </Button>
+                    );
+                  })}
+                </div>
               </div>
             )}
             {pag.itensPagina.map((familia) => (

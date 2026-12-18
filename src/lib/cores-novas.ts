@@ -46,11 +46,13 @@ export function totalCoresNovasSemFoto(familias: Familia[]): number {
 
 // ADR-0129 adendo 17/12: na família UPDATE já publicada, as cores novas com estoque que podem ir
 // ao ar agora (foto + nome de cor) e quantas seguem pendentes. Mesma base do selo "cor(es) nova(s)".
+/** Cor nova pronta para ir ao ar: tem foto e nome de cor. Mesma regra do botão e do filtro da Revisão. */
+export const corNovaPronta = (v: Variacao) => !!v.fotoPath && !!v.cor?.trim();
+
 export function coresNovasParaPublicar(familia: Familia): { prontas: Variacao[]; semFoto: Variacao[]; pendentes: number } {
   if (familia.status !== 'publicado') return { prontas: [], semFoto: [], pendentes: 0 };
   const novas = coresNovasComEstoque(familia);
-  const pronta = (v: Variacao) => !!v.fotoPath && !!v.cor?.trim();
-  return { prontas: novas.filter(pronta), semFoto: novas.filter((v) => !pronta(v)), pendentes: novas.length };
+  return { prontas: novas.filter(corNovaPronta), semFoto: novas.filter((v) => !corNovaPronta(v)), pendentes: novas.length };
 }
 
 // Lista copiável das cores novas que faltam foto: "código - cor", uma por linha (para buscar as imagens).

@@ -22,14 +22,14 @@ describe('lerEstadoRevisao / escreverEstadoRevisao', () => {
     expect(e).toEqual({
       tipo: { valores: ['CREATE'] },
       situacao: { valores: ['avisos', 'incompletas'], negar: true },
-      coresNovas: true,
+      cores: 'novas',
     });
-    expect(lerEstadoRevisao(sp('tipo=XX&cores=outra'))).toEqual({ tipo: null, situacao: null, coresNovas: false });
+    expect(lerEstadoRevisao(sp('tipo=XX&cores=outra'))).toEqual({ tipo: null, situacao: null, cores: null });
   });
 
   it('escrever troca só o estado e preserva q e outros parâmetros', () => {
     const p = sp('tipo=UPDATE&nao=tipo&cores=novas&q=toalha&x=1');
-    escreverEstadoRevisao(p, { tipo: { valores: ['CREATE'] }, situacao: null, coresNovas: false });
+    escreverEstadoRevisao(p, { tipo: { valores: ['CREATE'] }, situacao: null, cores: null });
     expect(p.getAll('tipo')).toEqual(['CREATE']);
     expect(p.has('nao')).toBe(false);
     expect(p.has('cores')).toBe(false);
@@ -65,6 +65,18 @@ describe('recorteRevisao', () => {
     expect(ids('situacao=preco_alterado')).toEqual(['p']);
   });
 
+  it('cores: prontas (foto + nome) e precisam de imagem separam as famílias com cor nova', () => {
+    const semFoto = fam('s', { operacao: 'UPDATE', variacoes: [vari(), vari({ codigo: 'VAR03', mlVariationId: null, fotoPath: null })] });
+    const mista = fam('m', { operacao: 'UPDATE', variacoes: [vari(), vari({ codigo: 'VAR04', mlVariationId: null }), vari({ codigo: 'VAR05', mlVariationId: null, fotoPath: null })] });
+    const lista = [...todas, semFoto, mista];
+    const so = (c: string) => recorteRevisao(lista, lerEstadoRevisao(sp(`cores=${c}`)), '').visiveis.map((f) => f.id).sort();
+    expect(so('novas')).toEqual(['m', 'n', 's']);
+    expect(so('prontas')).toEqual(['m', 'n']);
+    expect(so('sem_foto')).toEqual(['m', 's']);
+    const r = recorteRevisao(lista, lerEstadoRevisao(sp('')), '');
+    expect([...r.contagens.cores]).toEqual([['novas', 3], ['prontas', 2], ['sem_foto', 2]]);
+  });
+
   it('cores novas em E com a Situação', () => {
     expect(ids('cores=novas')).toEqual(['n']);
     expect(ids('cores=novas&situacao=avisos')).toEqual([]);
@@ -86,7 +98,7 @@ describe('recorteRevisao', () => {
     expect(s.contagens.tipo.get('CREATE')).toBe(3);
     expect(s.contagens.situacao.get('preco_alterado')).toBe(1);
     expect(s.contagens.situacao.get('avisos')).toBe(0);
-    expect(s.contagens.coresNovas).toBe(1);
+    expect(s.contagens.cores.get('novas')).toBe(1);
     const b = recorteRevisao(todas, lerEstadoRevisao(sp('')), 'Produto a');
     expect(b.contagens.tipo.get('CREATE')).toBe(1);
   });
