@@ -35,6 +35,7 @@ import { SheetCores } from '@/components/promocoes/sheet-cores';
 import { BarraSelecao } from '@/components/promocoes/barra-selecao';
 import { PreviewOperacao } from '@/components/promocoes/preview-operacao';
 import { FiltroFacetado, type OpcaoFaceta } from '@/components/filtro-facetado';
+import { FiltroFaixa } from '@/components/filtro-faixa';
 import { FotoAmpliavel } from '@/components/foto-ampliavel';
 import { urlMlGrande } from '@/lib/produtos-saldo';
 import { ExibicaoColunas } from '@/components/exibicao-colunas';
@@ -47,7 +48,7 @@ import { CHAVE_EXIBICAO_PROMO, REGISTRO_PROMO, type ColunaPromo } from '@/lib/pr
 import {
   CONFIG_PADRAO_PROMO, PARAMS_DE_ESTADO_PROMO, SEMAFOROS, TELA_PROMO, casaItemPromo, chaveConfigPromo, chaveUrlPromo,
   configDoEstadoPromo, contagensPromo, criarSnapshot, escreverEstadoPromo, lerEstadoPromo, motivoSnapshotInvalido,
-  normalizarConfigPromo, palavrasBusca, type EstadoPromo, type SnapshotPreview,
+  normalizarConfigPromo, normalizarFaixa, palavrasBusca, type EstadoPromo, type SnapshotPreview,
 } from '@/lib/promocao-detalhe-url';
 
 const PESO: Record<SemaforoPromo, number> = { vermelho: 0, amarelo: 1, verde: 2, indisponivel: 3 };
@@ -208,7 +209,7 @@ export default function PromocaoDetalhe() {
   const contagens = useMemo(() => contagensPromo(itensVisao, estado, palavras, mapaPais), [itensVisao, estado, palavras, mapaPais]);
   // Opções do PAI: produtos da aba ∪ marcados na URL (fora da campanha aparece com 0).
   const opcoesDePai = useMemo<OpcaoFaceta[]>(() => {
-    const daAba = itensVisao.filter((i) => casaItemPromo(i, { ...estado, filtros: { semaforo: null, pai: null } }, [], mapaPais));
+    const daAba = itensVisao.filter((i) => casaItemPromo(i, { ...estado, filtros: { semaforo: null, pai: null }, markup: null }, [], mapaPais));
     const doItens = opcoesPai(daAba, mapaPais);
     const vistos = new Set(doItens.map((o) => o.codigo_pai));
     const extras = (estado.filtros.pai?.valores ?? []).filter((v) => !vistos.has(v)).map((v) => ({ valor: v, rotulo: `Cód. ${v}` }));
@@ -216,10 +217,10 @@ export default function PromocaoDetalhe() {
       .map((o) => (paiSuspenso ? { ...o, semContagem: true, bloqueada: true } : o));
   }, [itensVisao, estado, mapaPais, paiSuspenso]);
   const opcoesSemaforo = useMemo<OpcaoFaceta[]>(() => SEMAFOROS.map((v) => ({ valor: v, rotulo: rotuloSemaforo(v, modoPiso) })), [modoPiso]);
-  const filtrosAtivos = !!busca || !!estado.filtros.semaforo || !!estado.filtros.pai;
-  // Limpa busca, semáforo e PAI; aba, view e Exibição ficam.
+  const filtrosAtivos = !!busca || !!estado.filtros.semaforo || !!estado.filtros.pai || !!estado.markup;
+  // Limpa busca, semáforo, PAI e markup; aba, view e Exibição ficam.
   const limparFiltros = () => atualizarUrl((sp) => {
-    const n = escreverEstadoPromo(sp, { ...lerEstadoPromo(sp), filtros: { semaforo: null, pai: null } });
+    const n = escreverEstadoPromo(sp, { ...lerEstadoPromo(sp), filtros: { semaforo: null, pai: null }, markup: null });
     n.delete('q');
     return n;
   });
@@ -240,7 +241,7 @@ export default function PromocaoDetalhe() {
   const convidadosSelecionados = useMemo(() => itensVisao.filter((i) => { const m = selecionados.get(i.ml_item_id); return m?.acao === 'aderir' && marcacaoValida(i, m); }), [itensVisao, selecionados]);
   const participandoSelecionados = useMemo(() => itensVisao.filter((i) => { const m = selecionados.get(i.ml_item_id); return m?.acao === 'sair' && marcacaoValida(i, m); }), [itensVisao, selecionados]);
   const todosMarcadosNoFiltro = linhas.length > 0 && linhas.every((r) => selecionados.has(r.ml_item_id));
-  // Fora do filtro = marcado que a busca, o semáforo ou o PAI escondem (a aba não conta: seleção mista é desenho).
+  // Fora do filtro = marcado que a busca, o semáforo, o PAI ou o markup escondem (a aba não conta: seleção mista é desenho).
   // Vai na barra por ação e abre desmarcado no preview: incluir é ato explícito.
   const foraDoFiltro = useMemo(() => {
     const semAba = { ...estado, visao: 'todos' as const };
@@ -484,6 +485,8 @@ export default function PromocaoDetalhe() {
             onChange={(f) => mudar((e) => ({ ...e, filtros: { ...e.filtros, pai: f } }))} />
           <FiltroFacetado titulo="Semáforo" opcoes={opcoesSemaforo} filtro={estado.filtros.semaforo} contagens={contagens.semaforo}
             onChange={(f) => mudar((e) => ({ ...e, filtros: { ...e.filtros, semaforo: f as EstadoPromo['filtros']['semaforo'] } }))} />
+          <FiltroFaixa titulo="Markup" unidade="%" faixa={estado.markup}
+            onChange={(f) => mudar((e) => ({ ...e, markup: f && normalizarFaixa(f.min, f.max) }))} />
           {filtrosAtivos && (
             <Button variant="ghost" size="sm" className="h-8 text-muted-foreground" onClick={limparFiltros}>
               Limpar <X className="size-3.5" aria-hidden />

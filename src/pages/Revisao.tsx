@@ -1,10 +1,12 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useNavigate, useSearchParams, useLocation, UNSAFE_NavigationContext } from 'react-router-dom';
 import { Collapsible } from 'radix-ui';
-import { FileText, RotateCw } from 'lucide-react';
+import { AlertTriangle, FileText, RotateCw, X } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
+import { EmptyState } from '@/components/ui/empty-state';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Progress } from '@/components/ui/progress';
@@ -34,7 +36,7 @@ import { FiltroFacetado } from '@/components/filtro-facetado';
 import { useUrlViva } from '@/hooks/useUrlViva';
 import { useTextoBusca } from '@/hooks/useTextoBusca';
 import {
-  chaveFiltroRevisao, escreverEstadoRevisao, lerEstadoRevisao, recorteRevisao, type EstadoRevisao,
+  chaveFiltroRevisao, escreverEstadoRevisao, lerEstadoRevisao, CORES_REVISAO, recorteRevisao, type CoresRevisao, type EstadoRevisao,
 } from '@/lib/revisao-url';
 import { publicarFamilias, familiasEnviadas, type ListingType } from '@/lib/publicar';
 import { contarKitsAguardandoPorPai } from '@/lib/kit';
@@ -100,6 +102,12 @@ function BadgeKitsAguardando({ qtd }: { qtd: number }) {
   );
 }
 
+const FILTROS_CORES: readonly { valor: CoresRevisao; rotulo: string; dica: string }[] = [
+  { valor: 'novas', rotulo: 'Só com cores novas', dica: 'Famílias com cores novas da planilha que ainda não estão no anúncio' },
+  { valor: 'prontas', rotulo: 'Prontas para publicar', dica: 'Famílias com ao menos uma cor nova com foto e nome, pronta para ir ao Mercado Livre' },
+  { valor: 'sem_foto', rotulo: 'Precisam de imagem', dica: 'Famílias com ao menos uma cor nova ainda sem foto ou sem nome de cor' },
+];
+
 export default function Revisao() {
   const { loteId } = useParams();
   const nav = useNavigate();
@@ -142,9 +150,9 @@ export default function Revisao() {
   };
   const mudarEstado = (e: Partial<EstadoRevisao>) =>
     url.atualizarUrl((p) => escreverEstadoRevisao(p, { ...lerEstadoRevisao(p), ...e }));
-  const filtrando = !!(estado.tipo || estado.situacao || estado.coresNovas || busca);
+  const filtrando = !!(estado.tipo || estado.situacao || estado.cores || busca);
   const limparFiltros = () =>
-    url.atualizarUrl((p) => { escreverEstadoRevisao(p, { tipo: null, situacao: null, coresNovas: false }); p.delete('q'); return p; });
+    url.atualizarUrl((p) => { escreverEstadoRevisao(p, { tipo: null, situacao: null, cores: null }); p.delete('q'); return p; });
   // Ligado por padrão: o operador foca nas cores com estoque; as zeradas (catálogo
   // que dorme até reposição) ficam escondidas até ele clicar para mostrá-las.
   const [ocultarSemEstoque, setOcultarSemEstoque] = useState(true);
@@ -505,7 +513,7 @@ export default function Revisao() {
               <div className="flex flex-wrap items-center gap-2">
                 {qtdErros > 0 && (
                   <Button
-                    variant="destructive"
+                    variant="outline"
                     size="sm"
                     disabled={reprocessarLote.isPending}
                     onClick={() =>
@@ -570,8 +578,15 @@ export default function Revisao() {
             <JornadaLote status={lote.status} resultado={resultadoLote} />
           </div>
         )}
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3 pb-3">
-          <div className="flex flex-wrap items-center gap-2">
+        {/* Padrão das telas com filtro (Publicados): busca, facetas, alternadores, Limpar, opções à direita. */}
+        <div className="flex flex-wrap items-center gap-2 pb-3">
+          <Input
+            placeholder="Buscar por código ou nome…"
+            aria-label="Buscar por código ou nome"
+            value={textoBusca}
+            onChange={(e) => setBusca(e.target.value)}
+            className="h-8 w-full min-w-0 text-sm sm:w-[240px]"
+          />
             <FiltroFacetado
               titulo="Tipo"
               opcoes={[{ valor: 'CREATE', rotulo: 'CREATE (novo)' }, { valor: 'UPDATE', rotulo: 'UPDATE (já publicado)' }]}
@@ -591,41 +606,52 @@ export default function Revisao() {
               contagens={recorte.contagens.situacao}
               onChange={(f) => mudarEstado({ situacao: f as EstadoRevisao['situacao'] })}
             />
+            {(estado.cores || CORES_REVISAO.some((c) => (recorte.contagens.cores.get(c) ?? 0) > 0)) && (
+              <div role="group" aria-label="Filtrar por cores novas" className="flex flex-wrap gap-2">
+                {FILTROS_CORES.map(({ valor, rotulo, dica }) => {
+                  const ativo = estado.cores === valor;
+                  const qtd = recorte.contagens.cores.get(valor) ?? 0;
+                  return (
+                    <Button
+                      key={valor}
+                      variant="outline"
+                      size="sm"
+                      className={cn('h-8', ativo && 'border-primary/40 bg-primary/5 text-primary')}
+                      aria-pressed={ativo}
+                      disabled={!ativo && qtd === 0}
+                      onClick={() => mudarEstado({ cores: ativo ? null : valor })}
+                      title={dica}
+                    >
+                      {rotulo}
+                      <span className="tabular-nums text-muted-foreground">{qtd}</span>
+                    </Button>
+                  );
+                })}
+              </div>
+            )}
             {filtrando && (
-              <Button variant="ghost" size="sm" className="h-8" onClick={limparFiltros}>
-                Limpar filtros
+              <Button variant="ghost" size="sm" className="h-8 px-2 text-sm text-muted-foreground" onClick={limparFiltros}>
+                Limpar <X className="size-3.5" />
               </Button>
             )}
+          <div className="ml-auto flex min-h-8 items-center gap-2 text-sm" title="Esconde as variações com estoque 0 nas famílias abertas">
+            <Switch id="ocultar-sem-estoque" checked={ocultarSemEstoque} onCheckedChange={setOcultarSemEstoque} />
+            <label htmlFor="ocultar-sem-estoque" className="cursor-pointer select-none">Ocultar sem estoque</label>
           </div>
-          <Button
-            variant={ocultarSemEstoque ? 'default' : 'outline'}
-            size="sm"
-            aria-pressed={ocultarSemEstoque}
-            onClick={() => setOcultarSemEstoque((s) => !s)}
-            title="Esconde as variações com estoque 0 nas famílias abertas"
-          >
-            Ocultar sem estoque
-          </Button>
-          <Input
-            placeholder="Buscar por código ou nome..."
-            aria-label="Buscar por código ou nome"
-            value={textoBusca}
-            onChange={(e) => setBusca(e.target.value)}
-            className="max-w-xs"
-          />
         </div>
       </div>
       {estado.situacao && !estado.situacao.negar && estado.situacao.valores.length === 1 && estado.situacao.valores[0] === 'avisos' && (
-        <div className="border-b border-destructive/30 bg-destructive/5 px-4 py-2 text-xs text-destructive">
-          Famílias com preço sugerido <strong>mais de 20% abaixo</strong> do preço da sua planilha.
-          Reveja antes de aprovar para não vender no prejuízo.
+        <div className="flex items-start gap-2 border-b border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive motion-safe:animate-in fade-in-0 duration-(--motion-duration-state) ease-enter">
+          <AlertTriangle aria-hidden className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>Famílias com preço sugerido <strong>mais de 20% abaixo</strong> do preço da sua planilha.
+          Reveja antes de aprovar para não vender no prejuízo.</span>
         </div>
       )}
       {totalCoresNovas > 0 && (
         <AvisoCoresNovas coresNovas={coresNovas} totalCoresNovas={totalCoresNovas} onVerFamilia={setBusca} />
       )}
       {loteId && (
-        <div className="border-b bg-background px-3 py-2">
+        <div className="border-b bg-background px-4 py-2">
           <DropZoneImagensExistente onArquivos={lidarArquivosDrop} />
           {progresso && (
             <div className="mt-2 space-y-1">
@@ -644,14 +670,18 @@ export default function Revisao() {
         {isLoading ? (
           <CarregandoMarca variante="compacta" rotulo="Carregando" mensagem="Lendo as famílias…" />
         ) : error && familias.length === 0 ? (
-          <div role="alert" className="p-8 text-center text-sm text-destructive">
-            Erro ao carregar famílias: {(error as Error).message}
+          <div role="alert" className="m-4">
+            <EmptyState
+              title="Não foi possível carregar as famílias."
+              description={(error as Error).message}
+              action={<Button variant="outline" onClick={() => qc.invalidateQueries({ queryKey: QK.familias(loteId ?? '') })}>Tentar de novo</Button>}
+            />
           </div>
         ) : (
           /* Entrada única no mount real dos resultados (contrato §8.1): o wrapper só é
              montado na transição loading→dados; filtro/paginação/refetch não re-animam. */
           <div className="motion-safe:animate-in fade-in-0 slide-in-from-bottom-2 duration-(--motion-duration-enter) ease-enter">
-            {(visiveis.length > 0 || estado.coresNovas) && (
+            {visiveis.length > 0 && (
               <div className="flex items-center gap-3 border-b bg-muted/30 px-4 py-2">
                 <Checkbox
                   id="sel-todos"
@@ -664,18 +694,6 @@ export default function Revisao() {
                   {todasSelecionadas ? 'Desmarcar todos' : 'Selecionar todos'}
                   {idsSelecionaveis.length > 0 && ` (${idsSelecionaveis.length})`}
                 </label>
-                <Button
-                  variant={estado.coresNovas ? 'default' : 'outline'}
-                  size="sm"
-                  className="ml-2"
-                  aria-pressed={estado.coresNovas}
-                  disabled={!estado.coresNovas && recorte.contagens.coresNovas === 0}
-                  onClick={() => mudarEstado({ coresNovas: !estado.coresNovas })}
-                  title="Mostra só as famílias que têm cores novas (precisam de foto)"
-                >
-                  Só com cores novas
-                  {recorte.contagens.coresNovas > 0 && ` (${recorte.contagens.coresNovas})`}
-                </Button>
               </div>
             )}
             {pag.itensPagina.map((familia) => (
@@ -726,8 +744,11 @@ export default function Revisao() {
               </div>
             )}
             {visiveis.length === 0 && (
-              <div role="status" className="p-8 text-center text-sm text-muted-foreground">
-                Nenhuma família encontrada com esses filtros.
+              <div role="status" className="m-4">
+                <EmptyState
+                  title="Nenhuma família encontrada com esses filtros."
+                  action={filtrando ? <Button variant="outline" onClick={limparFiltros}>Limpar filtros</Button> : undefined}
+                />
               </div>
             )}
           </div>
@@ -736,8 +757,8 @@ export default function Revisao() {
       {marcadas.length > 0 && (
         /* Entrada da barra de ação (feedback de seleção); sem exit — sumir na hora ao
            desmarcar não pode atrasar a próxima ação (contrato §8.2 e regra 5). */
-        <div className="sticky bottom-0 flex items-center justify-between border-t bg-background/95 px-4 py-3 shadow-md backdrop-blur motion-safe:animate-in fade-in-0 slide-in-from-bottom-2 duration-(--motion-duration-state) ease-enter">
-          <div role="status" className="text-sm text-muted-foreground">
+        <div className="sticky bottom-0 z-30 flex flex-wrap items-center justify-between gap-3 border-t bg-background/95 px-4 py-3 shadow-md backdrop-blur motion-safe:animate-in fade-in-0 slide-in-from-bottom-2 duration-(--motion-duration-state) ease-enter">
+          <div role="status" className="text-sm font-medium">
             {marcadasNoFiltro.length > 0 && (
               <>{marcadasNoFiltro.length} família(s) · {variacoesDe(marcadasNoFiltro)} variação(ões) incluída(s)</>
             )}
@@ -745,9 +766,12 @@ export default function Revisao() {
               <strong className="text-warning">{marcadasNoFiltro.length > 0 && ' · '}{marcadasFora.length} fora do filtro</strong>
             )}
           </div>
-          <Button onClick={abrirConfirmacao}>
-            Publicar selecionada{marcadas.length > 1 ? 's' : ''} →
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button size="sm" variant="ghost" onClick={() => setSelecionadas(new Set())}>Limpar</Button>
+            <Button onClick={abrirConfirmacao}>
+              Publicar selecionada{marcadas.length > 1 ? 's' : ''}
+            </Button>
+          </div>
         </div>
       )}
       <Dialog open={atacadoAberto} onOpenChange={setAtacadoAberto}>
@@ -855,10 +879,11 @@ export default function Revisao() {
                     key={opt.v}
                     type="button"
                     onClick={() => setListingType(opt.v)}
+                    aria-pressed={listingType === opt.v}
                     className={
                       listingType === opt.v
-                        ? 'flex-1 rounded-lg border-2 border-primary bg-accent px-3 py-2 text-left'
-                        : 'flex-1 rounded-lg border px-3 py-2 text-left text-muted-foreground hover:bg-accent/50'
+                        ? 'flex-1 rounded-lg border-2 border-primary bg-accent px-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+                        : 'flex-1 rounded-lg border px-3 py-2 text-left text-muted-foreground hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
                     }
                   >
                     <span className="block text-sm font-medium text-foreground">{opt.rotulo}</span>
@@ -880,10 +905,11 @@ export default function Revisao() {
                     key={String(opt.v)}
                     type="button"
                     onClick={() => setSomenteEstoqueGlobal(opt.v)}
+                    aria-pressed={somenteEstoqueGlobal === opt.v}
                     className={
                       somenteEstoqueGlobal === opt.v
-                        ? 'flex-1 rounded-lg border-2 border-primary bg-accent px-3 py-2 text-left'
-                        : 'flex-1 rounded-lg border px-3 py-2 text-left text-muted-foreground hover:bg-accent/50'
+                        ? 'flex-1 rounded-lg border-2 border-primary bg-accent px-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+                        : 'flex-1 rounded-lg border px-3 py-2 text-left text-muted-foreground hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
                     }
                   >
                     <span className="block text-sm font-medium text-foreground">{opt.rotulo}</span>

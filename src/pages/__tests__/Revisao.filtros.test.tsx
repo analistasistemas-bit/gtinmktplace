@@ -110,14 +110,14 @@ describe('Revisão — falha na recarga de fundo', () => {
     dados.erro = new Error('statement timeout');
     montar();
     expect(await screen.findByText('Toalha Azul')).toBeInTheDocument();
-    expect(screen.queryByText(/Erro ao carregar famílias/)).toBeNull();
+    expect(screen.queryByText(/Não foi possível carregar as famílias/)).toBeNull();
   });
 
   it('sem dados, a falha mostra a tela de erro', async () => {
     dados.familias = [];
     dados.erro = new Error('statement timeout');
     montar();
-    expect(await screen.findByText(/Erro ao carregar famílias: statement timeout/)).toBeInTheDocument();
+    expect(await screen.findByText(/statement timeout/)).toBeInTheDocument();
   });
 });
 
@@ -128,7 +128,7 @@ describe('Revisão — filtro facetado na URL (F9)', () => {
     faceta('Tipo', /^UPDATE/);
     expect(params().getAll('tipo')).toEqual(['UPDATE']);
     expect(screen.queryByText('Toalha Azul')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Limpar' }));
     expect(params().has('tipo')).toBe(false);
     expect(screen.getByText('Toalha Azul')).toBeInTheDocument();
   });
@@ -148,7 +148,7 @@ describe('Revisão — filtro facetado na URL (F9)', () => {
     dados.familias = [criar, atualizar, corNova];
     montar('/revisao/lote-1?tipo=UPDATE');
     await screen.findByText('Lençol Branco');
-    fireEvent.click(screen.getByRole('button', { name: /Só com cores novas \(1\)/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Só com cores novas\s*1/ }));
     expect(params().get('cores')).toBe('novas');
     expect(params().getAll('tipo')).toEqual(['UPDATE']);
     expect(screen.queryByText('Lençol Branco')).toBeNull();
@@ -411,7 +411,7 @@ describe('Revisão — cache, toast e páginas (F9)', () => {
   it('"Ocultar sem estoque" não muda a lista de famílias', async () => {
     montar();
     await screen.findByText('Toalha Azul');
-    fireEvent.click(screen.getByRole('button', { name: 'Ocultar sem estoque' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Ocultar sem estoque' }));
     expect(screen.getByText('Toalha Azul')).toBeInTheDocument();
     expect(screen.getByText('Lençol Branco')).toBeInTheDocument();
   });
