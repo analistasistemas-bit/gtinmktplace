@@ -252,13 +252,17 @@ async function fetchAnunciosPorCodigoPai(codigosPai: string[]): Promise<Map<stri
 async function fetchPublicadaMaisRecente(codigosPai: string[]): Promise<Map<string, string>> {
   const porCodigo = new Map<string, string>();
   if (codigosPai.length === 0) return porCodigo;
-  // Falha degrada para "nenhuma superada" (comportamento anterior), sem derrubar a Revisão.
-  const linhas = await buscarTodasPaginas<{ id: string; codigo_pai: string }>((de, ate) => supabase
-    .from('familias').select('id, codigo_pai')
-    .in('codigo_pai', codigosPai).not('ml_item_id', 'is', null)
-    .order('publicado_em', { ascending: false, nullsFirst: false }).order('id').range(de, ate))
-    .catch(() => []);
-  for (const l of linhas) if (!porCodigo.has(l.codigo_pai)) porCodigo.set(l.codigo_pai, l.id);
+  // Blocos de 200 (o `in` vai na URL, como em pulse.ts). Falha degrada para "nenhuma superada"
+  // (comportamento anterior), sem derrubar a Revisão.
+  for (let i = 0; i < codigosPai.length; i += 200) {
+    const bloco = codigosPai.slice(i, i + 200);
+    const linhas = await buscarTodasPaginas<{ id: string; codigo_pai: string }>((de, ate) => supabase
+      .from('familias').select('id, codigo_pai')
+      .in('codigo_pai', bloco).not('ml_item_id', 'is', null)
+      .order('publicado_em', { ascending: false, nullsFirst: false }).order('id', { ascending: false }).range(de, ate))
+      .catch(() => []);
+    for (const l of linhas) if (!porCodigo.has(l.codigo_pai)) porCodigo.set(l.codigo_pai, l.id);
+  }
   return porCodigo;
 }
 

@@ -81,7 +81,7 @@ export function criarPortasConvergencia(
       };
 
       const { data: variacoesRaw, error: varErr } = await admin.from('variacoes')
-        .select('codigo, cor, tamanho, estoque, preco_publicacao, gtin, imagem_path, ml_picture_id, peso_gramas, altura_cm, largura_cm, comprimento_cm')
+        .select('codigo, cor, tamanho, estoque, preco_publicacao, preco_editado_pelo_operador, gtin, imagem_path, ml_picture_id, peso_gramas, altura_cm, largura_cm, comprimento_cm')
         .eq('familia_id', familia.id).eq('excluida_da_publicacao', false);
       if (varErr) throw new Error(`consultar variações (${familia.id}): ${varErr.message}`);
       const variacoes = (variacoesRaw ?? []) as VariacaoUP[];

@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   aplicarEstoqueInicial, checarNcmDaFamilia, carregarContextoGrade, clonarFamilia, clonarVariacao, decidirAposEstoque, decidirErroPendente, decidirIncompleto,
-  decidirRetry, desfazerCriacao, ehNotaJaImportada, estoqueOrigemMudou, MSG_NOTA_JA_IMPORTADA, detectarUP, haAtualizacaoComErro, haFamiliaEmVoo, limparFamiliaOrfa, montarVariacaoNova, normalizarCodigo8, normalizarIntencao,
+  decidirRetry, compensarEstoqueDoClone, desfazerCriacao, ehNotaJaImportada, MSG_NOTA_JA_IMPORTADA, detectarUP, haAtualizacaoComErro, haFamiliaEmVoo, limparFamiliaOrfa, montarVariacaoNova, normalizarCodigo8, normalizarIntencao,
   notaJaImportada,
   precoPublicacaoNova, resolverFotoHerdada, STRIP_FAMILIA, STRIP_VARIACAO, validarEntrada,
   validarGrade, type VariacaoNovaEntrada,
@@ -1044,18 +1044,14 @@ describe('checarNcmDaFamilia (ADR-0187)', () => {
   });
 });
 
-describe('estoqueOrigemMudou — venda durante o clone (ADR-0129 adendo 18/12)', () => {
-  const admin = (linhas: { codigo: string; estoque: number }[] | null, erro = false) => ({
-    from: () => ({ select: () => ({ eq: async () => ({ data: linhas, error: erro ? { message: 'x' } : null }) }) }),
-  }) as never;
-  const lido = new Map([['A', 5], ['B', 3]]);
-  it('igual ao lido → false', async () => {
-    expect(await estoqueOrigemMudou(admin([{ codigo: 'A', estoque: 5 }, { codigo: 'B', estoque: 3 }]), 'f', lido)).toBe(false);
-  });
-  it('venda baixou uma cor na família de origem → true', async () => {
-    expect(await estoqueOrigemMudou(admin([{ codigo: 'A', estoque: 4 }, { codigo: 'B', estoque: 3 }]), 'f', lido)).toBe(true);
-  });
-  it('falha de leitura → true (fail-closed)', async () => {
-    expect(await estoqueOrigemMudou(admin(null, true), 'f', lido)).toBe(true);
+describe('compensarEstoqueDoClone — venda durante o clone (ADR-0129 adendo 18/12)', () => {
+  it('chama a RPC com origem, clone e o estoque lido; erro só é registrado', async () => {
+    const chamadas: unknown[] = [];
+    const admin = (erro: boolean) => ({
+      rpc: async (n: string, a: unknown) => { chamadas.push([n, a]); return { data: 1, error: erro ? { message: 'x' } : null }; },
+    }) as never;
+    await compensarEstoqueDoClone(admin(false), { orgId: 'o', origemId: 'f0', cloneId: 'f1', lido: new Map([['A', 5]]) });
+    expect(chamadas[0]).toEqual(['add_variacao_compensar_estoque', { p_org: 'o', p_origem: 'f0', p_clone: 'f1', p_lido: { A: 5 } }]);
+    await expect(compensarEstoqueDoClone(admin(true), { orgId: 'o', origemId: 'f0', cloneId: 'f1', lido: new Map() })).resolves.toBeUndefined();
   });
 });

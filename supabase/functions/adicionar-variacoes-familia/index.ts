@@ -22,7 +22,7 @@ import { comRetryConcorrencia } from '../_shared/estoque/baixa.ts';
 import { codigosJaUsados, derivarCodigosSku } from '../_shared/produto/codigos.ts';
 import {
   aplicarEstoqueInicial, checarNcmDaFamilia, carregarContextoGrade, clonarFamilia, clonarVariacao, decidirAposEstoque, decidirIncompleto, decidirRetry,
-  desfazerCriacao, estoqueOrigemMudou, haAtualizacaoComErro, haFamiliaEmVoo, type IntencaoGravada, limparFamiliaOrfa, montarVariacaoNova, normalizarCodigo8, normalizarIntencao,
+  compensarEstoqueDoClone, desfazerCriacao, haAtualizacaoComErro, haFamiliaEmVoo, type IntencaoGravada, limparFamiliaOrfa, montarVariacaoNova, normalizarCodigo8, normalizarIntencao,
   MSG_NOTA_JA_IMPORTADA, notaJaImportada,
   precoPublicacaoNova, resolverFotoHerdada, validarEntrada, validarGrade, type VariacaoNovaEntrada,
 } from './processar.ts';
@@ -431,12 +431,9 @@ Deno.serve(async (req) => {
     }
     return json({ error: varErr.message }, 500);
   }
-  if (await estoqueOrigemMudou(admin, (maisRecente?.id ?? anterior.id) as string, estoquePorCodigo)) {
-    await admin.from('familias').delete().eq('id', familiaId);
-    await admin.from('lotes').delete().eq('id', loteId);
-    await auditarOperacaoSuporte(admin, context, target, 'failed');
-    return json({ error: 'Estoque deste produto mudou durante a gravação. Tente novamente.' }, 409);
-  }
+  await compensarEstoqueDoClone(admin, {
+    orgId, origemId: (maisRecente?.id ?? anterior.id) as string, cloneId: familiaId, lido: estoquePorCodigo,
+  });
 
   // Ledger: estoque inicial de cada cor nova (mesmo padrão de cadastrar-produto/index.ts:253-263).
   // Sem nota: ref `addvar:{familiaId}:{codigo}`; falha NÃO aborta — o operador vê `falhasEstoque` e

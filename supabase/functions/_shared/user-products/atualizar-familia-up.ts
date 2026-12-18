@@ -216,8 +216,9 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
     const idsIrmas = filhos.filter((f) => jaAtivos.has(f.sku as string)).map((f) => f.item_externo_id as string);
     if (entram.length > 0 && idsIrmas.length > 0) {
       const base = await (args.lerPrecoBaseVivoFn ?? lerPrecoBaseVivo)(await ctx.getToken(), idsIrmas);
+      // 503 lançado (Codex r1 #3): o worker retenta dentro do orçamento e depois grava erro; o reconciliador usa o dele.
       if (base == null) {
-        return { estado: 'retry', mensagem: 'Não foi possível ler o preço das cores já no anúncio no Mercado Livre; nada foi enviado.' };
+        throw Object.assign(new Error('Não foi possível ler o preço das cores já no anúncio no Mercado Livre; nada foi enviado. (503)'), { status: 503 });
       }
       for (const v of entram) precoPorSku[v.codigo] = base;
     }
@@ -425,7 +426,10 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
     const payload = montarPayloadItem(
       { ...familiaInput, titulo_ml: await familyNameDaCorNova(), atributos_ml: atributos } as never,
       [{
-        codigo: v.codigo, cor: v.cor, estoque: v.estoque, preco_publicacao: num(v.preco_publicacao),
+        // Adendo 18/12 (Codex r1 #1): o item nasce com o preço decidido acima (base viva das irmãs no Adicionar
+        // variação), não com o local; `null` (preço retido) cai no local, como antes.
+        codigo: v.codigo, cor: v.cor, estoque: v.estoque,
+        preco_publicacao: typeof precoPorSku[v.codigo] === 'number' ? precoPorSku[v.codigo] : num(v.preco_publicacao),
         gtin: v.gtin, ml_picture_id: picId, corValueId: resolverCorValueId(v.cor, valoresCor),
         // Tamanho sem linha no chart → o guard de montarPayloadItem lança "sem guia de tamanhos".
         tamanho: v.tamanho ?? null, sizeLabel: linha?.sizeLabel ?? null,

@@ -63,3 +63,11 @@ describe('lerPrecoBaseVivo em blocos (ADR-0129 adendo 18/12)', () => {
     expect(await lerPrecoBaseVivo('tok', ids, porUrl(true) as unknown as typeof fetch)).toBeNull();
   });
 });
+
+it('Codex r1 #4: item com erro do ML dentro de um 200 → null (pode ser a irmã mais barata); 404 é ignorado', async () => {
+  const f = resposta([
+    { status_code: 200, body: { id: 'MLB1', price: 70, status: 'active' } },
+    { status_code: 500 },
+  ]);
+  expect(await lerPrecoBaseVivo('tok', ['MLB1', 'MLB2'], f as unknown as typeof fetch)).toBeNull();
+});

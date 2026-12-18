@@ -409,8 +409,9 @@ describe('atualizarFamiliaUP — Fix 5: efeitos pós-composição', () => {
       variacoes: [variacoes[0], { ...variacoes[1], preco_editado_pelo_operador: false }] as never,
       executarSaga: async () => { sagaRodou = true; return { tipo: 'concluido', criadas: ['NOVA'] }; },
       lerPrecoBaseVivoFn: async () => null,
-    }));
-    expect(r.estado).toBe('retry');
+    })).catch((e) => e);
+    // 503 lançado: o worker retenta dentro do orçamento e depois grava erro (Codex r1 #3).
+    expect(r).toMatchObject({ status: 503 });
     expect(sagaRodou).toBe(false);
   });
 
@@ -1261,6 +1262,25 @@ describe('atualizarFamiliaUP — escritas da composição e 429 no meio (rodada 
       admin, executarSaga: async (portas) => { await portas.criarPlano('A'); return { tipo: 'incompleto' as const }; },
     }));
     expect(r.estado).toBe('retry');
+  });
+
+  it('adendo 18/12 (Codex r1 #1): no Adicionar variação o POST da cor nova sai com o preço base vivo, não o local', async () => {
+    const { admin } = fakeAdmin([filho('A')]);
+    let corpoPost: { price?: number } | null = null;
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === 'POST' && String(url).endsWith('/items')) corpoPost = JSON.parse(String(init.body));
+      return json(init?.method === 'POST' ? { id: 'MLB-N', permalink: 'p' } : {});
+    }));
+    await atualizarFamiliaUP(args({
+      admin, preservarPublicadas: true,
+      variacoes: [
+        { codigo: 'A', cor: 'A', estoque: 2, preco_publicacao: 10 },
+        { codigo: 'NOVA', cor: 'Rosa', estoque: 2, preco_publicacao: 31 },
+      ] as never,
+      lerPrecoBaseVivoFn: async () => 69.9,
+      executarSaga: async (portas) => { await portas.criarPlano('NOVA'); return { tipo: 'incompleto' as const }; },
+    }));
+    expect(corpoPost!.price).toBe(69.9);
   });
 
   it('escreveu e o `erro` não grava → erro com semStatus (o worker responde já)', async () => {

@@ -465,12 +465,16 @@ export function decidirAposEstoque(
  *  de delete de `familias` (kit vinculado/kit virtual) liberam porque a publicada `anterior` segue com
  *  o mesmo codigo_pai. Se o DELETE falhar, a família vira 'erro' (fora do caminho `jaExistente` →
  *  'pronto' → publicar de um retry com a mesma chave) e o lote vai para 'revisao' para ser descartado. */
-/** ADR-0129 adendo 18/12 (6): relê o estoque da família de onde o clone copiou o saldo. Venda que caiu nela entre
- *  a leitura e o clone sumiria do saldo (o clone vira a canônica). Mudou ou não deu para ler → true (desfazer). */
-export async function estoqueOrigemMudou(admin: Admin, familiaOrigemId: string, lido: Map<string, number>): Promise<boolean> {
-  const { data, error } = await admin.from('variacoes').select('codigo, estoque').eq('familia_id', familiaOrigemId);
-  if (error || !data) return true;
-  return (data as { codigo: string; estoque: number }[]).some((v) => lido.has(v.codigo) && lido.get(v.codigo) !== v.estoque);
+/** ADR-0129 adendo 18/12 (6): venda que caiu na família de origem entre a leitura do estoque e o clone sumiria do
+ *  saldo (o clone vira a canônica). A RPC aplica no clone a diferença `origem agora - lido` (Codex r1 #2: desfazer o
+ *  clone apagaria uma venda que já caiu nele). Falha só registra: não há o que desfazer com segurança. */
+export async function compensarEstoqueDoClone(
+  admin: Admin, e: { orgId: string; origemId: string; cloneId: string; lido: Map<string, number> },
+): Promise<void> {
+  const { error } = await admin.rpc('add_variacao_compensar_estoque', {
+    p_org: e.orgId, p_origem: e.origemId, p_clone: e.cloneId, p_lido: Object.fromEntries(e.lido),
+  });
+  if (error) console.error('add_variacao_compensar_estoque_falhou', { cloneId: e.cloneId, erro: error.message });
 }
 
 export async function desfazerCriacao(
