@@ -74,6 +74,8 @@ function args(over: Partial<AtualizarFamiliaUPArgs> = {}): AtualizarFamiliaUPArg
     admin, conn: fakeConn() as never, ctx: { getToken: async () => 'tok' } as never, conexao: CONEXAO,
     familia: { ...FAMILIA } as never, raiz: RAIZ, variacoes: [{ codigo: 'A', cor: 'Azul', estoque: 1, preco_publicacao: 10, gtin: null, imagem_path: null, ml_picture_id: null }] as never,
     somenteEstoque: false, tentativas: 0,
+    // Adendo 18/12: preço base vivo das irmãs (só lido no Adicionar variação); nunca o ML real em teste.
+    lerPrecoBaseVivoFn: async () => 69.9,
     ...over,
   };
 }
@@ -375,13 +377,41 @@ describe('atualizarFamiliaUP — Fix 5: efeitos pós-composição', () => {
         { codigo: 'NOVA', cor: 'Rosa', estoque: 2, preco_publicacao: 31, gtin: null, imagem_path: null, ml_picture_id: null },
       ] as never,
       executarSaga: async (_p, e) => { entradaVista = e; return { tipo: 'concluido', criadas: ['NOVA'] }; },
+      lerPrecoBaseVivoFn: async (_t, ids) => (ids.join() === 'MLB1' ? 69.9 : null),
     }));
     // A já publicada → null = preserva o preço vivo do item no ML.
     expect(entradaVista!.precoPorSku.A).toBeNull();
-    // A cor nova entra com o preço dela — é o ponto do fluxo.
-    expect(entradaVista!.precoPorSku.NOVA).toBe(31);
+    // Adendo 18/12: a cor nova nasce com o preço BASE vivo das irmãs, não com o local (31, defasado).
+    expect(entradaVista!.precoPorSku.NOVA).toBe(69.9);
+    // Adendo 18/12: o estoque das irmãs ativas não é reenviado (desfaria venda ainda não processada).
+    expect([...(entradaVista!.semQuantidadePara ?? [])]).toEqual(['A']);
     // E a ficha das irmãs não é reescrita (ADR-0157 manda atributos na reposição).
     expect(entradaVista!.atributosFamilia).toBeUndefined();
+  });
+
+  it('adendo 18/12: preço editado pelo operador vale; sem leitura do preço vivo, retry antes de enviar', async () => {
+    const filhos = [{ sku: 'A', status: 'ativo', retirado: false, item_externo_id: 'MLB1', family_id: 'F' }];
+    const variacoes = [
+      { codigo: 'A', cor: 'Azul', estoque: 1, preco_publicacao: 10, gtin: null, imagem_path: null, ml_picture_id: null },
+      { codigo: 'NOVA', cor: 'Rosa', estoque: 2, preco_publicacao: 31, preco_editado_pelo_operador: true, gtin: null, imagem_path: null, ml_picture_id: null },
+    ];
+    let entradaVista: Parameters<typeof atualizarComposicao>[1] | null = null;
+    await atualizarFamiliaUP(args({
+      admin: fakeAdmin(filhos).admin, preservarPublicadas: true, variacoes: variacoes as never,
+      executarSaga: async (_p, e) => { entradaVista = e; return { tipo: 'concluido', criadas: ['NOVA'] }; },
+      lerPrecoBaseVivoFn: async () => { throw new Error('não deveria ler'); },
+    }));
+    expect(entradaVista!.precoPorSku.NOVA).toBe(31);
+
+    let sagaRodou = false;
+    const r = await atualizarFamiliaUP(args({
+      admin: fakeAdmin(filhos).admin, preservarPublicadas: true,
+      variacoes: [variacoes[0], { ...variacoes[1], preco_editado_pelo_operador: false }] as never,
+      executarSaga: async () => { sagaRodou = true; return { tipo: 'concluido', criadas: ['NOVA'] }; },
+      lerPrecoBaseVivoFn: async () => null,
+    }));
+    expect(r.estado).toBe('retry');
+    expect(sagaRodou).toBe(false);
   });
 
   it('ADR-0200: participante de kit chega à saga e fica fora da conferência; org sem módulo, nenhum', async () => {
@@ -638,6 +668,8 @@ describe('atualizarFamiliaUP — Fix 5: efeitos pós-composição', () => {
         { codigo: 'B', cor: 'Rosa', estoque: 1, preco_publicacao: 25, gtin: null, imagem_path: null, ml_picture_id: null },
       ] as never,
       executarSaga,
+      // Adendo 18/12: a cor nova nasce com o preço base vivo das irmãs; o atacado dela parte desse preço.
+      lerPrecoBaseVivoFn: async () => 25,
     }));
     expect(conn.atacados.map((a) => [a.itemExternoId, a.precoBase])).toEqual([['MLB2', 25]]);
     expect(writes.find((w) => w.table === 'familias' && w.payload.atacado_status === 'aplicado')).toBeDefined();
@@ -670,6 +702,7 @@ describe('atualizarFamiliaUP — Fix 5: efeitos pós-composição', () => {
       admin, conn: conn as never, preservarPublicadas: true,
       familia: { ...FAMILIA, atacado: [{ min_unidades: 3, desconto_pct: 8 }] } as never,
       variacoes: [cor('A', 10), cor('B', 25), cor('C', 30)] as never, executarSaga,
+      lerPrecoBaseVivoFn: async () => 25,
     }));
 
     const r1 = await tentativa(async () => {
@@ -683,7 +716,8 @@ describe('atualizarFamiliaUP — Fix 5: efeitos pós-composição', () => {
       Object.assign(c, { status: 'ativo', item_externo_id: 'MLB3', family_id: 'F' });
       return { tipo: 'concluido', criadas: ['C'] };
     });
-    expect(conn.atacados.map((a) => [a.itemExternoId, a.precoBase])).toEqual([['MLB2', 25], ['MLB3', 30]]);
+    // B (ativada na tentativa que falhou) entra pelo preço vivo dela; C nasce com o preço base das irmãs.
+    expect(conn.atacados.map((a) => [a.itemExternoId, a.precoBase])).toEqual([['MLB2', 25], ['MLB3', 25]]);
   });
 
   it('Adicionar variação: leitura inconclusiva da irmã → erro, sem enviar', async () => {

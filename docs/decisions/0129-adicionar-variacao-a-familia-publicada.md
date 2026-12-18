@@ -341,3 +341,34 @@ servia: o fluxo do Estoque exige CODIGO novo e a cor já existe no banco (confli
 6. A edge só aceita a família **mais recente publicada** do produto. Família de lote antigo, já
    superada, recebe 409, e a tela mostra o motivo em vez do botão.
 7. Fora do escopo: produto em grade (cor × tamanho) recebe 409 e segue pelo lote da planilha.
+
+## Adendo 2026-12-18 — riscos pré-existentes do fluxo (aceite real ok, correção pedida pelo Diego)
+
+Aceite real do adendo anterior em 18/12 (lote #82, 4 cores). Diego pediu, depois do aceite, fechar os
+riscos que a revisão Codex apontou no fluxo do lote manual. Valem para as duas edges
+(`adicionar-variacoes-familia` e `publicar-cores-pendentes`), porque o worker é o mesmo.
+
+1. **Preço da cor nova em User Products vem do ML, na saga.** Quando o anúncio migrou para UP sem
+   vínculo local, as edges não acham as irmãs, caem no `preco_publicacao` local e a cor nasce com
+   preço defasado (mesmo efeito do incidente de 12/11). A saga (`atualizar-familia-up`), com
+   `preservarPublicadas` e pelo menos uma irmã ativa, passa a dar às cores que não estão ativas o
+   **preço base vivo das irmãs** (`lerPrecoBaseVivo`). Leitura que falha interrompe antes de
+   qualquer escrita (retry). Exceção: preço editado pelo operador na Revisão é respeitado. Isso
+   também fecha o "limite conhecido" (cor retirada que volta).
+2. **Estoque das irmãs em User Products não é tocado.** A reposição da saga mandava
+   `available_quantity` absoluto a todas as irmãs ativas, o que podia desfazer uma venda ainda não
+   processada. Com `preservarPublicadas`, as irmãs já ativas ficam sem PUT de estoque (igual ao
+   Legacy, que reenvia o saldo lido do ML na hora).
+3. **Atacado Legacy não é recalculado.** O atacado do item era refeito a partir do preço local. Com
+   `preservarPublicadas` o worker não reaplica o atacado (como em "somente estoque"): a cor nova
+   herda as faixas vivas do item.
+4. **`lerPrecoBaseVivo` lê todas as irmãs**, em blocos de 20 (limite do multiget). Qualquer bloco
+   que falhar devolve `null` (fail-closed).
+5. **Duas abas não criam dois lotes.** Trigger `BEFORE INSERT` em `familias`, só para família UPDATE
+   de lote `origem='manual'`: toma o mesmo advisory lock do produto do reajuste de preço
+   (`rp:org:codigo_pai`) e recusa se já houver família do produto fora de `publicado`/`erro`. Torna
+   atômico o D-8 (`haFamiliaEmVoo`), que segue como checagem rápida. As edges devolvem 409.
+6. **Venda durante o clone.** Depois de gravar as variações, a edge relê o estoque da família
+   canônica de origem. Se mudou, desfaz lote, família e variações e devolve 409 ("o estoque mudou,
+   tente de novo"). Fechar 100% exigiria mudar todas as RPCs de estoque (padrão `canonica_trocou`
+   do kit); a janela restante é de milissegundos e fica registrada como limite conhecido.

@@ -22,7 +22,7 @@ import { comRetryConcorrencia } from '../_shared/estoque/baixa.ts';
 import { codigosJaUsados, derivarCodigosSku } from '../_shared/produto/codigos.ts';
 import {
   aplicarEstoqueInicial, checarNcmDaFamilia, carregarContextoGrade, clonarFamilia, clonarVariacao, decidirAposEstoque, decidirIncompleto, decidirRetry,
-  desfazerCriacao, haAtualizacaoComErro, haFamiliaEmVoo, type IntencaoGravada, limparFamiliaOrfa, montarVariacaoNova, normalizarCodigo8, normalizarIntencao,
+  desfazerCriacao, estoqueOrigemMudou, haAtualizacaoComErro, haFamiliaEmVoo, type IntencaoGravada, limparFamiliaOrfa, montarVariacaoNova, normalizarCodigo8, normalizarIntencao,
   MSG_NOTA_JA_IMPORTADA, notaJaImportada,
   precoPublicacaoNova, resolverFotoHerdada, validarEntrada, validarGrade, type VariacaoNovaEntrada,
 } from './processar.ts';
@@ -387,6 +387,9 @@ Deno.serve(async (req) => {
       const { data: mesmaChave } = await admin.from('familias')
         .select('id').eq('org_id', orgId).eq('chave_cadastro', chave).maybeSingle();
       if (mesmaChave) return json({ error: 'Solicitação em andamento. Tente novamente.' }, 409);
+      // ADR-0129 adendo 18/12: trigger `familias_add_variacao_uma_em_voo` (outra aba chegou antes).
+      await auditarOperacaoSuporte(admin, context, target, 'failed');
+      return json({ error: 'Já existe uma atualização em andamento para este produto. Aguarde terminar.' }, 409);
     }
     await auditarOperacaoSuporte(admin, context, target, 'failed');
     return json({ error: famErr.message }, 500);
@@ -427,6 +430,12 @@ Deno.serve(async (req) => {
       return json({ error: 'Estoque deste produto mudou durante a gravação. Tente novamente.' }, 409);
     }
     return json({ error: varErr.message }, 500);
+  }
+  if (await estoqueOrigemMudou(admin, (maisRecente?.id ?? anterior.id) as string, estoquePorCodigo)) {
+    await admin.from('familias').delete().eq('id', familiaId);
+    await admin.from('lotes').delete().eq('id', loteId);
+    await auditarOperacaoSuporte(admin, context, target, 'failed');
+    return json({ error: 'Estoque deste produto mudou durante a gravação. Tente novamente.' }, 409);
   }
 
   // Ledger: estoque inicial de cada cor nova (mesmo padrão de cadastrar-produto/index.ts:253-263).

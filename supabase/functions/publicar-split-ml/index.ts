@@ -685,7 +685,8 @@ Deno.serve(async (req) => {
         }
         // Atacado (PxQ) por partição no UPDATE: com faixas → reaplica na base do grupo; sem
         // faixas mas já 'aplicado' nesta partição → limpa. Em "somente estoque" NÃO mexe (F1).
-        if (!job.somenteEstoque) {
+        // ADR-0129 adendo 18/12: no Adicionar variação também não (base seria o preço local, defasado).
+        if (!job.somenteEstoque && !preservarPublicadas) {
           const jaAplicado = linhaP?.atacado_status === 'aplicado';
           const aplicandoFaixas = cfgGrupo.faixasAtacado.length > 0;
           if (aplicandoFaixas || jaAplicado) {

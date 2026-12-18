@@ -465,6 +465,14 @@ export function decidirAposEstoque(
  *  de delete de `familias` (kit vinculado/kit virtual) liberam porque a publicada `anterior` segue com
  *  o mesmo codigo_pai. Se o DELETE falhar, a família vira 'erro' (fora do caminho `jaExistente` →
  *  'pronto' → publicar de um retry com a mesma chave) e o lote vai para 'revisao' para ser descartado. */
+/** ADR-0129 adendo 18/12 (6): relê o estoque da família de onde o clone copiou o saldo. Venda que caiu nela entre
+ *  a leitura e o clone sumiria do saldo (o clone vira a canônica). Mudou ou não deu para ler → true (desfazer). */
+export async function estoqueOrigemMudou(admin: Admin, familiaOrigemId: string, lido: Map<string, number>): Promise<boolean> {
+  const { data, error } = await admin.from('variacoes').select('codigo, estoque').eq('familia_id', familiaOrigemId);
+  if (error || !data) return true;
+  return (data as { codigo: string; estoque: number }[]).some((v) => lido.has(v.codigo) && lido.get(v.codigo) !== v.estoque);
+}
+
 export async function desfazerCriacao(
   admin: Admin, e: { loteId: string; familiaId: string; motivo: string },
 ): Promise<boolean> {

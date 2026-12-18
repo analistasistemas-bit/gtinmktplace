@@ -917,3 +917,14 @@ describe('atualizarComposicao — atributos na reposição (ADR-0157)', () => {
     expect(w.chamadas.lerFichaPublicada).toBe(0);
   });
 });
+
+describe('atualizarComposicao — irmãs sem estoque no Adicionar variação (ADR-0129 adendo 18/12)', () => {
+  it('SKU em semQuantidadePara fica sem available_quantity; com preço null, sem PUT nenhum', async () => {
+    const w = fakeMundo({ seed: [filho('A', 'MLB1'), filho('B', 'MLB2')] });
+    const r = await atualizarComposicao(w.portas, entrada({
+      precoPorSku: { A: null, B: 29.9 } as never, semQuantidadePara: new Set(['A']),
+    }));
+    expect(w.chamadas.repor).toEqual([{ id: 'MLB2', patch: { available_quantity: 20, price: 29.9 } }]);
+    expect(r).toMatchObject({ skusComQuantidade: ['B'] });
+  });
+});

@@ -43,3 +43,23 @@ describe('lerPrecoBaseVivo', () => {
     expect(await lerPrecoBaseVivo('tok', ['MLB1'], f as unknown as typeof fetch)).toBeNull();
   });
 });
+
+describe('lerPrecoBaseVivo em blocos (ADR-0129 adendo 18/12)', () => {
+  const ids = Array.from({ length: 25 }, (_, i) => `MLB${i + 1}`);
+  const porUrl = (falharBloco2 = false) => vi.fn(async (url: string) => {
+    const pedidos = decodeURIComponent(String(url)).match(/MLB\d+/g) ?? [];
+    const segundo = pedidos.includes('MLB25');
+    if (falharBloco2 && segundo) return { ok: false, status: 500, json: async () => [] } as unknown as Response;
+    // O mais barato (50) está no 2º bloco: ler só 20 ids o perderia.
+    const linhas = pedidos.map((id) => ({ status_code: 200, body: { id, price: id === 'MLB25' ? 50 : 60, status: 'active' } }));
+    return { ok: true, status: 200, json: async () => linhas } as unknown as Response;
+  });
+  it('lê todos os ids, 20 por requisição, e devolve o menor', async () => {
+    const f = porUrl();
+    expect(await lerPrecoBaseVivo('tok', ids, f as unknown as typeof fetch)).toBe(50);
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+  it('fail-closed: qualquer bloco com erro → null', async () => {
+    expect(await lerPrecoBaseVivo('tok', ids, porUrl(true) as unknown as typeof fetch)).toBeNull();
+  });
+});

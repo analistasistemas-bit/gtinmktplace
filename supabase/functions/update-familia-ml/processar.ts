@@ -267,7 +267,7 @@ async function executarAtualizacaoFamilia(
       // por cor para recusar (I7), já que aplica só a config família-level. Sem lê-la, a
       // divergência passaria despercebida.
       // ADR-0166 2026-09-24c: `tamanho` — o SKU novo de grade monta SIZE/SIZE_GRID_ROW_ID próprios.
-      .select('codigo, cor, tamanho, estoque, preco_publicacao, gtin, imagem_path, ml_picture_id, ml_variation_id, peso_gramas, altura_cm, largura_cm, comprimento_cm, atacado, excluida_da_publicacao')
+      .select('codigo, cor, tamanho, estoque, preco_publicacao, preco_editado_pelo_operador, gtin, imagem_path, ml_picture_id, ml_variation_id, peso_gramas, altura_cm, largura_cm, comprimento_cm, atacado, excluida_da_publicacao')
       .eq('familia_id', job.familia_id);
     // Falha de leitura nunca vira "nenhuma cor": lança com a causa (o catch retenta; nada é enviado).
     if (variacoesErr) throw new Error(`ler variações da família ${job.familia_id}: ${variacoesErr.message}`);
@@ -779,7 +779,9 @@ async function executarAtualizacaoFamilia(
       // ADR-0078 F1: em "somente estoque" NÃO reaplica — aplicarAtacado recalcula amount a partir
       // de precoFamilia, empurrando B2B a um preço que o operador escolheu NÃO publicar. O PxQ vivo
       // no ML é preservado (coerente com não mexer em preço).
-      if (!job.somenteEstoque) {
+      // ADR-0129 adendo 18/12: no Adicionar variação também — a base seria o preço LOCAL, defasado; o
+      // PxQ do Legacy é do item, e a cor nova herda as faixas vivas.
+      if (!job.somenteEstoque && !preservarPublicadas) {
         try {
           const faixasAtacado = Array.isArray(familia.atacado) ? (familia.atacado as FaixaAtacado[]) : [];
           const jaAplicado = familia.atacado_status === 'aplicado';

@@ -115,6 +115,9 @@ function erroLeituraLogistica(ids: string[], apagados: Set<string>): Error {
 export interface EntradaComposicao {
   skusDesejados: string[];
   estoquePorSku: Record<string, number>;
+  /** ADR-0129 adendo 18/12: irmãs já ativas no Adicionar variação. Ficam sem `available_quantity` (o absoluto local
+   *  desfaria venda ainda não processada); com preço `null`, sem PUT nenhum. */
+  semQuantidadePara?: Set<string>;
   /**
    * ADR-0160 — preço por SKU, simétrico a `estoquePorSku`. Substituiu o escalar `precoFamilia`.
    *
@@ -226,7 +229,7 @@ async function reposicao(
         ? { available_quantity: estoque }
         : { available_quantity: estoque, price: preco };
     if (attrs.length > 0) patch.attributes = attrs;
-    if (entrada.participantes?.has(f.sku)) delete patch.available_quantity;
+    if (entrada.participantes?.has(f.sku) || entrada.semQuantidadePara?.has(f.sku)) delete patch.available_quantity;
     // ADR-0223: o estoque do filho Full é do ML; preço e ficha seguem. Item criado nesta chamada não está no mapa (não é Full).
     if (ehFull(logisticas[f.itemExternoId!])) { delete patch.available_quantity; noFull = true; }
     if (Object.keys(patch).length === 0) continue;

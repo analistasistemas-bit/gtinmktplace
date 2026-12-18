@@ -1791,3 +1791,24 @@ describe('processarAtualizacaoFamilia — orçamento e token (rodada 3, 17/12)',
     expect(finalizou).toBe(true);
   });
 });
+
+describe('Adicionar variação Legacy: atacado vivo preservado (ADR-0129 adendo 18/12)', () => {
+  const FAIXAS = { atacado: [{ min_unidades: 3, desconto_pct: 8 }], atacado_status: 'aplicado' };
+  const rodar = async (lote: Record<string, unknown>) => {
+    const { admin } = fakeAdmin({ familia: { ...FAMILIA_BASE, operacao: 'UPDATE', ...FAIXAS }, lote });
+    const spy = vi.spyOn(fakeConnector, 'aplicarAtacado');
+    const r = await processarAtualizacaoFamilia(baseDeps(admin), JOB, { tentativas: 0 });
+    const chamadas = spy.mock.calls.length;
+    spy.mockRestore();
+    return { r, chamadas };
+  };
+  it('lote manual: não refaz o atacado a partir do preço local', async () => {
+    const { r, chamadas } = await rodar({ origem: 'manual' });
+    expect(r.tipo).toBe('ok');
+    expect(chamadas).toBe(0);
+  });
+  it('controle: UPDATE da planilha segue reaplicando', async () => {
+    const { chamadas } = await rodar({ origem: 'planilha' });
+    expect(chamadas).toBe(1);
+  });
+});

@@ -12,7 +12,7 @@ import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
 import { lerPrecoBaseVivo } from '../_shared/preco/preco-base-vivo.ts';
 import { comRetryConcorrencia } from '../_shared/estoque/baixa.ts';
 import {
-  checarNcmDaFamilia, clonarFamilia, clonarVariacao, decidirIncompleto, haFamiliaEmVoo, limparFamiliaOrfa, precoPublicacaoNova,
+  checarNcmDaFamilia, clonarFamilia, clonarVariacao, decidirIncompleto, estoqueOrigemMudou, haFamiliaEmVoo, limparFamiliaOrfa, precoPublicacaoNova,
 } from '../adicionar-variacoes-familia/processar.ts';
 import { decidirPendentes, marcarPendentes, validarCorpo, type VariacaoViva } from './processar.ts';
 
@@ -219,6 +219,13 @@ Deno.serve(async (req) => {
       return json({ error: 'Estoque deste produto mudou durante a gravação. Tente novamente.' }, 409);
     }
     return json({ error: varErr.message }, 500);
+  }
+  // ADR-0129 adendo 18/12 (6): venda na família de origem entre a leitura do estoque e o clone.
+  if (maisRecente && await estoqueOrigemMudou(admin, maisRecente.id as string, estoqueCanonico)) {
+    await admin.from('familias').delete().eq('id', familiaId);
+    await admin.from('lotes').delete().eq('id', loteId);
+    await auditarOperacaoSuporte(admin, context, target, 'failed');
+    return json({ error: 'Estoque deste produto mudou durante a gravação. Tente novamente.' }, 409);
   }
 
   const publicacaoOk = await encadearPublicacao(req.headers.get('Authorization')!, familiaId);

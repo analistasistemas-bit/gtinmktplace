@@ -31,6 +31,7 @@ import type { ItemConfirmar } from '../confirmacao/registrar.ts';
 import { garantirChart, GENDER_VALUE, type ChartResolvido, type ChartSemGuia, type Genero } from '../ml/size-chart.ts';
 import { gradeDaFamilia } from '../produto/tipos-produto-valores.ts';
 import { kitLigado, skusParticipantes } from '../kit-variacao/politica.ts';
+import { lerPrecoBaseVivo } from '../preco/preco-base-vivo.ts';
 import {
   atualizarComposicao, type PortasComposicao, type FilhoComp, type ConfirmacaoComp, type ResultadoComposicao, familyIdDeReferencia } from './atualizar-composicao.ts';
 
@@ -50,6 +51,8 @@ export interface VariacaoUP {
   atacado?: unknown;
   /** ADR-0166. null/ausente = sem eixo de tamanho (INV-1). */
   tamanho?: string | null;
+  /** ADR-0129 adendo 18/12: preço fixado na Revisão vale sobre o preço base vivo das irmãs. */
+  preco_editado_pelo_operador?: boolean | null;
 }
 
 export interface RaizUP { id: string; titulo: string | null; criado_em?: string | null }
@@ -104,6 +107,8 @@ export interface AtualizarFamiliaUPArgs {
   /** Injetável em teste; produção usa a saga real. */
   /** Injetável em teste; produção usa `garantirChart`. */
   garantirChartFn?: typeof garantirChart;
+  /** Injetável em teste; produção usa `lerPrecoBaseVivo`. */
+  lerPrecoBaseVivoFn?: typeof lerPrecoBaseVivo;
   executarSaga?: (portas: PortasComposicao, entrada: Parameters<typeof atualizarComposicao>[1]) => Promise<ResultadoComposicao>;
   now?: () => string;
   /** Incidente 17/12/2026: prazo interno do worker. `true` antes da 1ª escrita no ML = nada saiu, devolve retry. */
@@ -204,6 +209,18 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
   // ativas: uma cor readicionada (retirada voltando) precisa do preço para reentrar precificada.
   if (args.preservarPublicadas) {
     for (const sku of jaAtivos) precoPorSku[sku] = null;
+    // Adendo 18/12: a cor que entra (nova ou readicionada) nasce com o preço BASE vivo das irmãs, não com o local —
+    // anúncio migrado para UP sem vínculo local fazia as edges caírem no `preco_publicacao` defasado (incidente
+    // 12/11). Preço fixado na Revisão vale. Sem leitura: retry antes de qualquer escrita (fail-closed).
+    const entram = variacoes.filter((v) => skusDesejados.includes(v.codigo) && !jaAtivos.has(v.codigo) && !v.preco_editado_pelo_operador);
+    const idsIrmas = filhos.filter((f) => jaAtivos.has(f.sku as string)).map((f) => f.item_externo_id as string);
+    if (entram.length > 0 && idsIrmas.length > 0) {
+      const base = await (args.lerPrecoBaseVivoFn ?? lerPrecoBaseVivo)(await ctx.getToken(), idsIrmas);
+      if (base == null) {
+        return { estado: 'retry', mensagem: 'Não foi possível ler o preço das cores já no anúncio no Mercado Livre; nada foi enviado.' };
+      }
+      for (const v of entram) precoPorSku[v.codigo] = base;
+    }
   }
   const semPrecoPara = new Set(args.semPrecoPara);
   for (const sku of semPrecoPara) precoPorSku[sku] = null;
@@ -733,6 +750,7 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
   try {
     resultado = await executarSaga(portas, {
       skusDesejados, estoquePorSku, precoPorSku, somenteEstoque, familyIdEsperado, participantes,
+      ...(args.preservarPublicadas ? { semQuantidadePara: jaAtivos } : {}),
       // I10: "adicionar variação" também não reescreve a ficha das irmãs (ADR-0157 manda os
       // atributos divergentes na reposição). Preservar preço e reescrever atributos seria meia
       // promessa — o fluxo diz que só a cor nova é tocada.

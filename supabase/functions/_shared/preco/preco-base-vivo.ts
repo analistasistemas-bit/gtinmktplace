@@ -26,18 +26,23 @@ export function precoBaseDoItem(b: Pick<Corpo, 'price' | 'original_price'>): num
 export async function lerPrecoBaseVivo(
   token: string, ids: string[], f: typeof fetch = fetch,
 ): Promise<number | null> {
-  const unicos = [...new Set(ids)].slice(0, MAX_IDS);
+  const unicos = [...new Set(ids)];
   if (unicos.length === 0) return null;
   try {
-    const r = await f(`${API}${caminhoMultiget(unicos, 'id,price,original_price,status')}`, {
-      headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    if (!r.ok) return null;
-    const linhas = comoEnvelopeAntigo(await r.json(), unicos);
-    const bases = (Array.isArray(linhas) ? linhas : [])
-      .filter((l: { code?: number; body?: Corpo }) => l?.code === 200 && l.body && l.body.status !== 'closed')
-      .map((l: { body: Corpo }) => precoBaseDoItem(l.body))
-      .filter((p): p is number => p !== null);
+    // Todas as irmãs, em blocos (adendo 18/12): só as 20 primeiras perdia a mais barata. Bloco com erro → null.
+    const bases: number[] = [];
+    for (let i = 0; i < unicos.length; i += MAX_IDS) {
+      const bloco = unicos.slice(i, i + MAX_IDS);
+      const r = await f(`${API}${caminhoMultiget(bloco, 'id,price,original_price,status')}`, {
+        headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      if (!r.ok) return null;
+      const linhas = comoEnvelopeAntigo(await r.json(), bloco);
+      bases.push(...(Array.isArray(linhas) ? linhas : [])
+        .filter((l: { code?: number; body?: Corpo }) => l?.code === 200 && l.body && l.body.status !== 'closed')
+        .map((l: { body: Corpo }) => precoBaseDoItem(l.body))
+        .filter((p): p is number => p !== null));
+    }
     return bases.length > 0 ? Math.min(...bases) : null;
   } catch (e) {
     console.error('preco-base-vivo: leitura falhou:', e);

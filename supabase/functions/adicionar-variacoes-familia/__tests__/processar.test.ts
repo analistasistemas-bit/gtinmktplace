@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   aplicarEstoqueInicial, checarNcmDaFamilia, carregarContextoGrade, clonarFamilia, clonarVariacao, decidirAposEstoque, decidirErroPendente, decidirIncompleto,
-  decidirRetry, desfazerCriacao, ehNotaJaImportada, MSG_NOTA_JA_IMPORTADA, detectarUP, haAtualizacaoComErro, haFamiliaEmVoo, limparFamiliaOrfa, montarVariacaoNova, normalizarCodigo8, normalizarIntencao,
+  decidirRetry, desfazerCriacao, ehNotaJaImportada, estoqueOrigemMudou, MSG_NOTA_JA_IMPORTADA, detectarUP, haAtualizacaoComErro, haFamiliaEmVoo, limparFamiliaOrfa, montarVariacaoNova, normalizarCodigo8, normalizarIntencao,
   notaJaImportada,
   precoPublicacaoNova, resolverFotoHerdada, STRIP_FAMILIA, STRIP_VARIACAO, validarEntrada,
   validarGrade, type VariacaoNovaEntrada,
@@ -1041,5 +1041,21 @@ describe('checarNcmDaFamilia (ADR-0187)', () => {
     const { admin } = fake(() => ({ data: null, error: { message: 'fora do ar' } }));
     const r = await checarNcmDaFamilia(admin, '62034900');
     expect(r?.status).toBe(500);
+  });
+});
+
+describe('estoqueOrigemMudou — venda durante o clone (ADR-0129 adendo 18/12)', () => {
+  const admin = (linhas: { codigo: string; estoque: number }[] | null, erro = false) => ({
+    from: () => ({ select: () => ({ eq: async () => ({ data: linhas, error: erro ? { message: 'x' } : null }) }) }),
+  }) as never;
+  const lido = new Map([['A', 5], ['B', 3]]);
+  it('igual ao lido → false', async () => {
+    expect(await estoqueOrigemMudou(admin([{ codigo: 'A', estoque: 5 }, { codigo: 'B', estoque: 3 }]), 'f', lido)).toBe(false);
+  });
+  it('venda baixou uma cor na família de origem → true', async () => {
+    expect(await estoqueOrigemMudou(admin([{ codigo: 'A', estoque: 4 }, { codigo: 'B', estoque: 3 }]), 'f', lido)).toBe(true);
+  });
+  it('falha de leitura → true (fail-closed)', async () => {
+    expect(await estoqueOrigemMudou(admin(null, true), 'f', lido)).toBe(true);
   });
 });
