@@ -45,7 +45,7 @@ export function agruparRevisaoUpdate(variacoes: Variacao[]): GruposRevisao {
 // listar cores que já existiam na família mas nunca foram publicadas no anúncio.
 // Estoque 0 não conta (dorme até reposição). Em ordem alfabética.
 export function coresNovasComEstoque(familia: Familia): Variacao[] {
-  if (familia.operacao !== 'UPDATE') return [];
+  if (familia.operacao !== 'UPDATE' || familia.superada) return [];
   return familia.variacoes
     .filter((v) => !casadaNoMl(v) && v.estoque > 0)
     .sort(compararCor);

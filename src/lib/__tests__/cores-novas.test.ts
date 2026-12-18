@@ -56,3 +56,12 @@ describe('aviso de cores novas da Revisão (lista copiável)', () => {
   });
 });
 
+
+describe('família publicada superada por lote mais novo do mesmo produto (aceite 18/12)', () => {
+  const superada = fam({ codigoPai: '00445916', superada: true, variacoes: [vari({ codigo: '1' }), vari({ codigo: '2', fotoPath: undefined })] });
+
+  it('não tem cores novas: elas seguem pelo lote mais novo', () => {
+    expect(coresNovasParaPublicar(superada).pendentes).toBe(0);
+    expect(coresNovasSemFoto([superada])).toEqual([]);
+  });
+});

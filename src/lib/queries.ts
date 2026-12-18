@@ -247,6 +247,21 @@ async function fetchAnunciosPorCodigoPai(codigosPai: string[]): Promise<Map<stri
 // raiz partição 0 em anuncios_externos → filhos NÃO-retirados COM item_externo_id em
 // anuncios_externos_itens (só esses já existem no ML). Família Legacy: sem linhas filhas → Set vazio →
 // nenhum efeito (a checagem cai em ml_variation_id, como antes). RLS org-scoped filtra por org.
+// Família publicada mais recente por produto, mesmo critério da edge publicar-cores-pendentes
+// (ADR-0129 adendo): só ela recebe cores novas; as anteriores ficam "superadas".
+async function fetchPublicadaMaisRecente(codigosPai: string[]): Promise<Map<string, string>> {
+  const porCodigo = new Map<string, string>();
+  if (codigosPai.length === 0) return porCodigo;
+  // Falha degrada para "nenhuma superada" (comportamento anterior), sem derrubar a Revisão.
+  const linhas = await buscarTodasPaginas<{ id: string; codigo_pai: string }>((de, ate) => supabase
+    .from('familias').select('id, codigo_pai')
+    .in('codigo_pai', codigosPai).not('ml_item_id', 'is', null)
+    .order('publicado_em', { ascending: false, nullsFirst: false }).order('id').range(de, ate))
+    .catch(() => []);
+  for (const l of linhas) if (!porCodigo.has(l.codigo_pai)) porCodigo.set(l.codigo_pai, l.id);
+  return porCodigo;
+}
+
 async function fetchSkusAtivosUP(codigosPai: string[]): Promise<Map<string, Set<string>>> {
   const itens = await fetchItensAtivosUP(codigosPai);
   return new Map([...itens].map(([codigo, lista]) => [codigo, new Set(lista.map((i) => i.sku))]));
@@ -306,6 +321,7 @@ export async function fetchFamilias(
   anuncios_externos: AnuncioExternoLite[];
   skus_ativos_up: Set<string>;
   formato_publicacao_ml: 'user_products' | null;
+  superada: boolean;
 })[]> {
   const { data, error } = await supabase
     .from('familias')
@@ -316,13 +332,16 @@ export async function fetchFamilias(
   const familias = (data ?? []) as (FamiliaRow & { variacoes: VariacaoRow[] })[];
 
   const codigosPai = [...new Set(familias.map((f) => f.codigo_pai))];
-  const [porCodigo, skusAtivos, categoriasUserProducts] = await Promise.all([
+  const codigosPublicados = [...new Set(familias.filter((f) => f.status === 'publicado').map((f) => f.codigo_pai))];
+  const [porCodigo, skusAtivos, categoriasUserProducts, publicadaMaisRecente] = await Promise.all([
     fetchAnunciosPorCodigoPai(codigosPai),
     fetchSkusAtivosUP(codigosPai),
     fetchCategoriasUserProducts(familias.map((f) => f.categoria_ml_id)),
+    fetchPublicadaMaisRecente(codigosPublicados),
   ]);
   return familias.map((f) => ({
     ...f,
+    superada: f.status === 'publicado' && (publicadaMaisRecente.get(f.codigo_pai) ?? f.id) !== f.id,
     anuncios_externos: (porCodigo.get(f.codigo_pai) ?? []).sort((a, b) => a.particao - b.particao),
     skus_ativos_up: skusAtivos.get(f.codigo_pai) ?? new Set<string>(),
     formato_publicacao_ml: categoriasUserProducts.has(f.categoria_ml_id ?? '') ? 'user_products' : null,
@@ -703,6 +722,7 @@ export function familiaFromRow(
     anuncios_externos?: AnuncioExternoLite[];
     // ADR-0088: SKUs ativos em anuncios_externos_itens (família User Products). Ausente → Legacy.
     skus_ativos_up?: Set<string>;
+    superada?: boolean;
     // ponytail: coluna aditiva (ADR-0065) — database.types.ts ainda não regenerado (db push pendente).
     preco_reancorado_lider?: boolean;
     // Cache RLS-readable de ml_formato_publicacao, sintetizado nas queries acima.
@@ -726,6 +746,7 @@ export function familiaFromRow(
 
   return {
     id: r.id,
+    superada: r.superada ?? false,
     loteId: r.lote_id,
     codigoPai: r.codigo_pai,
     titulo: r.titulo_ml ?? r.nome_pai,

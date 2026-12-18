@@ -1,5 +1,4 @@
 import type { Familia, Variacao } from './tipos-dominio';
-import { casadaNoMl } from './publicavel';
 import { coresNovasComEstoque } from './revisao-variacoes';
 
 export interface FamiliaCorNova {
@@ -18,9 +17,8 @@ export interface FamiliaCorNova {
 export function coresNovasSemFoto(familias: Familia[]): FamiliaCorNova[] {
   const out: FamiliaCorNova[] = [];
   for (const f of familias) {
-    if (f.operacao !== 'UPDATE') continue;
-    const itens = f.variacoes
-      .filter((v) => !casadaNoMl(v) && !v.fotoPath && v.estoque > 0)
+    const itens = coresNovasComEstoque(f)
+      .filter((v) => !v.fotoPath)
       .map((v) => ({ codigo: v.codigo, cor: (v.cor ?? '').trim() }));
     if (itens.length > 0) {
       out.push({ codigoPai: f.codigoPai, titulo: f.titulo, codigos: itens.map((i) => i.codigo), itens });

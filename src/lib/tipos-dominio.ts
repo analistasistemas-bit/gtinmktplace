@@ -154,6 +154,8 @@ export interface CategoriaCandidata {
 
 export interface Familia {
   id: string;
+  /** Publicada, mas outro lote do mesmo produto publicou depois: as cores novas seguem por ele. */
+  superada?: boolean;
   loteId: string;
   codigoPai: string;
   titulo: string;
