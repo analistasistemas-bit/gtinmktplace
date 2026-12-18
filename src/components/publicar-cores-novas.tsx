@@ -66,8 +66,8 @@ export function PublicarCoresNovas({ familia }: { familia: Familia }) {
   const superada = maisRecenteId != null && maisRecenteId !== familia.id;
   const semFoto = listaSemFoto.length;
   const textoSemFoto = textoSemFotoParaCopiar(listaSemFoto);
-  const copiar = () => navigator.clipboard.writeText(textoSemFoto).then(
-    () => toast.success(`${semFoto} SKU(s) copiado(s)`),
+  const copiar = (texto: string, rotulo: string) => navigator.clipboard.writeText(texto).then(
+    () => toast.success(`${semFoto} ${rotulo} copiado(s)`),
     () => toast.error('Não consegui copiar. Selecione a lista e copie manualmente.'),
   );
   const motivo = !podeExecutar
@@ -120,10 +120,16 @@ export function PublicarCoresNovas({ familia }: { familia: Familia }) {
             aria-label="SKUs sem foto"
             className="w-full resize-none rounded-md border bg-background p-2 font-mono text-xs text-foreground"
           />
-          <Button size="sm" variant="outline" className="self-start" onClick={copiar}>
-            <Copy className="mr-2 h-4 w-4" />
-            Copiar lista
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" onClick={() => copiar(textoSemFoto, 'SKU(s)')}>
+              <Copy className="mr-2 h-4 w-4" />
+              Copiar lista
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => copiar(listaSemFoto.map((v) => v.codigo).join('\n'), 'código(s)')}>
+              <Copy className="mr-2 h-4 w-4" />
+              Copiar códigos
+            </Button>
+          </div>
         </div>
       )}
     </div>
