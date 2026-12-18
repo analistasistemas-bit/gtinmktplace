@@ -3,9 +3,10 @@
 import { casaFaceta, escreverFacetas, lerFaceta, type DefFacetaUrl, type FiltroValores } from '@/lib/faceta';
 import type { Exibicao } from '@/lib/colunas';
 import type { ConfigView } from '@/lib/views';
-import { marcacaoValida, naVisao, type ItemPromocao, type Marcacao, type PaiDoItem, type SemaforoPromo, type VisaoParticipacao } from '@/lib/promocoes';
+import { corDeReferencia, marcacaoValida, naVisao, type ItemPromocao, type Marcacao, type PaiDoItem, type SemaforoPromo, type VisaoParticipacao } from '@/lib/promocoes';
 import type { AcaoPromocao } from '@/lib/operacoes';
 import { casaBusca, paiDoItem } from '@/lib/promocao-simulacao';
+import { calcularMarkup } from '@/lib/markup';
 import { REGISTRO_PROMO, type ColunaPromo } from '@/lib/promocao-detalhe-colunas';
 
 export { palavrasBusca } from '@/lib/promocao-simulacao';
@@ -14,7 +15,10 @@ export type FacetaPromo = 'semaforo' | 'pai';
 export interface EstadoPromo {
   visao: VisaoParticipacao;
   filtros: { semaforo: FiltroValores<SemaforoPromo> | null; pai: FiltroValores | null };
+  /** Faixa de markup em % inteiro (como a coluna mostra), limites inclusivos; null = sem filtro. */
+  markup: FaixaMarkup | null;
 }
+export interface FaixaMarkup { min: number | null; max: number | null }
 
 export const SEMAFOROS: readonly SemaforoPromo[] = ['vermelho', 'amarelo', 'verde', 'indisponivel'];
 const VISOES: readonly VisaoParticipacao[] = ['todos', 'convidados', 'participando'];
@@ -23,22 +27,39 @@ const DEF_SEMAFORO: DefFacetaUrl<FacetaPromo> = { faceta: 'semaforo', param: 'se
 const DEF_PAI: DefFacetaUrl<FacetaPromo> = { faceta: 'pai', param: 'pai', paramNao: 'naopai' };
 
 /** O que uma view controla (inclui `view`); `pai`, `naopai` e `q` ficam. */
-export const PARAMS_DE_ESTADO_PROMO = ['visao', 'semaforo', 'nao', 'view'] as const;
+export const PARAMS_DE_ESTADO_PROMO = ['visao', 'semaforo', 'nao', 'mkmin', 'mkmax', 'view'] as const;
+
+const numOuNull = (v: string | null) => { if (v == null || v.trim() === '') return null; const n = Number(v); return Number.isFinite(n) ? n : null; };
+/** Faixa vazia vira null; min > max troca (o operador digitou ao contrário). */
+export function normalizarFaixa(min: number | null, max: number | null): FaixaMarkup | null {
+  if (min == null && max == null) return null;
+  return min != null && max != null && min > max ? { min: max, max: min } : { min, max };
+}
+
+/** Markup da linha em % inteiro, o mesmo número da coluna (cor de referência). null = sem custo/líquido. */
+export function markupPctDoItem(i: ItemPromocao): number | null {
+  const c = corDeReferencia(i);
+  if (!c || c.custo == null || c.liquido == null) return null;
+  return Math.round(calcularMarkup(c.liquido, c.custo).markup * 100);
+}
 
 export function lerEstadoPromo(sp: URLSearchParams): EstadoPromo {
   const v = sp.get('visao') as VisaoParticipacao;
   return {
     visao: VISOES.includes(v) ? v : 'todos',
     filtros: { semaforo: lerFaceta<SemaforoPromo>(sp, DEF_SEMAFORO), pai: lerFaceta(sp, DEF_PAI) },
+    markup: normalizarFaixa(numOuNull(sp.get('mkmin')), numOuNull(sp.get('mkmax'))),
   };
 }
 
 /** Troca só o estado da tela em `atual` (`q` e `view` ficam). Padrões são omitidos. */
 export function escreverEstadoPromo(atual: URLSearchParams, e: EstadoPromo): URLSearchParams {
   const p = new URLSearchParams(atual);
-  ['visao', 'semaforo', 'nao', 'pai', 'naopai'].forEach((k) => p.delete(k));
+  ['visao', 'semaforo', 'nao', 'pai', 'naopai', 'mkmin', 'mkmax'].forEach((k) => p.delete(k));
   if (e.visao !== 'todos') p.set('visao', e.visao);
   escreverFacetas(p, e.filtros, [DEF_SEMAFORO, DEF_PAI]);
+  if (e.markup?.min != null) p.set('mkmin', String(e.markup.min));
+  if (e.markup?.max != null) p.set('mkmax', String(e.markup.max));
   return p;
 }
 
@@ -49,6 +70,11 @@ export function casaItemPromo(i: ItemPromocao, e: EstadoPromo, palavras: string[
   if (exceto !== 'pai' && e.filtros.pai) {
     const pai = paiDoItem(i, mapa)?.codigo_pai;
     if (!casaFaceta(e.filtros.pai, (v) => v === pai)) return false;
+  }
+  if (e.markup) {
+    // Sem markup (sem custo/líquido) não está em faixa nenhuma: sai enquanto a faixa estiver ativa.
+    const m = markupPctDoItem(i);
+    if (m == null || (e.markup.min != null && m < e.markup.min) || (e.markup.max != null && m > e.markup.max)) return false;
   }
   return true;
 }

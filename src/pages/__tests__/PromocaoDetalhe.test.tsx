@@ -67,6 +67,24 @@ describe('PromocaoDetalhe', () => {
     cleanup();
   });
 
+  it('filtro Markup: faixa mínima esconde as linhas abaixo dela', async () => {
+    // MLB1: custo 20, líquido 32 → +60%. MLB2: líquido 80 → +300%.
+    const caro = { ...item, ml_item_id: 'MLB2', titulo: 'Anúncio Caro', projecao: [{ ...item.projecao[0], liquido: 80 }] } as ItemPromocao;
+    const barato = { ...item, titulo: 'Anúncio Barato' } as ItemPromocao;
+    vi.mocked(usePromocoes).mockReturnValue({ data: [promo], isLoading: false } as never);
+    vi.mocked(useItensPromocao).mockReturnValue({ data: [barato, caro], isLoading: false } as never);
+    const user = userEvent.setup();
+    renderDetalhe();
+    expect(screen.getAllByText('Anúncio Barato').length).toBeGreaterThan(0);
+    await user.click(screen.getByRole('button', { name: 'Filtrar por markup' }));
+    await user.type(screen.getByRole('textbox', { name: 'Markup mínimo' }), '100');
+    await user.click(screen.getByRole('button', { name: 'Aplicar' }));
+    expect(screen.queryAllByText('Anúncio Barato')).toHaveLength(0);
+    expect(screen.getAllByText('Anúncio Caro').length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: 'Markup: ≥ 100%' })).toBeInTheDocument();
+    cleanup();
+  });
+
   it('carregando os anúncios mostra a logo PubliAI pulsando uma vez só, sem tabela nem blocos cinza', async () => {
     vi.mocked(usePromocoes).mockReturnValue({ data: [promo], isLoading: false } as never);
     vi.mocked(useItensPromocao).mockReturnValue({ data: undefined, isLoading: true } as never);
