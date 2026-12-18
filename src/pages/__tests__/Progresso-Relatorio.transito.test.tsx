@@ -94,3 +94,21 @@ describe('Progresso — barra e contagem pelo status vivo', () => {
     expect(barra.style.transform).toBe('translateX(-50%)');
   });
 });
+
+describe('Progresso — atalho do anúncio', () => {
+  afterEach(() => { for (const f of [fetchFamilias, fetchFamiliasResumo, fetchStatusFamilias]) f.mockReset(); });
+
+  it('família publicada com permalink vira link para o anúncio (lote de cores novas termina aqui)', async () => {
+    lote.atual = { id: 'lote-1', numero: 83, status: 'concluido', totalFamilias: 2, anomalias: { codigos_duplicados: [], filhos_orfaos: [], familias_sem_filho: [] } };
+    fetchStatusFamilias.mockResolvedValue([{ status: 'publicado' }, { status: 'erro' }]);
+    fetchFamilias.mockResolvedValue([]);
+    fetchFamiliasResumo.mockResolvedValue([
+      { id: 'f1', codigoPai: '00445983', titulo: 'FITA', status: 'publicado', erroMensagem: null, mlPermalink: 'https://ml/MLB1', anuncios: [] },
+      { id: 'f2', codigoPai: '00000002', titulo: 'OUTRA', status: 'erro', erroMensagem: 'x', mlPermalink: 'https://ml/MLB2', anuncios: [] },
+    ]);
+    montar('progresso', <Progresso />);
+    const link = await screen.findByRole('link', { name: /00445983/ });
+    expect(link).toHaveAttribute('href', 'https://ml/MLB1');
+    expect(screen.queryByRole('link', { name: /00000002/ })).toBeNull();
+  });
+});

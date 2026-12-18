@@ -162,9 +162,17 @@ export default function Progresso() {
         {familias.map((f) => (
           <li key={f.id} className="border-b py-1">
             <div className="flex justify-between">
-              <span>
-                {f.codigoPai} — {f.titulo}
-              </span>
+              {/* Lote manual (cores novas) termina aqui, não na Revisão: o atalho do anúncio também. */}
+              {f.status === 'publicado' && f.mlPermalink ? (
+                <a href={f.mlPermalink} target="_blank" rel="noreferrer" className="underline-offset-2 hover:underline"
+                  aria-label={`Abrir anúncio ${f.codigoPai} no Mercado Livre`}>
+                  {f.codigoPai} — {f.titulo} ↗
+                </a>
+              ) : (
+                <span>
+                  {f.codigoPai} — {f.titulo}
+                </span>
+              )}
               <span className="text-xs text-muted-foreground">{f.status}</span>
             </div>
             {f.status === 'erro' && f.erroMensagem && (
