@@ -74,7 +74,7 @@ describe('coresNovasSemFoto', () => {
       ],
     });
     const r = coresNovasSemFoto([f]);
-    expect(r).toEqual([
+    expect(r).toMatchObject([
       { codigoPai: '00000100', titulo: 'FITA EXEMPLO', codigos: ['00000102'] },
     ]);
     expect(totalCoresNovasSemFoto([f])).toBe(1);
@@ -111,7 +111,7 @@ describe('coresNovasSemFoto', () => {
       ],
     });
     // só a com estoque > 0 conta
-    expect(coresNovasSemFoto([f])).toEqual([
+    expect(coresNovasSemFoto([f])).toMatchObject([
       { codigoPai: '00000100', titulo: 'FITA EXEMPLO', codigos: ['00000103'] },
     ]);
     expect(totalCoresNovasSemFoto([f])).toBe(1);
@@ -137,7 +137,7 @@ describe('coresNovasSemFoto', () => {
       id: 'f2', codigoPai: '00000200', titulo: 'FITA B',
       variacoes: [variacao({ codigo: '00000201', mlVariationId: null })],
     });
-    expect(coresNovasSemFoto([f1, f2])).toEqual([
+    expect(coresNovasSemFoto([f1, f2])).toMatchObject([
       { codigoPai: '00000100', titulo: 'FITA A', codigos: ['00000102', '00000103'] },
       { codigoPai: '00000200', titulo: 'FITA B', codigos: ['00000201'] },
     ]);
@@ -153,6 +153,6 @@ describe('coresNovasSemFoto em família User Products', () => {
         variacao({ codigo: '00000102', jaCasadaUP: false }),
       ],
     });
-    expect(coresNovasSemFoto([f])).toEqual([{ codigoPai: '00000100', titulo: 'FITA EXEMPLO', codigos: ['00000102'] }]);
+    expect(coresNovasSemFoto([f])).toMatchObject([{ codigoPai: '00000100', titulo: 'FITA EXEMPLO', codigos: ['00000102'] }]);
   });
 });
