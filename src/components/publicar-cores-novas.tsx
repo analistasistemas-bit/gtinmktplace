@@ -3,7 +3,8 @@
 // (edge `publicar-cores-pendentes`), sem subir a planilha de novo. Admin-only (D-7).
 import { useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Copy, Send } from 'lucide-react';
+import { AlertTriangle, Copy, Send } from 'lucide-react';
+import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -68,7 +69,8 @@ export function PublicarCoresNovas({ familia }: { familia: Familia }) {
         : undefined;
 
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
+    <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-warning motion-safe:animate-in fade-in-0 duration-(--motion-duration-state) ease-enter">
+      <AlertTriangle aria-hidden className="h-4 w-4 shrink-0" />
       <span className="flex-1">
         {`${pendentes} cor(es) nova(s) ainda fora do anúncio.`}
         {semFoto > 0 && (
@@ -105,13 +107,13 @@ export function PublicarCoresNovas({ familia }: { familia: Familia }) {
       )}
       {verSemFoto && semFoto > 0 && (
         <div className="flex w-full flex-col gap-2">
-          <textarea
+          <Textarea
             readOnly
             value={textoSemFoto}
             rows={Math.min(semFoto, 10)}
             onFocus={(e) => e.currentTarget.select()}
             aria-label="SKUs sem foto"
-            className="w-full resize-none rounded-md border bg-background p-2 font-mono text-xs text-foreground"
+            className="resize-none font-mono text-xs text-foreground"
           />
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="outline" onClick={() => copiar(textoSemFoto, 'SKU(s)')}>

@@ -66,8 +66,8 @@ describe('recorteRevisao', () => {
   });
 
   it('cores: prontas (foto + nome) e precisam de imagem separam as famílias com cor nova', () => {
-    const semFoto = fam('s', { operacao: 'UPDATE', variacoes: [vari(), vari({ codigo: 'VAR03', mlVariationId: null, fotoPath: null })] });
-    const mista = fam('m', { operacao: 'UPDATE', variacoes: [vari(), vari({ codigo: 'VAR04', mlVariationId: null }), vari({ codigo: 'VAR05', mlVariationId: null, fotoPath: null })] });
+    const semFoto = fam('s', { operacao: 'UPDATE', variacoes: [vari(), vari({ codigo: 'VAR03', mlVariationId: null, fotoPath: undefined })] });
+    const mista = fam('m', { operacao: 'UPDATE', variacoes: [vari(), vari({ codigo: 'VAR04', mlVariationId: null }), vari({ codigo: 'VAR05', mlVariationId: null, fotoPath: undefined })] });
     const lista = [...todas, semFoto, mista];
     const so = (c: string) => recorteRevisao(lista, lerEstadoRevisao(sp(`cores=${c}`)), '').visiveis.map((f) => f.id).sort();
     expect(so('novas')).toEqual(['m', 'n', 's']);
