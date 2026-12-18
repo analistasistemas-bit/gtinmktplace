@@ -77,7 +77,9 @@ export function marcarPendentes<T extends { codigo: unknown; excluida_da_publica
   const alvo = new Set(codigos);
   return clones.map((c) => {
     const codigo = c.codigo as string;
-    if (alvo.has(codigo)) return { ...c, excluida_da_publicacao: false, preco_publicacao: preco };
+    // Fable r4 #1: a marca de preço editado herdada do clone desligaria o preço vivo da saga (UP sem vínculo local).
+    if (alvo.has(codigo)) return { ...c, excluida_da_publicacao: false, preco_publicacao: preco,
+      ...('preco_editado_pelo_operador' in c ? { preco_editado_pelo_operador: false } : {}) };
     if (!estaNoAr(codigo)) return { ...c, excluida_da_publicacao: true };
     return c;
   });

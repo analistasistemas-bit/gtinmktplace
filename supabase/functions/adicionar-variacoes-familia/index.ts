@@ -388,8 +388,10 @@ Deno.serve(async (req) => {
         .select('id').eq('org_id', orgId).eq('chave_cadastro', chave).maybeSingle();
       if (mesmaChave) return json({ error: 'Solicitação em andamento. Tente novamente.' }, 409);
       // ADR-0129 adendo 18/12: trigger `familias_add_variacao_uma_em_voo` (outra aba chegou antes).
-      await auditarOperacaoSuporte(admin, context, target, 'failed');
-      return json({ error: 'Já existe uma atualização em andamento para este produto. Aguarde terminar.' }, 409);
+      if (famErr.message?.includes('atualização em andamento')) {
+        await auditarOperacaoSuporte(admin, context, target, 'failed');
+        return json({ error: famErr.message }, 409);
+      }
     }
     await auditarOperacaoSuporte(admin, context, target, 'failed');
     return json({ error: famErr.message }, 500);
@@ -416,8 +418,12 @@ Deno.serve(async (req) => {
   // NULL explícito na linha que não a tem — não o DEFAULT da coluna — e estoura nas NOT NULL.
   // ADR-0200: 40001/40P01 do trigger de cópia de SKU em kit com variação repetem a inserção inteira.
   // ADR-0129 adendo 18/12 (6): releitura da origem a cada tentativa, logo antes do insert (Codex r3 #1).
+  // Fable r4 #3: SKU fora da mais recente clona o estoque da publicada; a baixa dele cai nela — confere também.
+  const lidoNaPublicada = new Map((variacoesVivas ?? [])
+    .filter((v) => !estoquePorCodigo.has(v.codigo as string)).map((v) => [v.codigo as string, v.estoque as number]));
   const { error: varErr } = await comRetryConcorrencia(async () => (
     await estoqueOrigemMudou(admin, (maisRecente?.id ?? anterior.id) as string, estoquePorCodigo)
+      || (lidoNaPublicada.size > 0 && await estoqueOrigemMudou(admin, anterior.id as string, lidoNaPublicada))
       ? { error: ERRO_ORIGEM_MUDOU }
       : await admin.from('variacoes').insert([...clonesVariacoes, ...novasVariacoes])
   ));

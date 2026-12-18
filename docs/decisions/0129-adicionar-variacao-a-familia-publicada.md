@@ -382,5 +382,8 @@ riscos que a revisão Codex apontou no fluxo do lote manual. Valem para as duas 
    (`mudanca_estrutural.novas`) ativada numa tentativa que terminou incompleta ainda recebe o
    estoque na retomada, e o preço dela fica o vivo (já nasceu com a base). "Somente estoque"
    reenviado num lote manual repõe todas as irmãs. Token que não renova conta como leitura nula.
-   A releitura do estoque da origem (item 6) se repete a cada tentativa do insert. Leitura do preço vivo que falha: retry dentro do orçamento; esgotado,
+   A releitura do estoque da origem (item 6) se repete a cada tentativa do insert e cobre também a
+   família publicada para os SKUs ausentes da mais recente. "Publicar cores novas" zera a marca de
+   preço editado herdada nas cores escolhidas (senão a saga pularia o preço vivo); "somente
+   estoque" não lê preço. Leitura do preço vivo que falha: retry dentro do orçamento; esgotado,
    limpa a composição aberta e grava erro (senão o reconciliador a reivindicaria para sempre).

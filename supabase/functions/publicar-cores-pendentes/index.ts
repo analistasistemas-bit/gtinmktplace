@@ -209,8 +209,12 @@ Deno.serve(async (req) => {
   )) as Array<Record<string, unknown> & { codigo: unknown; excluida_da_publicacao: unknown; preco_publicacao: unknown }>;
   // ADR-0129 adendo 18/12 (6): venda na origem depois da leitura. Relida a cada tentativa, logo antes do insert
   // (antes dele nenhuma baixa escolhe o clone; Codex r3 #1).
+  // Fable r4 #3: SKU fora da mais recente clona o estoque da publicada; a baixa dele cai nela — confere também.
+  const lidoNaPublicada = new Map(variacoesVivas
+    .filter((v) => !estoqueCanonico.has(v.codigo as string)).map((v) => [v.codigo as string, v.estoque as number]));
   const { error: varErr } = await comRetryConcorrencia(async () => (
-    maisRecente && await estoqueOrigemMudou(admin, maisRecente.id as string, estoqueCanonico)
+    (maisRecente && await estoqueOrigemMudou(admin, maisRecente.id as string, estoqueCanonico))
+      || (lidoNaPublicada.size > 0 && await estoqueOrigemMudou(admin, anterior.id as string, lidoNaPublicada))
       ? { error: ERRO_ORIGEM_MUDOU }
       : await admin.from('variacoes').insert(marcarPendentes(clones, decisao.codigos, preco, (c) => skusVivos.has(c)
         || !!(variacoesVivas.find((v) => v.codigo === c)?.ml_variation_id)))

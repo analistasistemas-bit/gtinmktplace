@@ -460,6 +460,14 @@ describe('atualizarFamiliaUP — Fix 5: efeitos pós-composição', () => {
       executarSaga: async (_p, e) => { entradaVista = e; return { tipo: 'sem_mudanca', skusComQuantidade: ['A'] }; },
     }));
     expect(entradaVista!.semQuantidadePara).toBeUndefined();
+    // Fable r4 #2: somente estoque não lê preço (cor ainda fora do ar não vira retry).
+    let leu = false;
+    await atualizarFamiliaUP(args({
+      admin: fakeAdmin(filhos).admin, preservarPublicadas: true, somenteEstoque: true, variacoes: variacoes as never,
+      lerPrecoBaseVivoFn: async () => { leu = true; return null; },
+      executarSaga: async () => ({ tipo: 'sem_mudanca', skusComQuantidade: ['A'] }),
+    }));
+    expect(leu).toBe(false);
 
     let sagaRodou = false;
     const r = await atualizarFamiliaUP(args({

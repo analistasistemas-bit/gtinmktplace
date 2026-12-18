@@ -98,6 +98,11 @@ describe('marcarPendentes', () => {
     expect(Object.keys(r[1]).sort()).toEqual(Object.keys(clones[1]).sort());
   });
 
+  it('Fable r4 #1: escolhida perde a marca de preço editado herdada do clone (senão a saga pula o preço vivo)', () => {
+    const r = marcarPendentes([{ codigo: 'B', excluida_da_publicacao: true, preco_publicacao: 10, preco_editado_pelo_operador: true }], ['B'], 23.9, () => false);
+    expect(r[0]).toEqual({ codigo: 'B', excluida_da_publicacao: false, preco_publicacao: 23.9, preco_editado_pelo_operador: false });
+  });
+
   it('desmarca cor nova não escolhida que veio marcada (Codex r2 #2); publicada fica marcada', () => {
     const clones = [
       { codigo: 'A', excluida_da_publicacao: false, preco_publicacao: 20 },

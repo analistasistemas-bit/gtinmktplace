@@ -216,6 +216,9 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
   const intocadas = new Set([...jaAtivos].filter((sku) => !doLote.has(sku)));
   if (args.preservarPublicadas) {
     for (const sku of jaAtivos) precoPorSku[sku] = null;
+  }
+  // "Somente estoque" não cria cor nem envia preço: nada a ler (Fable r4 #2).
+  if (args.preservarPublicadas && !somenteEstoque) {
     // Adendo 18/12: a cor que entra (nova ou readicionada) nasce com o preço BASE vivo das irmãs, não com o local —
     // anúncio migrado para UP sem vínculo local fazia as edges caírem no `preco_publicacao` defasado (incidente
     // 12/11). Preço fixado na Revisão vale. Sem leitura: nada é enviado.
