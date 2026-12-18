@@ -54,11 +54,24 @@ Princípio: **na dúvida, não vincula** — e vínculo existente que diverge vi
 5. Detecção **não** fecha anúncio sozinha: grava `ficha_divergente` e cai no alerta existente (ADR-0036). Fechar a
    cópia de catálogo é ação humana.
 
+6. **Leitura que falha nunca vira decisão** (revisão Codex r1): busca por GTIN com HTTP/rede falho é `pendente` e
+   não limpa o `catalog_product_id`; leitura do item ou da ficha que falha → `pendente`, sem cair no fluxo de
+   elegibilidade (onde `FLEX_PRODUCT` vinculava às cegas).
+7. **Cópia já gravada também é conferida** (`catalog_listing_id` → `/items/{cópia}` → ficha), sem novo POST.
+8. **Código de cor por conjunto igual**: um número em comum ("linha 100") não prova a cor. GTIN da ficha é
+   comparado pelo valor inteiro (aceita espaços), lista só por `,`/`;`/`|`.
+9. **Cópia relacionada casada pela variação**: no Legacy, só grava a cópia cuja própria relação aponta para
+   {nosso item, nossa variação} — `item_relations[0]` podia ser a de outra cor, e o faturamento resolve SKU/EAN
+   pela cópia gravada.
+10. O radar do Pulse (`pulse-coletar`) segue com a trava sem cor: ele só classifica ficha para acompanhamento de
+    mercado, não vincula, não grava em `variacoes` nem alerta.
+
 ## Consequências
 
 - Cor sem ficha com o GTIN deixa de competir no catálogo (antes podia ser ligada a ficha errada). Em domínio
   `catalog_required` o ML pode pausar a oferta por falta de ficha — preferível a vender cor errada.
-- Até 2 leituras a mais por variação já vinculada em cada rodada de catálogo.
+- Até 2 leituras a mais por variação já vinculada em cada rodada de catálogo (a busca por GTIN só quando a cor é
+  ambígua). No UP, a leitura do item passou a ser uma só (antes duas).
 - Fica de fora (fase 2, já aprovada): conferir vínculos que o ML cria em anúncio parado, pela notificação
   `items` do ML, sem varredura periódica.
 - Remediação dos casos já errados: fechar só a cópia de catálogo, com leitura antes e depois, depois desta trava
