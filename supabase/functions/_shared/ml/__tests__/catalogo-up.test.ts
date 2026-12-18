@@ -95,8 +95,9 @@ function stubFetch(opts: {
 }
 
 const READY = { status: 'READY_FOR_OPTIN', buy_box_eligible: true };
-const FICHA_UNIDADE = { id: 'MLB-PROD-1', attributes: [{ id: 'SALE_FORMAT', value_name: 'Unidade' }] };
-const FICHA_KIT = { id: 'MLB-PROD-KIT', attributes: [{ id: 'UNITS_PER_PACK', value_name: '5' }] };
+// As fichas trazem o GTIN do filho() para virarem candidatas ao opt-in (ADR-0228).
+const FICHA_UNIDADE = { id: 'MLB-PROD-1', attributes: [{ id: 'SALE_FORMAT', value_name: 'Unidade' }, { id: 'GTIN', value_name: '7891234567895' }] };
+const FICHA_KIT = { id: 'MLB-PROD-KIT', attributes: [{ id: 'UNITS_PER_PACK', value_name: '5' }, { id: 'GTIN', value_name: '7891234567895' }] };
 
 function filho(over: Partial<ItemCatalogoRow> = {}): ItemCatalogoRow {
   return {

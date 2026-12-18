@@ -54,7 +54,7 @@ describe('decidirAcaoCatalogo', () => {
   });
 
   it('elegível + produto casado → optin', () => {
-    expect(decidirAcaoCatalogo({ catalogListingId: null, catalogProductId: 'MLB24436207' }, READY)).toBe('optin');
+    expect(decidirAcaoCatalogo({ catalogListingId: null, catalogProductId: 'MLB24436207' }, READY, { ok: true, motivo: null })).toBe('optin');
   });
 
   it('elegível mas sem produto de catálogo casado → sem_produto', () => {
@@ -91,8 +91,8 @@ describe('decidirAcaoCatalogo — trava de equivalência (ADR-0021 pós-incident
     expect(decidirAcaoCatalogo({ catalogListingId: null, catalogProductId: 'MLB1' }, READY, { ok: false, motivo: 'ficha_kit_5un' })).toBe('ficha_divergente');
   });
 
-  it('sem avaliação de equivalência (undefined) → optin (compatível com o comportamento anterior)', () => {
-    expect(decidirAcaoCatalogo({ catalogListingId: null, catalogProductId: 'MLB1' }, READY)).toBe('optin');
+  it('sem avaliação de equivalência (undefined) → sem_produto: id salvo sem prova não vincula (ADR-0228)', () => {
+    expect(decidirAcaoCatalogo({ catalogListingId: null, catalogProductId: 'MLB1' }, READY)).toBe('sem_produto');
   });
 
   it('já vinculada tem precedência sobre equivalência', () => {
@@ -185,7 +185,7 @@ describe('parseProdutoCatalogoBusca', () => {
       { id: 'LENGTH', value_name: '10 m' },
       { id: 'WIDTH', value_name: '1.5 cm' },
     ]));
-    expect(f).toEqual({ id: 'MLB25284234', saleFormat: 'Kit', unitsPerPack: 5, lengthM: 10, domainId: null });
+    expect(f).toEqual({ id: 'MLB25284234', saleFormat: 'Kit', unitsPerPack: 5, lengthM: 10, domainId: null, cor: null });
   });
 
   it('ficha de unidade sem UNITS_PER_PACK', () => {
@@ -193,7 +193,7 @@ describe('parseProdutoCatalogoBusca', () => {
       { id: 'SALE_FORMAT', value_name: 'Unidade' },
       { id: 'LENGTH', value_name: '10 m' },
     ]));
-    expect(f).toEqual({ id: 'MLB25284234', saleFormat: 'Unidade', unitsPerPack: null, lengthM: 10, domainId: null });
+    expect(f).toEqual({ id: 'MLB25284234', saleFormat: 'Unidade', unitsPerPack: null, lengthM: 10, domainId: null, cor: null });
   });
 
   it('resultado vazio → null', () => {

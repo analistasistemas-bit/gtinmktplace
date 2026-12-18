@@ -15,7 +15,7 @@ import {
 export interface FilhoCatalogoUP extends ItemCatalogoRow {
   variacao_id: string | null;
   sku: string;
-  cor: string | null; // derivado do join com variacoes; usado só no alerta no-match (ADR-0036)
+  cor: string | null; // join com variacoes; alerta no-match (ADR-0036) e trava de cor da ficha (ADR-0228)
 }
 
 /** GTIN do filho por variacao_id (quando presente no mapa), com fallback por sku. null se nenhum. */
@@ -155,7 +155,7 @@ export async function rodarVinculacaoCatalogo(
   }
 
   const { data: variacoes } = await admin.from('variacoes')
-    .select('id, codigo, gtin, ml_variation_id, catalog_product_id, catalog_listing_id')
+    .select('id, codigo, gtin, cor, ml_variation_id, catalog_product_id, catalog_listing_id')
     .eq('familia_id', familia.id).eq('excluida_da_publicacao', false);
   if (!variacoes || variacoes.length === 0) return { tipo: 'sem_variacoes' };
 

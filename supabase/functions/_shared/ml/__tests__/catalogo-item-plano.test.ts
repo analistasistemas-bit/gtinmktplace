@@ -194,7 +194,8 @@ describe('detalharErroOptin — o motivo real vem em cause[], não em message', 
 
 // ── integração: o orquestrador Legacy precisa vincular um item plano de ponta a ponta ──
 const READY_RAIZ = { id: 'MLB-PLANO', status: 'READY_FOR_OPTIN', buy_box_eligible: true, variations: [] };
-const FICHA_UNIDADE = { id: 'MLB-PROD-1', attributes: [{ id: 'SALE_FORMAT', value_name: 'Unidade' }] };
+// A ficha precisa trazer o NOSSO GTIN (o da varPlana) para virar candidata ao opt-in (ADR-0228).
+const FICHA_UNIDADE = { id: 'MLB-PROD-1', attributes: [{ id: 'SALE_FORMAT', value_name: 'Unidade' }, { id: 'GTIN', value_name: '609963220755' }] };
 
 function fakeAdmin() {
   const writes: Array<{ id: unknown; values: Record<string, unknown> }> = [];
@@ -232,6 +233,9 @@ function stubFetch(opts: {
       return ok({ id: 'MLB-LISTING-PLANO' });
     }
     if (url.includes('item_relations')) return ok({ item_relations: opts.relacionado ? [{ id: opts.relacionado }] : [] });
+    // ALREADY_OPTED_IN confere a ficha ligada pelo User Product (ADR-0228).
+    if (url.includes('/user-products/')) return ok({ catalog_product_id: 'MLB-PROD-1' });
+    if (/\/products\/MLB-PROD-1$/.test(url)) return ok(FICHA_UNIDADE);
     return ok({ attributes: [] });
   }));
   return posts;
@@ -272,7 +276,7 @@ describe('vincularVariacoesCatalogo — item plano', () => {
 
   it('ALREADY_OPTED_IN → vinculado com o listing id lido de item_relations, SEM novo POST', async () => {
     const posts = stubFetch({
-      elig: { id: 'MLB-PLANO', status: 'ALREADY_OPTED_IN', buy_box_eligible: false, reason: 'item_has_item_relations', variations: [] },
+      elig: { id: 'MLB-PLANO', status: 'ALREADY_OPTED_IN', buy_box_eligible: false, reason: 'item_has_item_relations', user_product_id: 'MLBU-PLANO', variations: [] },
       relacionado: 'MLB-JA-VINCULADO',
     });
     const { admin, writes } = fakeAdmin();

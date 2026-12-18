@@ -1,5 +1,15 @@
 # PubliAI — Tasks
 
+## Catálogo: ficha de outra cor vendia o estoque da nossa cor (ADR-0228) — 2026-12-18
+
+- [x] Incidente 17/12: venda de cor sem estoque pela cópia de catálogo de outra cor (estoque espelhado). Leitura de 256 cópias da conta: 4 com cor trocada, 1 com ficha de outro código de cor.
+- [x] Causa: opt-in pegava `results[0]` da busca por GTIN sem conferir o GTIN da ficha; trava sem cor; equivalência ausente autorizava opt-in; `ALREADY_OPTED_IN` aceito sem olhar a ficha.
+- [x] Correção (`_shared/ml/catalogo.ts`): ficha só com o nosso GTIN (`fichasComGtin`), `corCompativel` no `fichaEquivalente`, sem equivalência = `sem_produto`, vínculo existente conferido pelo User Product (`conferirFichaVinculada`) → `ficha_divergente` ou `pendente`. Prova em dados reais: 250 ok, 5 sinalizados, todos legítimos.
+- [x] Sugestões: GPT 6.2 Sol high e Grok 4.7 xhigh.
+- [ ] Revisão Codex, merge e deploy das edges que importam `_shared/ml/catalogo.ts`.
+- [ ] Fechar as 4 cópias de catálogo erradas (leitura antes e depois), com a trava já no ar.
+- [ ] Fase 2: conferir vínculo criado pelo ML em anúncio parado pela notificação `items` (sem varredura periódica).
+
 ## Publicar cores novas pendentes pela Revisão (ADR-0129 adendo) — 2026-12-17
 
 - [x] Problema: planilha de estoque com cor nova sem foto atualizava só a reposição; a família ficava `publicado` e as cores novas exigiam subir planilha e fotos de novo.
