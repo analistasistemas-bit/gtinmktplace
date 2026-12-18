@@ -8,7 +8,7 @@ function filtrarFamilias(familias: Familia[], aba: string, busca: string, coresN
   const e: EstadoRevisao = {
     tipo: aba === 'CREATE' || aba === 'UPDATE' ? { valores: [aba] } : null,
     situacao: aba === 'avisos' || aba === 'incompletas' || aba === 'preco_alterado' ? { valores: [aba] } : null,
-    coresNovas,
+    cores: coresNovas ? 'novas' : null,
   };
   return recorteRevisao(familias, e, busca).visiveis;
 }
