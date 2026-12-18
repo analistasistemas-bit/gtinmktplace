@@ -77,7 +77,7 @@ export function montarMensagemCatalogoAutoDivergente(a: {
 // cópia já está lá e precisa sair do ar; o anúncio principal segue normal.
 export function montarMensagemCatalogoVinculoDivergente(a: {
   titulo: string | null;
-  itens: Array<{ sku: string; cor: string | null; catalogo: string; corFicha: string | null; motivo: string; copia: string | null }>;
+  itens: Array<{ sku: string; cor: string | null; catalogo: string; corFicha: string | null; motivo: string; copia: string | null; incerta?: boolean }>;
 }): string {
   return blocos(
     ['🚨 Catálogo: cópia vendendo o estoque de outro produto'],
@@ -85,6 +85,7 @@ export function montarMensagemCatalogoVinculoDivergente(a: {
     ...a.itens.map((i) => [
       `SKU ${i.sku}${i.cor ? ` (${i.cor})` : ''} → ficha ${i.catalogo}${i.corFicha ? ` (cor "${i.corFicha}")` : ''}`,
       i.copia ? `Anúncio de catálogo: ${i.copia}` : 'Anúncio de catálogo: não identificado (confira em Anúncios → Catálogo)',
+      ...(i.incerta ? ['Só o nome da cor é diferente e o GTIN não confirmou a ficha: confira a ficha antes de encerrar.'] : []),
     ]),
     [
       'Quem compra pela ficha recebe um produto diferente do que viu, e o estoque desta cor vai embora por lá.',

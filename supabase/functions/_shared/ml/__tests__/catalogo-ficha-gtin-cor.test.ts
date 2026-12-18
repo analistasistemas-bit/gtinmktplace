@@ -336,7 +336,7 @@ describe('revisão r1 — cópia já gravada é conferida', () => {
   it('Legacy com catalog_listing_id de ficha de outra cor → ficha_divergente, sem POST', async () => {
     const calls = stub([
       [/catalog_listing_eligibility/, { variations: [] }],
-      [/items\/MLB7218306284\?attributes=id,catalog_product_id/, { id: 'MLB7218306284', catalog_product_id: 'MLB70092587', item_relations: [{ id: 'MLB-PAI', variation_id: 197583283378 }] }],
+      [/items\/MLB7218306284\?attributes=id,status,catalog_product_id/, { id: 'MLB7218306284', catalog_product_id: 'MLB70092587', item_relations: [{ id: 'MLB-PAI', variation_id: 197583283378 }] }],
       [/products\/MLB70092587/, { id: 'MLB70092587', attributes: [{ id: 'COLOR', value_name: '2676 - VERDE CANDY' }] }],
     ]);
     const { admin, writes } = fakeAdmin();
@@ -350,7 +350,7 @@ describe('revisão r1 — cópia já gravada é conferida', () => {
   it('Legacy com catalog_listing_id de ficha certa → pula', async () => {
     stub([
       [/catalog_listing_eligibility/, { variations: [] }],
-      [/items\/MLB-COPIA\?attributes=id,catalog_product_id/, { id: 'MLB-COPIA', catalog_product_id: 'MLB34176162', item_relations: [{ id: 'MLB-PAI', variation_id: 197583283378 }] }],
+      [/items\/MLB-COPIA\?attributes=id,status,catalog_product_id/, { id: 'MLB-COPIA', catalog_product_id: 'MLB34176162', item_relations: [{ id: 'MLB-PAI', variation_id: 197583283378 }] }],
       [/products\/MLB34176162/, { id: 'MLB34176162', attributes: [{ id: 'COLOR', value_name: '5807 - Hortelã' }] }],
     ]);
     const { admin, writes } = fakeAdmin();
@@ -413,7 +413,7 @@ describe('revisão r2', () => {
   it('códigos de cor diferentes reprovam sem depender da busca por GTIN (busca 503 não esconde)', async () => {
     const calls = stub([
       [/catalog_listing_eligibility/, { variations: [] }],
-      [/items\/MLB7218306284\?attributes=id,catalog_product_id/, { catalog_product_id: 'MLB70092587', item_relations: [{ id: 'MLB-PAI', variation_id: 197583283378 }] }],
+      [/items\/MLB7218306284\?attributes=id,status,catalog_product_id/, { catalog_product_id: 'MLB70092587', item_relations: [{ id: 'MLB-PAI', variation_id: 197583283378 }] }],
       [/products\/MLB70092587/, { id: 'MLB70092587', attributes: [{ id: 'COLOR', value_name: '2676 - VERDE CANDY' }] }],
       [/products\/search/, { message: 'x' }, 503],
     ]);
@@ -426,7 +426,7 @@ describe('revisão r2', () => {
   it('cópia marcada ficha_divergente que agora confere → volta a vinculado e limpa o erro', async () => {
     stub([
       [/catalog_listing_eligibility/, { variations: [] }],
-      [/items\/MLB-COPIA\?attributes=id,catalog_product_id/, { catalog_product_id: 'MLB34176162', item_relations: [{ id: 'MLB-PAI', variation_id: 197583283378 }] }],
+      [/items\/MLB-COPIA\?attributes=id,status,catalog_product_id/, { catalog_product_id: 'MLB34176162', item_relations: [{ id: 'MLB-PAI', variation_id: 197583283378 }] }],
       [/products\/MLB34176162/, { id: 'MLB34176162', attributes: [{ id: 'COLOR', value_name: '5807 - Hortelã' }] }],
     ]);
     const { admin, writes } = fakeAdmin();
@@ -443,7 +443,7 @@ describe('revisão r3', () => {
   it('cópia gravada que é de OUTRA variação → limpa o id e não alerta encerrar anúncio legítimo', async () => {
     stub([
       [/catalog_listing_eligibility/, { variations: [] }],
-      [/items\/MLB-COPIA-VERDE\?attributes=id,catalog_product_id/, { catalog_product_id: 'MLB34106381', item_relations: [{ id: 'MLB-PAI', variation_id: 111 }] }],
+      [/items\/MLB-COPIA-VERDE\?attributes=id,status,catalog_product_id/, { catalog_product_id: 'MLB34106381', item_relations: [{ id: 'MLB-PAI', variation_id: 111 }] }],
       [/products\/MLB34106381/, { id: 'MLB34106381', attributes: [{ id: 'COLOR', value_name: '2676 - VERDE CANDY' }] }],
     ]);
     const { admin, writes } = fakeAdmin();
@@ -455,7 +455,7 @@ describe('revisão r3', () => {
   it('kit divergente reprova mesmo com a busca por GTIN fora do ar (cor não mascara quantidade)', async () => {
     stub([
       [/catalog_listing_eligibility/, { variations: [] }],
-      [/items\/MLB-COPIA\?attributes=id,catalog_product_id/, { catalog_product_id: 'MLB-KIT', item_relations: [{ id: 'MLB-PAI', variation_id: 197583283378 }] }],
+      [/items\/MLB-COPIA\?attributes=id,status,catalog_product_id/, { catalog_product_id: 'MLB-KIT', item_relations: [{ id: 'MLB-PAI', variation_id: 197583283378 }] }],
       [/products\/MLB-KIT/, { id: 'MLB-KIT', attributes: [{ id: 'COLOR', value_name: 'Vinho' }, { id: 'UNITS_PER_PACK', value_name: '10' }] }],
       [/products\/search/, { message: 'x' }, 503],
     ]);
@@ -483,11 +483,11 @@ describe('revisão r3', () => {
   it('divergência já gravada na mesma ficha não realerta (novo=false)', async () => {
     stub([
       [/catalog_listing_eligibility/, { variations: [] }],
-      [/items\/MLB7218306284\?attributes=id,catalog_product_id/, { catalog_product_id: 'MLB70092587', item_relations: [{ id: 'MLB-PAI', variation_id: 197583283378 }] }],
+      [/items\/MLB7218306284\?attributes=id,status,catalog_product_id/, { catalog_product_id: 'MLB70092587', item_relations: [{ id: 'MLB-PAI', variation_id: 197583283378 }] }],
       [/products\/MLB70092587/, { id: 'MLB70092587', attributes: [{ id: 'COLOR', value_name: '2676 - VERDE CANDY' }] }],
     ]);
     const { admin } = fakeAdmin();
-    const r = await vincularVariacoesCatalogo('tok', admin, 'MLB-PAI', [varRow({ catalog_listing_id: 'MLB7218306284', catalog_status: 'ficha_divergente', catalog_product_id: 'MLB70092587' })]);
+    const r = await vincularVariacoesCatalogo('tok', admin, 'MLB-PAI', [varRow({ catalog_listing_id: 'MLB7218306284', catalog_status: 'ficha_divergente', catalog_product_id: 'MLB70092587', catalog_erro: 'ficha MLB70092587 ligada no ML é da cor "2676 - VERDE CANDY", a variação é "Hortela 5807"' })]);
     expect(r.vinculos_divergentes?.[0].novo).toBe(false);
   });
 
@@ -508,5 +508,78 @@ describe('revisão r3', () => {
     const r = await vincularItensCatalogoUP('tok', admin, [{ id: 'it-1', item_externo_id: 'MLB-UP-1', gtin: '7891113566360', catalog_product_id: 'MLB70092587', catalog_listing_id: 'MLB-UP-1', cor: 'Hortela 5807', catalog_status: 'vinculado' }]);
     expect(r.vinculos_divergentes ?? []).toEqual([]);
     expect(r.auto_divergentes?.[0].item).toBe('MLB-UP-1');
+  });
+});
+
+// ── revisão Fable r4 ──
+describe('revisão r4', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const REL = [{ id: 'MLB-PAI', variation_id: 197583283378 }];
+
+  it('recusa de opt-in gravada (mesma ficha) não silencia a cópia criada depois nela', async () => {
+    stub([
+      [/catalog_listing_eligibility/, { variations: [] }],
+      [/items\/MLB-NOVA\?attributes=id,status,catalog_product_id/, { status: 'active', catalog_product_id: 'MLB70092587', item_relations: REL }],
+      [/products\/MLB70092587/, { id: 'MLB70092587', attributes: [{ id: 'COLOR', value_name: '2676 - VERDE CANDY' }] }],
+    ]);
+    const { admin } = fakeAdmin();
+    const r = await vincularVariacoesCatalogo('tok', admin, 'MLB-PAI', [varRow({
+      catalog_listing_id: 'MLB-NOVA', catalog_status: 'ficha_divergente', catalog_product_id: 'MLB70092587', catalog_erro: 'cor_2676 - VERDE CANDY_vs_Hortela 5807',
+    })]);
+    expect(r.vinculos_divergentes?.[0].novo).toBe(true);
+  });
+
+  it('cor só por grafia sem prova de GTIN → divergente "incerta" com texto de conferir', async () => {
+    stub([
+      [/catalog_listing_eligibility/, { variations: [] }],
+      [/items\/MLB-COPIA\?attributes=id,status,catalog_product_id/, { status: 'active', catalog_product_id: 'MLB-GOIABA', item_relations: REL }],
+      [/products\/MLB-GOIABA/, { id: 'MLB-GOIABA', attributes: [{ id: 'COLOR', value_name: 'Goiaba' }] }],
+      [/products\/search/, { results: [] }],
+    ]);
+    const { admin, writes } = fakeAdmin();
+    const r = await vincularVariacoesCatalogo('tok', admin, 'MLB-PAI', [varRow({ catalog_listing_id: 'MLB-COPIA', cor: 'Rosa' })]);
+    expect(r.vinculos_divergentes?.[0].incerta).toBe(true);
+    expect(String(writes.at(-1)?.values.catalog_erro)).toContain('confira a ficha');
+  });
+
+  it('código de cor em conflito nunca é "incerta"', async () => {
+    stub([
+      [/catalog_listing_eligibility/, { variations: [] }],
+      [/items\/MLB-COPIA\?attributes=id,status,catalog_product_id/, { status: 'active', catalog_product_id: 'MLB70092587', item_relations: REL }],
+      [/products\/MLB70092587/, { id: 'MLB70092587', attributes: [{ id: 'COLOR', value_name: '2676 - VERDE CANDY' }] }],
+    ]);
+    const { admin } = fakeAdmin();
+    const r = await vincularVariacoesCatalogo('tok', admin, 'MLB-PAI', [varRow({ catalog_listing_id: 'MLB-COPIA' })]);
+    expect(r.vinculos_divergentes?.[0].incerta).toBe(false);
+  });
+
+  it('cor que é tamanho ("TAM M") não é comparada', () => {
+    expect(corCompativel('TAM M', 'Preto', false)).toBe(true);
+  });
+
+  it('cópia encerrada pelo operador → limpa o id e volta ao fluxo normal (opt-in na ficha certa)', async () => {
+    const calls = stub([
+      [/catalog_listing_eligibility/, { variations: [{ id: 197583283378, status: 'READY_FOR_OPTIN', buy_box_eligible: true }] }],
+      [/items\/MLB-PAI\?include_attributes/, { id: 'MLB-PAI', attributes: [] }],
+      [/items\/MLB7218306284\?attributes=id,status,catalog_product_id/, { status: 'closed', catalog_product_id: 'MLB70092587', item_relations: REL }],
+      [/products\/search/, { results: [{ id: 'MLB34176162', attributes: [{ id: 'GTIN', value_name: '7891113566360' }, { id: 'COLOR', value_name: '5807 - Hortelã' }] }] }],
+      [/items\/catalog_listings|catalog_listings/, { id: 'MLB-NOVA-CERTA' }],
+    ]);
+    const { admin, writes } = fakeAdmin();
+    await vincularVariacoesCatalogo('tok', admin, 'MLB-PAI', [varRow({ catalog_listing_id: 'MLB7218306284', catalog_status: 'ficha_divergente', catalog_product_id: 'MLB70092587' })]);
+    expect(writes[0].values).toEqual({ catalog_listing_id: null });
+    expect(calls.some((c) => c.method === 'POST')).toBe(true);
+  });
+
+  it('cópia com item_relations vazio não é descartada: segue para a conferência', async () => {
+    stub([
+      [/catalog_listing_eligibility/, { variations: [] }],
+      [/items\/MLB-COPIA\?attributes=id,status,catalog_product_id/, { status: 'active', catalog_product_id: 'MLB34176162', item_relations: [] }],
+      [/products\/MLB34176162/, { id: 'MLB34176162', attributes: [{ id: 'COLOR', value_name: '5807 - Hortelã' }] }],
+    ]);
+    const { admin, writes } = fakeAdmin();
+    const r = await vincularVariacoesCatalogo('tok', admin, 'MLB-PAI', [varRow({ catalog_listing_id: 'MLB-COPIA', catalog_product_id: 'MLB34176162', catalog_status: 'vinculado' })]);
+    expect(r.pulou).toBe(1);
+    expect(writes.length).toBe(0);
   });
 });

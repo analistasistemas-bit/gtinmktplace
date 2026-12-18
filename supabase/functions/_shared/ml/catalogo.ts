@@ -205,6 +205,8 @@ function tokensCor(s: string): { codigos: Set<string>; palavras: Set<string> } {
  */
 export function corCompativel(nossa: string | null | undefined, daFicha: string | null | undefined, gtinProvado: boolean): boolean {
   if (!nossa?.trim() || !daFicha?.trim()) return true;
+  // Eixo de tamanho guardado em `variacoes.cor` ("TAM M") não é cor: nada a comparar (revisão r4).
+  if (/^\s*tam(anho)?\b/i.test(nossa)) return true;
   const a = tokensCor(nossa);
   const b = tokensCor(daFicha);
   // Conjuntos IGUAIS: um número em comum ("linha 100") não prova a cor (revisão Codex r1).
@@ -449,7 +451,9 @@ export function escolherFichaOptin(
 
 export type ConferenciaVinculo =
   | { status: 'ok'; cpid: string }
-  | { status: 'divergente'; cpid: string; motivo: string; corFicha: string | null; ficha: AtributosFicha }
+  /** `incerta`: só a cor diverge, por grafia, sem código em conflito e sem prova de GTIN possível —
+   *  o alerta pede para conferir, não manda encerrar (revisão r4). */
+  | { status: 'divergente'; cpid: string; motivo: string; corFicha: string | null; ficha: AtributosFicha; incerta: boolean }
   | { status: 'sem_leitura' };
 
 /**
@@ -477,9 +481,9 @@ export async function conferirFicha(
       eq = fichaEquivalente(avaliada, esperado);
     }
   }
-  return eq.ok
-    ? { status: 'ok', cpid }
-    : { status: 'divergente', cpid, motivo: eq.motivo ?? 'ficha nao equivalente', corFicha: ficha.cor ?? null, ficha: avaliada };
+  if (eq.ok) return { status: 'ok', cpid };
+  const incerta = !!eq.motivo?.startsWith('cor_') && corCompativel(esperado.cor, ficha.cor, true);
+  return { status: 'divergente', cpid, motivo: eq.motivo ?? 'ficha nao equivalente', corFicha: ficha.cor ?? null, ficha: avaliada, incerta };
 }
 
 /** Ficha ligada ao User Product da variação/item (`ALREADY_OPTED_IN`): UP → `catalog_product_id`. */
@@ -503,21 +507,28 @@ export async function conferirCopiaCatalogo(
   gtin: string | null,
   relacao: { itemId: string; variationId?: string | number | null },
 ): Promise<ConferenciaVinculo | { status: 'outra_relacao' }> {
-  const j = await mlGet(`${API}/items/${encodeURIComponent(listingId)}?attributes=id,catalog_product_id,item_relations`, token).catch(() => null) as
-    { catalog_product_id?: string | null; item_relations?: Array<{ id?: string; variation_id?: number | string | null }> } | null;
+  const j = await mlGet(`${API}/items/${encodeURIComponent(listingId)}?attributes=id,status,catalog_product_id,item_relations`, token).catch(() => null) as
+    { status?: string; catalog_product_id?: string | null; item_relations?: Array<{ id?: string; variation_id?: number | string | null }> } | null;
+  // Cópia encerrada (a remediação do incidente): o id gravado não vale mais; o fluxo normal decide
+  // de novo, inclusive o opt-in na ficha certa (revisão r4).
+  if (j?.status === 'closed') return { status: 'outra_relacao' };
   if (!j?.catalog_product_id) return { status: 'sem_leitura' };
   // A cópia gravada pode ser a de OUTRA variação (id antigo vindo de item_relations[0]): conferir a
-  // ficha dela contra a nossa cor mandaria encerrar um anúncio legítimo (revisão r3).
-  const nossa = (j.item_relations ?? []).some((r) => r?.id === relacao.itemId &&
+  // ficha dela contra a nossa cor mandaria encerrar um anúncio legítimo (revisão r3). Relação vazia
+  // não prova nada: segue para a conferência (revisão r4).
+  const rels = j.item_relations ?? [];
+  const nossa = rels.length === 0 || rels.some((r) => r?.id === relacao.itemId &&
     (relacao.variationId == null || String(r?.variation_id) === String(relacao.variationId)));
   if (!nossa) return { status: 'outra_relacao' };
   return conferirFicha(token, j.catalog_product_id, esperado, gtin);
 }
 
 /** Texto do `catalog_erro` de um vínculo existente que diverge (o operador lê no alerta). */
-export function mensagemVinculoDivergente(c: { cpid: string; motivo: string; corFicha: string | null }, nossaCor: string | null | undefined): string {
+export function mensagemVinculoDivergente(c: { cpid: string; motivo: string; corFicha: string | null; incerta?: boolean }, nossaCor: string | null | undefined): string {
   return (c.motivo.startsWith('cor_')
-    ? `ficha ${c.cpid} ligada no ML é da cor "${c.corFicha}", a variação é "${nossaCor}"`
+    ? c.incerta
+      ? `ficha ${c.cpid} ligada no ML diz cor "${c.corFicha}", a variação é "${nossaCor}" — sem confirmação pelo GTIN, confira a ficha`
+      : `ficha ${c.cpid} ligada no ML é da cor "${c.corFicha}", a variação é "${nossaCor}"`
     : `ficha ${c.cpid} ligada no ML diverge: ${c.motivo}`).slice(0, 300);
 }
 
@@ -700,6 +711,7 @@ export interface VarCatalogoRow {
   cor?: string | null;
   /** Status gravado: só regrava a cópia confirmada quando ele muda (ADR-0228). */
   catalog_status?: string | null;
+  catalog_erro?: string | null;
 }
 
 export interface ResumoCatalogo {
@@ -717,8 +729,10 @@ export interface AutoDivergente { item: string; catalogo: string; ficha: string;
 /** `sku`: código da variação/item; `copia`: anúncio de catálogo quando conhecido. */
 export interface VinculoDivergente {
   sku: string; cor: string | null; catalogo: string; corFicha: string | null; motivo: string; copia: string | null;
-  /** false = já estava gravado como ficha_divergente nesta mesma ficha: não realerta (dedupe). */
+  /** false = este mesmo vínculo divergente já estava gravado (mesma mensagem): não realerta (dedupe). */
   novo: boolean;
+  /** Só a grafia da cor diverge, sem prova possível: o alerta pede para conferir (revisão r4). */
+  incerta: boolean;
 }
 
 /**
@@ -811,10 +825,13 @@ export async function vincularVariacoesCatalogo(
   // 500 e o QStash retenta.
   const elig = await buscarElegibilidadeCatalogo(token, itemId);
   const relacoes = new Map<string, unknown>();
-  const divergente = (v: VarCatalogoRow, c: { cpid: string; motivo: string; corFicha: string | null }, copia: string | null) => {
-    const novo = v.catalog_status !== 'ficha_divergente' || v.catalog_product_id !== c.cpid;
-    (resumo.vinculos_divergentes ??= []).push({ sku: v.codigo, cor: v.cor ?? null, catalogo: c.cpid, corFicha: c.corFicha, motivo: c.motivo, copia, novo });
-    return setVar(v.id, { catalog_status: 'ficha_divergente', catalog_product_id: c.cpid, catalog_erro: mensagemVinculoDivergente(c, v.cor) });
+  // Dedupe pela MENSAGEM gravada, que só o vínculo existente escreve: a recusa de opt-in grava o mesmo
+  // status+ficha e não pode silenciar a cópia que o operador criar depois nessa ficha (revisão r4).
+  const divergente = (v: VarCatalogoRow, c: { cpid: string; motivo: string; corFicha: string | null; incerta: boolean }, copia: string | null) => {
+    const erro = mensagemVinculoDivergente(c, v.cor);
+    const novo = !(v.catalog_status === 'ficha_divergente' && v.catalog_erro === erro);
+    (resumo.vinculos_divergentes ??= []).push({ sku: v.codigo, cor: v.cor ?? null, catalogo: c.cpid, corFicha: c.corFicha, motivo: c.motivo, copia, novo, incerta: c.incerta });
+    return setVar(v.id, { catalog_status: 'ficha_divergente', catalog_product_id: c.cpid, catalog_erro: erro });
   };
 
   // Base de comparação da trava de metragem (1 leitura por item). Se falhar, degrada para só
@@ -937,6 +954,7 @@ export interface ItemCatalogoRow {
   cor?: string | null;
   sku?: string;
   catalog_status?: string | null;
+  catalog_erro?: string | null;
   /** true = nenhuma linha de `variacoes` casou com o filho: sem GTIN/cor não há base para a trava. */
   sem_variacao_local?: boolean;
 }
@@ -974,9 +992,9 @@ async function conferirJaVinculado(
 type ItemUPLido = { catalog_listing?: boolean; catalog_product_id?: string | null; user_product_id?: string | null };
 
 /** "a ficha diz X, o anúncio diz Y" do alerta do catálogo automático (cor ou formato). */
-function comparativoAuto(c: { motivo: string; ficha: AtributosFicha }, esperado: EsperadoProduto): { ficha: string; anuncio: string } {
+function comparativoAuto(c: { motivo: string; ficha: AtributosFicha; incerta: boolean }, esperado: EsperadoProduto): { ficha: string; anuncio: string } {
   return c.motivo.startsWith('cor_')
-    ? { ficha: `cor "${c.ficha.cor}"`, anuncio: `cor "${esperado.cor}"` }
+    ? { ficha: `cor "${c.ficha.cor}"${c.incerta ? ' (sem confirmação pelo GTIN — confira)' : ''}`, anuncio: `cor "${esperado.cor}"` }
     : { ficha: descreverFormato(c.ficha.saleFormat, c.ficha.unitsPerPack), anuncio: descreverFormato(esperado.saleFormat, esperado.unitsPerPack) };
 }
 
@@ -1002,10 +1020,11 @@ export async function vincularItensCatalogoUP(
     if (error) throw new Error(`persistir catálogo (item ${id}): ${error.message}`);
   };
 
-  const divergenteUP = (f: ItemCatalogoRow, c: { cpid: string; motivo: string; corFicha: string | null }, copia: string | null) => {
-    const novo = f.catalog_status !== 'ficha_divergente' || f.catalog_product_id !== c.cpid;
-    (resumo.vinculos_divergentes ??= []).push({ sku: f.sku ?? f.item_externo_id ?? f.id, cor: f.cor ?? null, catalogo: c.cpid, corFicha: c.corFicha, motivo: c.motivo, copia, novo });
-    return setItem(f.id, { catalog_status: 'ficha_divergente', catalog_product_id: c.cpid, catalog_erro: mensagemVinculoDivergente(c, f.cor) });
+  const divergenteUP = (f: ItemCatalogoRow, c: { cpid: string; motivo: string; corFicha: string | null; incerta: boolean }, copia: string | null) => {
+    const erro = mensagemVinculoDivergente(c, f.cor);
+    const novo = !(f.catalog_status === 'ficha_divergente' && f.catalog_erro === erro);
+    (resumo.vinculos_divergentes ??= []).push({ sku: f.sku ?? f.item_externo_id ?? f.id, cor: f.cor ?? null, catalogo: c.cpid, corFicha: c.corFicha, motivo: c.motivo, copia, novo, incerta: c.incerta });
+    return setItem(f.id, { catalog_status: 'ficha_divergente', catalog_product_id: c.cpid, catalog_erro: erro });
   };
 
   for (const f of filhos) {

@@ -47,7 +47,7 @@ export async function carregarFilhosCatalogoUP(
   if (rootIds.length === 0) return [];
 
   const { data: itens, error: errItens } = await admin.from('anuncios_externos_itens')
-    .select('id, item_externo_id, variacao_id, sku, catalog_product_id, catalog_listing_id, catalog_status')
+    .select('id, item_externo_id, variacao_id, sku, catalog_product_id, catalog_listing_id, catalog_status, catalog_erro')
     .in('anuncio_externo_id', rootIds).eq('retirado', false);
   if (errItens) throw new Error(`carregarFilhosCatalogoUP (itens): ${errItens.message}`);
   if (!itens || itens.length === 0) return [];
@@ -81,6 +81,7 @@ export async function carregarFilhosCatalogoUP(
     cor: corDe((it.variacao_id as string | null) ?? null, it.sku as string),
     sem_variacao_local: !casa((it.variacao_id as string | null) ?? null, it.sku as string),
     catalog_status: (it.catalog_status as string | null) ?? null,
+    catalog_erro: (it.catalog_erro as string | null) ?? null,
     gtin: resolverGtinFilho({ variacao_id: (it.variacao_id as string | null) ?? null, sku: it.sku as string }, porVariacaoId, porSku),
     catalog_product_id: (it.catalog_product_id as string | null) ?? null,
     catalog_listing_id: (it.catalog_listing_id as string | null) ?? null,
@@ -166,9 +167,11 @@ export async function rodarVinculacaoCatalogo(
     return { tipo: 'up', resumo, filhos };
   }
 
-  const { data: variacoes } = await admin.from('variacoes')
-    .select('id, codigo, gtin, cor, ml_variation_id, catalog_product_id, catalog_listing_id, catalog_status')
+  const { data: variacoes, error: errVariacoes } = await admin.from('variacoes')
+    .select('id, codigo, gtin, cor, ml_variation_id, catalog_product_id, catalog_listing_id, catalog_status, catalog_erro')
     .eq('familia_id', familia.id).eq('excluida_da_publicacao', false);
+  // Falha de leitura não é "sem variações": propaga para o retry do worker (ADR-0228, revisão r4).
+  if (errVariacoes) throw new Error(`variações da família ${familia.id}: ${errVariacoes.message}`);
   if (!variacoes || variacoes.length === 0) return { tipo: 'sem_variacoes' };
 
   const resumo = await vincularLegacy(token, admin, familia.ml_item_id, variacoes as unknown as VarCatalogoRow[]);

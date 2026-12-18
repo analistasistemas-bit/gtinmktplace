@@ -82,6 +82,17 @@ Princípio: **na dúvida, não vincula** — e vínculo existente que diverge vi
     (mesmo reagendando), só para divergência nova (dedupe pelo status gravado); linha com cópia nunca entra no
     alerta no-match.
 
+14. **Revisão Fable 5.2 r4** (trava central aprovada: nenhum caminho vincula ficha de outra cor). Ajustes: dedupe do
+    alerta pela mensagem gravada (a recusa de opt-in grava o mesmo status+ficha e não pode silenciar a cópia
+    criada depois); divergência só por grafia da cor, sem prova de GTIN possível, é `incerta` e o alerta pede
+    para conferir em vez de mandar encerrar; "TAM …" em `variacoes.cor` não é comparado; cópia `closed` libera
+    a variação para o fluxo normal (opt-in na ficha certa); relação vazia na cópia não descarta o id; erro no
+    select de variações do Legacy propaga.
+    Riscos aceitos: (a) resposta 200 sem `catalog_product_id` ou cópia 404 contam como pendente (alerta no fim
+    do backoff); (b) uma palavra de cor em comum aprova sem prova ("Azul Marinho" × "Azul Claro"), decisão do
+    item 2; (c) alerta que falha no Telegram ou cai em rodada silenciosa não é reenviado — o `catalog_erro`
+    fica na tela da família.
+
 ## Consequências
 
 - Cor sem ficha com o GTIN deixa de competir no catálogo (antes podia ser ligada a ficha errada). Em domínio
