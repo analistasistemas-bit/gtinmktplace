@@ -78,3 +78,16 @@ it('Codex r2 #4: bloco incompleto (irmã omitida ou 200 sem corpo) → null', as
   const semCorpo = resposta([{ status_code: 200, body: { id: 'MLB1', price: 70, status: 'active' } }, { status_code: 200 }]);
   expect(await lerPrecoBaseVivo('tok', ['MLB1', 'MLB2'], semCorpo as unknown as typeof fetch)).toBeNull();
 });
+
+it('Codex r3 #5: linha de outro id na posição, ou irmã aberta sem preço → null', async () => {
+  const trocada = resposta([
+    { status_code: 200, body: { id: 'MLB1', price: 89, status: 'active' } },
+    { status_code: 200, body: { id: 'MLB1', price: 89, status: 'active' } },
+  ]);
+  expect(await lerPrecoBaseVivo('tok', ['MLB1', 'MLB2'], trocada as unknown as typeof fetch)).toBeNull();
+  const semPreco = resposta([
+    { status_code: 200, body: { id: 'MLB1', price: 89, status: 'active' } },
+    { status_code: 200, body: { id: 'MLB2', status: 'active' } },
+  ]);
+  expect(await lerPrecoBaseVivo('tok', ['MLB1', 'MLB2'], semPreco as unknown as typeof fetch)).toBeNull();
+});

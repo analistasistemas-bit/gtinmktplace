@@ -22,7 +22,7 @@ import { comRetryConcorrencia } from '../_shared/estoque/baixa.ts';
 import { codigosJaUsados, derivarCodigosSku } from '../_shared/produto/codigos.ts';
 import {
   aplicarEstoqueInicial, checarNcmDaFamilia, carregarContextoGrade, clonarFamilia, clonarVariacao, decidirAposEstoque, decidirIncompleto, decidirRetry,
-  desfazerCriacao, estoqueOrigemMudou, haAtualizacaoComErro, haFamiliaEmVoo, type IntencaoGravada, limparFamiliaOrfa, montarVariacaoNova, normalizarCodigo8, normalizarIntencao,
+  desfazerCriacao, ERRO_ORIGEM_MUDOU, estoqueOrigemMudou, haAtualizacaoComErro, haFamiliaEmVoo, type IntencaoGravada, limparFamiliaOrfa, montarVariacaoNova, normalizarCodigo8, normalizarIntencao,
   MSG_NOTA_JA_IMPORTADA, notaJaImportada,
   precoPublicacaoNova, resolverFotoHerdada, validarEntrada, validarGrade, type VariacaoNovaEntrada,
 } from './processar.ts';
@@ -415,15 +415,12 @@ Deno.serve(async (req) => {
   // processar.ts e travado por teste). Chave presente em uma origem e ausente na outra vira
   // NULL explícito na linha que não a tem — não o DEFAULT da coluna — e estoura nas NOT NULL.
   // ADR-0200: 40001/40P01 do trigger de cópia de SKU em kit com variação repetem a inserção inteira.
-  if (await estoqueOrigemMudou(admin, (maisRecente?.id ?? anterior.id) as string, estoquePorCodigo)) {
-    await admin.from('familias').delete().eq('id', familiaId);
-    await admin.from('lotes').delete().eq('id', loteId);
-    await auditarOperacaoSuporte(admin, context, target, 'failed');
-    return json({ error: 'Estoque deste produto mudou durante a gravação. Tente novamente.' }, 409);
-  }
-  const { error: varErr } = await comRetryConcorrencia(
-    () => admin.from('variacoes').insert([...clonesVariacoes, ...novasVariacoes]),
-  );
+  // ADR-0129 adendo 18/12 (6): releitura da origem a cada tentativa, logo antes do insert (Codex r3 #1).
+  const { error: varErr } = await comRetryConcorrencia(async () => (
+    await estoqueOrigemMudou(admin, (maisRecente?.id ?? anterior.id) as string, estoquePorCodigo)
+      ? { error: ERRO_ORIGEM_MUDOU }
+      : await admin.from('variacoes').insert([...clonesVariacoes, ...novasVariacoes])
+  ));
   if (varErr) {
     await admin.from('familias').delete().eq('id', familiaId);
     // Mesma limpeza do famErr acima: lote dedicado sem família não deve sobrar na tela Lotes.
@@ -432,7 +429,7 @@ Deno.serve(async (req) => {
     // ADR-0200: o trigger `variacoes_kit_saldo_copia` grava o saldo da cópia de SKU em kit com variação
     // e recusa com transferência aberta — espera, não falha do sistema.
     if (varErr.message.startsWith('sku_em_transferencia')) return json({ error: varErr.message }, 409);
-    if (varErr.code === '40001' || varErr.code === '40P01') {
+    if (varErr.code === '40001' || varErr.code === '40P01' || varErr.code === ERRO_ORIGEM_MUDOU.code) {
       return json({ error: 'Estoque deste produto mudou durante a gravação. Tente novamente.' }, 409);
     }
     return json({ error: varErr.message }, 500);

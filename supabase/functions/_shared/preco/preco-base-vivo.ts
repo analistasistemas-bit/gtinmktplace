@@ -41,12 +41,16 @@ export async function lerPrecoBaseVivo(
       const linhas = Array.isArray(envelope) ? envelope : [];
       // Codex r1 #4: item ilegível (erro do ML dentro do 200) pode ser justo a irmã mais barata → null. 404 = item sumiu.
       // Codex r2 #4: bloco incompleto (irmã omitida ou 200 sem corpo) também não decide preço.
+      // Codex r3 #5: cada linha é do id pedido na mesma posição; irmã aberta sem preço legível também não decide.
       if (linhas.length !== bloco.length) return null;
-      if (linhas.some((l: { code?: number; body?: Corpo }) => (l?.code !== 200 && l?.code !== 404) || (l?.code === 200 && !l.body))) return null;
-      bases.push(...linhas
-        .filter((l: { code?: number; body?: Corpo }) => l?.code === 200 && l.body && l.body.status !== 'closed')
-        .map((l: { body: Corpo }) => precoBaseDoItem(l.body))
-        .filter((p): p is number => p !== null));
+      for (const [k, l] of (linhas as { code?: number; body?: Corpo }[]).entries()) {
+        if (l?.code === 404) continue;
+        if (l?.code !== 200 || !l.body || l.body.id !== bloco[k]) return null;
+        if (l.body.status === 'closed') continue;
+        const p = precoBaseDoItem(l.body);
+        if (p === null) return null;
+        bases.push(p);
+      }
     }
     return bases.length > 0 ? Math.min(...bases) : null;
   } catch (e) {

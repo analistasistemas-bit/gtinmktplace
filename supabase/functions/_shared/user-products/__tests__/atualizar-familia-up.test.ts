@@ -426,7 +426,7 @@ describe('atualizarFamiliaUP — Fix 5: efeitos pós-composição', () => {
     expect(esgotado.writes.some((w) => w.table === 'anuncios_externos' && w.payload.mudando_composicao === false)).toBe(true);
   });
 
-  it('adendo 18/12 (Codex r2 #3): cor do lote já ativada numa tentativa incompleta recebe preço e estoque na retomada', async () => {
+  it('adendo 18/12 (Codex r2 #3 / r3 #2): cor do lote ativada numa tentativa incompleta recebe o estoque, e o preço fica o vivo', async () => {
     const filhos = [
       { sku: 'A', status: 'ativo', retirado: false, item_externo_id: 'MLB1', family_id: 'F' },
       { sku: 'B', status: 'ativo', retirado: false, item_externo_id: 'MLB2', family_id: 'F' },
@@ -443,9 +443,32 @@ describe('atualizarFamiliaUP — Fix 5: efeitos pós-composição', () => {
       lerPrecoBaseVivoFn: async (_t, ids) => { lidos.push(ids); return 69.9; },
       executarSaga: async (_p, e) => { entradaVista = e; return { tipo: 'concluido', criadas: [] }; },
     }));
-    expect(entradaVista!.precoPorSku).toMatchObject({ A: null, B: 69.9 });
+    expect(entradaVista!.precoPorSku).toMatchObject({ A: null, B: null });
     expect([...(entradaVista!.semQuantidadePara ?? [])]).toEqual(['A']);
-    expect(lidos).toEqual([['MLB1']]);
+    expect(lidos).toEqual([]);
+  });
+
+  it('adendo 18/12 (Codex r3 #3 #4): somente estoque repõe as irmãs; token que não renova cai no orçamento', async () => {
+    const filhos = [{ sku: 'A', status: 'ativo', retirado: false, item_externo_id: 'MLB1', family_id: 'F' }];
+    const variacoes = [
+      { codigo: 'A', cor: 'A', estoque: 1, preco_publicacao: 10, gtin: null, imagem_path: null, ml_picture_id: null },
+      { codigo: 'NOVA', cor: 'Rosa', estoque: 2, preco_publicacao: 31, gtin: null, imagem_path: null, ml_picture_id: null },
+    ];
+    let entradaVista: Parameters<typeof atualizarComposicao>[1] | null = null;
+    await atualizarFamiliaUP(args({
+      admin: fakeAdmin(filhos).admin, preservarPublicadas: true, somenteEstoque: true, variacoes: [variacoes[0]] as never,
+      executarSaga: async (_p, e) => { entradaVista = e; return { tipo: 'sem_mudanca', skusComQuantidade: ['A'] }; },
+    }));
+    expect(entradaVista!.semQuantidadePara).toBeUndefined();
+
+    let sagaRodou = false;
+    const r = await atualizarFamiliaUP(args({
+      admin: fakeAdmin(filhos).admin, preservarPublicadas: true, variacoes: variacoes as never,
+      ctx: { getToken: async () => { throw new Error('refresh falhou'); } } as never,
+      executarSaga: async () => { sagaRodou = true; return { tipo: 'concluido', criadas: ['NOVA'] }; },
+    }));
+    expect(r.estado).toBe('retry');
+    expect(sagaRodou).toBe(false);
   });
 
   it('ADR-0200: participante de kit chega à saga e fica fora da conferência; org sem módulo, nenhum', async () => {

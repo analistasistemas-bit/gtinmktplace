@@ -469,6 +469,9 @@ export function decidirAposEstoque(
  *  que caiu nela depois da leitura sumiria do saldo (o clone vira a canônica). Chamado antes do insert de propósito
  *  (Codex r1 #2 / r2 #1 #5): sem variações, nenhuma baixa escolhe o clone, então desfazê-lo não apaga venda.
  *  Mudou ou não deu para ler → true (desfazer e 409). */
+/** Erro sintético da releitura (fora dos códigos que `comRetryConcorrencia` repete): a edge desfaz e responde 409. */
+export const ERRO_ORIGEM_MUDOU = { code: 'ORIGEM_MUDOU', message: 'estoque da família de origem mudou' };
+
 export async function estoqueOrigemMudou(admin: Admin, familiaOrigemId: string, lido: Map<string, number>): Promise<boolean> {
   const { data, error } = await admin.from('variacoes').select('codigo, estoque').eq('familia_id', familiaOrigemId);
   if (error || !data) return true;

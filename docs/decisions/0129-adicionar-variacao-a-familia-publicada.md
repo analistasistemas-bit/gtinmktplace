@@ -378,7 +378,9 @@ riscos que a revisão Codex apontou no fluxo do lote manual. Valem para as duas 
    revisão: a venda que cai no clone antes da compensação distorce o saldo. Limite conhecido: a
    venda entre a releitura e o insert (milissegundos). Fechar 100% exigiria mudar todas as RPCs de
    estoque (padrão `canonica_trocou` do kit).
-7. **Retomada.** "Irmãs intocadas" são as cores já no ar antes do lote: cor do próprio lote
-   (`mudanca_estrutural.novas`) ativada numa tentativa que terminou incompleta ainda recebe preço
-   e estoque na retomada. Leitura do preço vivo que falha: retry dentro do orçamento; esgotado,
+7. **Retomada.** Ficam sem estoque só as cores já no ar antes do lote: cor do próprio lote
+   (`mudanca_estrutural.novas`) ativada numa tentativa que terminou incompleta ainda recebe o
+   estoque na retomada, e o preço dela fica o vivo (já nasceu com a base). "Somente estoque"
+   reenviado num lote manual repõe todas as irmãs. Token que não renova conta como leitura nula.
+   A releitura do estoque da origem (item 6) se repete a cada tentativa do insert. Leitura do preço vivo que falha: retry dentro do orçamento; esgotado,
    limpa a composição aberta e grava erro (senão o reconciliador a reivindicaria para sempre).
