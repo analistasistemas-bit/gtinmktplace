@@ -191,7 +191,7 @@ describe('vincularVariacoesCatalogo — ALREADY_OPTED_IN confere a ficha ligada'
     const { admin, writes } = fakeAdmin();
     const r = await vincularVariacoesCatalogo('tok', admin, 'MLB-PAI', [varRow()]);
     expect(r.vinculado).toBe(0);
-    expect(r.ficha_divergente).toBe(1);
+    expect(r.vinculos_divergentes?.length).toBe(1);
     const w = writes.find((x) => x.values.catalog_status === 'ficha_divergente');
     expect(w?.values.catalog_product_id).toBe('MLB70092587');
     expect(String(w?.values.catalog_erro)).toMatch(/VERDE CANDY/i);
@@ -261,7 +261,7 @@ describe('vincularItensCatalogoUP — cor no catálogo automático e no ALREADY_
     const { admin } = fakeAdmin();
     const r = await vincularItensCatalogoUP('tok', admin, [filho()]);
     expect(r.vinculado).toBe(0);
-    expect(r.ficha_divergente).toBe(1);
+    expect(r.vinculos_divergentes?.length).toBe(1);
   });
 });
 
@@ -341,7 +341,7 @@ describe('revisão r1 — cópia já gravada é conferida', () => {
     ]);
     const { admin, writes } = fakeAdmin();
     const r = await vincularVariacoesCatalogo('tok', admin, 'MLB-PAI', [varRow({ catalog_listing_id: 'MLB7218306284' })]);
-    expect(r.ficha_divergente).toBe(1);
+    expect(r.vinculos_divergentes?.length).toBe(1);
     expect(r.pulou).toBe(0);
     expect(writes.at(-1)?.values.catalog_status).toBe('ficha_divergente');
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
@@ -354,7 +354,7 @@ describe('revisão r1 — cópia já gravada é conferida', () => {
       [/products\/MLB34176162/, { id: 'MLB34176162', attributes: [{ id: 'COLOR', value_name: '5807 - Hortelã' }] }],
     ]);
     const { admin, writes } = fakeAdmin();
-    const r = await vincularVariacoesCatalogo('tok', admin, 'MLB-PAI', [varRow({ catalog_listing_id: 'MLB-COPIA' })]);
+    const r = await vincularVariacoesCatalogo('tok', admin, 'MLB-PAI', [varRow({ catalog_listing_id: 'MLB-COPIA', catalog_product_id: 'MLB34176162', catalog_status: 'vinculado' })]);
     expect(r.pulou).toBe(1);
     expect(writes.length).toBe(0);
   });
@@ -375,5 +375,63 @@ describe('revisão r1 — cópia relacionada casada pela variação', () => {
     const { admin, writes } = fakeAdmin();
     await vincularVariacoesCatalogo('tok', admin, 'MLB-PAI', [varRow()]);
     expect(writes.find((w) => w.values.catalog_status === 'vinculado')?.values.catalog_listing_id).toBe('MLB-COPIA-HORTELA');
+  });
+});
+
+// ── revisão Codex r2 ──
+describe('revisão r2', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const READY = { variations: [{ id: 197583283378, status: 'READY_FOR_OPTIN', buy_box_eligible: true }] };
+
+  it('Legacy: leitura dos atributos do anúncio falha (503) → pendente, sem POST', async () => {
+    const calls = stub([
+      [/catalog_listing_eligibility/, READY],
+      [/items\/MLB-PAI\?include_attributes/, { message: 'x' }, 503],
+      [/products\/search/, { results: [{ id: 'MLB34176162', attributes: [{ id: 'GTIN', value_name: '7891113566360' }, { id: 'COLOR', value_name: '5807 - Hortelã' }] }] }],
+    ]);
+    const { admin, writes } = fakeAdmin();
+    const r = await vincularVariacoesCatalogo('tok', admin, 'MLB-PAI', [varRow()]);
+    expect(r.pendente).toBe(1);
+    expect(writes.length).toBe(0);
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+  });
+
+  it('UP: timeout ao ler a ficha do catálogo automático → pendente, não erro', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL) => {
+      const url = String(input);
+      if (url.includes('/items/MLB-UP-1?include_attributes')) return new Response(JSON.stringify({ id: 'MLB-UP-1', catalog_listing: true, catalog_product_id: 'MLB70092587', attributes: [] }));
+      if (url.includes('/products/MLB70092587')) throw new Error('timeout');
+      return new Response('{}');
+    }));
+    const { admin, writes } = fakeAdmin();
+    const r = await vincularItensCatalogoUP('tok', admin, [{ id: 'it-1', item_externo_id: 'MLB-UP-1', gtin: '7891113566360', catalog_product_id: null, catalog_listing_id: null, cor: 'Hortela 5807' }]);
+    expect(r.pendente).toBe(1);
+    expect(r.erro).toBe(0);
+    expect(writes.length).toBe(0);
+  });
+
+  it('códigos de cor diferentes reprovam sem depender da busca por GTIN (busca 503 não esconde)', async () => {
+    const calls = stub([
+      [/catalog_listing_eligibility/, { variations: [] }],
+      [/items\/MLB7218306284\?attributes=id,catalog_product_id/, { catalog_product_id: 'MLB70092587' }],
+      [/products\/MLB70092587/, { id: 'MLB70092587', attributes: [{ id: 'COLOR', value_name: '2676 - VERDE CANDY' }] }],
+      [/products\/search/, { message: 'x' }, 503],
+    ]);
+    const { admin } = fakeAdmin();
+    const r = await vincularVariacoesCatalogo('tok', admin, 'MLB-PAI', [varRow({ catalog_listing_id: 'MLB7218306284' })]);
+    expect(r.vinculos_divergentes?.[0]).toMatchObject({ sku: '00844993', catalogo: 'MLB70092587', copia: 'MLB7218306284' });
+    expect(calls.some((c) => c.url.includes('products/search'))).toBe(false);
+  });
+
+  it('cópia marcada ficha_divergente que agora confere → volta a vinculado e limpa o erro', async () => {
+    stub([
+      [/catalog_listing_eligibility/, { variations: [] }],
+      [/items\/MLB-COPIA\?attributes=id,catalog_product_id/, { catalog_product_id: 'MLB34176162' }],
+      [/products\/MLB34176162/, { id: 'MLB34176162', attributes: [{ id: 'COLOR', value_name: '5807 - Hortelã' }] }],
+    ]);
+    const { admin, writes } = fakeAdmin();
+    const r = await vincularVariacoesCatalogo('tok', admin, 'MLB-PAI', [varRow({ catalog_listing_id: 'MLB-COPIA', catalog_product_id: 'MLB70092587', catalog_status: 'ficha_divergente' })]);
+    expect(r.pulou).toBe(1);
+    expect(writes).toEqual([{ id: 'v-hortela', values: { catalog_status: 'vinculado', catalog_product_id: 'MLB34176162', catalog_erro: null } }]);
   });
 });

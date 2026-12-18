@@ -66,6 +66,14 @@ Princípio: **na dúvida, não vincula** — e vínculo existente que diverge vi
 10. O radar do Pulse (`pulse-coletar`) segue com a trava sem cor: ele só classifica ficha para acompanhamento de
     mercado, não vincula, não grava em `variacoes` nem alerta.
 
+11. **Vínculo existente divergente tem alerta próprio** (revisão Codex r2): vai em `vinculos_divergentes`, com a
+    orientação de pausar/encerrar só a cópia; fica fora do alerta no-match ("publicar no catálogo"). Conferência
+    que passa regrava `vinculado` e limpa o erro antigo. Sem os atributos do anúncio ou sem as variações no banco,
+    nenhuma decisão é tomada (pendente / retry). A busca por GTIN só roda quando a prova pode mudar o resultado.
+12. **Cópia sem relação legível**: no Legacy o principal pode vir com `item_relations` vazio; aí o vínculo fica
+    `vinculado` sem `catalog_listing_id` (como antes desta mudança). A ficha continua conferida a cada rodada
+    pelo User Product da variação, e o vínculo fiscal da cópia segue com a revarredura da emenda ADR-0135.
+
 ## Consequências
 
 - Cor sem ficha com o GTIN deixa de competir no catálogo (antes podia ser ligada a ficha errada). Em domínio

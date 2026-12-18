@@ -72,6 +72,27 @@ export function montarMensagemCatalogoAutoDivergente(a: {
   );
 }
 
+// Cópia de catálogo JÁ existente ligada a ficha de outra cor/formato (ADR-0228, incidente 18/12/2026:
+// a cópia vendia o estoque da Hortelã como Verde Candy). Não é caso de "publicar no catálogo": a
+// cópia já está lá e precisa sair do ar; o anúncio principal segue normal.
+export function montarMensagemCatalogoVinculoDivergente(a: {
+  titulo: string | null;
+  itens: Array<{ sku: string; cor: string | null; catalogo: string; corFicha: string | null; motivo: string; copia: string | null }>;
+}): string {
+  return blocos(
+    ['🚨 Catálogo: cópia vendendo o estoque de outro produto'],
+    [`Anúncio: "${a.titulo ?? a.itens[0]?.sku}"`],
+    ...a.itens.map((i) => [
+      `SKU ${i.sku}${i.cor ? ` (${i.cor})` : ''} → ficha ${i.catalogo}${i.corFicha ? ` (cor "${i.corFicha}")` : ''}`,
+      i.copia ? `Anúncio de catálogo: ${i.copia}` : 'Anúncio de catálogo: não identificado (confira em Anúncios → Catálogo)',
+    ]),
+    [
+      'Quem compra pela ficha recebe um produto diferente do que viu, e o estoque desta cor vai embora por lá.',
+      'Para corrigir: pause ou encerre só o anúncio de catálogo acima no Mercado Livre. O anúncio principal continua no ar.',
+    ],
+  );
+}
+
 export function montarMensagemCatalogoNoMatch(item: CatalogoNoMatchAlerta): string {
   const nome = item.titulo ?? item.ml_item_id;
   const url = `https://www.mercadolivre.com.br/produzir/catalogo/${item.ml_item_id}`;

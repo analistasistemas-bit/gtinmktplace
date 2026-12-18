@@ -52,8 +52,11 @@ export async function carregarFilhosCatalogoUP(
   if (errItens) throw new Error(`carregarFilhosCatalogoUP (itens): ${errItens.message}`);
   if (!itens || itens.length === 0) return [];
 
-  const { data: variacoes } = await admin.from('variacoes')
+  // Sem as variações, GTIN e cor viram null e a trava de cor deixa de valer (ADR-0228, revisão r2):
+  // propaga para o retry do worker em vez de avaliar os filhos às cegas.
+  const { data: variacoes, error: errVariacoes } = await admin.from('variacoes')
     .select('id, codigo, gtin, cor').eq('familia_id', args.familiaId);
+  if (errVariacoes) throw new Error(`carregarFilhosCatalogoUP (variações): ${errVariacoes.message}`);
   const porVariacaoId = new Map<string, string | null>();
   const porSku = new Map<string, string | null>();
   const corPorSku = new Map<string, string | null>();

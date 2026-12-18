@@ -117,6 +117,17 @@ describe('carregarFilhosCatalogoUP', () => {
     })).rejects.toThrow(/conn reset itens/);
   });
 
+  it('erro na query de variações propaga: sem GTIN/cor a trava de cor não vale (ADR-0228)', async () => {
+    const admin = fakeAdmin({
+      anuncios_externos: [raiz('root-1')],
+      anuncios_externos_itens: [{ id: 'i1', anuncio_externo_id: 'root-1', item_externo_id: 'MLB1', variacao_id: null, sku: 'S1', retirado: false, catalog_product_id: null, catalog_listing_id: null }],
+      errors: { variacoes: { message: 'timeout variacoes' } },
+    });
+    await expect(carregarFilhosCatalogoUP(admin, {
+      orgId: FAMILIA.org_id, codigoPai: FAMILIA.codigo_pai, canal: 'mercado_livre', familiaId: FAMILIA.id,
+    })).rejects.toThrow(/timeout variacoes/);
+  });
+
   // Achado #3 (v1/v2): schema modela múltiplas partições da mesma família (split, ainda não
   // integrado) — a query da raiz precisa travar em partição 0 pra não misturar filhos de
   // partições diferentes no dia em que o split for wireado.
