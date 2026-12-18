@@ -1,5 +1,12 @@
 # PubliAI — Tasks
 
+## Promoções: filtro de faixa de Markup no detalhe da campanha — 2026-12-18
+
+- [x] Botão "Markup" (mín/máx %, inclusivos) ao lado de Produto/Semáforo; mesmo % arredondado da coluna. Componente `src/components/filtro-faixa.tsx`.
+- [x] Faixa no predicado único `casaItemPromo` (tabela, chips, contagens, fora do filtro), na URL (`mkmin`/`mkmax`) e nas views (ADR-0219). Sem custo/líquido sai com a faixa ativa; texto inválido não aplica.
+- [x] Testes: lib (faixa, URL, view) + tela (popover filtra linhas). Preflight verde. Revisão Grok 4.7 medium (1 achado: número pt-BR, corrigido).
+- [x] Merge na main `dff4f7c62`; só front, sem deploy Supabase.
+
 ## Publicar cores novas pendentes pela Revisão (ADR-0129 adendo) — 2026-12-17
 
 - [x] Problema: planilha de estoque com cor nova sem foto atualizava só a reposição; a família ficava `publicado` e as cores novas exigiam subir planilha e fotos de novo.

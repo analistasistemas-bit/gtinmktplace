@@ -1,6 +1,6 @@
 ---
 tags: [modulo, promocoes]
-atualizado: 2026-12-02
+atualizado: 2026-12-18
 ---
 
 # Promoções
@@ -122,6 +122,11 @@ acesso/sem promoções/erro (dados injetados); 4 defeitos visuais achados e corr
 - ML 400 `OFFER_SIBLING_CREATION_IN_PROCESS` (AVIL, Black Friday 09/11): aderir o pai legado multivariação faz o ML propagar a oferta às cópias de catálogo; a adesão das cópias logo em seguida volta esse 400. Desde 09/11 o app relê: entrou → "Já estava"; ainda convidado → "Bloqueado" (atualize a Central em alguns minutos).
 - ML 500 na adesão é transitório (Regata, 2 de 17): readerir resolveu. Não há retry automático de 5xx no aderir.
 - Publicados: selo "Em promoção · X de Y variações · N sem estoque" — SKU UP zerado é pausado pelo ML e não entra em campanha (fica convidado).
+
+### Filtro de faixa de Markup (2026-12-18 — no ar, main `dff4f7c62`, só front)
+
+- Botão **Markup** ao lado de Produto/Semáforo: mínimo e/ou máximo em %, limites inclusivos, comparando o mesmo % arredondado da coluna (cor de referência; com simulação, o markup simulado).
+- Entra no predicado único (tabela, chips, contagens, "fora do filtro"), na URL (`mkmin`/`mkmax`) e nas views salvas; **Limpar** zera. Linha sem custo/líquido sai enquanto a faixa estiver ativa. Texto inválido não aplica.
 
 ### Visão Todos e selo de preço (emenda 2026-12-04 — no ar 2026-12-05, main `38ac8462`, só front)
 
