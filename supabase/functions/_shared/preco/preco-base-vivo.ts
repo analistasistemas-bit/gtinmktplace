@@ -40,7 +40,9 @@ export async function lerPrecoBaseVivo(
       const envelope = comoEnvelopeAntigo(await r.json(), bloco);
       const linhas = Array.isArray(envelope) ? envelope : [];
       // Codex r1 #4: item ilegível (erro do ML dentro do 200) pode ser justo a irmã mais barata → null. 404 = item sumiu.
-      if (linhas.some((l: { code?: number }) => l?.code !== 200 && l?.code !== 404)) return null;
+      // Codex r2 #4: bloco incompleto (irmã omitida ou 200 sem corpo) também não decide preço.
+      if (linhas.length !== bloco.length) return null;
+      if (linhas.some((l: { code?: number; body?: Corpo }) => (l?.code !== 200 && l?.code !== 404) || (l?.code === 200 && !l.body))) return null;
       bases.push(...linhas
         .filter((l: { code?: number; body?: Corpo }) => l?.code === 200 && l.body && l.body.status !== 'closed')
         .map((l: { body: Corpo }) => precoBaseDoItem(l.body))

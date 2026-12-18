@@ -74,6 +74,8 @@ export interface AtualizarFamiliaUPArgs {
     grade_tamanho?: string | null;
     /** ADR-0200: embed `EMBED_MODULOS` da leitura da família; ausente = módulo desligado. */
     organizations?: { modulos_habilitados: string[] | null } | null;
+    /** ADR-0129 adendo 18/12: `novas` = cores que este lote manual adiciona (gravado pelas edges). */
+    mudanca_estrutural?: unknown;
   };
   raiz: RaizUP;
   variacoes: VariacaoUP[];
@@ -207,18 +209,30 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
   // ADR-0160 (I10): no fluxo "Adicionar variação", as cores JÁ ativas viram no-op de preço — `null`
   // preserva o preço vivo de cada item. A cor nova mantém o seu, que é o ponto do fluxo. Só as
   // ativas: uma cor readicionada (retirada voltando) precisa do preço para reentrar precificada.
+  // Adendo 18/12 (Codex r2 #3): intocadas são as irmãs já no ar ANTES deste lote. Cor do lote (`novas`) ativada numa
+  // tentativa que terminou `incompleto` está em `jaAtivos` na retomada, mas ainda recebe preço e estoque.
+  const doLote = new Set(((familia as { mudanca_estrutural?: { novas?: unknown } | null }).mudanca_estrutural?.novas as string[] | undefined) ?? []);
+  const intocadas = new Set([...jaAtivos].filter((sku) => !doLote.has(sku)));
   if (args.preservarPublicadas) {
-    for (const sku of jaAtivos) precoPorSku[sku] = null;
+    for (const sku of intocadas) precoPorSku[sku] = null;
     // Adendo 18/12: a cor que entra (nova ou readicionada) nasce com o preço BASE vivo das irmãs, não com o local —
     // anúncio migrado para UP sem vínculo local fazia as edges caírem no `preco_publicacao` defasado (incidente
-    // 12/11). Preço fixado na Revisão vale. Sem leitura: retry antes de qualquer escrita (fail-closed).
-    const entram = variacoes.filter((v) => skusDesejados.includes(v.codigo) && !jaAtivos.has(v.codigo) && !v.preco_editado_pelo_operador);
-    const idsIrmas = filhos.filter((f) => jaAtivos.has(f.sku as string)).map((f) => f.item_externo_id as string);
+    // 12/11). Preço fixado na Revisão vale. Sem leitura: nada é enviado.
+    const entram = variacoes.filter((v) => skusDesejados.includes(v.codigo) && !intocadas.has(v.codigo) && !v.preco_editado_pelo_operador);
+    const idsIrmas = filhos.filter((f) => intocadas.has(f.sku as string)).map((f) => f.item_externo_id as string);
     if (entram.length > 0 && idsIrmas.length > 0) {
       const base = await (args.lerPrecoBaseVivoFn ?? lerPrecoBaseVivo)(await ctx.getToken(), idsIrmas);
-      // 503 lançado (Codex r1 #3): o worker retenta dentro do orçamento e depois grava erro; o reconciliador usa o dele.
       if (base == null) {
-        throw Object.assign(new Error('Não foi possível ler o preço das cores já no anúncio no Mercado Livre; nada foi enviado. (503)'), { status: 503 });
+        // Codex r1 #3 / r2 #2: retry dentro do orçamento; esgotado, encerra como o `incompleto` esgotado (limpa a
+        // composição, se aberta, e grava erro) — senão o reconciliador reivindicaria a raiz para sempre.
+        const m = 'Não foi possível ler o preço das cores já no anúncio no Mercado Livre; nada foi enviado.';
+        if (decidirRetryTransitorio({ retentavel: true }, args.tentativas) === 'retentar') return { estado: 'retry', mensagem: m };
+        const { error: errLimpar } = await admin.from(RAIZ)
+          .update({ mudando_composicao: false, reconciliacao_tentativas: 0, mudando_composicao_familia_id: null }).eq('id', rootId)
+          .then((r: { error: { message: string } | null }) => r, (err: unknown) => ({ error: { message: String(err) } }));
+        if (errLimpar) console.error(`limpar mudando_composicao (preço vivo ilegível) falhou (${rootId}):`, errLimpar.message);
+        await admin.from('familias').update({ status: 'erro', erro_mensagem: m }).eq('id', familia.id);
+        return { estado: 'erro', mensagem: m };
       }
       for (const v of entram) precoPorSku[v.codigo] = base;
     }
@@ -754,7 +768,7 @@ export async function atualizarFamiliaUP(args: AtualizarFamiliaUPArgs): Promise<
   try {
     resultado = await executarSaga(portas, {
       skusDesejados, estoquePorSku, precoPorSku, somenteEstoque, familyIdEsperado, participantes,
-      ...(args.preservarPublicadas ? { semQuantidadePara: jaAtivos } : {}),
+      ...(args.preservarPublicadas ? { semQuantidadePara: intocadas } : {}),
       // I10: "adicionar variação" também não reescreve a ficha das irmãs (ADR-0157 manda os
       // atributos divergentes na reposição). Preservar preço e reescrever atributos seria meia
       // promessa — o fluxo diz que só a cor nova é tocada.

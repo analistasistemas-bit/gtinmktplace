@@ -371,9 +371,14 @@ riscos que a revisão Codex apontou no fluxo do lote manual. Valem para as duas 
    atômico o D-8 (`haFamiliaEmVoo`), que segue como checagem rápida. As edges devolvem 409. O
    claim de publicação (`familia_reservar_publicacao`) também recusa reenviar uma família UPDATE
    enquanto outra do mesmo produto está `publicando`, quando uma das duas é de lote manual.
-6. **Venda durante o clone.** Depois de gravar as variações, a edge chama
-   `add_variacao_compensar_estoque`: com as linhas da origem travadas, aplica no clone a diferença
-   `estoque da origem agora - estoque lido`. Desfazer o clone não serve, porque apagaria uma venda
-   que já caiu nele (a baixa usa a família mais recente que tem a variação). Limite conhecido: uma
-   baixa que escolheu a origem antes do clone e só grava depois da compensação (milissegundos).
-   Fechar 100% exigiria mudar todas as RPCs de estoque (padrão `canonica_trocou` do kit).
+6. **Venda durante o clone.** Logo antes de inserir as variações do clone, a edge relê o estoque da
+   família de origem. Se mudou, desfaz lote e família e devolve 409 ("o estoque mudou, tente de
+   novo"). Antes do insert nenhuma baixa escolhe o clone (a baixa usa a família mais recente que tem
+   a variação), então desfazer não apaga venda. Compensar depois do insert foi descartado na
+   revisão: a venda que cai no clone antes da compensação distorce o saldo. Limite conhecido: a
+   venda entre a releitura e o insert (milissegundos). Fechar 100% exigiria mudar todas as RPCs de
+   estoque (padrão `canonica_trocou` do kit).
+7. **Retomada.** "Irmãs intocadas" são as cores já no ar antes do lote: cor do próprio lote
+   (`mudanca_estrutural.novas`) ativada numa tentativa que terminou incompleta ainda recebe preço
+   e estoque na retomada. Leitura do preço vivo que falha: retry dentro do orçamento; esgotado,
+   limpa a composição aberta e grava erro (senão o reconciliador a reivindicaria para sempre).

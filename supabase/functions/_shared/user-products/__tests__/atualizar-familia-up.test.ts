@@ -409,10 +409,43 @@ describe('atualizarFamiliaUP — Fix 5: efeitos pós-composição', () => {
       variacoes: [variacoes[0], { ...variacoes[1], preco_editado_pelo_operador: false }] as never,
       executarSaga: async () => { sagaRodou = true; return { tipo: 'concluido', criadas: ['NOVA'] }; },
       lerPrecoBaseVivoFn: async () => null,
-    })).catch((e) => e);
-    // 503 lançado: o worker retenta dentro do orçamento e depois grava erro (Codex r1 #3).
-    expect(r).toMatchObject({ status: 503 });
+    }));
+    // Codex r2 #2: retry dentro do orçamento; esgotado, erro (e a composição aberta é limpa).
+    expect(r.estado).toBe('retry');
     expect(sagaRodou).toBe(false);
+    const esgotado = fakeAdmin(filhos);
+    const r2 = await atualizarFamiliaUP(args({
+      admin: esgotado.admin, preservarPublicadas: true, tentativas: 99,
+      variacoes: [variacoes[0], { ...variacoes[1], preco_editado_pelo_operador: false }] as never,
+      executarSaga: async () => { sagaRodou = true; return { tipo: 'concluido', criadas: ['NOVA'] }; },
+      lerPrecoBaseVivoFn: async () => null,
+    }));
+    expect(r2.estado).toBe('erro');
+    expect(sagaRodou).toBe(false);
+    expect(esgotado.writes.some((w) => w.table === 'familias' && w.payload.status === 'erro')).toBe(true);
+    expect(esgotado.writes.some((w) => w.table === 'anuncios_externos' && w.payload.mudando_composicao === false)).toBe(true);
+  });
+
+  it('adendo 18/12 (Codex r2 #3): cor do lote já ativada numa tentativa incompleta recebe preço e estoque na retomada', async () => {
+    const filhos = [
+      { sku: 'A', status: 'ativo', retirado: false, item_externo_id: 'MLB1', family_id: 'F' },
+      { sku: 'B', status: 'ativo', retirado: false, item_externo_id: 'MLB2', family_id: 'F' },
+    ];
+    let entradaVista: Parameters<typeof atualizarComposicao>[1] | null = null;
+    const lidos: string[][] = [];
+    await atualizarFamiliaUP(args({
+      admin: fakeAdmin(filhos).admin, preservarPublicadas: true,
+      familia: { ...FAMILIA, mudanca_estrutural: { novas: ['B'] } } as never,
+      variacoes: [
+        { codigo: 'A', cor: 'A', estoque: 1, preco_publicacao: 10, gtin: null, imagem_path: null, ml_picture_id: null },
+        { codigo: 'B', cor: 'B', estoque: 8, preco_publicacao: 31, gtin: null, imagem_path: null, ml_picture_id: null },
+      ] as never,
+      lerPrecoBaseVivoFn: async (_t, ids) => { lidos.push(ids); return 69.9; },
+      executarSaga: async (_p, e) => { entradaVista = e; return { tipo: 'concluido', criadas: [] }; },
+    }));
+    expect(entradaVista!.precoPorSku).toMatchObject({ A: null, B: 69.9 });
+    expect([...(entradaVista!.semQuantidadePara ?? [])]).toEqual(['A']);
+    expect(lidos).toEqual([['MLB1']]);
   });
 
   it('ADR-0200: participante de kit chega à saga e fica fora da conferência; org sem módulo, nenhum', async () => {

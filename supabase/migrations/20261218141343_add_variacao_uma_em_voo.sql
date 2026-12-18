@@ -80,37 +80,3 @@ begin
   end loop;
 end;
 $$;
-
--- Codex r1 #2: venda que caiu na família de origem entre a leitura do estoque e o clone. Desfazer o clone
--- apagaria uma venda que já caiu nele (a baixa usa a família mais recente que tem a variação); em vez disso
--- aplica no clone a diferença `origem agora - lido`. Origem travada (FOR UPDATE): depois do clone com
--- variações nenhuma baixa nova escolhe a origem. Sem ledger: a venda já tem o seu movimento.
--- Limite conhecido: baixa que escolheu a origem antes do clone e só grava depois desta função (ms).
-create function public.add_variacao_compensar_estoque(p_org uuid, p_origem uuid, p_clone uuid, p_lido jsonb)
-returns integer
-language plpgsql
-set search_path = ''
-as $$
-declare
-  r record;
-  n integer := 0;
-begin
-  for r in
-    select o.codigo, o.estoque - (p_lido ->> o.codigo)::integer as delta
-    from public.variacoes o
-    where o.org_id = p_org and o.familia_id = p_origem and p_lido ? o.codigo
-    order by o.codigo
-    for update of o
-  loop
-    if r.delta <> 0 then
-      update public.variacoes c set estoque = greatest(0, c.estoque + r.delta)
-      where c.org_id = p_org and c.familia_id = p_clone and c.codigo = r.codigo;
-      n := n + 1;
-    end if;
-  end loop;
-  return n;
-end;
-$$;
-
-revoke execute on function public.add_variacao_compensar_estoque(uuid, uuid, uuid, jsonb) from public, anon, authenticated;
-grant execute on function public.add_variacao_compensar_estoque(uuid, uuid, uuid, jsonb) to service_role;

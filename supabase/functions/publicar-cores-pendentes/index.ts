@@ -12,7 +12,7 @@ import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
 import { lerPrecoBaseVivo } from '../_shared/preco/preco-base-vivo.ts';
 import { comRetryConcorrencia } from '../_shared/estoque/baixa.ts';
 import {
-  checarNcmDaFamilia, clonarFamilia, clonarVariacao, compensarEstoqueDoClone, decidirIncompleto, haFamiliaEmVoo, limparFamiliaOrfa, precoPublicacaoNova,
+  checarNcmDaFamilia, clonarFamilia, clonarVariacao, decidirIncompleto, estoqueOrigemMudou, haFamiliaEmVoo, limparFamiliaOrfa, precoPublicacaoNova,
 } from '../adicionar-variacoes-familia/processar.ts';
 import { decidirPendentes, marcarPendentes, validarCorpo, type VariacaoViva } from './processar.ts';
 
@@ -207,6 +207,13 @@ Deno.serve(async (req) => {
     v as Record<string, unknown>,
     { familiaId, userId, estoqueCanonico: estoqueCanonico.get(v.codigo as string) },
   )) as Array<Record<string, unknown> & { codigo: unknown; excluida_da_publicacao: unknown; preco_publicacao: unknown }>;
+  // ADR-0129 adendo 18/12 (6): venda na família de origem depois da leitura; antes do insert, sem baixa possível no clone.
+  if (maisRecente && await estoqueOrigemMudou(admin, maisRecente.id as string, estoqueCanonico)) {
+    await admin.from('familias').delete().eq('id', familiaId);
+    await admin.from('lotes').delete().eq('id', loteId);
+    await auditarOperacaoSuporte(admin, context, target, 'failed');
+    return json({ error: 'Estoque deste produto mudou durante a gravação. Tente novamente.' }, 409);
+  }
   const { error: varErr } = await comRetryConcorrencia(
     () => admin.from('variacoes').insert(marcarPendentes(clones, decisao.codigos, preco, (c) => skusVivos.has(c)
       || !!(variacoesVivas.find((v) => v.codigo === c)?.ml_variation_id))),
@@ -219,10 +226,6 @@ Deno.serve(async (req) => {
       return json({ error: 'Estoque deste produto mudou durante a gravação. Tente novamente.' }, 409);
     }
     return json({ error: varErr.message }, 500);
-  }
-  // ADR-0129 adendo 18/12 (6): venda na família de origem entre a leitura do estoque e o clone.
-  if (maisRecente) {
-    await compensarEstoqueDoClone(admin, { orgId, origemId: maisRecente.id as string, cloneId: familiaId, lido: estoqueCanonico });
   }
 
   const publicacaoOk = await encadearPublicacao(req.headers.get('Authorization')!, familiaId);

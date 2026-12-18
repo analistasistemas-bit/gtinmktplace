@@ -71,3 +71,10 @@ it('Codex r1 #4: item com erro do ML dentro de um 200 → null (pode ser a irmã
   ]);
   expect(await lerPrecoBaseVivo('tok', ['MLB1', 'MLB2'], f as unknown as typeof fetch)).toBeNull();
 });
+
+it('Codex r2 #4: bloco incompleto (irmã omitida ou 200 sem corpo) → null', async () => {
+  const omitida = resposta([{ status_code: 200, body: { id: 'MLB1', price: 70, status: 'active' } }]);
+  expect(await lerPrecoBaseVivo('tok', ['MLB1', 'MLB2'], omitida as unknown as typeof fetch)).toBeNull();
+  const semCorpo = resposta([{ status_code: 200, body: { id: 'MLB1', price: 70, status: 'active' } }, { status_code: 200 }]);
+  expect(await lerPrecoBaseVivo('tok', ['MLB1', 'MLB2'], semCorpo as unknown as typeof fetch)).toBeNull();
+});
