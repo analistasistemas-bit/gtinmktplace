@@ -1,6 +1,6 @@
 # ADR-0228 — Ficha de catálogo precisa provar o GTIN e não pode divergir na cor
 
-**Status:** Proposto
+**Status:** Aceito — no ar 18/12/2026 (main dcacd9322, 50 edges redeployadas)
 **Data:** 2026-12-18
 **Decisor:** Diego
 **Relacionado:** [ADR-0021](0021-vinculacao-automatica-ao-catalogo-ml.md) (vinculação ao catálogo e trava

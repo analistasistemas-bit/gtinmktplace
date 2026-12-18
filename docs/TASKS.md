@@ -6,8 +6,10 @@
 - [x] Causa: opt-in pegava `results[0]` da busca por GTIN sem conferir o GTIN da ficha; trava sem cor; equivalência ausente autorizava opt-in; `ALREADY_OPTED_IN` aceito sem olhar a ficha.
 - [x] Correção (`_shared/ml/catalogo.ts`): ficha só com o nosso GTIN (`fichasComGtin`), `corCompativel` no `fichaEquivalente`, sem equivalência = `sem_produto`, vínculo existente conferido pelo User Product (`conferirFichaVinculada`) → `ficha_divergente` ou `pendente`. Prova em dados reais: 250 ok, 5 sinalizados, todos legítimos.
 - [x] Sugestões: GPT 6.2 Sol high e Grok 4.7 xhigh.
-- [ ] Revisão Codex, merge e deploy das edges que importam `_shared/ml/catalogo.ts`.
-- [ ] Fechar as 4 cópias de catálogo erradas (leitura antes e depois), com a trava já no ar.
+- [x] Revisão: Codex 6.2 Sol high r1–r3 e Fable 5.2 r4 (trava central aprovada; ajustes de alerta e estado aplicados, riscos aceitos no ADR item 14). Merge na main `dcacd9322`, deploy de 50 edges ACTIVE (18/12).
+- [x] 5 cópias erradas PAUSADAS 18/12 com OK do Diego (leitura antes e depois; principais seguem ativos): MLB7218306284, MLB6935280368, MLB6982490300, MLB6982480252, MLB6982468912.
+- [ ] Encerrar as 5 cópias após alguns dias sem efeito colateral (encerrar é irreversível; com a cópia `closed` a variação volta ao opt-in na ficha certa).
+- [ ] Tratar com os compradores: pedido Verde Candy de 17/12 e vendas passadas pelas cópias erradas (48 un.).
 - [ ] Fase 2: conferir vínculo criado pelo ML em anúncio parado pela notificação `items` (sem varredura periódica).
 
 ## Publicar cores novas pendentes pela Revisão (ADR-0129 adendo) — 2026-12-17
