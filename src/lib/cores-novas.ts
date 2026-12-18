@@ -6,6 +6,8 @@ export interface FamiliaCorNova {
   codigoPai: string;
   titulo: string;
   codigos: string[];
+  /** Mesmos SKUs de `codigos`, com a cor — base da lista copiável do aviso. */
+  itens: { codigo: string; cor: string }[];
 }
 
 // Cor nova de um anúncio já publicado (UPDATE) que ainda não tem foto. A cor nova
@@ -17,14 +19,27 @@ export function coresNovasSemFoto(familias: Familia[]): FamiliaCorNova[] {
   const out: FamiliaCorNova[] = [];
   for (const f of familias) {
     if (f.operacao !== 'UPDATE') continue;
-    const codigos = f.variacoes
+    const itens = f.variacoes
       .filter((v) => !casadaNoMl(v) && !v.fotoPath && v.estoque > 0)
-      .map((v) => v.codigo);
-    if (codigos.length > 0) {
-      out.push({ codigoPai: f.codigoPai, titulo: f.titulo, codigos });
+      .map((v) => ({ codigo: v.codigo, cor: (v.cor ?? '').trim() }));
+    if (itens.length > 0) {
+      out.push({ codigoPai: f.codigoPai, titulo: f.titulo, codigos: itens.map((i) => i.codigo), itens });
     }
   }
-  return out;
+  // Mais cores pendentes primeiro: é por onde vale começar a buscar foto.
+  return out.sort((a, b) => b.itens.length - a.itens.length);
+}
+
+const linhaCor = (i: { codigo: string; cor: string }) => (i.cor ? `${i.codigo} - ${i.cor}` : i.codigo);
+
+/** "TÍTULO (PAI x)" seguido de "código - cor", famílias separadas por linha em branco. */
+export function textoCoresNovasAgrupado(fams: FamiliaCorNova[]): string {
+  return fams.map((f) => [`${f.titulo || f.codigoPai} (PAI ${f.codigoPai})`, ...f.itens.map(linhaCor)].join('\n')).join('\n\n');
+}
+
+/** Só os códigos, um por linha. */
+export function codigosCoresNovas(fams: FamiliaCorNova[]): string {
+  return fams.flatMap((f) => f.codigos).join('\n');
 }
 
 export function totalCoresNovasSemFoto(familias: Familia[]): number {

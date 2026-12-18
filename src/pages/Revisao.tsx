@@ -622,7 +622,7 @@ export default function Revisao() {
         </div>
       )}
       {totalCoresNovas > 0 && (
-        <AvisoCoresNovas coresNovas={coresNovas} totalCoresNovas={totalCoresNovas} />
+        <AvisoCoresNovas coresNovas={coresNovas} totalCoresNovas={totalCoresNovas} onVerFamilia={setBusca} />
       )}
       {loteId && (
         <div className="border-b bg-background px-3 py-2">

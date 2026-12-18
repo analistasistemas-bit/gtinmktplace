@@ -1,17 +1,26 @@
 import { useId, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
-import type { FamiliaCorNova } from '@/lib/cores-novas';
+import { ChevronDown, Copy } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { codigosCoresNovas, textoCoresNovasAgrupado, type FamiliaCorNova } from '@/lib/cores-novas';
 import { cn } from '@/lib/utils';
 
 interface AvisoCoresNovasProps {
   coresNovas: FamiliaCorNova[];
   totalCoresNovas: number;
+  /** Filtra a Revisão nesta família (busca pelo código PAI). */
+  onVerFamilia?: (codigoPai: string) => void;
 }
 
-export function AvisoCoresNovas({ coresNovas, totalCoresNovas }: AvisoCoresNovasProps) {
+export function AvisoCoresNovas({ coresNovas, totalCoresNovas, onVerFamilia }: AvisoCoresNovasProps) {
   const [expandido, setExpandido] = useState(false);
   const detalheId = useId();
   const qtdFamilias = coresNovas.length;
+
+  const copiar = (texto: string, rotulo: string) => navigator.clipboard.writeText(texto).then(
+    () => toast.success(`${totalCoresNovas} ${rotulo} copiado(s)`),
+    () => toast.error('Não consegui copiar. Tente de novo.'),
+  );
 
   return (
     <div className="border-b border-warning/40 bg-warning/10 px-4 py-2 text-xs text-warning">
@@ -46,18 +55,45 @@ export function AvisoCoresNovas({ coresNovas, totalCoresNovas }: AvisoCoresNovas
       {expandido && (
         <div
           id={detalheId}
-          className="mt-2 motion-safe:animate-in fade-in-0 slide-in-from-top-1 duration-(--motion-duration-state) motion-reduce:animate-none"
+          className="mt-2 flex flex-col gap-2 motion-safe:animate-in fade-in-0 slide-in-from-top-1 duration-(--motion-duration-state) motion-reduce:animate-none"
         >
-          <p>
-            Expanda{' '}
-            {coresNovas.map((f, i) => (
-              <span key={f.codigoPai}>
-                {i > 0 && ', '}
-                <span className="font-medium">{f.titulo || f.codigoPai}</span> ({f.codigos.length})
-              </span>
-            ))}{' '}
-            e use o botão de foto em cada cor nova.
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-muted-foreground">
+              {qtdFamilias} família{qtdFamilias !== 1 ? 's' : ''}. Suba a foto de cada cor nova dentro da família.
+            </span>
+            <div className="ml-auto flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" onClick={() => copiar(textoCoresNovasAgrupado(coresNovas), 'SKU(s)')}>
+                <Copy className="mr-2 h-4 w-4" />
+                Copiar lista
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => copiar(codigosCoresNovas(coresNovas), 'código(s)')}>
+                <Copy className="mr-2 h-4 w-4" />
+                Copiar códigos
+              </Button>
+            </div>
+          </div>
+          <ul className="max-h-72 divide-y divide-warning/20 overflow-y-auto rounded-md border border-warning/30">
+            {coresNovas.map((f) => (
+              <li key={f.codigoPai} className="flex items-center gap-3 px-3 py-1.5">
+                <span className="w-16 shrink-0 text-right font-mono tabular-nums">
+                  {f.itens.length} {f.itens.length === 1 ? 'cor' : 'cores'}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-foreground" title={f.titulo}>
+                  {f.titulo || f.codigoPai}
+                </span>
+                <span className="shrink-0 font-mono text-muted-foreground">{f.codigoPai}</span>
+                {onVerFamilia && (
+                  <button
+                    type="button"
+                    onClick={() => onVerFamilia(f.codigoPai)}
+                    className="shrink-0 rounded-sm font-medium underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    Ver
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
     </div>

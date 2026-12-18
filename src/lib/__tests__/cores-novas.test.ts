@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { coresNovasParaPublicar, textoSemFotoParaCopiar } from '@/lib/cores-novas';
+import { codigosCoresNovas, coresNovasParaPublicar, coresNovasSemFoto, textoCoresNovasAgrupado, textoSemFotoParaCopiar } from '@/lib/cores-novas';
 import type { Familia, Variacao } from '@/lib/tipos-dominio';
 
 const vari = (o: Partial<Variacao> = {}): Variacao => ({
@@ -34,3 +34,25 @@ describe('coresNovasParaPublicar (ADR-0129 adendo 17/12)', () => {
       .toBe('02926148 - Amarelo Claro 2052\n00916170');
   });
 });
+
+describe('aviso de cores novas da Revisão (lista copiável)', () => {
+  const familias = [
+    fam({ codigoPai: '00445916', titulo: 'FITA N.1', status: 'pronto', variacoes: [vari({ codigo: '02926148', cor: 'Amarelo', fotoPath: undefined })] }),
+    fam({ codigoPai: '00999999', titulo: 'LINHA', status: 'pronto', variacoes: [
+      vari({ codigo: '1', cor: 'Azul', fotoPath: undefined }), vari({ codigo: '2', cor: 'Rosa', fotoPath: undefined }),
+    ] }),
+  ];
+
+  it('coresNovasSemFoto traz código e cor de cada SKU, famílias com mais cores primeiro', () => {
+    const r = coresNovasSemFoto(familias);
+    expect(r.map((f) => f.codigoPai)).toEqual(['00999999', '00445916']);
+    expect(r[0].itens).toEqual([{ codigo: '1', cor: 'Azul' }, { codigo: '2', cor: 'Rosa' }]);
+  });
+
+  it('texto agrupado por família e códigos soltos', () => {
+    const r = coresNovasSemFoto(familias);
+    expect(textoCoresNovasAgrupado(r)).toBe('LINHA (PAI 00999999)\n1 - Azul\n2 - Rosa\n\nFITA N.1 (PAI 00445916)\n02926148 - Amarelo');
+    expect(codigosCoresNovas(r)).toBe('1\n2\n02926148');
+  });
+});
+
