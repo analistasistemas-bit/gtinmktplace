@@ -74,6 +74,14 @@ Princípio: **na dúvida, não vincula** — e vínculo existente que diverge vi
     `vinculado` sem `catalog_listing_id` (como antes desta mudança). A ficha continua conferida a cada rodada
     pelo User Product da variação, e o vínculo fiscal da cópia segue com a revarredura da emenda ADR-0135.
 
+13. **Revisão Codex r3**: a cópia gravada só é conferida se a relação dela aponta para {nosso item, nossa
+    variação} (senão o id é limpo e o fluxo normal segue); no UP, MLB gravado igual ao próprio item é catálogo
+    automático (alerta "corrigir o anúncio"). A cor é o ÚLTIMO teste de `fichaEquivalente` (kit/formato/metragem
+    não ficam escondidos atrás de busca por GTIN que falhou). MLB da cópia é dado opcional (falha → null, a
+    divergência fica). Filho UP sem linha em `variacoes` → pendente. Alerta de vínculo divergente sai na hora
+    (mesmo reagendando), só para divergência nova (dedupe pelo status gravado); linha com cópia nunca entra no
+    alerta no-match.
+
 ## Consequências
 
 - Cor sem ficha com o GTIN deixa de competir no catálogo (antes podia ser ligada a ficha errada). Em domínio

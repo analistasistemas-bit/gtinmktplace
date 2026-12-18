@@ -29,11 +29,12 @@ async function coresNoMatchUP(
   const rootIds = (raizes ?? []).map((r: { id: string }) => r.id);
   if (rootIds.length === 0) return [];
   const { data: itens } = await admin.from('anuncios_externos_itens')
-    .select('sku, catalog_status, item_externo_id').in('anuncio_externo_id', rootIds).eq('retirado', false);
+    .select('sku, catalog_status, item_externo_id, catalog_listing_id').in('anuncio_externo_id', rootIds).eq('retirado', false);
   const corPorSku = new Map(filhos.map((f) => [f.sku, f.cor]));
   return [...new Set((itens ?? [])
-    .filter((i: { catalog_status: string | null; item_externo_id: string | null; sku: string }) =>
-      i.catalog_status != null && NO_MATCH.has(i.catalog_status) && !excluirItens.has(i.item_externo_id ?? '') && !excluirSkus.has(i.sku))
+    .filter((i: { catalog_status: string | null; item_externo_id: string | null; sku: string; catalog_listing_id: string | null }) =>
+      i.catalog_status != null && NO_MATCH.has(i.catalog_status) && !excluirItens.has(i.item_externo_id ?? '') &&
+      !excluirSkus.has(i.sku) && !i.catalog_listing_id)
     .map((i: { sku: string }) => corPorSku.get(i.sku))
     .filter((c): c is string => !!c))];
 }
@@ -93,6 +94,18 @@ Deno.serve(async (req) => {
     const resumo = vinc.resumo;
     console.log(`catálogo (job) ${familia.ml_item_id} [${vinc.tipo}]: ${JSON.stringify(resumo)}`);
 
+    // Cópia vendendo o estoque de outro produto (ADR-0228): alerta na hora, mesmo que a rodada vá
+    // reagendar por outro SKU; só as divergências NOVAS (as já gravadas não realertam).
+    const novosDivergentes = (resumo.vinculos_divergentes ?? []).filter((d) => d.novo);
+    if (novosDivergentes.length && !silencioso) {
+      try {
+        await notificarCategoria(admin, familia.org_id, 'moderacao',
+          montarMensagemCatalogoVinculoDivergente({ titulo: familia.nome_pai ?? null, itens: novosDivergentes }));
+      } catch (e) {
+        console.error(`alerta vínculo de catálogo divergente falhou para ${familia.ml_item_id}:`, (e as Error).message);
+      }
+    }
+
     const tentativaAtual = normalizarTentativaCatalogo(job.tentativa as number);
     const resultado = decidirResultadoRodadaCatalogo(resumo, tentativaAtual);
 
@@ -145,7 +158,8 @@ Deno.serve(async (req) => {
         }, variacoesDoEspelho(varsEspelho ?? [], particoes ?? []));
       }
       cores = [...new Set((varsEspelho ?? [])
-        .filter((v) => !skusVinculoDivergente.has(v.codigo))
+        // Linha com cópia de catálogo já está no catálogo: "publicar no catálogo" nunca serve para ela.
+        .filter((v) => !skusVinculoDivergente.has(v.codigo) && !v.catalog_listing_id)
         .filter((v) => v.catalog_status === 'ficha_divergente' || v.catalog_status === 'sem_produto' || v.catalog_status === 'nao_elegivel' || v.catalog_status === 'pendente')
         .map((v) => (v as { cor?: string | null }).cor)
         .filter((c): c is string => !!c))];
@@ -184,15 +198,6 @@ Deno.serve(async (req) => {
           montarMensagemCatalogoAutoDivergente({ titulo: familia.nome_pai ?? null, itens: resumo.auto_divergentes }));
       } catch (e) {
         console.error(`alerta catálogo automático falhou para ${familia.ml_item_id}:`, (e as Error).message);
-      }
-    }
-
-    if (resumo.vinculos_divergentes?.length && !silencioso) {
-      try {
-        await notificarCategoria(admin, familia.org_id, 'moderacao',
-          montarMensagemCatalogoVinculoDivergente({ titulo: familia.nome_pai ?? null, itens: resumo.vinculos_divergentes }));
-      } catch (e) {
-        console.error(`alerta vínculo de catálogo divergente falhou para ${familia.ml_item_id}:`, (e as Error).message);
       }
     }
 

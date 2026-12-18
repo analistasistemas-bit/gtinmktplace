@@ -117,6 +117,23 @@ describe('carregarFilhosCatalogoUP', () => {
     })).rejects.toThrow(/conn reset itens/);
   });
 
+  it('filho sem linha em variacoes (nem por id nem por sku) sai marcado sem_variacao_local (ADR-0228)', async () => {
+    const admin = fakeAdmin({
+      anuncios_externos: [raiz('root-1')],
+      anuncios_externos_itens: [
+        { id: 'i1', anuncio_externo_id: 'root-1', item_externo_id: 'MLB-A', variacao_id: 'v1', sku: 'SKU-A', retirado: false, catalog_product_id: null, catalog_listing_id: null, catalog_status: 'vinculado' },
+        { id: 'i2', anuncio_externo_id: 'root-1', item_externo_id: 'MLB-Z', variacao_id: 'v-x', sku: 'SKU-Z', retirado: false, catalog_product_id: null, catalog_listing_id: null },
+      ],
+      variacoes: [{ id: 'v1', familia_id: FAMILIA.id, codigo: 'SKU-A', gtin: '111', cor: 'Verde' }],
+    });
+    const filhos = await carregarFilhosCatalogoUP(admin, {
+      orgId: FAMILIA.org_id, codigoPai: FAMILIA.codigo_pai, canal: 'mercado_livre', familiaId: FAMILIA.id,
+    });
+    expect(filhos.map((f) => [f.sku, f.sem_variacao_local, f.cor, f.catalog_status])).toEqual([
+      ['SKU-A', false, 'Verde', 'vinculado'], ['SKU-Z', true, null, null],
+    ]);
+  });
+
   it('erro na query de variações propaga: sem GTIN/cor a trava de cor não vale (ADR-0228)', async () => {
     const admin = fakeAdmin({
       anuncios_externos: [raiz('root-1')],

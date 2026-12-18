@@ -232,10 +232,6 @@ export function fichaEquivalente(ficha: AtributosFicha, esperado: EsperadoProdut
   if (ficha.domainId && esperado.domainId && ficha.domainId !== esperado.domainId) {
     return { ok: false, motivo: `dominio_${ficha.domainId}_vs_${esperado.domainId}` };
   }
-  // Cor (ADR-0228): ficha de outra cor vende o estoque da nossa cor pela cópia de catálogo.
-  if (!corCompativel(esperado.cor, ficha.cor, ficha.gtinProvado === true)) {
-    return { ok: false, motivo: `cor_${ficha.cor}_vs_${esperado.cor}` };
-  }
   // A comparação é contra o que o NOSSO item declara; sem declaração, assume 1 unidade avulsa
   // (comportamento original — as fitas/linhas do incidente não enviam esses atributos). Isso
   // libera o kit legítimo (nosso Duo Pack 2un × ficha Kit/2un) sem afrouxar o caso do incidente.
@@ -269,6 +265,12 @@ export function fichaEquivalente(ficha: AtributosFicha, esperado: EsperadoProdut
     if (razao < RAZAO_MIN || razao > RAZAO_MAX) {
       return { ok: false, motivo: `metragem_divergente_${a}m_vs_${b}m` };
     }
+  }
+  // Cor (ADR-0228) por ÚLTIMO: ficha de outra cor vende o estoque da nossa cor pela cópia. Sendo o
+  // último teste, motivo `cor_` garante que kit/formato/metragem já bateram — só a cor pode mudar
+  // com a prova de GTIN, e uma busca que falha não esconde divergência de outro tipo (revisão r3).
+  if (!corCompativel(esperado.cor, ficha.cor, ficha.gtinProvado === true)) {
+    return { ok: false, motivo: `cor_${ficha.cor}_vs_${esperado.cor}` };
   }
   return { ok: true, motivo: null };
 }
@@ -499,9 +501,16 @@ export async function conferirCopiaCatalogo(
   listingId: string,
   esperado: EsperadoProduto,
   gtin: string | null,
-): Promise<ConferenciaVinculo> {
-  const j = await mlGet(`${API}/items/${encodeURIComponent(listingId)}?attributes=id,catalog_product_id`, token).catch(() => null) as { catalog_product_id?: string | null } | null;
+  relacao: { itemId: string; variationId?: string | number | null },
+): Promise<ConferenciaVinculo | { status: 'outra_relacao' }> {
+  const j = await mlGet(`${API}/items/${encodeURIComponent(listingId)}?attributes=id,catalog_product_id,item_relations`, token).catch(() => null) as
+    { catalog_product_id?: string | null; item_relations?: Array<{ id?: string; variation_id?: number | string | null }> } | null;
   if (!j?.catalog_product_id) return { status: 'sem_leitura' };
+  // A cópia gravada pode ser a de OUTRA variação (id antigo vindo de item_relations[0]): conferir a
+  // ficha dela contra a nossa cor mandaria encerrar um anúncio legítimo (revisão r3).
+  const nossa = (j.item_relations ?? []).some((r) => r?.id === relacao.itemId &&
+    (relacao.variationId == null || String(r?.variation_id) === String(relacao.variationId)));
+  if (!nossa) return { status: 'outra_relacao' };
   return conferirFicha(token, j.catalog_product_id, esperado, gtin);
 }
 
@@ -590,6 +599,8 @@ export async function buscarCatalogListingRelacionado(
     if (!cache.has(id)) cache.set(id, await mlGet(`${API}/items/${id}?attributes=id,item_relations`, token));
     return cache.get(id);
   };
+  // Dado opcional (revisão r3): falha de leitura → null, nunca derruba a decisão já tomada.
+  try {
   const json = await ler(itemId);
   const rels = ((json as { item_relations?: Array<{ id?: string }> } | null)?.item_relations ?? [])
     .map((r) => r?.id).filter((id): id is string => typeof id === 'string');
@@ -599,6 +610,10 @@ export async function buscarCatalogListingRelacionado(
     if (copia?.item_relations?.some((r) => r?.id === itemId && String(r?.variation_id) === String(variationId))) return rel;
   }
   return null;
+  } catch (e) {
+    console.warn(`cópia de catálogo de ${itemId} não identificada: ${(e as Error).message}`);
+    return null;
+  }
 }
 
 export async function buscarElegibilidadeCatalogo(token: string, itemId: string): Promise<Map<string, EligVar>> {
@@ -700,7 +715,11 @@ export interface ResumoCatalogo {
 
 export interface AutoDivergente { item: string; catalogo: string; ficha: string; anuncio: string }
 /** `sku`: código da variação/item; `copia`: anúncio de catálogo quando conhecido. */
-export interface VinculoDivergente { sku: string; cor: string | null; catalogo: string; corFicha: string | null; motivo: string; copia: string | null }
+export interface VinculoDivergente {
+  sku: string; cor: string | null; catalogo: string; corFicha: string | null; motivo: string; copia: string | null;
+  /** false = já estava gravado como ficha_divergente nesta mesma ficha: não realerta (dedupe). */
+  novo: boolean;
+}
 
 /**
  * Decide se deve alertar o operador sobre variações sem ficha de catálogo equivalente (ADR-0036).
@@ -793,7 +812,8 @@ export async function vincularVariacoesCatalogo(
   const elig = await buscarElegibilidadeCatalogo(token, itemId);
   const relacoes = new Map<string, unknown>();
   const divergente = (v: VarCatalogoRow, c: { cpid: string; motivo: string; corFicha: string | null }, copia: string | null) => {
-    (resumo.vinculos_divergentes ??= []).push({ sku: v.codigo, cor: v.cor ?? null, catalogo: c.cpid, corFicha: c.corFicha, motivo: c.motivo, copia });
+    const novo = v.catalog_status !== 'ficha_divergente' || v.catalog_product_id !== c.cpid;
+    (resumo.vinculos_divergentes ??= []).push({ sku: v.codigo, cor: v.cor ?? null, catalogo: c.cpid, corFicha: c.corFicha, motivo: c.motivo, copia, novo });
     return setVar(v.id, { catalog_status: 'ficha_divergente', catalog_product_id: c.cpid, catalog_erro: mensagemVinculoDivergente(c, v.cor) });
   };
 
@@ -811,19 +831,28 @@ export async function vincularVariacoesCatalogo(
       // Sem os atributos do anúncio não há base para nenhuma decisão (kit/metragem): pendente, nunca
       // opt-in nem aceite de vínculo às cegas (revisão r2).
       if (!esperadoLido) { resumo.pendente++; continue; }
-      // Cópia já gravada: nunca refaz o POST, mas confere a ficha dela (ADR-0228, revisão Codex r1).
-      if (v.catalog_listing_id) {
-        const c = await conferirCopiaCatalogo(token, v.catalog_listing_id, esperadoVar, v.gtin);
-        if (c.status === 'divergente') await divergente(v, c, v.catalog_listing_id);
-        else if (c.status === 'sem_leitura') resumo.pendente++;
-        else {
-          resumo.pulou++;
-          if (v.catalog_status !== 'vinculado' || v.catalog_product_id !== c.cpid) {
-            await setVar(v.id, { catalog_status: 'vinculado', catalog_product_id: c.cpid, catalog_erro: null });
+      // Cópia já gravada: nunca refaz o POST, mas confere a ficha dela (ADR-0228, revisão Codex r1) —
+      // só se a cópia aponta para {este item, esta variação}; id de outra variação é limpo (r3).
+      let listing = v.catalog_listing_id;
+      if (listing) {
+        const plano = !/^\d+$/.test(String(v.ml_variation_id ?? ''));
+        const c = await conferirCopiaCatalogo(token, listing, esperadoVar, v.gtin, { itemId, variationId: plano ? null : v.ml_variation_id });
+        if (c.status === 'outra_relacao') {
+          await setVar(v.id, { catalog_listing_id: null });
+          listing = null;
+        } else {
+          if (c.status === 'divergente') await divergente(v, c, listing);
+          else if (c.status === 'sem_leitura') resumo.pendente++;
+          else {
+            resumo.pulou++;
+            if (v.catalog_status !== 'vinculado' || v.catalog_product_id !== c.cpid) {
+              await setVar(v.id, { catalog_status: 'vinculado', catalog_product_id: c.cpid, catalog_erro: null });
+            }
           }
+          continue;
         }
-        continue;
       }
+      if (!v.ml_variation_id) { resumo.sem_variation_id++; await setVar(v.id, { catalog_status: 'nao_elegivel' }); continue; }
 
       const e = elig.get(String(v.ml_variation_id));
       const ready = podeTentarOptin(e);
@@ -843,9 +872,9 @@ export async function vincularVariacoesCatalogo(
         equivalencia = escolha.equivalencia;
       }
 
-      const acao = decidirAcaoCatalogo({ catalogListingId: v.catalog_listing_id, catalogProductId: cpid }, e, equivalencia);
+      const acao = decidirAcaoCatalogo({ catalogListingId: listing, catalogProductId: cpid }, e, equivalencia);
       if (acao === 'optin') {
-        const r = await optinCatalogo(token, montarBodyOptinVariacao(itemId, v.ml_variation_id!, cpid!));
+        const r = await optinCatalogo(token, montarBodyOptinVariacao(itemId, v.ml_variation_id, cpid!));
         if (r.erro) {
           if (optinErroRetentavel(r.erro)) {
             resumo.nao_elegivel++;
@@ -908,6 +937,8 @@ export interface ItemCatalogoRow {
   cor?: string | null;
   sku?: string;
   catalog_status?: string | null;
+  /** true = nenhuma linha de `variacoes` casou com o filho: sem GTIN/cor não há base para a trava. */
+  sem_variacao_local?: boolean;
 }
 
 /** User Product de um item sem variações (plano), quando a elegibilidade não o trouxe. */
@@ -972,7 +1003,8 @@ export async function vincularItensCatalogoUP(
   };
 
   const divergenteUP = (f: ItemCatalogoRow, c: { cpid: string; motivo: string; corFicha: string | null }, copia: string | null) => {
-    (resumo.vinculos_divergentes ??= []).push({ sku: f.sku ?? f.item_externo_id ?? f.id, cor: f.cor ?? null, catalogo: c.cpid, corFicha: c.corFicha, motivo: c.motivo, copia });
+    const novo = f.catalog_status !== 'ficha_divergente' || f.catalog_product_id !== c.cpid;
+    (resumo.vinculos_divergentes ??= []).push({ sku: f.sku ?? f.item_externo_id ?? f.id, cor: f.cor ?? null, catalogo: c.cpid, corFicha: c.corFicha, motivo: c.motivo, copia, novo });
     return setItem(f.id, { catalog_status: 'ficha_divergente', catalog_product_id: c.cpid, catalog_erro: mensagemVinculoDivergente(c, f.cor) });
   };
 
@@ -983,6 +1015,8 @@ export async function vincularItensCatalogoUP(
       // reagenda. Nada a persistir ainda (revisão v2, achado MÉDIA — a mensagem antiga de alerta
       // falava em "identificador de variação", que não existe nesse modelo).
       if (!f.item_externo_id) { resumo.pendente++; continue; }
+      // Sem a variação local, GTIN e cor viriam nulos e a trava de cor não valeria (revisão r3).
+      if (f.sem_variacao_local) { resumo.pendente++; continue; }
       const itemId = f.item_externo_id;
 
       // UMA leitura do item serve para tudo (ADR-0228): atributos (kit/metragem), User Product e se o
@@ -992,20 +1026,30 @@ export async function vincularItensCatalogoUP(
       if (!item) { resumo.pendente++; continue; }
       const esperado: EsperadoProduto = { ...parseEsperadoItem(item), cor: f.cor ?? null };
 
-      // Cópia já gravada: nunca refaz o POST, mas confere a ficha (ADR-0228, revisão Codex r1).
-      if (f.catalog_listing_id) {
-        const c = f.catalog_listing_id === itemId && item.catalog_product_id
-          ? await conferirFicha(token, item.catalog_product_id, esperado, f.gtin)
-          : await conferirCopiaCatalogo(token, f.catalog_listing_id, esperado, f.gtin);
-        if (c.status === 'divergente') await divergenteUP(f, c, f.catalog_listing_id);
-        else if (c.status === 'sem_leitura') resumo.pendente++;
-        else {
-          resumo.pulou++;
-          if (f.catalog_status !== 'vinculado' || f.catalog_product_id !== c.cpid) {
-            await setItem(f.id, { catalog_status: 'vinculado', catalog_product_id: c.cpid, catalog_erro: null });
+      // Cópia já gravada (outro MLB): nunca refaz o POST, mas confere a ficha (ADR-0228). Quando o
+      // MLB gravado é o PRÓPRIO item (catálogo automático), quem confere é o bloco abaixo — com o
+      // alerta de "corrigir o anúncio", não o de "encerrar a cópia" (revisão r3).
+      let listing = f.catalog_listing_id;
+      if (listing && listing !== itemId) {
+        const c = await conferirCopiaCatalogo(token, listing, esperado, f.gtin, { itemId });
+        if (c.status === 'outra_relacao') {
+          await setItem(f.id, { catalog_listing_id: null });
+          listing = null;
+        } else {
+          if (c.status === 'divergente') await divergenteUP(f, c, listing);
+          else if (c.status === 'sem_leitura') resumo.pendente++;
+          else {
+            resumo.pulou++;
+            if (f.catalog_status !== 'vinculado' || f.catalog_product_id !== c.cpid) {
+              await setItem(f.id, { catalog_status: 'vinculado', catalog_product_id: c.cpid, catalog_erro: null });
+            }
           }
+          continue;
         }
-        continue;
+      } else if (listing === itemId && !(item.catalog_listing === true && item.catalog_product_id)) {
+        // O próprio item deixou de ser de catálogo: o id gravado ficou velho.
+        await setItem(f.id, { catalog_listing_id: null });
+        listing = null;
       }
 
       // O ML pode criar o item JÁ como anúncio de catálogo, ligado a uma ficha que a busca por GTIN
@@ -1014,7 +1058,9 @@ export async function vincularItensCatalogoUP(
       if (item.catalog_listing === true && item.catalog_product_id) {
         const c = await conferirFicha(token, item.catalog_product_id, esperado, f.gtin);
         if (c.status === 'ok') {
-          await setItem(f.id, { catalog_status: 'vinculado', catalog_product_id: c.cpid, catalog_listing_id: itemId, catalog_erro: null });
+          if (f.catalog_status !== 'vinculado' || f.catalog_product_id !== c.cpid || listing !== itemId) {
+            await setItem(f.id, { catalog_status: 'vinculado', catalog_product_id: c.cpid, catalog_listing_id: itemId, catalog_erro: null });
+          }
           resumo.vinculado++;
         } else if (c.status === 'divergente') {
           const { ficha, anuncio } = comparativoAuto(c, esperado);
@@ -1054,7 +1100,7 @@ export async function vincularItensCatalogoUP(
 
       // Persiste ANTES de contar no resumo: se o UPDATE falhar, o throw cai no catch (resumo.erro),
       // em vez de o item já ter sido contado como sucesso com o banco desatualizado.
-      const acao = decidirAcaoCatalogo({ catalogListingId: f.catalog_listing_id, catalogProductId: cpid }, elig, equivalencia);
+      const acao = decidirAcaoCatalogo({ catalogListingId: listing, catalogProductId: cpid }, elig, equivalencia);
       if (acao === 'optin') {
         const r = await optinCatalogo(token, montarBodyOptinItem(itemId, cpid!));
         if (r.erro) {
