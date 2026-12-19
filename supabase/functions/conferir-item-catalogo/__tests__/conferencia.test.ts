@@ -13,12 +13,14 @@ describe('relacaoDaCopia (ADR-0229)', () => {
   it('item plano (relação sem variação) → variationId null', () => {
     expect(relacaoDaCopia({ ...COPIA, item_relations: [{ id: 'MLB1' }] }, '1003820507')?.variationId).toBeNull();
   });
-  it('anúncio comum, outro vendedor, sem ficha, sem ou com várias relações → null', () => {
-    expect(relacaoDaCopia({ ...COPIA, catalog_listing: false }, '1003820507')).toBeNull();
-    expect(relacaoDaCopia(COPIA, '999')).toBeNull();
-    expect(relacaoDaCopia({ ...COPIA, catalog_product_id: null }, '1003820507')).toBeNull();
-    expect(relacaoDaCopia({ ...COPIA, item_relations: [] }, '1003820507')).toBeNull();
-    expect(relacaoDaCopia({ ...COPIA, item_relations: [{ id: 'A' }, { id: 'B' }] }, '1003820507')).toBeNull();
+  it('anúncio comum, outro vendedor ou várias relações → nao_copia', () => {
+    expect(relacaoDaCopia({ ...COPIA, catalog_listing: false }, '1003820507')).toBe('nao_copia');
+    expect(relacaoDaCopia(COPIA, '999')).toBe('nao_copia');
+    expect(relacaoDaCopia({ ...COPIA, item_relations: [{ id: 'A' }, { id: 'B' }] }, '1003820507')).toBe('nao_copia');
+  });
+  it('cópia do vendedor ainda sem ficha ou sem relação → incompleta (tentar de novo, nunca concluir)', () => {
+    expect(relacaoDaCopia({ ...COPIA, catalog_product_id: null }, '1003820507')).toBe('incompleta');
+    expect(relacaoDaCopia({ ...COPIA, item_relations: [] }, '1003820507')).toBe('incompleta');
   });
 });
 
@@ -32,7 +34,13 @@ function fakeAdmin(tabelas: Record<string, Record<string, unknown>[]>, erro?: st
       const api: Record<string, unknown> = {
         select: () => api,
         eq: (c: string, v: unknown) => { filtros.push((r) => r[c] === v); return api; },
-        maybeSingle: () => { const r = exec(); return Promise.resolve(r.error ? r : { data: r.data![0] ?? null, error: null }); },
+        // Como o PostgREST: mais de uma linha no maybeSingle é erro.
+        maybeSingle: () => {
+          const r = exec();
+          if (r.error) return Promise.resolve(r);
+          if (r.data!.length > 1) return Promise.resolve({ data: null, error: { message: 'multiple rows' } });
+          return Promise.resolve({ data: r.data![0] ?? null, error: null });
+        },
         then: (ok: (x: unknown) => unknown) => Promise.resolve(exec()).then(ok),
       };
       return api;
@@ -49,7 +57,7 @@ describe('resolverAlvo (ADR-0229)', () => {
       { id: 'v-up', org_id: ORG, codigo: 'SKU-UP', familia_id: 'fam-up', gtin: '222', cor: 'Rosa' },
     ],
     anuncios_externos: [{ id: 'ae-1', org_id: ORG, codigo_pai: '00999' }],
-    anuncios_externos_itens: [{ id: 'it-1', item_externo_id: 'MLB-UP-1', sku: 'SKU-UP', variacao_id: 'v-up', anuncio_externo_id: 'ae-1', catalog_status: null, catalog_erro: null }],
+    anuncios_externos_itens: [{ id: 'it-1', org_id: ORG, item_externo_id: 'MLB-UP-1', sku: 'SKU-UP', variacao_id: 'v-up', anuncio_externo_id: 'ae-1', catalog_status: null, catalog_erro: null }],
   };
 
   it('Legacy: variação pelo ml_variation_id da relação, na org', async () => {
@@ -63,6 +71,10 @@ describe('resolverAlvo (ADR-0229)', () => {
     const a = await resolverAlvo(fakeAdmin(base), ORG, { principal: 'MLB-UP-1', variationId: null, cpid: 'X' });
     expect(a).toMatchObject({ tabela: 'anuncios_externos_itens', id: 'it-1', sku: 'SKU-UP', cor: 'Rosa', gtin: '222', familiaId: 'fam-up' });
   });
+  it('mesmo MLB numa linha antiga de outra org não atrapalha (filtro de org antes do maybeSingle)', async () => {
+    const comOutra = { ...base, anuncios_externos_itens: [...base.anuncios_externos_itens, { id: 'it-x', org_id: 'org-2', item_externo_id: 'MLB-UP-1', sku: 'Z', variacao_id: null, anuncio_externo_id: 'ae-x' }] };
+    expect((await resolverAlvo(fakeAdmin(comOutra), ORG, { principal: 'MLB-UP-1', variationId: null, cpid: 'X' }))?.id).toBe('it-1');
+  });
   it('UP de outra org → null', async () => {
     expect(await resolverAlvo(fakeAdmin(base), 'org-2', { principal: 'MLB-UP-1', variationId: null, cpid: 'X' })).toBeNull();
   });
@@ -72,15 +84,10 @@ describe('resolverAlvo (ADR-0229)', () => {
 });
 
 describe('escritaDivergente (ADR-0229)', () => {
-  const alvo: AlvoConferencia = { tabela: 'variacoes', id: 'v', sku: 's', cor: 'Hortelã 5807', gtin: 'g', familiaId: 'f', catalog_status: 'vinculado', catalog_erro: null };
-  const c = { cpid: 'MLB70092587', motivo: 'cor_x', corFicha: '2676 - VERDE CANDY', incerta: false };
-  it('primeira vez → grava ficha_divergente e alerta', () => {
-    const e = escritaDivergente(alvo, c);
-    expect(e.values).toMatchObject({ catalog_status: 'ficha_divergente', catalog_product_id: 'MLB70092587' });
-    expect(e.novo).toBe(true);
-  });
-  it('já gravada com a mesma mensagem → não realerta', () => {
-    const e1 = escritaDivergente(alvo, c);
-    expect(escritaDivergente({ ...alvo, catalog_status: 'ficha_divergente', catalog_erro: e1.values.catalog_erro }, c).novo).toBe(false);
+  it('grava ficha_divergente com a ficha da cópia', () => {
+    const alvo: AlvoConferencia = { tabela: 'variacoes', id: 'v', sku: 's', cor: 'Hortelã 5807', gtin: 'g', familiaId: 'f', catalog_status: 'vinculado', catalog_erro: null };
+    const e = escritaDivergente(alvo, { cpid: 'MLB70092587', motivo: 'cor_x', corFicha: '2676 - VERDE CANDY', incerta: false });
+    expect(e).toMatchObject({ catalog_status: 'ficha_divergente', catalog_product_id: 'MLB70092587' });
+    expect(e.catalog_erro.length).toBeGreaterThan(0);
   });
 });

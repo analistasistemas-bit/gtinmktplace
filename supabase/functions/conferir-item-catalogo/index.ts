@@ -50,7 +50,8 @@ Deno.serve(async (req) => {
     if (!r.ok) return json({ ok: false, transiente: true, status: r.status }, 502);
 
     const rel = relacaoDaCopia(await r.json() as CopiaLida, conexao.contaExternaId);
-    if (!rel) return await concluir({ ignorado: 'não é cópia de catálogo do vendedor' });
+    if (rel === 'nao_copia') return await concluir({ ignorado: 'não é cópia de catálogo do vendedor' });
+    if (rel === 'incompleta') return json({ ok: false, transiente: true, motivo: 'cópia sem ficha/relação ainda' }, 502);
     const alvo = await resolverAlvo(admin, orgId, rel);
     if (!alvo) {
       console.warn(`conferir-item-catalogo: cópia ${itemId} de ${rel.principal}/${rel.variationId} sem variação local única`);
@@ -63,20 +64,17 @@ Deno.serve(async (req) => {
     if (c.status === 'sem_leitura') return json({ ok: false, transiente: true, motivo: 'ficha não lida' }, 502);
     if (c.status === 'ok') return await concluir({ conferida: 'ok' });
 
-    const { values, novo } = escritaDivergente(alvo, c);
-    // Alerta ANTES de gravar, com chave (ADR-0173: in-app exatamente uma vez por cópia+ficha): se algo
-    // falhar no meio, a nova tentativa não duplica o aviso e a gravação acontece depois.
-    if (novo) {
-      const { data: fam } = await admin.from('familias').select('nome_pai').eq('id', alvo.familiaId).maybeSingle();
-      await notificarCategoria(admin, orgId, 'moderacao', montarMensagemCatalogoVinculoDivergente({
-        titulo: fam?.nome_pai ?? null,
-        itens: [{ sku: alvo.sku, cor: alvo.cor, catalogo: c.cpid, corFicha: c.corFicha, motivo: c.motivo, copia: itemId, incerta: c.incerta }],
-      }), { chave: `catalogo-copia:${itemId}:${c.cpid}` });
-    }
-    const { error } = await admin.from(alvo.tabela).update(values).eq('id', alvo.id);
+    // Alerta ANTES de gravar, com chave por cópia+ficha (ADR-0173: in-app exatamente uma vez, Telegram
+    // só na 1ª): nova tentativa não duplica, e uma 2ª cópia errada da mesma cor ganha o próprio alerta.
+    const { data: fam } = await admin.from('familias').select('nome_pai').eq('id', alvo.familiaId).maybeSingle();
+    const enviados = await notificarCategoria(admin, orgId, 'moderacao', montarMensagemCatalogoVinculoDivergente({
+      titulo: fam?.nome_pai ?? null,
+      itens: [{ sku: alvo.sku, cor: alvo.cor, catalogo: c.cpid, corFicha: c.corFicha, motivo: c.motivo, copia: itemId, incerta: c.incerta }],
+    }), { chave: `catalogo-copia:${itemId}:${c.cpid}` });
+    const { error } = await admin.from(alvo.tabela).update(escritaDivergente(alvo, c)).eq('id', alvo.id);
     if (error) throw new Error(`gravar ${alvo.tabela}: ${error.message}`);
-    console.log(`conferir-item-catalogo: cópia ${itemId} DIVERGENTE (${c.motivo}) → ${alvo.tabela}/${alvo.id}${novo ? ', alertado' : ''}`);
-    return await concluir({ conferida: 'divergente', alertado: novo });
+    console.log(`conferir-item-catalogo: cópia ${itemId} DIVERGENTE (${c.motivo}) → ${alvo.tabela}/${alvo.id}, telegram ${enviados}`);
+    return await concluir({ conferida: 'divergente' });
   } catch (e) {
     console.error(`conferir-item-catalogo ${itemId}:`, (e as Error).message);
     return json({ ok: false, transiente: true }, 502);

@@ -28,18 +28,22 @@ próprio vendedor.
    - **Dedup por conta + MLB** (`/items/MLB…@conta`): aviso forjado com outra conta não ocupa a chave do
      legítimo. A linha fica "viva" até o worker marcar `processado_em` num desfecho definitivo; duplicado de
      linha antiga e não processada reenfileira (mesma regra de `messages`). Falha na fila ou retries
-     esgotados nunca silenciam a cópia.
+     esgotados nunca silenciam a cópia. Falha ao publicar na fila apaga a linha e responde 500 (o reenvio
+     do ML ou o próximo aviso passam de novo).
+   - Entrega na fila com `flowControl` próprio (paralelismo 2): a rajada de `items` nunca ocupa a
+     capacidade de pedidos, perguntas e devoluções.
    - Sem consulta a tabelas de anúncio no webhook (o índice de `familias.ml_item_id` começa por `user_id`;
      uma consulta por aviso de estoque pesaria no disco).
 3. **Worker `conferir-item-catalogo` confere SÓ a cópia avisada** (revisão Codex r1: enfileirar o
    `vincular-catalogo` da família podia fazer opt-in de outra cor a partir de um aviso):
-   - lê a cópia; só segue se for de catálogo, do próprio vendedor, com ficha e UMA relação;
+   - lê a cópia; só segue se for de catálogo e do próprio vendedor. Cópia ainda sem ficha ou relação →
+     502 (o ML completa logo depois); várias relações → encerra;
    - acha a linha dona pela relação, dentro da org: UP pelo item filho (`anuncios_externos_itens`) e a
      variação dele; Legacy (inclusive partição) pela `variacoes.ml_variation_id` (item plano: o sentinela).
      Ambíguo ou ausente → encerra sem escrever;
    - `conferirFicha` (ADR-0228) contra os atributos do anúncio principal + cor/GTIN da variação;
-   - divergente → alerta com chave (ADR-0173, exatamente uma vez por cópia+ficha) e grava `ficha_divergente`
-     (dedupe pela mensagem, como no ADR-0228);
+   - divergente → alerta com chave (ADR-0173, exatamente uma vez por cópia+ficha: uma 2ª cópia errada da
+     mesma cor ganha o próprio alerta) e grava `ficha_divergente`;
    - **nunca faz opt-in nem escreve no ML**. Falha de leitura (conexão estrita, token, item, ficha,
      atributos) → 502 e o QStash tenta de novo; 404/403 do item → encerra.
 
@@ -52,6 +56,9 @@ próprio vendedor.
   repetido (chave do alerta + dedupe do ADR-0228).
 - Pré-existente e fora do escopo: `resolverIdentidade` no receptor trata erro de leitura como "vendedor
   desconhecido" (vale para todos os tópicos).
+- A mesma cópia pode gerar um alerta deste worker e outro do `vincular-catalogo` (dedupes diferentes):
+  no máximo um aviso repetido, aceito.
+- Cada aviso de `items` admitido conta na cota diária de mensagens do QStash.
 - `ml_webhook_eventos` passa a guardar uma linha por MLB (a tabela não tem limpeza; volume da ordem do número
   de anúncios).
 - Risco aceito: o ML não documenta com detalhe se avisa a criação da cópia de catálogo; confirmar pelos logs

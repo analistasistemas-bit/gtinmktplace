@@ -134,8 +134,18 @@ Deno.serve(async (req) => {
       },
       retries: 3,
       ...opcoesFilaWebhook(ev.topic, String(ev.mlUserId), idJob, Date.now()),
+      // `items`: entrega com paralelismo próprio e baixo, para a rajada inicial nunca ocupar a
+      // capacidade de pedidos, perguntas e devoluções (ADR-0229).
+      ...(ev.topic === 'items' ? { flowControl: { key: 'conferir-item-catalogo', parallelism: 2 } } : {}),
     });
   } catch (e) {
+    // `items` não tem reconciliação: apaga a linha de dedup e devolve 500, para o reenvio do ML (ou o
+    // próximo aviso da mesma cópia) passar de novo (ADR-0229).
+    if (ev.topic === 'items') {
+      await admin.from('ml_webhook_eventos').delete().eq('topic', ev.topic).eq('resource', chave);
+      console.error(`ml-webhook: falha ao enfileirar items ${chave}:`, String(e));
+      return new Response('enqueue failed', { status: 500 });
+    }
     // Falha ao enfileirar: registra o erro mas ACK (a reconciliação recupera depois).
     await admin.from('ml_webhook_eventos').update({ erro: String(e) })
       .eq('topic', ev.topic).eq('resource', chave);

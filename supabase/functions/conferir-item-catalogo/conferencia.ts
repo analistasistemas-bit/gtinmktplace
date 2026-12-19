@@ -14,11 +14,16 @@ export interface CopiaLida {
 
 export interface RelacaoCopia { principal: string; variationId: string | null; cpid: string }
 
-/** Cópia de catálogo do próprio vendedor, com ficha e UMA relação → {principal, variação, ficha}; senão null. */
-export function relacaoDaCopia(item: CopiaLida, sellerId: string): RelacaoCopia | null {
-  if (item.catalog_listing !== true || String(item.seller_id) !== sellerId || !item.catalog_product_id) return null;
+/**
+ * Cópia de catálogo do próprio vendedor com ficha e UMA relação → {principal, variação, ficha}.
+ * 'nao_copia': anúncio comum, de outro vendedor ou com várias relações (nada a conferir).
+ * 'incompleta': cópia do vendedor ainda sem ficha ou relação (o ML completa logo depois) → tentar de novo.
+ */
+export function relacaoDaCopia(item: CopiaLida, sellerId: string): RelacaoCopia | 'nao_copia' | 'incompleta' {
+  if (item.catalog_listing !== true || String(item.seller_id) !== sellerId) return 'nao_copia';
   const rels = (item.item_relations ?? []).filter((r) => !!r?.id);
-  if (rels.length !== 1) return null;
+  if (!item.catalog_product_id || rels.length === 0) return 'incompleta';
+  if (rels.length > 1) return 'nao_copia';
   const v = rels[0].variation_id;
   return { principal: rels[0].id!, variationId: v == null ? null : String(v), cpid: item.catalog_product_id };
 }
@@ -44,7 +49,7 @@ const falha = (q: string, e: { message: string } | null) => { if (e) throw new E
 export async function resolverAlvo(admin: SupabaseClient, orgId: string, rel: RelacaoCopia): Promise<AlvoConferencia | null> {
   const { data: filho, error: e1 } = await admin.from('anuncios_externos_itens')
     .select('id, sku, variacao_id, anuncio_externo_id, catalog_status, catalog_erro')
-    .eq('item_externo_id', rel.principal).maybeSingle();
+    .eq('org_id', orgId).eq('item_externo_id', rel.principal).maybeSingle();
   falha('anuncios_externos_itens', e1);
   if (filho) {
     const { data: raiz, error: e2 } = await admin.from('anuncios_externos')
@@ -73,14 +78,10 @@ export async function resolverAlvo(admin: SupabaseClient, orgId: string, rel: Re
   };
 }
 
-/** Escrita de uma cópia divergente; `novo` = ainda não gravada com a mesma mensagem (dedupe do alerta). */
+/** Escrita de uma cópia divergente (mesmo formato do ADR-0228). O alerta é deduplicado pela chave cópia+ficha. */
 export function escritaDivergente(
   alvo: AlvoConferencia,
   c: { cpid: string; motivo: string; corFicha: string | null; incerta: boolean },
-): { values: { catalog_status: 'ficha_divergente'; catalog_product_id: string; catalog_erro: string }; novo: boolean } {
-  const erro = mensagemVinculoDivergente(c, alvo.cor);
-  return {
-    values: { catalog_status: 'ficha_divergente', catalog_product_id: c.cpid, catalog_erro: erro },
-    novo: !(alvo.catalog_status === 'ficha_divergente' && alvo.catalog_erro === erro),
-  };
+): { catalog_status: 'ficha_divergente'; catalog_product_id: string; catalog_erro: string } {
+  return { catalog_status: 'ficha_divergente', catalog_product_id: c.cpid, catalog_erro: mensagemVinculoDivergente(c, alvo.cor) };
 }
