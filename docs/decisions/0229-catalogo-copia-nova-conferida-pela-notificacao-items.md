@@ -1,6 +1,6 @@
 # ADR-0229 — Cópia de catálogo nova conferida pela notificação `items` do ML
 
-**Status:** Proposto
+**Status:** Aceito (revisões Codex r1–r3 e Fable 5.2 r4–r5, 2026-12-19)
 **Data:** 2026-12-19
 **Relacionados:** ADR-0228 (ficha precisa provar GTIN e cor), ADR-0037 (webhooks do ML), ADR-0021 (catálogo)
 
@@ -67,6 +67,8 @@ próprio vendedor.
 - A mesma cópia pode gerar um alerta deste worker e outro do `vincular-catalogo` (dedupes diferentes):
   no máximo um aviso repetido, aceito.
 - Cada aviso de `items` admitido conta na cota diária de mensagens do QStash.
+- A conferir nos logs do QStash após assinar: se mensagem aguardando retry ocupa vaga do `flowControl`
+  (paralelismo 2); se ocupar, subir o paralelismo.
 - Riscos aceitos (revisão Fable r4): o contador por minuto conta antes do dedup, então num envio em massa
   de estoque o aviso de criação de uma cópia pode ser o descartado; cópia conferida "ok" não é reconferida
   se o ML religar a outra ficha depois (até o app mexer na família); aviso forjado com `user_id` público
