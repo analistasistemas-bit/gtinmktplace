@@ -1,5 +1,14 @@
 # PubliAI — Tasks
 
+## Revisão: filtros de cores prontas, aura e padronização da tela — 2026-12-18
+
+- [x] Tela de progresso do lote: família publicada vira link do anúncio no ML (o lote de cores novas termina ali). Main `cca881e39`.
+- [x] Filtros "Prontas para publicar" (cor nova com foto e nome) e "Precisam de imagem", ao lado de "Só com cores novas"; na URL (`cores=prontas|sem_foto`, ADR-0219 emenda). Regra de "pronta" única (`corNovaPronta`), compartilhada com o botão.
+- [x] Aura (`BorderTrail`) no "Publicar cores novas" enquanto envia e até o lote novo assumir, com link "Acompanhar" para o progresso.
+- [x] Revisão UI/UX pelo Fable 5.2 e padronização: barra de filtros no padrão da Publicados (busca, facetas, Limpar ✕, Switch "Ocultar sem estoque"), `EmptyState` no vazio e no erro, barra de publicar com Limpar e `flex-wrap`, avisos com ícone e entrada, `aria-pressed` e foco nos segmentos. Main `b7c166253`.
+- [x] Sugestões 2, 3 e 5 do Fable: celular rola a página inteira, alerta de preço 20% abaixo no selo móvel, "Selecionar todos" avisa quando marca todas as páginas. Main `c35e0f301`.
+- [ ] Sugestões do Fable não aplicadas (decisão do Diego): emojis por ícones lucide; lista persistente de arquivos que falharam no upload de fotos.
+
 ## Promoções: filtro de faixa de Markup no detalhe da campanha — 2026-12-18
 
 - [x] Botão "Markup" (mín/máx %, inclusivos) ao lado de Produto/Semáforo; mesmo % arredondado da coluna. Componente `src/components/filtro-faixa.tsx`.
