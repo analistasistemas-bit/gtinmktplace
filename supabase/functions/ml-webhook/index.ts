@@ -21,9 +21,10 @@ const ROTA: Record<string, { fn: string; campo: string }> = {
   items: { fn: 'conferir-item-catalogo', campo: 'item_id' },
 };
 
-// `items` chega a cada envio nosso de estoque/preço: limite próprio, mais alto, para nunca consumir o
-// limite que protege pedidos, perguntas e devoluções (ADR-0229).
-const LIMITE_ITEMS_JANELA = 2000;
+// `items` chega a cada envio nosso de estoque/preço: contador próprio, para nunca consumir o limite
+// que protege pedidos, perguntas e devoluções (ADR-0229). Aviso descartado aqui não grava a linha de
+// dedup, então o próximo aviso do mesmo MLB (a cópia muda a cada venda/estoque) passa.
+const LIMITE_ITEMS_JANELA = 300;
 
 const ok = () => new Response(JSON.stringify({ ok: true }), {
   status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -45,6 +46,9 @@ Deno.serve(async (req) => {
   const identidade = await resolverIdentidade(admin, ev.mlUserId);
   if (!identidade) return ok(); // vendedor desconhecido: ack e ignora.
   const { userId, orgId } = identidade;
+  // Chave de dedup de `items` inclui a conta: um aviso forjado com outra conta para o mesmo MLB não
+  // ocupa a chave do aviso legítimo (ADR-0229).
+  const chave = ev.topic === 'items' ? `${ev.resource}@${ev.mlUserId}` : ev.resource;
 
   // Throttle (INT-018/033): protege contra atacante que conhece o mlUserId público de um
   // vendedor e forja notificações para inflar a tabela + gasto de QStash. Falha na contagem
@@ -73,6 +77,9 @@ Deno.serve(async (req) => {
       return ok();
     }
   } catch (e) {
+    // `items` é o único tópico que pode chegar em rajada (nossos envios de estoque): sem o contador,
+    // descarta em vez de abrir a fila sem teto — a cópia volta no próximo aviso (ADR-0229).
+    if (ev.topic === 'items') return ok();
     // fail-open: segue o fluxo normal abaixo. Loga porque um Redis fora do ar (ou UPSTASH_*
     // ausente) transforma o throttle num no-op permanente e silencioso.
     console.warn('ml-webhook: throttle indisponível, seguindo sem limite:', e instanceof Error ? e.message : String(e));
@@ -85,15 +92,17 @@ Deno.serve(async (req) => {
   // dedup fica "viva" enquanto o worker não processa. Se ela for antiga e nunca processada, é
   // sinal de job perdido: reenfileira mesmo com o conflito (a linha de dedup permanece intacta).
   const { data: dupData, error: dupErr } = await admin.from('ml_webhook_eventos')
-    .upsert({ user_id: userId, org_id: orgId, topic: ev.topic, resource: ev.resource }, {
+    .upsert({ user_id: userId, org_id: orgId, topic: ev.topic, resource: chave }, {
       onConflict: 'topic,resource', ignoreDuplicates: true,
     }).select('id');
   const inseriu = (dupData?.length ?? 0) > 0;
   const acaoDedup = classificarDedupWebhook({ erro: dupErr, inseriu }, ev.topic, ev.actions);
   if (acaoDedup === 'ignorar') return ok(); // duplicado real de topic ≠ messages.
   if (acaoDedup === 'checar-messages') {
+    // `messages` e `items`: linha viva até o worker marcar processado; antiga e não processada = job
+    // perdido (falha na fila, retries esgotados) → reenfileira.
     const { data: existente } = await admin.from('ml_webhook_eventos')
-      .select('recebido_em, processado_em').eq('topic', 'messages').eq('resource', ev.resource)
+      .select('recebido_em, processado_em').eq('topic', ev.topic).eq('resource', chave)
       .eq('user_id', userId).maybeSingle();
     if (!deveReenfileirarMensagens(existente, Date.now())) return ok();
   } else if (dupErr) {
@@ -118,14 +127,18 @@ Deno.serve(async (req) => {
     await qstashClient().publishJSON({
       url: target,
       // org_id já resolvido aqui: resolver de novo pelo usuário falha quando ele conectou contas em duas orgs.
-      body: { user_id: userId, [campo]: idJob, ...(ev.topic === 'claims' || ev.topic === 'orders_v2' || ev.topic === 'shipments' || ev.topic === 'items' ? { org_id: orgId } : {}) },
+      body: {
+        user_id: userId, [campo]: idJob,
+        ...(ev.topic === 'claims' || ev.topic === 'orders_v2' || ev.topic === 'shipments' ? { org_id: orgId } : {}),
+        ...(ev.topic === 'items' ? { org_id: orgId, evento: chave } : {}),
+      },
       retries: 3,
       ...opcoesFilaWebhook(ev.topic, String(ev.mlUserId), idJob, Date.now()),
     });
   } catch (e) {
     // Falha ao enfileirar: registra o erro mas ACK (a reconciliação recupera depois).
     await admin.from('ml_webhook_eventos').update({ erro: String(e) })
-      .eq('topic', ev.topic).eq('resource', ev.resource);
+      .eq('topic', ev.topic).eq('resource', chave);
   }
   return ok();
 });

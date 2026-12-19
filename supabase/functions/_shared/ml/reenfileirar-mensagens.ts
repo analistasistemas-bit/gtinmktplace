@@ -39,6 +39,8 @@ export function classificarDedupWebhook(
   if (resultado.erro) return 'enfileirar'; // erro no upsert: não engole.
   if (resultado.inseriu) return 'enfileirar'; // linha nova: evento novo.
   if (topic === 'messages') return actions.includes('read') ? 'enfileirar' : 'checar-messages';
+  // `items` (ADR-0229): mesmo tratamento da linha viva de `messages` — reenfileira só job perdido.
+  if (topic === 'items') return 'checar-messages';
   return REPROCESSA_NO_DUPLICADO.has(topic) ? 'enfileirar' : 'ignorar';
 }
 

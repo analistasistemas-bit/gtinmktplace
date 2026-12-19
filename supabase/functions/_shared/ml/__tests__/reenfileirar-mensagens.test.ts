@@ -44,7 +44,7 @@ describe('classificarDedupWebhook', () => {
   });
 
   it('duplicado real de tópico fora da rota: ignorar', () => {
-    expect(classificarDedupWebhook({ erro: null, inseriu: false }, 'items')).toBe('ignorar');
+    expect(classificarDedupWebhook({ erro: null, inseriu: false }, 'payments')).toBe('ignorar');
   });
 
   it('duplicado real (0 linhas) de questions/claims: enfileirar — 2º evento é mudança de estado', () => {
@@ -59,7 +59,7 @@ describe('classificarDedupWebhook', () => {
   it('messages com action `read` em conflito (a linha do `created` já foi processada): enfileirar — senão a leitura se perde', () => {
     expect(classificarDedupWebhook({ erro: null, inseriu: false }, 'messages', ['read'])).toBe('enfileirar');
     expect(classificarDedupWebhook({ erro: null, inseriu: false }, 'messages', ['created'])).toBe('checar-messages');
-    expect(classificarDedupWebhook({ erro: null, inseriu: false }, 'items', ['read'])).toBe('ignorar');
+    expect(classificarDedupWebhook({ erro: null, inseriu: false }, 'payments', ['read'])).toBe('ignorar');
   });
 });
 
@@ -81,5 +81,14 @@ describe('opcoesFilaWebhook', () => {
   it('demais tópicos: sem atraso nem dedup (comportamento de antes)', () => {
     expect(opcoesFilaWebhook('questions', 'u1', '1', 0)).toEqual({});
     expect(opcoesFilaWebhook('messages', 'u1', '1', 0)).toEqual({});
+  });
+});
+
+describe('classificarDedupWebhook — items (ADR-0229)', () => {
+  it('primeiro aviso do MLB → enfileira', () => {
+    expect(classificarDedupWebhook({ erro: null, inseriu: true }, 'items')).toBe('enfileirar');
+  });
+  it('duplicado → confere a linha viva (reenfileira só job perdido), nunca ignora às cegas', () => {
+    expect(classificarDedupWebhook({ erro: null, inseriu: false }, 'items')).toBe('checar-messages');
   });
 });

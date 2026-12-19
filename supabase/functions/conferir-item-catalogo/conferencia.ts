@@ -1,55 +1,86 @@
-// ADR-0229: a cópia de catálogo nova que o ML cria é avisada pelo tópico `items`. Aqui só se descobre a
-// família dona do anúncio principal; a conferência da ficha e o alerta são os do ADR-0228.
+// ADR-0229: a cópia de catálogo nova que o ML cria é avisada pelo tópico `items`. Este módulo acha a
+// variação dona da cópia e decide a escrita; a conferência da ficha é a do ADR-0228 (`conferirFicha`).
+// Nunca faz opt-in: só confere a cópia avisada.
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
+import { mensagemVinculoDivergente } from '../_shared/ml/catalogo.ts';
 
-export interface ItemLido {
+export interface CopiaLida {
   id?: string;
   seller_id?: number | string | null;
   catalog_listing?: boolean;
-  item_relations?: Array<{ id?: string | null }> | null;
+  catalog_product_id?: string | null;
+  item_relations?: Array<{ id?: string | null; variation_id?: number | string | null }> | null;
 }
 
-/** Anúncios principais de uma cópia de catálogo do próprio vendedor; [] para qualquer outro item. */
-export function principaisDaCopia(item: ItemLido, sellerId: string): string[] {
-  if (item.catalog_listing !== true || String(item.seller_id) !== sellerId) return [];
-  return [...new Set((item.item_relations ?? []).map((r) => r?.id).filter((id): id is string => !!id))];
+export interface RelacaoCopia { principal: string; variationId: string | null; cpid: string }
+
+/** Cópia de catálogo do próprio vendedor, com ficha e UMA relação → {principal, variação, ficha}; senão null. */
+export function relacaoDaCopia(item: CopiaLida, sellerId: string): RelacaoCopia | null {
+  if (item.catalog_listing !== true || String(item.seller_id) !== sellerId || !item.catalog_product_id) return null;
+  const rels = (item.item_relations ?? []).filter((r) => !!r?.id);
+  if (rels.length !== 1) return null;
+  const v = rels[0].variation_id;
+  return { principal: rels[0].id!, variationId: v == null ? null : String(v), cpid: item.catalog_product_id };
 }
+
+export interface AlvoConferencia {
+  tabela: 'variacoes' | 'anuncios_externos_itens';
+  id: string;
+  sku: string;
+  cor: string | null;
+  gtin: string | null;
+  familiaId: string;
+  catalog_status: string | null;
+  catalog_erro: string | null;
+}
+
+const falha = (q: string, e: { message: string } | null) => { if (e) throw new Error(`${q}: ${e.message}`); };
 
 /**
- * Famílias (da org) donas dos anúncios principais: Legacy pelo `familias.ml_item_id`, partição Legacy
- * pelo item da raiz em `anuncios_externos`, UP pelo item filho em `anuncios_externos_itens`. Erro de
- * banco lança (o worker devolve 502 e o QStash tenta de novo).
+ * Linha local dona da cópia, dentro da org. UP: o principal é um item filho (`anuncios_externos_itens`),
+ * cor/GTIN vêm da variação dele. Legacy (inclusive partição): a variação pelo `ml_variation_id` da relação
+ * (item plano: o sentinela = id do principal). Ambíguo ou ausente → null (nada é escrito). Erro de banco lança.
  */
-export async function familiasPorPrincipais(admin: SupabaseClient, orgId: string, principais: string[]): Promise<string[]> {
-  if (principais.length === 0) return [];
-  const falha = (q: string, e: { message: string } | null) => { if (e) throw new Error(`${q}: ${e.message}`); };
-
-  const { data: diretas, error: e1 } = await admin.from('familias')
-    .select('id').eq('org_id', orgId).in('ml_item_id', principais);
-  falha('familias', e1);
-
-  const { data: filhos, error: e2 } = await admin.from('anuncios_externos_itens')
-    .select('anuncio_externo_id').in('item_externo_id', principais);
-  falha('anuncios_externos_itens', e2);
-  const raizIds = (filhos ?? []).map((f: { anuncio_externo_id: string }) => f.anuncio_externo_id);
-
-  const { data: raizesPorItem, error: e3 } = await admin.from('anuncios_externos')
-    .select('codigo_pai').eq('org_id', orgId).eq('canal', 'mercado_livre').in('item_externo_id', principais);
-  falha('anuncios_externos (item)', e3);
-  let codigos = (raizesPorItem ?? []).map((r: { codigo_pai: string }) => r.codigo_pai);
-  if (raizIds.length > 0) {
-    const { data: raizes, error: e4 } = await admin.from('anuncios_externos')
-      .select('codigo_pai').eq('org_id', orgId).eq('canal', 'mercado_livre').in('id', raizIds);
-    falha('anuncios_externos (id)', e4);
-    codigos = codigos.concat((raizes ?? []).map((r: { codigo_pai: string }) => r.codigo_pai));
+export async function resolverAlvo(admin: SupabaseClient, orgId: string, rel: RelacaoCopia): Promise<AlvoConferencia | null> {
+  const { data: filho, error: e1 } = await admin.from('anuncios_externos_itens')
+    .select('id, sku, variacao_id, anuncio_externo_id, catalog_status, catalog_erro')
+    .eq('item_externo_id', rel.principal).maybeSingle();
+  falha('anuncios_externos_itens', e1);
+  if (filho) {
+    const { data: raiz, error: e2 } = await admin.from('anuncios_externos')
+      .select('codigo_pai').eq('id', filho.anuncio_externo_id).eq('org_id', orgId).maybeSingle();
+    falha('anuncios_externos', e2);
+    if (!raiz) return null; // item de outra org
+    let q = admin.from('variacoes').select('id, familia_id, gtin, cor').eq('org_id', orgId);
+    q = filho.variacao_id ? q.eq('id', filho.variacao_id) : q.eq('codigo', filho.sku);
+    const { data: vars, error: e3 } = await q;
+    falha('variacoes (UP)', e3);
+    if (!vars || vars.length !== 1) return null;
+    return {
+      tabela: 'anuncios_externos_itens', id: filho.id, sku: filho.sku, cor: vars[0].cor ?? null, gtin: vars[0].gtin ?? null,
+      familiaId: vars[0].familia_id, catalog_status: filho.catalog_status ?? null, catalog_erro: filho.catalog_erro ?? null,
+    };
   }
+  const { data: vars, error: e4 } = await admin.from('variacoes')
+    .select('id, codigo, familia_id, gtin, cor, catalog_status, catalog_erro')
+    .eq('org_id', orgId).eq('ml_variation_id', rel.variationId ?? rel.principal).eq('excluida_da_publicacao', false);
+  falha('variacoes (Legacy)', e4);
+  if (!vars || vars.length !== 1) return null;
+  const v = vars[0];
+  return {
+    tabela: 'variacoes', id: v.id, sku: v.codigo, cor: v.cor ?? null, gtin: v.gtin ?? null, familiaId: v.familia_id,
+    catalog_status: v.catalog_status ?? null, catalog_erro: v.catalog_erro ?? null,
+  };
+}
 
-  let porCodigo: Array<{ id: string }> = [];
-  if (codigos.length > 0) {
-    const { data, error: e5 } = await admin.from('familias')
-      .select('id').eq('org_id', orgId).in('codigo_pai', [...new Set(codigos)]).not('ml_item_id', 'is', null);
-    falha('familias (codigo_pai)', e5);
-    porCodigo = (data ?? []) as Array<{ id: string }>;
-  }
-  return [...new Set([...(diretas ?? []) as Array<{ id: string }>, ...porCodigo].map((f) => f.id))];
+/** Escrita de uma cópia divergente; `novo` = ainda não gravada com a mesma mensagem (dedupe do alerta). */
+export function escritaDivergente(
+  alvo: AlvoConferencia,
+  c: { cpid: string; motivo: string; corFicha: string | null; incerta: boolean },
+): { values: { catalog_status: 'ficha_divergente'; catalog_product_id: string; catalog_erro: string }; novo: boolean } {
+  const erro = mensagemVinculoDivergente(c, alvo.cor);
+  return {
+    values: { catalog_status: 'ficha_divergente', catalog_product_id: c.cpid, catalog_erro: erro },
+    novo: !(alvo.catalog_status === 'ficha_divergente' && alvo.catalog_erro === erro),
+  };
 }
