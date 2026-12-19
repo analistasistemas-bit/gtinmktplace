@@ -69,6 +69,11 @@ export function parseWebhookNotification(raw: unknown): WebhookEvento | null {
   // A doc do post_purchase mostra o resource com e sem a barra inicial.
   if (!resource.startsWith('/')) resource = `/${resource}`;
   if (resource.length > MAX_RESOURCE_LEN || !RESOURCE_VALIDO.test(resource)) return null;
+  // `items` (ADR-0229): o id do anúncio tem prefixo (`/items/MLB123`); só o recurso do próprio anúncio.
+  if (topic === 'items') {
+    const m = /^\/items\/(MLB\d+)$/.exec(resource);
+    return m ? { topic, resource, resourceId: m[1], mlUserId, actions } : null;
+  }
   const resourceId = extrairIdDoResource(resource);
   if (!resourceId) return null;
   return { topic, resource, resourceId, mlUserId, actions };

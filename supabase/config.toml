@@ -135,6 +135,8 @@ verify_jwt = false
 verify_jwt = false
 [functions.sync-pergunta]
 verify_jwt = false
+[functions.conferir-item-catalogo]
+verify_jwt = false
 [functions.sync-mensagem]
 verify_jwt = false
 [functions.sync-devolucao]

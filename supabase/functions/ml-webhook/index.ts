@@ -17,7 +17,13 @@ const ROTA: Record<string, { fn: string; campo: string }> = {
   questions: { fn: 'sync-pergunta', campo: 'question_id' },
   claims: { fn: 'sync-devolucao', campo: 'claim_id' },
   messages: { fn: 'sync-mensagem', campo: 'pack_id' },
+  // ADR-0229: cópia de catálogo nova criada pelo ML → conferência da ficha (ADR-0228).
+  items: { fn: 'conferir-item-catalogo', campo: 'item_id' },
 };
+
+// `items` chega a cada envio nosso de estoque/preço: limite próprio, mais alto, para nunca consumir o
+// limite que protege pedidos, perguntas e devoluções (ADR-0229).
+const LIMITE_ITEMS_JANELA = 2000;
 
 const ok = () => new Response(JSON.stringify({ ok: true }), {
   status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
@@ -56,12 +62,13 @@ Deno.serve(async (req) => {
     // vendedor para sempre (ACK 200, sem log, e perguntas/devoluções não têm backstop). Com a
     // janela na chave, o pior caso é vazar uma chave: a janela seguinte usa outra de qualquer jeito.
     const janela = Math.floor(Date.now() / JANELA_THROTTLE_MS);
-    const recentes = await redisIncrComTTL(`throttle:ml-webhook:${userId}:${janela}`, janelaSeg);
+    const itens = ev.topic === 'items';
+    const recentes = await redisIncrComTTL(`throttle:${itens ? 'ml-webhook-items' : 'ml-webhook'}:${userId}:${janela}`, janelaSeg);
     // Acima do limite: dropa (ACK, sem insert/enqueue). `orders_v2`/`shipments` só voltam pelo
     // reconciliar (pedido criado há < 72h) ou backfill diário (< 7 dias); mais velho que isso, o
     // aviso se perde até o próximo. `questions`, `claims` e `messages` NÃO têm backstop
     // (ver comentário abaixo e reenfileirar-mensagens.ts) — para esses, o evento se perde.
-    if (deveThrottlar(recentes)) {
+    if (deveThrottlar(recentes, itens ? LIMITE_ITEMS_JANELA : undefined)) {
       console.warn(`ml-webhook: throttle ativo p/ user ${userId} (${recentes} eventos na janela), evento ${ev.topic} descartado`);
       return ok();
     }
@@ -111,7 +118,7 @@ Deno.serve(async (req) => {
     await qstashClient().publishJSON({
       url: target,
       // org_id já resolvido aqui: resolver de novo pelo usuário falha quando ele conectou contas em duas orgs.
-      body: { user_id: userId, [campo]: idJob, ...(ev.topic === 'claims' || ev.topic === 'orders_v2' || ev.topic === 'shipments' ? { org_id: orgId } : {}) },
+      body: { user_id: userId, [campo]: idJob, ...(ev.topic === 'claims' || ev.topic === 'orders_v2' || ev.topic === 'shipments' || ev.topic === 'items' ? { org_id: orgId } : {}) },
       retries: 3,
       ...opcoesFilaWebhook(ev.topic, String(ev.mlUserId), idJob, Date.now()),
     });

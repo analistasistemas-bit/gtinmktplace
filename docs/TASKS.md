@@ -17,7 +17,7 @@
 - [x] 5 cópias erradas PAUSADAS 18/12 com OK do Diego (leitura antes e depois; principais seguem ativos): MLB7218306284, MLB6935280368, MLB6982490300, MLB6982480252, MLB6982468912.
 - [ ] Encerrar as 5 cópias após alguns dias sem efeito colateral (encerrar é irreversível; com a cópia `closed` a variação volta ao opt-in na ficha certa).
 - [ ] Tratar com os compradores: pedido Verde Candy de 17/12 e vendas passadas pelas cópias erradas (48 un.).
-- [ ] Fase 2: conferir vínculo criado pelo ML em anúncio parado pela notificação `items` (sem varredura periódica).
+- [ ] Fase 2 (ADR-0229): rota `items` no `ml-webhook` + worker `conferir-item-catalogo` — revisão, merge e deploy; depois o Diego assina `items` no DevCenter e o 1º caso real é conferido nos logs.
 
 ## Publicar cores novas pendentes pela Revisão (ADR-0129 adendo) — 2026-12-17
 

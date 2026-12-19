@@ -645,3 +645,14 @@ describe('rotearJobEnvio (webhook shipments → pedidos do envio)', () => {
     expect(rotearJobEnvio(['1', '2', '1'])).toEqual({ tipo: 'espalhar', orderIds: ['1', '2'] });
   });
 });
+
+describe('parseWebhookNotification — tópico items (ADR-0229)', () => {
+  it('aceita /items/MLB… e devolve o MLB como id', () => {
+    const ev = parseWebhookNotification({ resource: '/items/MLB7218306284', user_id: 1003820507, topic: 'items' });
+    expect(ev).toMatchObject({ topic: 'items', resourceId: 'MLB7218306284', mlUserId: 1003820507 });
+  });
+  it('recusa id de item fora do formato MLB + dígitos', () => {
+    expect(parseWebhookNotification({ resource: '/items/abc', user_id: 1, topic: 'items' })).toBeNull();
+    expect(parseWebhookNotification({ resource: '/items/MLB1/pictures', user_id: 1, topic: 'items' })).toBeNull();
+  });
+});
