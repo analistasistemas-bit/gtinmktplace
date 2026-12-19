@@ -366,17 +366,21 @@ export function FamiliaExpanded({ familia, focoCodigo, onFocoConcluido, ocultarS
       setVariacoes((vs) => vs.map((x) => ({ ...x, precoPublicacao: novoPreco })));
     }
     alvos.forEach((x) => flashPreco(x.codigo, 'salvando'));
-    await Promise.all(
-      alvos.map(async (x) => {
-        try {
-          await updatePreco.mutateAsync({ id: x.id!, preco: novoPreco });
-          precosDirty.current.delete(x.codigo);
-          flashPreco(x.codigo, 'salvo');
-        } catch {
-          flashPreco(x.codigo, 'erro');
-        }
-      }),
-    );
+    let resultados: PromiseSettledResult<void>[];
+    try {
+      resultados = await updatePreco.mutateAsync({ ids: alvos.map((x) => x.id!), preco: novoPreco });
+    } catch {
+      alvos.forEach((x) => flashPreco(x.codigo, 'erro'));
+      return;
+    }
+    alvos.forEach((x, i) => {
+      if (resultados[i].status === 'fulfilled') {
+        precosDirty.current.delete(x.codigo);
+        flashPreco(x.codigo, 'salvo');
+      } else {
+        flashPreco(x.codigo, 'erro');
+      }
+    });
   }
 
   function flashCor(codigo: string, status: SaveStatus) {

@@ -20,12 +20,14 @@ import { regenerarCopyFamilia } from '@/lib/ai-copy';
 import { reprocessarFamilia } from '@/lib/reprocessar';
 import { definirCategoriaLivre } from '@/lib/categoria';
 
+// Em massa ("aplicar às demais"): uma recarga da lista no fim, não uma por variação. Em 18/12/2026,
+// 101 invalidações de `familias + variacoes(*)` (~5 s no lote) empilharam no Postgres e a API deu 504.
 export function useUpdateVariacaoPreco(loteId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, preco }: { id: string; preco: number }) =>
-      updateVariacaoPreco(id, preco),
-    onSuccess: () => qc.invalidateQueries({ queryKey: QK.familias(loteId) }),
+    mutationFn: ({ ids, preco }: { ids: string[]; preco: number }) =>
+      Promise.allSettled(ids.map((id) => updateVariacaoPreco(id, preco))),
+    onSettled: () => qc.invalidateQueries({ queryKey: QK.familias(loteId) }),
   });
 }
 

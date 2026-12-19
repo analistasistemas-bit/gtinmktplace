@@ -143,7 +143,8 @@ lê `publicados_views` e a RPC de favorita é `publicados_view_favoritar`.
 
 - Só filtro facetado (sem views nem Exibição: a tela é por lote). URL: `tipo` (CREATE/UPDATE) e `situacao`
   (`avisos` = preço mais de 20% abaixo da planilha, `incompletas`, `preco_alterado`) com `nao`, `cores=novas` (botão
-  "Só com cores novas", em E) e `q`. As abas de escolha única saem; "Avisos E cores novas" continua possível.
+  "Só com cores novas", em E; emenda 18/12: também `cores=prontas`, ao menos uma cor nova com foto e nome, e
+  `cores=sem_foto`, ao menos uma sem foto ou nome; os três se excluem) e `q`. As abas de escolha única saem; "Avisos E cores novas" continua possível.
   Contagens passam a respeitar a busca e as outras facetas (antes eram do lote inteiro).
 - **Publicar envia só o alvo:** marcadas visíveis ao abrir o diálogo + marcadas fora do filtro incluídas uma a uma no
   diálogo (abrem desmarcadas). Textos, contas, exceções de "somente estoque" (só as da lista visível; a edge inverte o
