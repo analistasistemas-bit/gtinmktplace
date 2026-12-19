@@ -142,6 +142,39 @@ gravada sem efeito aplicado".
   acompanhou. Conta disponível + não disponível, exceto estados que o ML declare perdidos/indenizados.
 - **Tela de estoque:** saldo do CD só leitura ao lado da casa, com "lido em".
 
+## Confirmado com dados reais (2026-12-19, sonda só leitura numa org com 1 item Full)
+
+212 operações em 60 dias, 1 `inventory_id`, item sem variações.
+
+- **Vínculo SKU ↔ CD resolvido:** `GET /items` traz `inventory_id`; `/inventories/{id}/stock/fulfillment` devolve `total`,
+  `available_quantity`, `not_available_quantity`, `not_available_detail[{status, quantity}]` e
+  `external_references[{type:item, id, variation_id}]`.
+- **`operations/search`:** no máximo 60 dias por consulta (HTTP 400 "Date range can't be greater than 60 days"). Consultas de até
+  13 meses atrás são aceitas (HTTP 200), mas a profundidade real do histórico segue sem prova (não havia operação antiga).
+- **Cota apertada:** ~10 consultas seguidas já devolvem HTTP 429 `over_quota`. A conferência diária precisa ser enxuta (uma
+  janela por dia, backoff) e não pode varrer meses a cada rodada.
+- **Formato da operação:** `id`, `date_created`, `type`, `detail` (variação), `result` (**saldo resultante** completo do CD),
+  `external_references` (`shipment_id` em venda/cancelamento, `inbound_id` em `TRANSFER_DELIVERY`), `inventory_id`.
+  Como cada operação já traz o saldo resultante, a ordem por `date_created` resolve leitura atrasada sem trava extra.
+- **Tipos vistos:** `SALE_CONFIRMATION` (159), `TRANSFER_DELIVERY` (31), `TRANSFER_RESERVATION` (19), `ADJUSTMENT` (2),
+  `SALE_CANCELATION` (1). **Nenhum `INBOUND_RECEPTION` e nenhuma retirada** na janela.
+- **Como a mercadoria do vendedor aparece:** as unidades entram no `total` como não disponíveis com status `transfer` e passam a
+  disponíveis por `TRANSFER_DELIVERY` com `inbound_id`. O **mesmo par** reserva/entrega também move unidades **dentro** do ML
+  (27 unidades reservadas e reentregues, sem mudar o `total`). Logo, `TRANSFER_DELIVERY` **não** pode ser tratado como
+  "recepção do vendedor" (contaria transferências internas).
+- A 1ª operação da janela já mostrava `total` 214 com 213 em `transfer`: a entrada das unidades no `total` **não** apareceu
+  como operação própria.
+- `/inbounds/{id}` responde HTTP 403 para o app (e variantes 404): a quantidade **enviada/declarada** não está acessível. A perda
+  automática (item 5 do ADR) tende a não ser possível; vale o caminho "fica em casa até a próxima contagem".
+
+### Consequência para o desenho (a validar no 1º envio da org piloto)
+
+- **Proposta:** a casa baixa pelo **aumento do `total` do CD** que não vem de venda cancelada/devolução (transferências internas
+  não mudam o `total`; vendas diminuem). Isso substitui "operação de recepção", que não existe na prática observada.
+- **A medir no 1º envio da org piloto:** em que momento o `total` sobe (criação do envio no painel, despacho, chegada ao CD) e
+  se essa subida gera alguma operação ou só aparece no saldo. Se subir antes da chegada física, a casa baixaria com a carga
+  ainda em trânsito (aceitável: o produto só vende pelo Full).
+
 ## Não confirmado (o 1º envio real e a documentação oficial respondem antes do código)
 
 Itens marcados (Astra) foram citados pelo revisor Codex com link para a documentação oficial; a página bloqueou leitura

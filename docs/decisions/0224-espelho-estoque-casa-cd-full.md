@@ -52,6 +52,15 @@ Abordagens descartadas (estoque genérico por local; leitura do ML sob demanda):
 - Prazo do deploy: se o `operations/search` só cobrir 60 dias, o deploy precisa sair em até 60 dias da 1ª recepção (o revisor
   Codex cita 12 meses de histórico; não conferido).
 
+## Confirmado com dados reais (2026-12-19)
+
+Sonda só leitura numa org com 1 item Full (detalhe no desenho): 60 dias por consulta confirmado; cota de consulta apertada
+(429 `over_quota` após ~10 chamadas); cada operação traz o saldo resultante; tipos vistos `SALE_CONFIRMATION`,
+`SALE_CANCELATION`, `TRANSFER_RESERVATION`, `TRANSFER_DELIVERY`, `ADJUSTMENT`, **sem** `INBOUND_RECEPTION`; a mercadoria do
+vendedor entra como `transfer` e o mesmo par de transferência também move unidades dentro do ML; `/inbounds/{id}` dá 403.
+**Revisão pendente dos itens 4 e 5:** a casa deve baixar pelo aumento do `total` do CD (não por tipo de operação), e a perda
+automática tende a não ser possível. Confirmar no 1º envio da org piloto antes do plano.
+
 ## Não confirmado (o 1º envio real e a documentação oficial respondem antes do código)
 
 Lista completa no desenho. Principais: payload do webhook e tipos de operação; se a recepção traz o enviado e o encerramento da
