@@ -167,6 +167,12 @@ gravada sem efeito aplicado".
 - `/inbounds/{id}` responde HTTP 403 para o app (e variantes 404): a quantidade **enviada/declarada** não está acessível. A perda
   automática (item 5 do ADR) tende a não ser possível; vale o caminho "fica em casa até a próxima contagem".
 
+- **Linha do tempo da 1ª remessa observada:** 214 unidades passaram de `transfer` a disponíveis em 10–11/11 (4 `inbound_id`:
+  33 + 45 + 135 + 1). Elas **já estavam no `total`** (como `transfer`) antes de 10/11, e a subida do `total` **não gerou
+  operação**: só aparece comparando o saldo. De 17/11 em diante, transferências internas de 1–2 unidades (também com
+  `inbound_id` novo) não mudaram o `total`; só as vendas o baixaram. Logo, detectar a chegada = comparar o `total` lido com o
+  último conhecido (não esperar evento).
+
 ### Consequência para o desenho (a validar no 1º envio da org piloto)
 
 - **Proposta:** a casa baixa pelo **aumento do `total` do CD** que não vem de venda cancelada/devolução (transferências internas
