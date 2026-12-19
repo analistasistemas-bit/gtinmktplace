@@ -7,6 +7,7 @@ import { mensagemVinculoDivergente } from '../_shared/ml/catalogo.ts';
 export interface CopiaLida {
   id?: string;
   seller_id?: number | string | null;
+  status?: string | null;
   catalog_listing?: boolean;
   catalog_product_id?: string | null;
   item_relations?: Array<{ id?: string | null; variation_id?: number | string | null }> | null;
@@ -17,15 +18,29 @@ export interface RelacaoCopia { principal: string; variationId: string | null; c
 /**
  * Cópia de catálogo do próprio vendedor com ficha e UMA relação → {principal, variação, ficha}.
  * 'nao_copia': anúncio comum, de outro vendedor ou com várias relações (nada a conferir).
- * 'incompleta': cópia do vendedor ainda sem ficha ou relação (o ML completa logo depois) → tentar de novo.
+ * 'encerrada': cópia já fechada (o próprio dono encerrou) — nada a conferir (ADR-0228 faz igual).
+ * 'incompleta': de catálogo, sem ficha ou relação — cópia ainda sendo montada pelo ML ou item que já
+ * nasce de catálogo (UP FLEX); o worker decide.
  */
-export function relacaoDaCopia(item: CopiaLida, sellerId: string): RelacaoCopia | 'nao_copia' | 'incompleta' {
+export function relacaoDaCopia(item: CopiaLida, sellerId: string): RelacaoCopia | 'nao_copia' | 'encerrada' | 'incompleta' {
   if (item.catalog_listing !== true || String(item.seller_id) !== sellerId) return 'nao_copia';
+  if (item.status === 'closed') return 'encerrada';
   const rels = (item.item_relations ?? []).filter((r) => !!r?.id);
   if (!item.catalog_product_id || rels.length === 0) return 'incompleta';
   if (rels.length > 1) return 'nao_copia';
   const v = rels[0].variation_id;
   return { principal: rels[0].id!, variationId: v == null ? null : String(v), cpid: item.catalog_product_id };
+}
+
+/** O item avisado é um anúncio nosso (raiz, partição ou filho UP)? Item que já nasce de catálogo é
+ *  conferido pelo `vincular-catalogo` (ADR-0228, `auto_divergentes`), não aqui. Erro de banco lança. */
+export async function ehAnuncioLocal(admin: SupabaseClient, orgId: string, itemId: string): Promise<boolean> {
+  for (const [tabela, coluna] of [['anuncios_externos_itens', 'item_externo_id'], ['anuncios_externos', 'item_externo_id'], ['familias', 'ml_item_id']] as const) {
+    const { data, error } = await admin.from(tabela).select('id').eq('org_id', orgId).eq(coluna, itemId).limit(1);
+    falha(`${tabela} (local)`, error);
+    if ((data ?? []).length > 0) return true;
+  }
+  return false;
 }
 
 export interface AlvoConferencia {

@@ -37,8 +37,10 @@ próprio vendedor.
      uma consulta por aviso de estoque pesaria no disco).
 3. **Worker `conferir-item-catalogo` confere SÓ a cópia avisada** (revisão Codex r1: enfileirar o
    `vincular-catalogo` da família podia fazer opt-in de outra cor a partir de um aviso):
-   - lê a cópia; só segue se for de catálogo e do próprio vendedor. Cópia ainda sem ficha ou relação →
-     502 (o ML completa logo depois); várias relações → encerra;
+   - lê a cópia; só segue se for de catálogo e do próprio vendedor. Cópia encerrada → nada a fazer. Sem
+     ficha ou relação: se o próprio item avisado é anúncio nosso (UP que nasce de catálogo), quem confere é
+     o `vincular-catalogo`; senão tenta nas retries da fila e depois encerra sem alerta. Várias relações →
+     encerra. 404/403 e "sem variação local" também ganham as retries da fila antes de encerrar;
    - acha a linha dona pela relação, dentro da org: UP pelo item filho (`anuncios_externos_itens`) e a
      variação dele; Legacy (inclusive partição) pela `variacoes.ml_variation_id` (item plano: o sentinela).
      Reingest herda `ml_variation_id` em famílias novas: vale a da família de `publicado_em` mais recente
@@ -48,8 +50,10 @@ próprio vendedor.
      mesma cor ganha o próprio alerta) e grava `ficha_divergente`;
    - **nunca faz opt-in nem escreve no ML**. Falha de leitura (conexão estrita, token, item, ficha,
      atributos; resposta 200 sem a lista de atributos também conta como falha) → 502 e o QStash tenta de
-     novo; 404/403 do item → encerra. Na última tentativa da fila, o worker se reagenda (até 4 rodadas de
-     30 min); esgotou, alerta "confira à mão" (chave por cópia) e deixa o aviso pendente.
+     novo. Na última tentativa da fila, cópia confirmada se reagenda (até 4 rodadas de 30 min, com a reserva
+     do webhook estendida pela espera); esgotou, alerta "confira à mão" (chave por cópia). Falha antes de
+     ler a cópia (token, ML fora) não reagenda nem alerta por anúncio: um alerta por org por dia, e o aviso
+     fica pendente para o próximo aviso do mesmo MLB.
 
 ## Consequências
 
@@ -63,6 +67,10 @@ próprio vendedor.
 - A mesma cópia pode gerar um alerta deste worker e outro do `vincular-catalogo` (dedupes diferentes):
   no máximo um aviso repetido, aceito.
 - Cada aviso de `items` admitido conta na cota diária de mensagens do QStash.
+- Riscos aceitos (revisão Fable r4): o contador por minuto conta antes do dedup, então num envio em massa
+  de estoque o aviso de criação de uma cópia pode ser o descartado; cópia conferida "ok" não é reconferida
+  se o ML religar a outra ficha depois (até o app mexer na família); aviso forjado com `user_id` público
+  custa até 300 leituras por minuto com o token da vítima (mesma classe dos outros tópicos).
 - `ml_webhook_eventos` passa a guardar uma linha por MLB (a tabela não tem limpeza; volume da ordem do número
   de anúncios).
 - Risco aceito: o ML não documenta com detalhe se avisa a criação da cópia de catálogo; confirmar pelos logs

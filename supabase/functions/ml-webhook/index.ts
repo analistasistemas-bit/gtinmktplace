@@ -101,9 +101,11 @@ Deno.serve(async (req) => {
   if (acaoDedup === 'checar-messages') {
     // `messages` e `items`: linha viva até o worker marcar processado; antiga e não processada = job
     // perdido (falha na fila, retries esgotados) → reenfileira.
-    const { data: existente } = await admin.from('ml_webhook_eventos')
-      .select('recebido_em, processado_em').eq('topic', ev.topic).eq('resource', chave)
-      .eq('user_id', userId).maybeSingle();
+    let consulta = admin.from('ml_webhook_eventos')
+      .select('recebido_em, processado_em').eq('topic', ev.topic).eq('resource', chave);
+    // `items`: a chave já tem conta e org; outro usuário da org reconectando a conta não prende a linha.
+    if (ev.topic !== 'items') consulta = consulta.eq('user_id', userId);
+    const { data: existente } = await consulta.maybeSingle();
     const itens = ev.topic === 'items';
     if (!deveReenfileirarMensagens(existente, Date.now(), itens ? JANELA_REENFILEIRAR_ITEMS_MS : undefined)) return ok();
     // `items`: reserva o reenfileiramento — os avisos seguintes esperam outra janela inteira.

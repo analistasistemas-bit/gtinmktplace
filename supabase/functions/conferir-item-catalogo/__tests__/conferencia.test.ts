@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { relacaoDaCopia, resolverAlvo, escritaDivergente, type AlvoConferencia } from '../conferencia';
+import { relacaoDaCopia, resolverAlvo, escritaDivergente, ehAnuncioLocal, type AlvoConferencia } from '../conferencia';
 
 const COPIA = {
   id: 'MLB7218306284', seller_id: 1003820507, catalog_listing: true, catalog_product_id: 'MLB70092587',
@@ -41,6 +41,7 @@ function fakeAdmin(tabelas: Record<string, Record<string, unknown>[]>, erro?: st
         in: (c: string, v: unknown[]) => { filtros.push((r) => v.includes(r[c])); return api; },
         not: (c: string) => { filtros.push((r) => r[c] != null); return api; },
         order: (c: string) => { ordem = c; return api; },
+        limit: () => api,
         // Como o PostgREST: mais de uma linha no maybeSingle é erro.
         maybeSingle: () => {
           const r = exec();
@@ -108,5 +109,20 @@ describe('escritaDivergente (ADR-0229)', () => {
     const e = escritaDivergente(alvo, { cpid: 'MLB70092587', motivo: 'cor_x', corFicha: '2676 - VERDE CANDY', incerta: false });
     expect(e).toMatchObject({ catalog_status: 'ficha_divergente', catalog_product_id: 'MLB70092587' });
     expect(e.catalog_erro.length).toBeGreaterThan(0);
+  });
+});
+
+describe('revisão Fable r4 (ADR-0229)', () => {
+  it('cópia encerrada → encerrada (sem alerta, sem regravar)', () => {
+    expect(relacaoDaCopia({ ...COPIA, status: 'closed' }, '1003820507')).toBe('encerrada');
+  });
+  it('item que já nasce de catálogo é anúncio local → o vincular-catalogo confere', async () => {
+    const adm = fakeAdmin({ familias: [{ id: 'f', org_id: 'org-1', ml_item_id: 'MLB5322386919' }] });
+    expect(await ehAnuncioLocal(adm, 'org-1', 'MLB5322386919')).toBe(true);
+    expect(await ehAnuncioLocal(adm, 'org-2', 'MLB5322386919')).toBe(false);
+    expect(await ehAnuncioLocal(adm, 'org-1', 'MLB0')).toBe(false);
+  });
+  it('erro de banco no teste de anúncio local lança', async () => {
+    await expect(ehAnuncioLocal(fakeAdmin({}, 'timeout'), 'org-1', 'MLB1')).rejects.toThrow(/timeout/);
   });
 });

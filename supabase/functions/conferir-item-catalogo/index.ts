@@ -9,7 +9,7 @@ import { resolverConexaoEstrita } from '../_shared/canais/conexao.ts';
 import { buscarEsperadoDoItem, conferirFicha } from '../_shared/ml/catalogo.ts';
 import { notificarCategoria } from '../_shared/notificacoes/config.ts';
 import { montarMensagemCatalogoVinculoDivergente } from '../_shared/notificacoes/telegram.ts';
-import { relacaoDaCopia, resolverAlvo, escritaDivergente, type CopiaLida } from './conferencia.ts';
+import { relacaoDaCopia, resolverAlvo, escritaDivergente, ehAnuncioLocal, type CopiaLida } from './conferencia.ts';
 
 interface Job { org_id?: string; item_id?: string; evento?: string; rodada?: number }
 
@@ -43,11 +43,34 @@ Deno.serve(async (req) => {
     return json({ ok: true, item: itemId, ...resultado });
   };
 
+  const tentativa = Number(req.headers.get('Upstash-Retried') ?? '0');
+  const ultimaTentativa = tentativa >= RETRIES_FILA;
+  // Só depois de ler a cópia e confirmar que é nossa o caso merece reagendamento e alerta por MLB
+  // (revisão Fable r4: token inválido ou ML fora do ar não pode virar um alerta por anúncio comum).
+  let copiaConfirmada = false;
+
+  // Pode ser só cedo demais (item recém-criado, vínculo local ainda gravando): tenta na fila; na
+  // última tentativa conclui sem alerta.
+  const tentarOuConcluir = async (motivo: string) =>
+    ultimaTentativa ? await concluir({ ignorado: motivo }) : json({ ok: false, transiente: true, motivo }, 502);
+
   const transiente = async (motivo: string) => {
-    const tentativa = Number(req.headers.get('Upstash-Retried') ?? '0');
-    if (tentativa < RETRIES_FILA) return json({ ok: false, transiente: true, motivo }, 502);
+    if (!ultimaTentativa) return json({ ok: false, transiente: true, motivo }, 502);
+    if (!copiaConfirmada) {
+      // Aviso fica pendente (o próximo aviso do MLB reenfileira); um alerta por org por dia.
+      console.error(`conferir-item-catalogo ${itemId}: ${motivo} — fila esgotada antes de ler a cópia`);
+      await notificarCategoria(admin, orgId, 'moderacao',
+        `Não consegui ler anúncios no Mercado Livre para conferir cópias de catálogo (${motivo}). Confira a conexão com o Mercado Livre.`,
+        { chave: `catalogo-copia-falha:${orgId}:${new Date().toISOString().slice(0, 10)}` });
+      return json({ ok: false, esgotado: true, motivo });
+    }
     const rodada = job.rodada ?? 1;
     if (rodada < MAX_RODADAS) {
+      // A reserva do webhook cobre a espera: avisos do mesmo MLB não abrem outra cadeia.
+      if (job.evento) {
+        await admin.from('ml_webhook_eventos').update({ recebido_em: new Date(Date.now() + ATRASO_RODADA_S * 1000).toISOString() })
+          .eq('topic', 'items').eq('resource', job.evento).is('processado_em', null);
+      }
       await qstashClient().publishJSON({
         url: `${Deno.env.get('SUPABASE_URL')}/functions/v1/conferir-item-catalogo`,
         body: { ...job, rodada: rodada + 1 }, retries: RETRIES_FILA, delay: ATRASO_RODADA_S,
@@ -69,19 +92,25 @@ Deno.serve(async (req) => {
     const token = await getValidAccessTokenConexao(conexao);
 
     const r = await fetch(
-      `https://api.mercadolibre.com/items/${itemId}?attributes=id,seller_id,catalog_listing,catalog_product_id,item_relations`,
+      `https://api.mercadolibre.com/items/${itemId}?attributes=id,seller_id,status,catalog_listing,catalog_product_id,item_relations`,
       { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10_000) },
     );
-    if (r.status === 404 || r.status === 403) return await concluir({ ignorado: `item ${r.status}` });
+    if (r.status === 404 || r.status === 403) return await tentarOuConcluir(`item ${r.status}`);
     if (!r.ok) return await transiente(`leitura da cópia ${r.status}`);
 
     const rel = relacaoDaCopia(await r.json() as CopiaLida, conexao.contaExternaId);
     if (rel === 'nao_copia') return await concluir({ ignorado: 'não é cópia de catálogo do vendedor' });
-    if (rel === 'incompleta') return await transiente('cópia sem ficha ou vínculo ainda');
+    if (rel === 'encerrada') return await concluir({ ignorado: 'cópia encerrada' });
+    if (rel === 'incompleta') {
+      // Item nosso que já nasce de catálogo (UP FLEX): o vincular-catalogo confere (revisão Fable r4).
+      if (await ehAnuncioLocal(admin, orgId, itemId)) return await concluir({ ignorado: 'anúncio próprio de catálogo' });
+      return await tentarOuConcluir('cópia sem ficha ou vínculo ainda');
+    }
+    copiaConfirmada = true;
     const alvo = await resolverAlvo(admin, orgId, rel);
     if (!alvo) {
       console.warn(`conferir-item-catalogo: cópia ${itemId} de ${rel.principal}/${rel.variationId} sem variação local única`);
-      return await concluir({ ignorado: 'sem variação local' });
+      return await tentarOuConcluir('sem variação local');
     }
 
     // Leitura que falha lança (buscarEsperadoDoItem) ou volta sem_leitura → 502, o QStash tenta de novo.
