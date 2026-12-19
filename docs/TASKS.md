@@ -30,6 +30,12 @@
 - [x] Selo de cores novas não aparece mais no lote superado por um mais novo (main `1b5321317`).
 - [x] Pré-existentes do fluxo ADR-0129 fechados (adendo 2026-12-18): preço base vivo das irmãs na saga UP (POST e reposição); irmãs já no ar sem estoque absoluto; atacado Legacy/split não reaplicado; `lerPrecoBaseVivo` em blocos com validação por posição; uma atualização em voo por produto (trigger + claim, migration `20261218141343`); releitura do estoque da origem antes do insert do clone. Revisão: Codex Sol 3 rodadas + Fable 5.2. Main `90a6ce3c4`; deploy de 6 edges 18/12 11:53 BRT.
 
+## Revisão: "aplicar preço às demais" sem rajada no banco — 2026-12-19
+
+- [x] Incidente 18/12 10:24–10:26 BRT: "aplicar às demais" numa família de 101 variações mandou 101 PATCH e cada um invalidou `familias + variacoes(*)` (~5 s no lote) — 97 cópias no Postgres em 10 s, 98 respostas 5xx e 54 statement timeouts.
+- [x] `useUpdateVariacaoPreco` grava todas com `Promise.allSettled` e recarrega a lista uma vez (`onSettled`); a tela marca salvo/erro por variação. Teste `useFamiliaMutations.preco-em-massa`. Revisão Grok aprovada.
+- [ ] Outras ~20 mutações ainda invalidam a lista completa por item (uso unitário; sem incidente). Reabrir só se aparecer outra ação em massa.
+
 ## Atualizar estoque: tela sem rajada, contador e envio ao ML sem repetição (ADR-0227) — 2026-12-17
 
 - [x] Incidente 11:46–11:53 BRT (lote de 171 famílias): aba com versão antiga do app repetiu a rajada de 16/12; `publicar-familias` passou de 150 s e o operador viu erro com tudo enfileirado; worker leu "não encontrada" por timeout e segurou a fila 6 min.
