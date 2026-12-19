@@ -550,6 +550,8 @@ export async function buscarEsperadoDoItem(token: string, itemId: string): Promi
   const json = await mlGet(`${API}/items/${itemId}?include_attributes=all`, token);
   // HTTP que falha não é "item sem atributos": lança e o chamador degrada ou adia (revisão Codex r1).
   if (json == null) throw new Error(`leitura do item ${itemId} falhou`);
+  // 200 sem a lista de atributos é leitura incompleta, não "item sem metragem" (ADR-0229, Codex r3).
+  if (!Array.isArray((json as { attributes?: unknown }).attributes)) throw new Error(`item ${itemId} sem atributos na leitura`);
   return parseEsperadoItem(json);
 }
 
@@ -571,7 +573,9 @@ export async function lerCatalogoAutomatico(
 /** Ficha de catálogo pelo id (`/products/{id}`), no mesmo formato da busca. null se a leitura falhar. */
 export async function buscarProdutoCatalogoPorId(token: string, cpid: string): Promise<AtributosFicha | null> {
   const json = await mlGet(`${API}/products/${encodeURIComponent(cpid)}`, token);
-  return json && (json as { id?: string }).id ? parseProdutoCatalogoBusca({ results: [json] }) : null;
+  // Sem a lista de atributos a leitura está incompleta: null (o chamador trata como sem leitura).
+  const p = json as { id?: string; attributes?: unknown } | null;
+  return p?.id && Array.isArray(p.attributes) ? parseProdutoCatalogoBusca({ results: [json] }) : null;
 }
 
 /** "Kit, 2 unidades" / "Unidade, 1 unidade" — o que a ficha e o anúncio dizem, para o alerta. */

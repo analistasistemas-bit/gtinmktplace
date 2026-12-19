@@ -42,6 +42,23 @@ export interface AlvoConferencia {
 const falha = (q: string, e: { message: string } | null) => { if (e) throw new Error(`${q}: ${e.message}`); };
 
 /**
+ * Reingest (UPDATE) copia a variação para uma família nova herdando `ml_variation_id`: várias linhas
+ * apontam para a mesma variação do ML. Vale a da família publicada mais recente (mesma regra da galeria,
+ * `carregarAnuncio`). Empate ou nenhuma publicada → null.
+ */
+async function daFamiliaVigente<T extends { familia_id: string }>(admin: SupabaseClient, orgId: string, linhas: T[]): Promise<T | null> {
+  if (linhas.length <= 1) return linhas[0] ?? null;
+  const { data: fams, error } = await admin.from('familias').select('id, publicado_em')
+    .eq('org_id', orgId).in('id', [...new Set(linhas.map((l) => l.familia_id))]).not('publicado_em', 'is', null)
+    .order('publicado_em', { ascending: false });
+  falha('familias (vigente)', error);
+  const vigente = (fams ?? [])[0] as { id: string } | undefined;
+  if (!vigente) return null;
+  const daVigente = linhas.filter((l) => l.familia_id === vigente.id);
+  return daVigente.length === 1 ? daVigente[0] : null;
+}
+
+/**
  * Linha local dona da cópia, dentro da org. UP: o principal é um item filho (`anuncios_externos_itens`),
  * cor/GTIN vêm da variação dele. Legacy (inclusive partição): a variação pelo `ml_variation_id` da relação
  * (item plano: o sentinela = id do principal). Ambíguo ou ausente → null (nada é escrito). Erro de banco lança.
@@ -60,18 +77,21 @@ export async function resolverAlvo(admin: SupabaseClient, orgId: string, rel: Re
     q = filho.variacao_id ? q.eq('id', filho.variacao_id) : q.eq('codigo', filho.sku);
     const { data: vars, error: e3 } = await q;
     falha('variacoes (UP)', e3);
-    if (!vars || vars.length !== 1) return null;
+    const v = await daFamiliaVigente(admin, orgId, (vars ?? []) as Array<{ id: string; familia_id: string; gtin: string | null; cor: string | null }>);
+    if (!v) return null;
     return {
-      tabela: 'anuncios_externos_itens', id: filho.id, sku: filho.sku, cor: vars[0].cor ?? null, gtin: vars[0].gtin ?? null,
-      familiaId: vars[0].familia_id, catalog_status: filho.catalog_status ?? null, catalog_erro: filho.catalog_erro ?? null,
+      tabela: 'anuncios_externos_itens', id: filho.id, sku: filho.sku, cor: v.cor ?? null, gtin: v.gtin ?? null,
+      familiaId: v.familia_id, catalog_status: filho.catalog_status ?? null, catalog_erro: filho.catalog_erro ?? null,
     };
   }
   const { data: vars, error: e4 } = await admin.from('variacoes')
     .select('id, codigo, familia_id, gtin, cor, catalog_status, catalog_erro')
     .eq('org_id', orgId).eq('ml_variation_id', rel.variationId ?? rel.principal).eq('excluida_da_publicacao', false);
   falha('variacoes (Legacy)', e4);
-  if (!vars || vars.length !== 1) return null;
-  const v = vars[0];
+  const v = await daFamiliaVigente(admin, orgId, (vars ?? []) as Array<{
+    id: string; codigo: string; familia_id: string; gtin: string | null; cor: string | null; catalog_status: string | null; catalog_erro: string | null;
+  }>);
+  if (!v) return null;
   return {
     tabela: 'variacoes', id: v.id, sku: v.codigo, cor: v.cor ?? null, gtin: v.gtin ?? null, familiaId: v.familia_id,
     catalog_status: v.catalog_status ?? null, catalog_erro: v.catalog_erro ?? null,

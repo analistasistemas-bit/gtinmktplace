@@ -28,12 +28,19 @@ function fakeAdmin(tabelas: Record<string, Record<string, unknown>[]>, erro?: st
   return {
     from: (t: string) => {
       const filtros: Array<(r: Record<string, unknown>) => boolean> = [];
-      const exec = () => erro
-        ? { data: null, error: { message: erro } }
-        : { data: (tabelas[t] ?? []).filter((r) => filtros.every((f) => f(r))), error: null };
+      let ordem: string | null = null;
+      const exec = () => {
+        if (erro) return { data: null, error: { message: erro } };
+        const linhas = (tabelas[t] ?? []).filter((r) => filtros.every((f) => f(r)));
+        if (ordem) linhas.sort((a, b) => String(b[ordem!]).localeCompare(String(a[ordem!]))); // desc
+        return { data: linhas, error: null };
+      };
       const api: Record<string, unknown> = {
         select: () => api,
         eq: (c: string, v: unknown) => { filtros.push((r) => r[c] === v); return api; },
+        in: (c: string, v: unknown[]) => { filtros.push((r) => v.includes(r[c])); return api; },
+        not: (c: string) => { filtros.push((r) => r[c] != null); return api; },
+        order: (c: string) => { ordem = c; return api; },
         // Como o PostgREST: mais de uma linha no maybeSingle é erro.
         maybeSingle: () => {
           const r = exec();
@@ -63,6 +70,18 @@ describe('resolverAlvo (ADR-0229)', () => {
   it('Legacy: variação pelo ml_variation_id da relação, na org', async () => {
     const a = await resolverAlvo(fakeAdmin(base), ORG, { principal: 'MLB7159171892', variationId: '197583283378', cpid: 'X' });
     expect(a).toMatchObject({ tabela: 'variacoes', id: 'v-hortela', cor: 'Hortelã 5807', gtin: '7891113566360', familiaId: 'fam-1' });
+  });
+  it('reingest: mesma ml_variation_id em duas famílias → a da família publicada mais recente', async () => {
+    const reingest = {
+      ...base,
+      variacoes: [...base.variacoes, { ...base.variacoes[0], id: 'v-hortela-nova', familia_id: 'fam-1b', cor: 'Hortelã 5807 nova' }],
+      familias: [
+        { id: 'fam-1', org_id: ORG, publicado_em: '2026-10-01T00:00:00Z' },
+        { id: 'fam-1b', org_id: ORG, publicado_em: '2026-12-01T00:00:00Z' },
+      ],
+    };
+    const a = await resolverAlvo(fakeAdmin(reingest), ORG, { principal: 'MLB7159171892', variationId: '197583283378', cpid: 'X' });
+    expect(a).toMatchObject({ id: 'v-hortela-nova', familiaId: 'fam-1b' });
   });
   it('Legacy de outra org → null', async () => {
     expect(await resolverAlvo(fakeAdmin(base), ORG, { principal: 'MLB9', variationId: '555', cpid: 'X' })).toBeNull();

@@ -8,7 +8,7 @@ import { parseWebhookNotification, extrairPackIdDeMensagem } from '../_shared/fa
 import { resolverIdentidade } from '../_shared/faturamento/io.ts';
 import { deveThrottlar, JANELA_THROTTLE_MS } from '../_shared/ml/throttle-webhook.ts';
 import { redisIncrComTTL } from '../_shared/redis/client.ts';
-import { deveReenfileirarMensagens, classificarDedupWebhook, opcoesFilaWebhook } from '../_shared/ml/reenfileirar-mensagens.ts';
+import { deveReenfileirarMensagens, classificarDedupWebhook, opcoesFilaWebhook, JANELA_REENFILEIRAR_ITEMS_MS } from '../_shared/ml/reenfileirar-mensagens.ts';
 
 // topic → função worker + nome do campo do id no job.
 const ROTA: Record<string, { fn: string; campo: string }> = {
@@ -46,9 +46,9 @@ Deno.serve(async (req) => {
   const identidade = await resolverIdentidade(admin, ev.mlUserId);
   if (!identidade) return ok(); // vendedor desconhecido: ack e ignora.
   const { userId, orgId } = identidade;
-  // Chave de dedup de `items` inclui a conta: um aviso forjado com outra conta para o mesmo MLB não
-  // ocupa a chave do aviso legítimo (ADR-0229).
-  const chave = ev.topic === 'items' ? `${ev.resource}@${ev.mlUserId}` : ev.resource;
+  // Chave de dedup de `items` inclui conta e org: aviso forjado com outra conta não ocupa a chave do
+  // legítimo, e a conta reconectada em outra org não herda a linha da antiga (ADR-0229).
+  const chave = ev.topic === 'items' ? `${ev.resource}@${ev.mlUserId}@${orgId}` : ev.resource;
 
   // Throttle (INT-018/033): protege contra atacante que conhece o mlUserId público de um
   // vendedor e forja notificações para inflar a tabela + gasto de QStash. Falha na contagem
@@ -104,7 +104,13 @@ Deno.serve(async (req) => {
     const { data: existente } = await admin.from('ml_webhook_eventos')
       .select('recebido_em, processado_em').eq('topic', ev.topic).eq('resource', chave)
       .eq('user_id', userId).maybeSingle();
-    if (!deveReenfileirarMensagens(existente, Date.now())) return ok();
+    const itens = ev.topic === 'items';
+    if (!deveReenfileirarMensagens(existente, Date.now(), itens ? JANELA_REENFILEIRAR_ITEMS_MS : undefined)) return ok();
+    // `items`: reserva o reenfileiramento — os avisos seguintes esperam outra janela inteira.
+    if (itens) {
+      await admin.from('ml_webhook_eventos').update({ recebido_em: new Date().toISOString() })
+        .eq('topic', ev.topic).eq('resource', chave);
+    }
   } else if (dupErr) {
     // 'enfileirar' com erro no upsert (RLS/timeout/pool): NÃO engole o evento (perguntas/devoluções
     // não têm backstop). Loga e segue p/ enfileirar — o worker é idempotente.

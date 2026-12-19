@@ -25,9 +25,10 @@ próprio vendedor.
      envios de estoque e preço nunca consomem o limite de pedidos, perguntas e devoluções. Sem Redis, `items`
      é descartado (nunca abre a fila sem teto). Aviso descartado não grava linha de dedup, e a cópia volta no
      próximo aviso (ela muda a cada venda ou envio de estoque).
-   - **Dedup por conta + MLB** (`/items/MLB…@conta`): aviso forjado com outra conta não ocupa a chave do
-     legítimo. A linha fica "viva" até o worker marcar `processado_em` num desfecho definitivo; duplicado de
-     linha antiga e não processada reenfileira (mesma regra de `messages`). Falha na fila ou retries
+   - **Dedup por MLB + conta + org** (`/items/MLB…@conta@org`): aviso forjado com outra conta não ocupa a
+     chave do legítimo, e a conta reconectada em outra org não herda a linha antiga. A linha fica "viva"
+     até o worker marcar `processado_em` num desfecho definitivo; duplicado de linha com mais de 10 min e
+     não processada reenfileira e renova `recebido_em` (reserva: os avisos seguintes esperam outra janela). Falha na fila ou retries
      esgotados nunca silenciam a cópia. Falha ao publicar na fila apaga a linha e responde 500 (o reenvio
      do ML ou o próximo aviso passam de novo).
    - Entrega na fila com `flowControl` próprio (paralelismo 2): a rajada de `items` nunca ocupa a
@@ -40,12 +41,15 @@ próprio vendedor.
      502 (o ML completa logo depois); várias relações → encerra;
    - acha a linha dona pela relação, dentro da org: UP pelo item filho (`anuncios_externos_itens`) e a
      variação dele; Legacy (inclusive partição) pela `variacoes.ml_variation_id` (item plano: o sentinela).
-     Ambíguo ou ausente → encerra sem escrever;
+     Reingest herda `ml_variation_id` em famílias novas: vale a da família de `publicado_em` mais recente
+     (regra da galeria). Ambíguo ou ausente → encerra sem escrever;
    - `conferirFicha` (ADR-0228) contra os atributos do anúncio principal + cor/GTIN da variação;
    - divergente → alerta com chave (ADR-0173, exatamente uma vez por cópia+ficha: uma 2ª cópia errada da
      mesma cor ganha o próprio alerta) e grava `ficha_divergente`;
    - **nunca faz opt-in nem escreve no ML**. Falha de leitura (conexão estrita, token, item, ficha,
-     atributos) → 502 e o QStash tenta de novo; 404/403 do item → encerra.
+     atributos; resposta 200 sem a lista de atributos também conta como falha) → 502 e o QStash tenta de
+     novo; 404/403 do item → encerra. Na última tentativa da fila, o worker se reagenda (até 4 rodadas de
+     30 min); esgotou, alerta "confira à mão" (chave por cópia) e deixa o aviso pendente.
 
 ## Consequências
 

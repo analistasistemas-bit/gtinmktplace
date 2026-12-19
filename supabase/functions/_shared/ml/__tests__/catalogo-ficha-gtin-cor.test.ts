@@ -8,6 +8,8 @@ import {
   decidirAcaoCatalogo,
   vincularVariacoesCatalogo,
   vincularItensCatalogoUP,
+  buscarEsperadoDoItem,
+  conferirFicha,
   type VarCatalogoRow,
   type ItemCatalogoRow,
 } from '../catalogo';
@@ -127,7 +129,7 @@ function stub(rotas: Rota[]) {
     for (const [re, body, status] of rotas) {
       if (re.test(url)) return new Response(JSON.stringify(body), { status: status ?? 200 });
     }
-    return new Response('{}', { status: 200 });
+    return new Response('{"attributes":[]}', { status: 200 }); // item lido sem atributos relevantes
   }));
   return calls;
 }
@@ -472,7 +474,7 @@ describe('revisão r3', () => {
       if (url.includes('/user-products/MLBU-H')) return r({ catalog_product_id: 'MLB70092587' });
       if (url.includes('/products/MLB70092587')) return r({ id: 'MLB70092587', attributes: [{ id: 'COLOR', value_name: '2676 - VERDE CANDY' }] });
       if (url.includes('attributes=id,item_relations')) throw new Error('timeout');
-      return r({});
+      return r({ attributes: [] });
     }));
     const { admin } = fakeAdmin();
     const r = await vincularVariacoesCatalogo('tok', admin, 'MLB-PAI', [varRow()]);
@@ -581,5 +583,17 @@ describe('revisão r4', () => {
     const r = await vincularVariacoesCatalogo('tok', admin, 'MLB-PAI', [varRow({ catalog_listing_id: 'MLB-COPIA', catalog_product_id: 'MLB34176162', catalog_status: 'vinculado' })]);
     expect(r.pulou).toBe(1);
     expect(writes.length).toBe(0);
+  });
+});
+
+describe('leitura incompleta (ADR-0229, Codex r3)', () => {
+  it('item principal 200 sem lista de atributos → lança (nunca "item sem metragem")', async () => {
+    stub([[/items\/MLB-X\?include_attributes/, { id: 'MLB-X' }]]);
+    await expect(buscarEsperadoDoItem('t', 'MLB-X')).rejects.toThrow(/sem atributos/);
+  });
+  it('ficha 200 sem lista de atributos → sem_leitura', async () => {
+    stub([[/products\/MLB70092587/, { id: 'MLB70092587' }]]);
+    expect(await conferirFicha('t', 'MLB70092587', { lengthM: 100, unitsPerPack: null, saleFormat: null, domainId: null, cor: 'Hortelã 5807' }, '7891113566360'))
+      .toEqual({ status: 'sem_leitura' });
   });
 });

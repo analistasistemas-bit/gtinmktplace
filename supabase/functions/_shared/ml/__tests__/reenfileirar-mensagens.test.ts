@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deveReenfileirarMensagens, classificarDedupWebhook, opcoesFilaWebhook } from '../reenfileirar-mensagens.ts';
+import { deveReenfileirarMensagens, classificarDedupWebhook, opcoesFilaWebhook, JANELA_REENFILEIRAR_ITEMS_MS } from '../reenfileirar-mensagens.ts';
 
 describe('deveReenfileirarMensagens', () => {
   const agora = new Date('2026-07-12T12:00:00.000Z').getTime();
@@ -90,5 +90,17 @@ describe('classificarDedupWebhook — items (ADR-0229)', () => {
   });
   it('duplicado → confere a linha viva (reenfileira só job perdido), nunca ignora às cegas', () => {
     expect(classificarDedupWebhook({ erro: null, inseriu: false }, 'items')).toBe('checar-messages');
+  });
+});
+
+describe('deveReenfileirarMensagens — janela de items (ADR-0229)', () => {
+  const agora = Date.parse('2026-12-19T12:00:00Z');
+  const linha = (minAtras: number) => ({ recebido_em: new Date(agora - minAtras * 60_000).toISOString(), processado_em: null });
+  it('5 min sem processar: com a janela de items, ainda espera (job pode estar na fila)', () => {
+    expect(deveReenfileirarMensagens(linha(5), agora, JANELA_REENFILEIRAR_ITEMS_MS)).toBe(false);
+    expect(deveReenfileirarMensagens(linha(5), agora)).toBe(true); // messages: janela de 2 min
+  });
+  it('11 min sem processar → reenfileira', () => {
+    expect(deveReenfileirarMensagens(linha(11), agora, JANELA_REENFILEIRAR_ITEMS_MS)).toBe(true);
   });
 });

@@ -6,10 +6,15 @@
 export function deveReenfileirarMensagens(
   existente: { recebido_em: string; processado_em: string | null } | null,
   agoraMs: number,
+  janelaMs = 120_000,
 ): boolean {
   if (!existente || existente.processado_em) return false;
-  return agoraMs - new Date(existente.recebido_em).getTime() > 120_000;
+  return agoraMs - new Date(existente.recebido_em).getTime() > janelaMs;
 }
+
+/** `items` (ADR-0229): o job pode esperar na fila (paralelismo baixo) ou se reagendar; só reenfileira
+ *  depois de 10 min sem processar, e quem reenfileira renova `recebido_em` (reserva). */
+export const JANELA_REENFILEIRAR_ITEMS_MS = 10 * 60_000;
 
 export type AcaoDedupWebhook = 'enfileirar' | 'ignorar' | 'checar-messages';
 
