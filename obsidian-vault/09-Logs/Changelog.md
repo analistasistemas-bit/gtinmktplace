@@ -1,9 +1,12 @@
 ---
 tags: [logs, changelog]
-atualizado: 2026-12-17
+atualizado: 2026-12-19
 ---
 
 # Changelog
+
+## 2026-12-19 — "Aplicar preço às demais" sem rajada no banco — main `6d8b4c970`
+- Revisão: aplicar o preço a todas as variações recarrega a lista da família uma vez, no fim (antes: uma recarga de `familias + variacoes(*)` por variação; 101 variações travaram a API por ~2 min em 18/12 10:24 BRT). Só frontend, revisão Grok.
 
 ## 2026-12-17 — Atualizar estoque sem rajada, com contador (ADR-0227) — main `e4c3de34e`
 - Tela do lote escuta só `lotes`; `familias` fora do realtime (migration `20261217163450`); contador "X de Y concluídas"; descartes com "Ver quais".
