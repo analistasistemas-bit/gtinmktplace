@@ -1,5 +1,12 @@
 # PubliAI — Tasks
 
+## Progresso: preço editado que o ML não recebeu (ADR-0129) — 2026-12-21
+
+- [x] Caso real: lote #84 (Linha Cléa) publicou 18 cores novas; o anúncio seguiu a R$ 30,65 e os R$ 32,90 editados ficaram só no app (cores novas e somente estoque preservam o preço).
+- [x] Tela de progresso: família publicada, não superada, com preço editado pelo operador (valor único) diferente do confirmado pelo ML mostra o aviso e "Aplicar R$ X em todas as cores", que abre o preview do Alterar preço (Definir R$) no produto. Trava de promoção, piso e confirmação de admin vêm do reajuste existente. Só frontend, sem deploy Supabase.
+- [x] Testes (regra + tela), preflight verde, revisão Grok 4.7 medium (superada e aviso após criar: corrigidos).
+- [ ] Fora do escopo: o mesmo aviso no Relatório (lote de planilha em somente estoque termina lá).
+
 ## Revisão: filtros de cores prontas, aura e padronização da tela — 2026-12-18
 
 - [x] Tela de progresso do lote: família publicada vira link do anúncio no ML (o lote de cores novas termina ali). Main `cca881e39`.

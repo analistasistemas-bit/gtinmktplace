@@ -387,3 +387,11 @@ riscos que a revisão Codex apontou no fluxo do lote manual. Valem para as duas 
    preço editado herdada nas cores escolhidas (senão a saga pularia o preço vivo); "somente
    estoque" não lê preço. Leitura do preço vivo que falha: retry dentro do orçamento; esgotado,
    limpa a composição aberta e grava erro (senão o reconciliador a reivindicaria para sempre).
+
+### Adendo 2026-12-21 — preço editado que o ML não recebeu
+
+Continua valendo: "Publicar cores novas" não muda o preço das cores à venda. Quando a família publicada
+(não superada) tem preço editado pelo operador, com valor único, diferente do `preco_publicado_ml`, a tela
+de progresso mostra o aviso e abre o preview do Alterar preço (Definir R$, ADR do reajuste) no produto. O
+envio do preço passa pelo preview e pela confirmação de admin; nenhum caminho de publicação mudou.
+Alternativa recusada: enviar o preço junto da cor nova (mexia no Legacy, UP, trava de oferta e split, sem preview).
