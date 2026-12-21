@@ -59,3 +59,17 @@ export function coresNovasParaPublicar(familia: Familia): { prontas: Variacao[];
 export function textoSemFotoParaCopiar(semFoto: Variacao[]): string {
   return semFoto.map((v) => (v.cor?.trim() ? `${v.codigo} - ${v.cor.trim()}` : v.codigo)).join('\n');
 }
+
+/** Preço editado na Revisão que o ML ainda não tem (Publicar cores novas e "somente estoque" não mexem no preço,
+ *  ADR-0129). Vale só com um valor único entre as cores incluídas: é o alvo do "Definir R$" do Alterar preço.
+ *  ponytail: cores com preços diferentes ficam de fora; o operador usa o Alterar preço da tela Publicados. */
+export function precoPendenteNoMl(f: Familia): { alvo: number; noMl: number } | null {
+  if (f.status !== 'publicado') return null;
+  const vivas = f.variacoes.filter((v) => !v.excluidaDaPublicacao);
+  if (!vivas.some((v) => v.editadoPeloOperador)) return null;
+  const alvos = new Set(vivas.map((v) => v.precoPublicacao));
+  const alvo = alvos.size === 1 ? [...alvos][0] : null;
+  if (alvo == null || alvo <= 0) return null;
+  const diferente = vivas.find((v) => v.precoPublicadoMl != null && Math.abs(v.precoPublicadoMl - alvo) >= 0.005);
+  return diferente ? { alvo, noMl: diferente.precoPublicadoMl! } : null;
+}

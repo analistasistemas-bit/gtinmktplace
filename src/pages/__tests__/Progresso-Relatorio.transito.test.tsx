@@ -5,11 +5,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 // ADR-0227: Progresso e Relatório só usam a completa (`familias + variacoes(*)`) com o trânsito encerrado
 // (gate/redirect e zerados). Durante o trânsito recarrega só o resumo; a completa, uma vez no fim.
-const { fetchFamilias, fetchFamiliasResumo, fetchStatusFamilias, lote } = vi.hoisted(() => ({
+const { fetchFamilias, fetchFamiliasResumo, fetchStatusFamilias, lote, preview } = vi.hoisted(() => ({
   fetchFamilias: vi.fn(),
   fetchFamiliasResumo: vi.fn(),
   fetchStatusFamilias: vi.fn(),
   lote: { atual: {} as Record<string, unknown> },
+  preview: vi.fn(),
+}));
+vi.mock('@/components/operacoes/preview-reajuste', () => ({
+  PreviewReajuste: ({ pedido }: { pedido: unknown }) => { preview(pedido); return null; },
 }));
 vi.mock('@/hooks/useLoteRealtime', () => ({ useLoteRealtime: vi.fn() }));
 vi.mock('@/hooks/useLotes', () => ({ useLote: () => ({ data: lote.atual }) }));
@@ -110,5 +114,19 @@ describe('Progresso — atalho do anúncio', () => {
     const link = await screen.findByRole('link', { name: /00445983/ });
     expect(link).toHaveAttribute('href', 'https://ml/MLB1');
     expect(screen.queryByRole('link', { name: /00000002/ })).toBeNull();
+  });
+  it('preço editado que o ML não tem → botão abre o preview do Alterar preço com Definir R$ no produto', async () => {
+    lote.atual = { id: 'lote-1', numero: 84, status: 'concluido', totalFamilias: 1, anomalias: { codigos_duplicados: [], filhos_orfaos: [], familias_sem_filho: [] } };
+    fetchStatusFamilias.mockResolvedValue([{ status: 'publicado' }]);
+    const resumo = { id: 'f1', codigoPai: '00448583', titulo: 'LINHA', status: 'publicado', erroMensagem: null, mlPermalink: 'https://ml/MLB1', anuncios: [] };
+    const vari = { codigo: 'A', excluida_da_publicacao: false, preco_editado_pelo_operador: true, preco_publicacao: '32.90', preco_publicado_ml: '30.65' };
+    fetchFamiliasResumo.mockResolvedValue([resumo]);
+    // Linha do banco: a completa passa por familiaFromRow.
+    fetchFamilias.mockResolvedValue([{ id: 'f1', codigo_pai: '00448583', titulo: 'LINHA', status: 'publicado',
+      variacoes: [vari, { ...vari, codigo: 'B', preco_editado_pelo_operador: false }] }]);
+    montar('progresso', <Progresso />);
+    expect(await screen.findByText(/ainda não foi ao Mercado Livre \(lá está R\$\s30,65\)/)).toBeInTheDocument();
+    act(() => { screen.getByRole('button', { name: /Aplicar R\$\s32,90 em todas as cores/ }).click(); });
+    expect(preview).toHaveBeenCalledWith({ familias: ['f1'], ml_item_ids: [], ajuste: { tipo: 'definir', sentido: '+', valor: 32.9 } });
   });
 });

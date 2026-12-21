@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { codigosCoresNovas, coresNovasParaPublicar, coresNovasSemFoto, textoCoresNovasAgrupado, textoSemFotoParaCopiar } from '@/lib/cores-novas';
+import { codigosCoresNovas, coresNovasParaPublicar, precoPendenteNoMl, coresNovasSemFoto, textoCoresNovasAgrupado, textoSemFotoParaCopiar } from '@/lib/cores-novas';
 import type { Familia, Variacao } from '@/lib/tipos-dominio';
 
 const vari = (o: Partial<Variacao> = {}): Variacao => ({
@@ -63,5 +63,31 @@ describe('família publicada superada por lote mais novo do mesmo produto (aceit
   it('não tem cores novas: elas seguem pelo lote mais novo', () => {
     expect(coresNovasParaPublicar(superada).pendentes).toBe(0);
     expect(coresNovasSemFoto([superada])).toEqual([]);
+  });
+});
+
+describe('precoPendenteNoMl', () => {
+  const v = (p: Partial<Variacao>): Variacao => ({ codigo: 'A', cor: 'x', tamanho: null, corHex: '', corOrigem: null, corEditadaPeloOperador: false,
+    preco: 0, precoPublicacao: 32.9, precoPublicadoMl: 30.65, estoque: 1, gtin: null, excluidaDaPublicacao: false, mlVariationId: null,
+    estoqueAnterior: null, custo: null, editadoPeloOperador: false, ...p } as Variacao);
+  const fam = (variacoes: Variacao[], status = 'publicado') => ({ status, variacoes } as unknown as Familia);
+
+  it('preço editado na Revisão diferente do ML → alvo e preço atual no ML', () => {
+    expect(precoPendenteNoMl(fam([v({ editadoPeloOperador: true }), v({ codigo: 'B' })]))).toEqual({ alvo: 32.9, noMl: 30.65 });
+  });
+  it('sem edição do operador → null (preço da planilha em "somente estoque" não sugere nada)', () => {
+    expect(precoPendenteNoMl(fam([v({})]))).toBeNull();
+  });
+  it('ML já confirmou o preço → null', () => {
+    expect(precoPendenteNoMl(fam([v({ editadoPeloOperador: true, precoPublicadoMl: 32.9 })]))).toBeNull();
+  });
+  it('família não publicada → null', () => {
+    expect(precoPendenteNoMl(fam([v({ editadoPeloOperador: true })], 'publicando'))).toBeNull();
+  });
+  it('preços diferentes entre as cores → null (não há um valor único para definir)', () => {
+    expect(precoPendenteNoMl(fam([v({ editadoPeloOperador: true }), v({ codigo: 'B', precoPublicacao: 35 })]))).toBeNull();
+  });
+  it('cor excluída da publicação não conta', () => {
+    expect(precoPendenteNoMl(fam([v({ editadoPeloOperador: true, precoPublicadoMl: 32.9 }), v({ codigo: 'B', precoPublicacao: 35, excluidaDaPublicacao: true })]))).toBeNull();
   });
 });
