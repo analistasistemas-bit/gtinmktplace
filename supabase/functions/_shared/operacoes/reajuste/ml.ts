@@ -28,6 +28,11 @@ const STATUS_OFERTA = new Set([...ATIVA, 'candidate', 'finished']);
 // ponytail: teto da paginação por item_id (o ML devolve 1 linha); passou disso é inconclusivo, não "sem ofertas".
 const MAX_PAGINAS_CAMPANHA = 10;
 const semAcesso = (s: number) => s === 401 || s === 403;
+/** Leitura de ofertas inconclusiva: loga o motivo (diagnóstico 21/12, sem token nem dado de cliente) e devolve null. */
+const inconclusiva = (motivo: string, ctx: Record<string, unknown>): null => {
+  console.warn('[reajuste/ml] ofertas inconclusivas', { motivo, ...ctx });
+  return null;
+};
 
 type ItemML = {
   price?: unknown; status?: unknown; sub_status?: unknown; catalog_listing?: unknown;
@@ -111,16 +116,16 @@ export function criarClienteReajusteML(token: string, f: typeof fetch = fetch): 
     let cursor: string | null = null;
     for (let i = 0; i < MAX_PAGINAS_CAMPANHA; i++) {
       const r: Response = await getOferta(cursor ? `${path}&search_after=${encodeURIComponent(cursor)}` : path);
-      if (r.status !== 200) return null;
+      if (r.status !== 200) return inconclusiva('campanha_http', { path, pagina: i, status: r.status });
       const j = (await r.json()) as { results?: unknown; paging?: { searchAfter?: unknown; search_after?: unknown } } | null;
-      if (!Array.isArray(j?.results)) return null;
+      if (!Array.isArray(j?.results)) return inconclusiva('campanha_sem_results', { path, pagina: i });
       itens.push(...(j.results as PromoML[]));
       const prox = texto(j.paging?.searchAfter) ?? texto(j.paging?.search_after);
       if (!prox || !j.results.length) return itens;
-      if (prox === cursor) return null;
+      if (prox === cursor) return inconclusiva('campanha_cursor_repetido', { path, pagina: i, linhas: itens.length });
       cursor = prox;
     }
-    return null;
+    return inconclusiva('campanha_paginas_esgotadas', { path, linhas: itens.length });
   };
   const escrever = async (method: string, path: string, body: unknown, acao: string): Promise<ResultadoPut> => {
     const ctl = new AbortController();
@@ -197,25 +202,25 @@ export function criarClienteReajusteML(token: string, f: typeof fetch = fetch): 
       const id = encodeURIComponent(itemId);
       try {
         const r = await getOferta(`/seller-promotions/items/${id}?app_version=v2`);
-        if (r.status !== 200) return null;
+        if (r.status !== 200) return inconclusiva('item_http', { itemId, status: r.status });
         const promos = await r.json();
-        if (!Array.isArray(promos)) return null;
+        if (!Array.isArray(promos)) return inconclusiva('item_nao_lista', { itemId });
         const ofertas: OfertaVigente[] = [];
         for (const p of promos as PromoML[]) {
-          if (!STATUS_OFERTA.has(p?.status as string)) return null;
+          if (!STATUS_OFERTA.has(p?.status as string)) return inconclusiva('item_status', { itemId, promo: p?.id, tipo: p?.type, status: p?.status });
           if (ATIVA.has(p.status as string)) ofertas.push(ofertaDe(p, p));
           // A visão por item atrasa: candidate aqui pode já participar. Sem id (PRICE_DISCOUNT) não é campanha.
           if (p.status !== 'candidate' || !texto(p.id)) continue;
           const itens = await itensNaCampanha(`/seller-promotions/promotions/${encodeURIComponent(String(p.id))}/items?promotion_type=${encodeURIComponent(String(p.type))}&item_id=${id}&app_version=v2`);
           if (!itens) return null;
           for (const x of itens) {
-            if (!STATUS_OFERTA.has(x?.status as string)) return null;
+            if (!STATUS_OFERTA.has(x?.status as string)) return inconclusiva('campanha_status', { itemId, promo: p.id, tipo: p.type, status: x?.status });
             if (ATIVA.has(x.status as string)) ofertas.push(ofertaDe(p, x));
           }
         }
         return ofertas;
-      } catch {
-        return null;
+      } catch (e) {
+        return inconclusiva('excecao', { itemId, erro: e instanceof Error ? e.message : String(e) });
       }
     },
   };
