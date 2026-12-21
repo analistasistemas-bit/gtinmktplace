@@ -99,9 +99,12 @@ describe('carregarCadastro — Kit Virtual (emenda ADR-0154 2026-12-16)', () => 
   });
 
   it('compõe o kit com org em todas as tabelas e sem filtro de status', async () => {
+    chamadas.length = 0;
     const { carregarCadastro } = await import('../deps.ts');
     const { resolverPack } = await import('../cadastro.ts');
     const c = await carregarCadastro(admin as never, 'org1');
+    // org pequena: uma consulta só de variações (retrato único do cadastro)
+    expect(chamadas.filter((x) => x.tabela === 'variacoes')).toHaveLength(1);
     expect(resolverPack(c, { item_id: 'MLBKIT', variation_id: null, sku: '1', gtin: '789' }, null))
       .toMatchObject({ custo: 16, piso: 34, origem: 'nacional' });
     const kv = chamadas.find((x) => x.tabela === 'kits_virtuais')!;

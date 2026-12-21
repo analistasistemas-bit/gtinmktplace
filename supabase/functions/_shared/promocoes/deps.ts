@@ -68,13 +68,19 @@ const FAIXAS_ID = ['0', '2', '4', '6', '8', 'a', 'c', 'e'].map((h) => `${h}00000
 
 /** Cadastro da org (custo, piso, origem, dimensões) para resolver a cor de cada anúncio. */
 export async function carregarCadastro(admin: SupabaseClient, orgId: string, modo: PisoPlanilha = 'liquido'): Promise<Cadastro> {
-  const variacoes = (await Promise.all(FAIXAS_ID.map((ini, i) => paginarTudo<LinhaVariacao>((de, ate) => {
-    const q = admin.from('variacoes')
+  const ler = (ini?: string, fim?: string) => (de: number, ate: number) => {
+    let q = admin.from('variacoes')
       .select('id, custo, preco, cor, codigo, gtin, ml_variation_id, peso_gramas, altura_cm, largura_cm, comprimento_cm, atualizado_em, familias!inner(ml_item_id, origem, kit_multiplicador, codigo_pai, kit_base_codigo_pai, id, criado_em)')
-      .eq('org_id', orgId).eq('familias.org_id', orgId).gte('id', ini);
-    const fim = FAIXAS_ID[i + 1];
-    return (fim ? q.lt('id', fim) : q).order('id').range(de, ate) as never;
-  })))).flat();
+      .eq('org_id', orgId).eq('familias.org_id', orgId);
+    if (ini) q = q.gte('id', ini);
+    if (fim) q = q.lt('id', fim);
+    return q.order('id').range(de, ate) as unknown as PromiseLike<{ data: LinhaVariacao[] | null; error: { message: string } | null }>;
+  };
+  // Org que cabe numa página: uma consulta só (retrato único). Acima disso a leitura já era em várias consultas.
+  const primeira = await ler()(0, 999);
+  if (primeira.error) throw new Error(`carregarCadastro: ${primeira.error.message}`);
+  const variacoes = (primeira.data ?? []).length < 1000 ? primeira.data ?? []
+    : (await Promise.all(FAIXAS_ID.map((ini, i) => paginarTudo<LinhaVariacao>(ler(ini, FAIXAS_ID[i + 1]))))).flat();
   const itensUp = await paginarTudo<LinhaItemUp>((de, ate) => admin.from('anuncios_externos_itens')
     .select('item_externo_id, variacao_id')
     .eq('org_id', orgId).not('item_externo_id', 'is', null).not('variacao_id', 'is', null)
