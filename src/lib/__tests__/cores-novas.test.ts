@@ -81,6 +81,9 @@ describe('precoPendenteNoMl', () => {
   it('ML já confirmou o preço → null', () => {
     expect(precoPendenteNoMl(fam([v({ editadoPeloOperador: true, precoPublicadoMl: 32.9 })]))).toBeNull();
   });
+  it('família superada por lote mais novo → null', () => {
+    expect(precoPendenteNoMl({ ...fam([v({ editadoPeloOperador: true })]), superada: true } as Familia)).toBeNull();
+  });
   it('família não publicada → null', () => {
     expect(precoPendenteNoMl(fam([v({ editadoPeloOperador: true })], 'publicando'))).toBeNull();
   });

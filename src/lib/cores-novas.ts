@@ -64,7 +64,8 @@ export function textoSemFotoParaCopiar(semFoto: Variacao[]): string {
  *  ADR-0129). Vale só com um valor único entre as cores incluídas: é o alvo do "Definir R$" do Alterar preço.
  *  ponytail: cores com preços diferentes ficam de fora; o operador usa o Alterar preço da tela Publicados. */
 export function precoPendenteNoMl(f: Familia): { alvo: number; noMl: number } | null {
-  if (f.status !== 'publicado') return null;
+  // Família superada: o servidor expande pelo codigo_pai e aplicaria o preço velho no anúncio vivo.
+  if (f.status !== 'publicado' || f.superada) return null;
   const vivas = f.variacoes.filter((v) => !v.excluidaDaPublicacao);
   if (!vivas.some((v) => v.editadoPeloOperador)) return null;
   const alvos = new Set(vivas.map((v) => v.precoPublicacao));

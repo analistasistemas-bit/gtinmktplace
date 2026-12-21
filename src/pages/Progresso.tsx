@@ -50,6 +50,8 @@ export default function Progresso() {
   // o botão abre o preview do Alterar preço já preenchido. A completa só carrega com o trânsito encerrado.
   const completaPorId = useMemo(() => new Map<string, Familia>(familiasCompletas.map((f) => [f.id, f])), [familiasCompletas]);
   const [reajuste, setReajuste] = useState<{ pedido: PedidoPreviewReajuste; codigoPai: string; familiaId: string } | null>(null);
+  // ponytail: reajuste criado some o aviso aqui; o preço confirmado só chega ao recarregar a página.
+  const [aplicados, setAplicados] = useState<Set<string>>(new Set());
   // Polling leve (só o status das famílias), fallback do realtime: lote em trânsito (o realtime tem
   // corrida se process-familia terminar antes da subscription estabilizar), família na IA ou na fila, ou
   // durante o clique de "Atualizar estoque" — o contador anda pelo banco mesmo se a resposta do clique
@@ -190,7 +192,7 @@ export default function Progresso() {
             )}
             {(() => {
               const completa = completaPorId.get(f.id);
-              const pendente = completa ? precoPendenteNoMl(completa) : null;
+              const pendente = completa && !aplicados.has(f.id) ? precoPendenteNoMl(completa) : null;
               if (!pendente) return null;
               return (
                 <div className="mt-1 flex flex-wrap items-center gap-2 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs">
@@ -214,6 +216,7 @@ export default function Progresso() {
           familiaPorPai={{ [reajuste.codigoPai]: reajuste.familiaId }}
           onFechar={() => setReajuste(null)}
           onCriada={() => {
+            setAplicados((s) => new Set(s).add(reajuste.familiaId));
             setReajuste(null);
             toast.success('Alteração de preço iniciada', { action: { label: 'Ver em Operações', onClick: () => nav('/publicados?aba=operacoes') } });
           }}
