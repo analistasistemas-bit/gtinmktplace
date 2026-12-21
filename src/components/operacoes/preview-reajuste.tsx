@@ -27,9 +27,10 @@ import { cn } from '@/lib/utils';
 
 // Mesma gravidade de `_shared/operacoes/reajuste/avaliacao.ts#resumir`.
 const PESO = { vermelho: 3, indisponivel: 2, amarelo: 1, verde: 0 } as const;
-/** Pior cor (a do `avaliacao.pior`); empate → menor líquido. */
+const lucroDe = (c: CorAvaliada) => (c.liquido ?? 0) - (c.custo ?? 0);
+/** Pior cor (a do `avaliacao.pior`); empate → menor lucro (custos podem diferir entre as cores). */
 function piorCor(cores: CorAvaliada[]): CorAvaliada | null {
-  return [...cores].sort((a, b) => PESO[b.semaforo] - PESO[a.semaforo] || (a.liquido ?? 0) - (b.liquido ?? 0))[0] ?? null;
+  return [...cores].sort((a, b) => PESO[b.semaforo] - PESO[a.semaforo] || lucroDe(a) - lucroDe(b))[0] ?? null;
 }
 const formatarInput = (n: number) => n.toFixed(2).replace('.', ',');
 const anuncios = (n: number) => `${n} anúncio${n === 1 ? '' : 's'}`;
@@ -128,7 +129,7 @@ function VoceRecebe({ i, c, calculando }: { i: ItemPreview; c: CorAvaliada; calc
   if (c.liquido == null || c.custo == null) return <p className="ml-7 text-xs"><LiquidoCor c={c} /></p>;
   const modalidade = MODALIDADE[i.precos_avaliados?.find((p) => p.tipo === 'base')?.avaliacao.listing_type_id ?? ''];
   const { lucro, markup } = calcularMarkup(c.liquido, c.custo);
-  const variaPorCor = coresDe(i).some((x) => x.liquido !== c.liquido);
+  const variaPorCor = coresDe(i).some((x) => x.liquido !== c.liquido || x.custo !== c.custo);
   const descontos = [
     `comissão −${fmtBRL(i.preco * (c.comissao_pct ?? 0) / 100 + (c.comissao_fixa ?? 0))} (${(c.comissao_pct ?? 0).toLocaleString('pt-BR')}%)`,
     ...(c.aliquota_pct ? [`imposto −${fmtBRL(i.preco * c.aliquota_pct / 100)}`] : []),
@@ -137,7 +138,7 @@ function VoceRecebe({ i, c, calculando }: { i: ItemPreview; c: CorAvaliada; calc
   return (
     <div role="group" aria-label={`Você recebe em ${i.ml_item_id}`} aria-busy={calculando} className="ml-7 rounded-lg border bg-muted/30 p-2 text-xs tabular-nums">
       <p className="flex items-center gap-1.5 font-medium text-muted-foreground">
-        <Wallet className="size-3.5" aria-hidden />Você recebe{modalidade && ` · ${modalidade}`}{variaPorCor && ' (pior cor)'}
+        <Wallet className="size-3.5" aria-hidden />Você recebe{modalidade && ` · ${modalidade}`}{variaPorCor && ' (pior cor)'}{!!i.ofertas?.length && ' · no preço sem promoção'}
       </p>
       {calculando ? <p className="mt-0.5 text-muted-foreground">calculando…</p> : (
         <>

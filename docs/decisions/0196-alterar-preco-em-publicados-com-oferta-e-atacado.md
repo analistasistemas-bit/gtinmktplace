@@ -263,7 +263,8 @@ inconclusivo. Risco aceito (já no ADR-0214): margem e semáforo são calculados
 ### Emenda 2026-12-21 (2) — tempo do preview e "Você recebe"
 
 Preview medido em produção: 62 s para um anúncio de 43 cores (17 s lendo o cadastro da org em 23 páginas em série; 36 s
-em 129 consultas de tarifa, uma por cor × 3 preços). Agora o cadastro é lido em ondas de 6 páginas e cada avaliação
+em 129 consultas de tarifa, uma por cor × 3 preços). Agora o cadastro é lido em 8 faixas fixas de id ao mesmo tempo (páginas por offset em paralelo poderiam pular
+linha com inserção concorrente) e cada avaliação
 consulta a tarifa uma vez por medida (cores iguais compartilham). A tarifa continua fresca a cada avaliação (C1): o
 compartilhamento não passa de uma avaliação para outra nem guarda falha. `Avaliacao.listing_type_id` leva a modalidade do
 anúncio só para exibição ("Você recebe · Clássico/Premium"), fora de `mudouAvaliacao`: troca de modalidade já aparece

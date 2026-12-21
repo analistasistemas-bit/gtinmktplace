@@ -103,6 +103,19 @@ describe('PreviewReajuste', () => {
       expect(await screen.findByRole('group', { name: 'Você recebe em MLB1' })).toHaveTextContent('pior cor');
     });
 
+    it('mesmo líquido e custos diferentes: mostra a cor de menor lucro', async () => {
+      montar([comModalidade('gold_special', [cor({ liquido: 8, custo: 3 }), cor({ variation_id: 'V2', liquido: 8, custo: 6 })])]);
+      const bloco = await screen.findByRole('group', { name: 'Você recebe em MLB1' });
+      expect(bloco).toHaveTextContent('pior cor');
+      expect(bloco).toHaveTextContent(/lucro R\$\s2,00/);
+    });
+
+    it('anúncio em promoção: diz que o valor é o do preço sem promoção', async () => {
+      const o = { chave: 'k', promocao_id: 'P-1', tipo: 'DEAL', status: 'started', preco: 9, offer_id: null, inicio: null, fim: null } as OfertaVigente;
+      montar([{ ...comModalidade('gold_special'), ofertas: [o] }]);
+      expect(await screen.findByRole('group', { name: 'Você recebe em MLB1' })).toHaveTextContent('no preço sem promoção');
+    });
+
     it('sem cálculo: mostra o motivo, nunca um valor', async () => {
       montar([semDado()]);
       expect(await screen.findByLabelText('Incluir MLB3')).toBeInTheDocument();

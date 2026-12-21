@@ -75,10 +75,28 @@ describe('carregarCadastro — Kit Virtual (emenda ADR-0154 2026-12-16)', () => 
       const b: Record<string, unknown> = {};
       for (const f of ['select', 'not', 'order']) b[f] = () => b;
       b.eq = (col: string, val: string) => { filtros.push(`${col}=${val}`); return b; };
-      b.range = async (de: number) => ({ data: de === 0 ? dados[tabela] : [], error: null });
+      let ini = '', fim = '~';
+      b.gte = (_c: string, v: string) => { ini = v; return b; };
+      b.lt = (_c: string, v: string) => { fim = v; return b; };
+      b.range = async (de: number, ate: number) => ({
+        data: (dados[tabela] as { id?: string }[]).filter((x) => tabela !== 'variacoes' || (x.id! >= ini && x.id! < fim)).slice(de, ate + 1), error: null,
+      });
       return b;
     },
   };
+
+  it('variações em faixas de id: todas, uma vez só, em ordem, inclusive nas bordas e com faixa de mais de uma página', async () => {
+    const { carregarCadastro } = await import('../deps.ts');
+    const h = '0123456789abcdef';
+    const ids = [...[...h].flatMap((d) => [`${d}0000000-0000-0000-0000-000000000000`, `${d}fffffff-ffff-4fff-bfff-ffffffffffff`]),
+      ...Array.from({ length: 1500 }, (_, i) => `3${String(i).padStart(7, '0')}-0000-4000-8000-000000000000`)].sort();
+    const antes = dados.variacoes;
+    dados.variacoes = [...new Set(ids)].map((id) => lin(id, id, 1, 2));
+    try {
+      const c = await carregarCadastro(admin as never, 'org1');
+      expect([...c.porId.keys()].filter((k) => !k.startsWith('kit_virtual'))).toEqual([...new Set(ids)]);
+    } finally { dados.variacoes = antes; }
+  });
 
   it('compõe o kit com org em todas as tabelas e sem filtro de status', async () => {
     const { carregarCadastro } = await import('../deps.ts');
@@ -88,7 +106,7 @@ describe('carregarCadastro — Kit Virtual (emenda ADR-0154 2026-12-16)', () => 
       .toMatchObject({ custo: 16, piso: 34, origem: 'nacional' });
     const kv = chamadas.find((x) => x.tabela === 'kits_virtuais')!;
     expect(kv.filtros).toEqual(['org_id=org1']);
-    expect(chamadas.find((x) => x.tabela === 'variacoes')!.filtros).toEqual(['org_id=org1', 'familias.org_id=org1']);
+    for (const x of chamadas.filter((y) => y.tabela === 'variacoes')) expect(x.filtros).toEqual(['org_id=org1', 'familias.org_id=org1']);
     expect(chamadas.find((x) => x.tabela === 'familias')!.filtros).toEqual(['org_id=org1']);
     // catálogo do kit pelo User Product
     expect(resolverPack(c, { item_id: 'MLBCAT', variation_id: null, sku: '1', gtin: '789', user_product_id: 'UPK' }, null))
