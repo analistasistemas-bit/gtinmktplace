@@ -259,3 +259,12 @@ no preview era 28,50. Reverter não testado em campo (consultor P2 = A).
 (a Central de Promoções já o ignorava, `TIPOS_CUPOM`). Antes, o status `participating` dele tornava a leitura
 inconclusiva e bloqueava o Alterar preço de todo anúncio com cupom. Status desconhecido de outro tipo segue
 inconclusivo. Risco aceito (já no ADR-0214): margem e semáforo são calculados sem o cupom.
+
+### Emenda 2026-12-21 (2) — tempo do preview e "Você recebe"
+
+Preview medido em produção: 62 s para um anúncio de 43 cores (17 s lendo o cadastro da org em 23 páginas em série; 36 s
+em 129 consultas de tarifa, uma por cor × 3 preços). Agora o cadastro é lido em ondas de 6 páginas e cada avaliação
+consulta a tarifa uma vez por medida (cores iguais compartilham). A tarifa continua fresca a cada avaliação (C1): o
+compartilhamento não passa de uma avaliação para outra nem guarda falha. `Avaliacao.listing_type_id` leva a modalidade do
+anúncio só para exibição ("Você recebe · Clássico/Premium"), fora de `mudouAvaliacao`: troca de modalidade já aparece
+como comissão diferente.

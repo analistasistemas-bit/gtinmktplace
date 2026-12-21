@@ -61,11 +61,14 @@ async function emCache<T>(chave: string, calcular: () => Promise<T>, fresco = fa
   return v;
 }
 
+// 23 mil variações lidas página a página levavam 17 s no preview do reajuste.
+const PAGINAS_CADASTRO = 6;
+
 /** Cadastro da org (custo, piso, origem, dimensões) para resolver a cor de cada anúncio. */
 export async function carregarCadastro(admin: SupabaseClient, orgId: string, modo: PisoPlanilha = 'liquido'): Promise<Cadastro> {
   const variacoes = await paginarTudo<LinhaVariacao>((de, ate) => admin.from('variacoes')
     .select('id, custo, preco, cor, codigo, gtin, ml_variation_id, peso_gramas, altura_cm, largura_cm, comprimento_cm, atualizado_em, familias!inner(ml_item_id, origem, kit_multiplicador, codigo_pai, kit_base_codigo_pai, id, criado_em)')
-    .eq('org_id', orgId).eq('familias.org_id', orgId).order('id').range(de, ate) as never);
+    .eq('org_id', orgId).eq('familias.org_id', orgId).order('id').range(de, ate) as never, 1000, PAGINAS_CADASTRO);
   const itensUp = await paginarTudo<LinhaItemUp>((de, ate) => admin.from('anuncios_externos_itens')
     .select('item_externo_id, variacao_id')
     .eq('org_id', orgId).not('item_externo_id', 'is', null).not('variacao_id', 'is', null)

@@ -2,7 +2,7 @@
 // exatamente o rascunho que o servidor gravou; editar um preço pede um preview novo (novo rascunho) e zera as
 // confirmações. Reverter = o mesmo preview com `origem_id` (alvo = preço anterior da origem, sem edição).
 import { useEffect, useRef, useState } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Wallet } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -118,6 +118,35 @@ function LiquidoCor({ c }: { c: CorAvaliada }) {
     <span className="tabular-nums">
       Líquido {fmtBRL(c.liquido)} · {fmtMarkup(calcularMarkup(c.liquido, c.custo).markup)}
     </span>
+  );
+}
+
+const MODALIDADE: Record<string, string> = { gold_special: 'Clássico', gold_pro: 'Premium' };
+
+/** Quanto sobra por venda no preço novo, na modalidade em que o anúncio está. Com várias cores, a pior. */
+function VoceRecebe({ i, c, calculando }: { i: ItemPreview; c: CorAvaliada; calculando: boolean }) {
+  if (c.liquido == null || c.custo == null) return <p className="ml-7 text-xs"><LiquidoCor c={c} /></p>;
+  const modalidade = MODALIDADE[i.precos_avaliados?.find((p) => p.tipo === 'base')?.avaliacao.listing_type_id ?? ''];
+  const { lucro, markup } = calcularMarkup(c.liquido, c.custo);
+  const variaPorCor = coresDe(i).some((x) => x.liquido !== c.liquido);
+  const descontos = [
+    `comissão −${fmtBRL(i.preco * (c.comissao_pct ?? 0) / 100 + (c.comissao_fixa ?? 0))} (${(c.comissao_pct ?? 0).toLocaleString('pt-BR')}%)`,
+    ...(c.aliquota_pct ? [`imposto −${fmtBRL(i.preco * c.aliquota_pct / 100)}`] : []),
+    ...(c.frete ? [`frete −${fmtBRL(c.frete)}`] : []),
+  ];
+  return (
+    <div role="group" aria-label={`Você recebe em ${i.ml_item_id}`} aria-busy={calculando} className="ml-7 rounded-lg border bg-muted/30 p-2 text-xs tabular-nums">
+      <p className="flex items-center gap-1.5 font-medium text-muted-foreground">
+        <Wallet className="size-3.5" aria-hidden />Você recebe{modalidade && ` · ${modalidade}`}{variaPorCor && ' (pior cor)'}
+      </p>
+      {calculando ? <p className="mt-0.5 text-muted-foreground">calculando…</p> : (
+        <>
+          <p className="mt-0.5 text-base font-semibold">{fmtBRL(c.liquido)}</p>
+          <p className="text-muted-foreground">{descontos.join(' · ')}</p>
+          <p className={lucro < 0 ? 'text-danger' : 'text-success'}>{lucro < 0 ? 'prejuízo' : 'lucro'} {fmtBRL(lucro)} · markup {fmtMarkup(markup)}</p>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -409,7 +438,9 @@ export function PreviewReajuste({ pedido, familiaPorPai, onFechar, onCriada }: {
                       )}
                     </div>
                     )}
-                    {pior && <p className="ml-7 text-xs"><LiquidoCor c={pior} /></p>}
+                    {pior && (soAtacado(i)
+                      ? <p className="ml-7 text-xs"><LiquidoCor c={pior} /></p>
+                      : <VoceRecebe i={i} c={pior} calculando={preview.isPending} />)}
                     {faixasDe(i).length > 0 && <FaixasItem i={i} />}
                     {mostraEditor && (
                       <EditorAtacado

@@ -2,6 +2,7 @@
 // etapa.ts (vitest). Service role ignora RLS → toda query filtra por org_id.
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { pool } from '../../concorrencia/pool.ts';
+import { memoizarPorChave } from '../../memoizar-por-chave.ts';
 import { paginarTudo } from '../../pagina.ts';
 import { buscarItensML, criarGetJson, SemAcessoPromocoes } from '../../promocoes/ml.ts';
 import { lerModoPiso, type PisoPlanilha } from '../../preco/modo-piso.ts';
@@ -149,15 +150,18 @@ export function criarAvaliador(admin: SupabaseClient, cx: Cx, fontes?: FontesAva
       if (e instanceof SemAcessoPromocoes) throw new SemAcessoStatusML(e.message);
       return semDado('erro_leitura_ml', cad.modo);
     }
+    // Cores de mesma medida têm a mesma tarifa: uma consulta por avaliação, não por cor. O memo morre com a avaliação
+    // (a próxima lê tarifa fresca, C1) e não guarda falha.
+    const tarifaDaCor = memoizarPorChave((q) => tarifaEm(JSON.parse(q)));
     const r = await projetarItem({
       ml_item_id: ml, status: 'candidate', preco_original: null, preco_promo: preco, preco_sugerido: preco,
       preco_min: null, preco_max: null, ml_pct: null, vendedor_pct: null, estoque_min: null, estoque_max: null,
-    }, item, cad, aliq, tarifaEm);
-    return resumir(r.projecao.map((p): CorAvaliada => ({
+    }, item, cad, aliq, (q) => tarifaDaCor(JSON.stringify(q)));
+    return { ...resumir(r.projecao.map((p): CorAvaliada => ({
       variation_id: p.variation_id == null ? null : String(p.variation_id), sku: p.sku, custo: p.custo, piso: p.piso,
       origem: p.origem, aliquota_pct: p.aliquota_pct, comissao_pct: p.comissao_pct, comissao_fixa: p.comissao_fixa,
       frete: p.frete, liquido: p.liquido, semaforo: p.semaforo, motivo: p.motivo, modo_piso: p.modo_piso ?? 'liquido',
-    })));
+    }))), listing_type_id: r.listing_type_id };
   };
 }
 

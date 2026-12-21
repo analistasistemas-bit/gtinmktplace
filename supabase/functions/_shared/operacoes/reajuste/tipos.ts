@@ -13,7 +13,11 @@ export interface CorAvaliada {
   /** Modo da régua da avaliação; avaliações gravadas antes do campo contam como 'liquido'. */
   modo_piso: PisoPlanilha;
 }
-export interface Avaliacao { cores: CorAvaliada[]; pior: Semaforo; tem_vermelho: boolean; tem_sem_dado: boolean }
+export interface Avaliacao {
+  cores: CorAvaliada[]; pior: Semaforo; tem_vermelho: boolean; tem_sem_dado: boolean;
+  /** Modalidade do anúncio no ML (só na avaliação de um preço, não no agregado). Informativo: fora de `mudouAvaliacao`. */
+  listing_type_id?: string | null;
+}
 /** Avaliação de um preço que será escrito. `chave`: 'base', `min_unidades` da faixa ou `chave` da oferta. */
 export interface PrecoAvaliado { tipo: 'base' | 'faixa' | 'oferta'; chave: string; preco: number; avaliacao: Avaliacao }
 export interface EstadoVariacao { preco_publicacao: number | null; preco_editado_pelo_operador: boolean }

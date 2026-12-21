@@ -11,18 +11,23 @@
  * A cópia do io.ts foi deixada como está de propósito: fazê-la lançar mudaria a semântica
  * de erro de um caminho financeiro em produção sem teste que cubra isso. Unificar as duas
  * é follow-up, não parte deste épico.
+ *
+ * `paralelas`: depois da 1ª página cheia, lê em ondas desse tamanho (tabela pequena continua com uma leitura só).
  */
 export async function paginarTudo<T>(
   pagina: (de: number, ate: number) => PromiseLike<{ data: T[] | null; error?: { message: string } | null }>,
   tamanho = 1000,
+  paralelas = 1,
 ): Promise<T[]> {
   const todas: T[] = [];
-  for (let de = 0; ; de += tamanho) {
-    const { data, error } = await pagina(de, de + tamanho - 1);
-    if (error) throw new Error(`paginarTudo: falha na página ${de}: ${error.message}`);
-    const lote = data ?? [];
-    todas.push(...lote);
-    if (lote.length < tamanho) break;
+  for (let de = 0, onda = 1; ; de += onda * tamanho, onda = paralelas) {
+    const inicios = Array.from({ length: onda }, (_, i) => de + i * tamanho);
+    const lotes = await Promise.all(inicios.map((d) => pagina(d, d + tamanho - 1)));
+    for (const [i, { data, error }] of lotes.entries()) {
+      if (error) throw new Error(`paginarTudo: falha na página ${inicios[i]}: ${error.message}`);
+      const lote = data ?? [];
+      todas.push(...lote);
+      if (lote.length < tamanho) return todas;
+    }
   }
-  return todas;
 }

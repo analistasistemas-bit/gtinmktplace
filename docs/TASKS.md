@@ -1,5 +1,11 @@
 # PubliAI — Tasks
 
+## Alterar preço: preview rápido e "Você recebe" na modalidade do anúncio — 2026-12-21
+
+- [x] Preview levava 62 s com 43 cores: cadastro em ondas de 6 páginas e uma consulta de tarifa por medida, não por cor (emenda ADR-0196).
+- [x] Bloco "Você recebe · Clássico/Premium" no preço novo, com comissão, imposto, frete, lucro e markup; "calculando…" enquanto recalcula.
+- [ ] Medir o tempo do preview em produção no próximo uso.
+
 ## Progresso: preço editado que o ML não recebeu (ADR-0129) — 2026-12-21
 
 - [x] Caso real: lote #84 (Linha Cléa) publicou 18 cores novas; o anúncio seguiu a R$ 30,65 e os R$ 32,90 editados ficaram só no app (cores novas e somente estoque preservam o preço).

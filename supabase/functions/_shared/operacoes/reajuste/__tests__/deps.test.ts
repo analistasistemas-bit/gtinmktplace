@@ -513,6 +513,37 @@ describe('criarAvaliador', () => {
     expect(a.cores[0]).toMatchObject({ variation_id: '11', custo: 40, piso: 60, origem: 'nacional', aliquota_pct: 8, comissao_pct: 10, semaforo: 'verde' });
   });
 
+  // Preview da Linha Cléa: 43 cores de mesma medida × 3 preços = 129 consultas em fila (36 s dos 62 s).
+  const tresCores = () => m.itemML.mockImplementation((id: string) => ({
+    id, titulo: null, thumbnail: null, permalink: null, listing_type_id: 'gold_pro', categoria: 'MLB1', sku: null, gtin: null,
+    unidades: null, formato_kit: false, variacoes: [11, 12, 13].map((v) => ({ variation_id: v, cor: `C${v}`, sku: 'SKU1', gtin: null })),
+  }));
+
+  it('cores de mesma medida: uma consulta de tarifa por avaliação, e a avaliação seguinte consulta de novo (C1)', async () => {
+    tresCores();
+    m.tarifa.mockResolvedValue({ comissao: { percentual: 10, fixa: 0 }, frete: 0 });
+    const avaliar = criarAvaliador(fakeAdmin().admin, cx);
+    const a = await avaliar('MLB1', 100);
+    expect(a.cores.map((c) => c.comissao_pct)).toEqual([10, 10, 10]);
+    expect(m.tarifa).toHaveBeenCalledTimes(1);
+    expect(m.tarifa).toHaveBeenCalledWith({ preco: 100, categoria: 'MLB1', listingType: 'gold_pro', dim: { altura_cm: 1, largura_cm: 1, comprimento_cm: 1, peso_gramas: 100 } });
+    await avaliar('MLB1', 100);
+    expect(m.tarifa).toHaveBeenCalledTimes(2);
+  });
+
+  it('tarifa que falha numa cor não contamina as outras', async () => {
+    tresCores();
+    m.tarifa.mockRejectedValueOnce(new Error('429')).mockResolvedValue({ comissao: { percentual: 10, fixa: 0 }, frete: 0 });
+    const a = await criarAvaliador(fakeAdmin().admin, cx)('MLB1', 100);
+    expect(a.cores.map((c) => c.motivo)).toEqual(['erro_tarifa', null, null]);
+  });
+
+  it('leva a modalidade do anúncio', async () => {
+    tresCores();
+    m.tarifa.mockResolvedValue({ comissao: { percentual: 10, fixa: 0 }, frete: 0 });
+    expect(await criarAvaliador(fakeAdmin().admin, cx)('MLB1', 100)).toMatchObject({ listing_type_id: 'gold_pro' });
+  });
+
   it('sem alíquotas → ⚪', async () => {
     m.aliq.mockResolvedValue(null);
     expect(await criarAvaliador(fakeAdmin().admin, cx)('MLB1', 100)).toMatchObject({ pior: 'indisponivel', tem_sem_dado: true });

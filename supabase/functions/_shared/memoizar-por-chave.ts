@@ -12,11 +12,11 @@
 // Guarda a Promise, não um booleano: chamadas concorrentes com a mesma chave compartilham o
 // mesmo voo em vez de dispararem duas. Falha remove a entrada — o próximo chamador tenta de
 // novo em vez de assumir uma garantia que nunca aconteceu.
-export function memoizarPorChave(
-  fn: (chave: string) => Promise<void>,
-): (chave: string) => Promise<void> {
-  const emVoo = new Map<string, Promise<void>>();
-  return (chave: string): Promise<void> => {
+export function memoizarPorChave<T = void>(
+  fn: (chave: string) => Promise<T>,
+): (chave: string) => Promise<T> {
+  const emVoo = new Map<string, Promise<T>>();
+  return (chave: string): Promise<T> => {
     const existente = emVoo.get(chave);
     if (existente) return existente;
     const voo = fn(chave).catch((e) => {

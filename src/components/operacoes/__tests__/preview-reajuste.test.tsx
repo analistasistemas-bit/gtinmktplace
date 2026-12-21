@@ -67,10 +67,58 @@ describe('PreviewReajuste', () => {
     montar([item('MLB1')]);
     const input = await screen.findByLabelText('Novo preço de MLB1');
     expect(input).toHaveValue(calcularAlvo(10, ajuste)!.toFixed(2).replace('.', ','));
-    expect(screen.getByText(/Líquido R\$\s8,00 · \+60%/)).toBeInTheDocument();
+    const recebe = screen.getByRole('group', { name: 'Você recebe em MLB1' });
+    expect(recebe).toHaveTextContent(/R\$\s8,00/);
+    expect(recebe).toHaveTextContent('markup +60%');
     expect(screen.getByText(/re-ingest deixa de recalcular/)).toBeInTheDocument();
     expect(previewMut).toHaveBeenCalledTimes(1);
     expect(previewMut).toHaveBeenCalledWith({ ml_item_ids: ['MLB1'], ajuste });
+  });
+
+  describe('Você recebe', () => {
+    const comModalidade = (listing_type_id: string | null | undefined, cores = [cor({ comissao_pct: 14, comissao_fixa: 0.5, aliquota_pct: 8, frete: 1, liquido: 7.08 })]) => {
+      const base = { ...avaliacao(cores), listing_type_id };
+      return item('MLB1', { avaliacao: avaliacao(cores), precos_avaliados: [{ tipo: 'base', chave: 'base', preco: 11, avaliacao: base }] });
+    };
+
+    it.each([['gold_special', 'Clássico'], ['gold_pro', 'Premium']])('%s: valor e descontos na modalidade do anúncio', async (tipo, nome) => {
+      montar([comModalidade(tipo)]);
+      const bloco = await screen.findByRole('group', { name: 'Você recebe em MLB1' });
+      expect(bloco).toHaveTextContent(`Você recebe · ${nome}`);
+      expect(bloco).toHaveTextContent(/R\$\s7,08/);
+      expect(bloco).toHaveTextContent(/comissão −R\$\s2,04 \(14%\)/); // 14% de 11 + 0,50 fixa
+      expect(bloco).toHaveTextContent(/imposto −R\$\s0,88/);
+      expect(bloco).toHaveTextContent(/frete −R\$\s1,00/);
+      expect(bloco).toHaveTextContent(/lucro R\$\s2,08/);
+    });
+
+    it('modalidade não informada: mostra o valor sem inventar o nome', async () => {
+      montar([comModalidade(undefined)]);
+      const bloco = await screen.findByRole('group', { name: 'Você recebe em MLB1' });
+      expect(bloco).not.toHaveTextContent(/Clássico|Premium/);
+    });
+
+    it('cores com valores diferentes: avisa que é o da pior cor', async () => {
+      montar([comModalidade('gold_special', [cor({ liquido: 8 }), cor({ variation_id: 'V2', liquido: 7 })])]);
+      expect(await screen.findByRole('group', { name: 'Você recebe em MLB1' })).toHaveTextContent('pior cor');
+    });
+
+    it('sem cálculo: mostra o motivo, nunca um valor', async () => {
+      montar([semDado()]);
+      expect(await screen.findByLabelText('Incluir MLB3')).toBeInTheDocument();
+      expect(screen.queryByText(/Você recebe/)).not.toBeInTheDocument();
+    });
+
+    it('recalculando: não deixa o valor do preço antigo na tela', async () => {
+      const { rerender } = (previewMut.mockResolvedValue({ operacao_id: 'OP1', itens: [comModalidade('gold_special')], expira_em: expira() }),
+        render(<PreviewReajuste pedido={{ ml_item_ids: ['MLB1'], ajuste }} onFechar={() => {}} onCriada={() => {}} />));
+      await screen.findByRole('group', { name: 'Você recebe em MLB1' });
+      vi.mocked(usePreviewReajuste).mockReturnValue({ mutateAsync: previewMut, isPending: true } as never);
+      rerender(<PreviewReajuste pedido={{ ml_item_ids: ['MLB1'], ajuste }} onFechar={() => {}} onCriada={() => {}} />);
+      const bloco = screen.getByRole('group', { name: 'Você recebe em MLB1' });
+      expect(bloco).toHaveTextContent('calculando');
+      expect(bloco).not.toHaveTextContent('7,08');
+    });
   });
 
   it('🔴 e ⚪ vêm desmarcados e as confirmações só aparecem com incluídos daquela cor', async () => {
