@@ -183,6 +183,26 @@ describe('lerOfertas', () => {
     expect(f).toHaveBeenCalledTimes(1);
   });
 
+  // 21/12: cupom do vendedor é desconto no checkout, não preço do anúncio (a Central também o ignora, TIPOS_CUPOM).
+  // Status dele (`participating`) fora do vocabulário tornava todo anúncio com cupom inconclusivo.
+  it('cupom do vendedor (participating) é ignorado; as demais ofertas seguem valendo', async () => {
+    const cupom = { id: 'C-MLB1', type: 'SELLER_COUPON_CAMPAIGN', status: 'participating' };
+    const f = vi.fn().mockResolvedValue(resp(200, [cupom, LGH]));
+    expect((await criarClienteReajusteML('tok', f).lerOfertas('MLB1'))?.map((x) => x.promocao_id)).toEqual(['LGH-MLB1000']);
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+
+  it('só cupom → sem ofertas', async () => {
+    const f = vi.fn().mockResolvedValue(resp(200, [{ id: 'C-MLB1', type: 'SELLER_COUPON_CAMPAIGN', status: 'candidate' }]));
+    expect(await criarClienteReajusteML('tok', f).lerOfertas('MLB1')).toEqual([]);
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+
+  it('status desconhecido fora de cupom continua inconclusivo', async () => {
+    const f = vi.fn().mockResolvedValue(resp(200, [{ id: 'D1', type: 'DEAL', status: 'participating' }]));
+    expect(await criarClienteReajusteML('tok', f).lerOfertas('MLB1')).toBeNull();
+  });
+
   it('409 depois 200 → sucesso', async () => {
     const f = vi.fn().mockResolvedValueOnce(resp(409)).mockResolvedValueOnce(resp(200, [LGH]));
     expect(await criarClienteReajusteML('tok', f).lerOfertas('MLB1')).toHaveLength(1);

@@ -4,6 +4,7 @@ import { ehFull } from '../../ml/full.ts';
 import { caminhoMultiget, comoEnvelopeAntigo } from '../../ml/multiget.ts';
 import { SemAcessoStatusML } from '../ml-status.ts';
 import { oferta } from './ofertas.ts';
+import { TIPOS_CUPOM } from '../../promocoes/ml.ts';
 import type { FaixaPreco, OfertaVigente, VivoItem } from './tipos.ts';
 
 export type ResultadoPut = { kind: 'ok' } | { kind: 'sem_escrita'; status: number; mensagem: string } | { kind: 'desconhecido'; mensagem: string };
@@ -207,6 +208,8 @@ export function criarClienteReajusteML(token: string, f: typeof fetch = fetch): 
         if (!Array.isArray(promos)) return inconclusiva('item_nao_lista', { itemId });
         const ofertas: OfertaVigente[] = [];
         for (const p of promos as PromoML[]) {
+          // Cupom do vendedor: desconto no checkout, não fixa preço no anúncio (mesma regra da Central, TIPOS_CUPOM).
+          if (TIPOS_CUPOM.has(p?.type as string)) continue;
           if (!STATUS_OFERTA.has(p?.status as string)) return inconclusiva('item_status', { itemId, promo: p?.id, tipo: p?.type, status: p?.status });
           if (ATIVA.has(p.status as string)) ofertas.push(ofertaDe(p, p));
           // A visão por item atrasa: candidate aqui pode já participar. Sem id (PRICE_DISCOUNT) não é campanha.
