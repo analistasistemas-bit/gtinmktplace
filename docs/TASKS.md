@@ -6,6 +6,7 @@
 - [x] Tela de progresso: família publicada, não superada, com preço editado pelo operador (valor único) diferente do confirmado pelo ML mostra o aviso e "Aplicar R$ X em todas as cores", que abre o preview do Alterar preço (Definir R$) no produto. Trava de promoção, piso e confirmação de admin vêm do reajuste existente. Só frontend, sem deploy Supabase.
 - [x] Testes (regra + tela), preflight verde, revisão Grok 4.7 medium (superada e aviso após criar: corrigidos).
 - [ ] Fora do escopo: o mesmo aviso no Relatório (lote de planilha em somente estoque termina lá).
+- [x] 1º uso real falhou: preview "Não foi possível conferir promoções". Log de diagnóstico (main e8fb4a594) mostrou cupom do vendedor (`SELLER_COUPON_CAMPAIGN`, status `participating`) tornando a leitura de ofertas inconclusiva em todo anúncio com cupom. Correção: `lerOfertas` ignora cupom (desconto no checkout, mesma regra da Central). Testes + preflight verde; revisão Codex 6.2 Sol high APROVADO. Deploy das 6 edges que usam `reajuste/ml.ts`.
 
 ## Revisão: filtros de cores prontas, aura e padronização da tela — 2026-12-18
 

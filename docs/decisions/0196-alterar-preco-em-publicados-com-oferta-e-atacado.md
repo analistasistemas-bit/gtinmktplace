@@ -252,3 +252,10 @@ os dois `active`, `price` e `sale_price` 43,90. Medido: **o ML não repassou o p
 linha-par** (ela gravou o próprio PUT, sem "já repassado") e nenhum lado mudou o outro depois do PUT (sem aviso de
 propagação). Observação: o "R$ 24,45" do catálogo visto na JoomPulse antes do teste era dado de coleta antiga; o vivo
 no preview era 28,50. Reverter não testado em campo (consultor P2 = A).
+
+### Emenda 2026-12-21 — cupom do vendedor não entra na trava de oferta
+
+`lerOfertas` ignora `SELLER_COUPON_CAMPAIGN`: o cupom é desconto no checkout e não fixa preço no anúncio
+(a Central de Promoções já o ignorava, `TIPOS_CUPOM`). Antes, o status `participating` dele tornava a leitura
+inconclusiva e bloqueava o Alterar preço de todo anúncio com cupom. Status desconhecido de outro tipo segue
+inconclusivo. Risco aceito (já no ADR-0214): margem e semáforo são calculados sem o cupom.
