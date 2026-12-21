@@ -115,7 +115,9 @@ describe('Progresso — atalho do anúncio', () => {
     expect(link).toHaveAttribute('href', 'https://ml/MLB1');
     expect(screen.queryByRole('link', { name: /00000002/ })).toBeNull();
   });
-  it('preço editado que o ML não tem → botão abre o preview do Alterar preço com Definir R$ no produto', async () => {
+  // Lote concluído aberto pela lista cai no Relatório: o aviso precisa estar nas duas telas.
+  it.each([['progresso', <Progresso />], ['relatorio', <Relatorio />]] as const)('%s: preço editado que o ML não tem → botão abre o preview do Alterar preço com Definir R$ no produto', async (rota, el) => {
+    preview.mockClear();
     lote.atual = { id: 'lote-1', numero: 84, status: 'concluido', totalFamilias: 1, anomalias: { codigos_duplicados: [], filhos_orfaos: [], familias_sem_filho: [] } };
     fetchStatusFamilias.mockResolvedValue([{ status: 'publicado' }]);
     const resumo = { id: 'f1', codigoPai: '00448583', titulo: 'LINHA', status: 'publicado', erroMensagem: null, mlPermalink: 'https://ml/MLB1', anuncios: [] };
@@ -124,7 +126,7 @@ describe('Progresso — atalho do anúncio', () => {
     // Linha do banco: a completa passa por familiaFromRow.
     fetchFamilias.mockResolvedValue([{ id: 'f1', codigo_pai: '00448583', titulo: 'LINHA', status: 'publicado',
       variacoes: [vari, { ...vari, codigo: 'B', preco_editado_pelo_operador: false }] }]);
-    montar('progresso', <Progresso />);
+    montar(rota, el);
     expect(await screen.findByText(/ainda não foi ao Mercado Livre \(lá está R\$\s30,65\)/)).toBeInTheDocument();
     act(() => { screen.getByRole('button', { name: /Aplicar R\$\s32,90 em todas as cores/ }).click(); });
     expect(preview).toHaveBeenCalledWith({ familias: ['f1'], ml_item_ids: [], ajuste: { tipo: 'definir', sentido: '+', valor: 32.9 } });

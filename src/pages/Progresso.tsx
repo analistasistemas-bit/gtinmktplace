@@ -19,12 +19,8 @@ import { familiasElegiveisEstoqueRapido, deveExibirGateEstoqueRapido } from '@/l
 import { publicarFamilias, familiasEnviadas } from '@/lib/publicar';
 import { QK } from '@/lib/queries';
 import { CarregandoMarca } from '@/components/ui/carregando-marca';
-import { PreviewReajuste } from '@/components/operacoes/preview-reajuste';
-import { precoPendenteNoMl } from '@/lib/cores-novas';
-import type { PedidoPreviewReajuste } from '@/hooks/useOperacoes';
+import { AvisoPrecoPendente } from '@/components/lotes/aviso-preco-pendente';
 import type { Familia } from '@/lib/tipos-dominio';
-
-const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 export default function Progresso() {
   const { loteId } = useParams<{ loteId: string }>();
@@ -46,12 +42,8 @@ export default function Progresso() {
     [familiasCompletas],
   );
   const [confirmando, setConfirmando] = useState(false);
-  // Preço editado na Revisão que o ML não recebeu (cores novas e somente estoque preservam o preço, ADR-0129):
-  // o botão abre o preview do Alterar preço já preenchido. A completa só carrega com o trânsito encerrado.
+  // Para o AvisoPrecoPendente (precisa das variações).
   const completaPorId = useMemo(() => new Map<string, Familia>(familiasCompletas.map((f) => [f.id, f])), [familiasCompletas]);
-  const [reajuste, setReajuste] = useState<{ pedido: PedidoPreviewReajuste; codigoPai: string; familiaId: string } | null>(null);
-  // ponytail: reajuste criado some o aviso aqui; o preço confirmado só chega ao recarregar a página.
-  const [aplicados, setAplicados] = useState<Set<string>>(new Set());
   // Polling leve (só o status das famílias), fallback do realtime: lote em trânsito (o realtime tem
   // corrida se process-familia terminar antes da subscription estabilizar), família na IA ou na fila, ou
   // durante o clique de "Atualizar estoque" — o contador anda pelo banco mesmo se a resposta do clique
@@ -190,38 +182,10 @@ export default function Progresso() {
             {f.status === 'erro' && f.erroMensagem && (
               <p className="mt-0.5 text-xs text-destructive">{f.erroMensagem}</p>
             )}
-            {(() => {
-              const completa = completaPorId.get(f.id);
-              const pendente = completa && !aplicados.has(f.id) ? precoPendenteNoMl(completa) : null;
-              if (!pendente) return null;
-              return (
-                <div className="mt-1 flex flex-wrap items-center gap-2 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs">
-                  <span>Preço da Revisão {brl(pendente.alvo)} ainda não foi ao Mercado Livre (lá está {brl(pendente.noMl)}).</span>
-                  <Button size="sm" variant="outline" className="h-7"
-                    onClick={() => setReajuste({
-                      pedido: { familias: [f.id], ml_item_ids: [], ajuste: { tipo: 'definir', sentido: '+', valor: pendente.alvo } },
-                      codigoPai: f.codigoPai, familiaId: f.id,
-                    })}>
-                    Aplicar {brl(pendente.alvo)} em todas as cores
-                  </Button>
-                </div>
-              );
-            })()}
+            <AvisoPrecoPendente familia={completaPorId.get(f.id)} />
           </li>
         ))}
       </ul>
-      {reajuste && (
-        <PreviewReajuste
-          pedido={reajuste.pedido}
-          familiaPorPai={{ [reajuste.codigoPai]: reajuste.familiaId }}
-          onFechar={() => setReajuste(null)}
-          onCriada={() => {
-            setAplicados((s) => new Set(s).add(reajuste.familiaId));
-            setReajuste(null);
-            toast.success('Alteração de preço iniciada', { action: { label: 'Ver em Operações', onClick: () => nav('/publicados?aba=operacoes') } });
-          }}
-        />
-      )}
     </div>
   );
 }

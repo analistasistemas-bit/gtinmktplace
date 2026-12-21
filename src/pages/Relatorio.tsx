@@ -12,6 +12,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Breadcrumbs } from '@/components/ui/breadcrumbs';
 import { JornadaLote } from '@/components/jornada-lote';
 import { ProgressoPublicacao } from '@/components/progresso-publicacao';
+import { AvisoPrecoPendente } from '@/components/lotes/aviso-preco-pendente';
 import { ResumoConfirmacaoMl } from '@/components/lotes/resumo-confirmacao-ml';
 import { resultadoPublicacao } from '@/lib/jornada';
 import { CarregandoMarca } from '@/components/ui/carregando-marca';
@@ -29,6 +30,7 @@ export default function Relatorio() {
   // Famílias completas (com variações + estoqueAnterior), só pra calcular o relatório
   // de zerados (ADR-0089) — o useFamiliasResumo acima não carrega variacoes.
   const { data: familiasCompletas = [] } = useFamilias(loteId);
+  const completaPorId = useMemo(() => new Map(familiasCompletas.map((f) => [f.id, f])), [familiasCompletas]);
   const zerados = useMemo(() => calcularZerados(familiasCompletas), [familiasCompletas]);
 
   // Poll (leve, só o status) enquanto houver família não-terminal. Guiar pelo status das famílias
@@ -114,42 +116,45 @@ export default function Relatorio() {
       </div>
       <ul className="space-y-1 text-sm">
         {familias.map((f) => (
-          <li key={f.id} className="flex items-center justify-between gap-3 border-b py-2">
-            <span className="truncate">{f.codigoPai} — {f.titulo}</span>
-            <span className="flex items-center gap-2 text-xs">
-              {f.status === 'publicado' && (
-                f.anuncios.length > 1 ? (
-                  // Split (ADR-0048): produto em N anúncios → um link por partição.
-                  f.anuncios.map((a, i) => a.permalink && (
-                    <a key={a.particao} href={a.permalink} target="_blank" rel="noreferrer"
-                       title={a.titulo ?? ''} className="text-primary underline">ver anúncio {i + 1} ↗</a>
-                  ))
-                ) : f.mlPermalink ? (
-                  <a href={f.mlPermalink} target="_blank" rel="noreferrer" className="text-primary underline">ver anúncio ↗</a>
-                ) : null
-              )}
-              {/* ADR-0200: publicada com aviso (SKU de kit com variação mantido no anúncio). */}
-              {f.status === 'publicado' && f.erroMensagem && (
-                <span className="max-w-md break-words text-warning">{f.erroMensagem}</span>
-              )}
-              {f.status === 'publicando' && (
-                <span className="flex items-center gap-1.5 text-info">
-                  <Loader2 className="h-3 w-3 shrink-0 animate-spin" />publicando…
-                </span>
-              )}
-              {f.status === 'erro' && (
-                <>
-                  <span className="max-w-md break-words text-destructive">{f.erroMensagem ?? 'erro'}</span>
-                  <Button size="sm" variant="outline" onClick={() => nav(`/revisao/${loteId}`)}>Editar e tentar de novo</Button>
-                </>
-              )}
-              {f.status === 'pronto' && (
-                <span className="text-muted-foreground">não publicada (não selecionada)</span>
-              )}
-              {(f.status === 'pendente' || f.status === 'processando') && (
-                <span className="text-muted-foreground">processando…</span>
-              )}
-            </span>
+          <li key={f.id} className="border-b py-2">
+            <div className="flex items-center justify-between gap-3">
+              <span className="truncate">{f.codigoPai} — {f.titulo}</span>
+              <span className="flex items-center gap-2 text-xs">
+                {f.status === 'publicado' && (
+                  f.anuncios.length > 1 ? (
+                    // Split (ADR-0048): produto em N anúncios → um link por partição.
+                    f.anuncios.map((a, i) => a.permalink && (
+                      <a key={a.particao} href={a.permalink} target="_blank" rel="noreferrer"
+                         title={a.titulo ?? ''} className="text-primary underline">ver anúncio {i + 1} ↗</a>
+                    ))
+                  ) : f.mlPermalink ? (
+                    <a href={f.mlPermalink} target="_blank" rel="noreferrer" className="text-primary underline">ver anúncio ↗</a>
+                  ) : null
+                )}
+                {/* ADR-0200: publicada com aviso (SKU de kit com variação mantido no anúncio). */}
+                {f.status === 'publicado' && f.erroMensagem && (
+                  <span className="max-w-md break-words text-warning">{f.erroMensagem}</span>
+                )}
+                {f.status === 'publicando' && (
+                  <span className="flex items-center gap-1.5 text-info">
+                    <Loader2 className="h-3 w-3 shrink-0 animate-spin" />publicando…
+                  </span>
+                )}
+                {f.status === 'erro' && (
+                  <>
+                    <span className="max-w-md break-words text-destructive">{f.erroMensagem ?? 'erro'}</span>
+                    <Button size="sm" variant="outline" onClick={() => nav(`/revisao/${loteId}`)}>Editar e tentar de novo</Button>
+                  </>
+                )}
+                {f.status === 'pronto' && (
+                  <span className="text-muted-foreground">não publicada (não selecionada)</span>
+                )}
+                {(f.status === 'pendente' || f.status === 'processando') && (
+                  <span className="text-muted-foreground">processando…</span>
+                )}
+              </span>
+            </div>
+            <AvisoPrecoPendente familia={completaPorId.get(f.id)} />
           </li>
         ))}
       </ul>
