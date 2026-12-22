@@ -4,8 +4,8 @@
 
 - [x] Kit de lantejoulas saiu "Pink" e kit de glitter "Dourado": o Vision lia o pote em destaque. Agora "sortido" no nome da variação vira `Sortido`; no Vision a opção só aparece se a planilha diz "cores sortidas", e a foto confirma.
 - [x] Copy de família só com `Sortido` diz "cores sortidas", sem "cor escolhida no anúncio".
-- [ ] Deploy das edges que usam `cor/extrair.ts`, `ai/vision.ts` e `ai/copywriter-prompt.ts`.
-- [ ] Corrigir os 2 anúncios já publicados.
+- [x] Main `d92a25f9c`; deploy de 6 edges (process-familia v262, regenerar-copy-familia v95, update-familia-ml v198, reconciliar-convergencia-up v133, gerar-texto-kit v19, preview-kit-virtual v45).
+- [ ] Operador: "Corrigir e republicar" os 2 kits com cor `Sortido` (UPDATE não troca título nem cor de item UP).
 
 ## Alterar preço: preview rápido e "Você recebe" na modalidade do anúncio — 2026-12-21
 
