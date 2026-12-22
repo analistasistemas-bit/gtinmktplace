@@ -5,7 +5,7 @@
 - [x] "Liberado a sacar" e "A liberar" cortavam pela data da venda (padrão 30 dias): o que liberava e não era marcado antes disso sumia da tela com o dinheiro ainda no Mercado Pago. Agora somam toda venda não sacada, e o card abre a mesma lista no Detalhe do líquido.
 - [x] Reconciliação: venda antiga ainda a liberar que a varredura de 2.000 pagamentos não alcança é lida por pedido; a correção da data chega à tela aberta (`atualizado_em`).
 - [x] Revisão Codex gpt-6.2-sol high (3 rodadas); telas conferidas com print.
-- [ ] Deploy, nesta ordem: migration `vendas_pendentes_saque`, depois o merge (a tela depende da função), depois as edges `reconciliar-faturamento`, `backfill-faturamento`, `ml-webhook`, `sync-venda`, `sync-devolucao`, `sync-mensagem`, `sync-pergunta`.
+- [x] No ar em 22/12: main `341f553ba`, migration `vendas_pendentes_saque` e 7 edges (reconciliar-faturamento v152, backfill-faturamento v134, ml-webhook v85, sync-venda v162, sync-devolucao v112, sync-mensagem v88, sync-pergunta v96).
 - [ ] Operador: conferir a fila antiga com o extrato do Mercado Pago antes de marcar como sacada.
 
 ## Cor "Sortido" em pacote de cores sortidas (ADR-0004) — 2026-12-21

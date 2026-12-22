@@ -2,7 +2,13 @@
 
 > Documento vivo. Este e o retrato curto do estado atual do projeto. Historico detalhado fica em `project-history.md`.
 
-**Ultima atualizacao:** 2026-12-17
+**Ultima atualizacao:** 2026-12-22
+
+## Financeiro: saldo a sacar sem corte por período (ADR-0230): no ar desde 2026-12-22, aceite real pendente
+
+- **Regra:** "Liberado a sacar" e "A liberar" somam toda venda não sacada, de qualquer data; o card abre a mesma lista no Detalhe do líquido. Os demais números seguem por período. Não é o saldo do Mercado Pago.
+- **Reconciliação:** venda antiga ainda a liberar que a varredura de 2.000 pagamentos não alcança é lida por pedido (até 300 por rodada).
+- **Deploy:** migration `vendas_pendentes_saque`; 7 edges (lista em `docs/TASKS.md`).
 
 ## Publicar cores novas pendentes pela Revisão (ADR-0129 adendo 2026-12-17): no ar desde 2026-12-17, aceite real pendente
 
