@@ -27,6 +27,7 @@ const ALL_EXPECTED_KEYS = [
   'Estornos',
   'Ticket médio líquido',
   'Já liberado',
+  'Liberado a sacar',
   'A liberar',
   'Vendas no período',
   'Lucro líquido no período',

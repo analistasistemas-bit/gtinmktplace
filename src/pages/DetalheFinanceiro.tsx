@@ -23,7 +23,9 @@ import { registrarSaque, desfazerSaque, type Venda } from '@/lib/faturamento';
 import {
   digitalDoPedido, idsDaAcao, resumoSelecaoSaque, selecionarPedidosFaturaveis, type AcaoSaque,
 } from '@/lib/saque-selecao';
-import { resolverJanela, type Periodo } from '@/lib/metricas';
+import { resolverJanela, type Janela, type Periodo } from '@/lib/metricas';
+import { agruparPendentes } from '@/lib/saldo-pendente';
+import { chavePendentes, useVendasPendentes } from '@/hooks/useVendasPendentes';
 import { calcularResumo } from '@/lib/resumo-vendas';
 import { orderIdsComDevolucaoReal } from '@/lib/devolucoes';
 import { agruparPorPedido, nomeCurtoComprador, nomeExibicaoComprador, retidoDoPedido, rotuloNaoFaturavel, totaisFinanceiro, type Pedido } from '@/lib/pedidos-faturamento';
@@ -56,8 +58,8 @@ import { filtroAtivo, textoFaceta, type FiltroValores } from '@/lib/faceta';
 import { CHAVE_EXIBICAO_FIN, REGISTRO_FIN, type ColunaFin } from '@/lib/financeiro-detalhe-colunas';
 import {
   CONFIG_PADRAO_FIN, PARAMS_DE_ESTADO_FIN, PARAM_VIEW_FIN, ROTULO_STATUS_FIN, STATUS_FIN, TELA_FIN,
-  chaveConfigFin, chaveConfirmacaoFin, chaveFiltroFin, chavePeriodoFin, configDoEstadoFin, escreverEstadoFin,
-  lerEstadoFin, normalizarConfigFin, recorteFinanceiro, statusDoPedido, type EstadoFin, type StatusFin,
+  canalPendentes, chaveConfigFin, chaveConfirmacaoFin, chaveFiltroFin, chaveOrigemFin, chavePeriodoFin, configDoEstadoFin, escreverEstadoFin,
+  escopoPendentes, lerEstadoFin, normalizarConfigFin, recorteFinanceiro, statusDoPedido, type EstadoFin, type StatusFin,
 } from '@/lib/financeiro-detalhe-url';
 
 function pct(n: number): string {
@@ -336,8 +338,14 @@ export default function DetalheFinanceiro() {
   // Um relógio só para janela, recorte, célula, contagem e elegibilidade: anda sozinho (o corte do período e a
   // liberação viram pelo relógio; emenda 2026-12-06b do ADR-0082).
   const { janela, agora, avancar } = useJanela(periodo);
+  // ADR-0230: `?escopo=pendentes` troca o período pela fila inteira de recebimento.
+  const naFila = escopoPendentes(search);
+  const canalPend = canalPendentes(search);
+  const chaveOrigem = chaveOrigemFin(search);
 
-  const vendasQ = useVendas(janela, 'todos');
+  const periodoQ = useVendas(janela, 'todos', 'todos', !naFila);
+  const pendentesQ = useVendasPendentes(canalPend, naFila);
+  const vendasQ = naFila ? pendentesQ : periodoQ;
   const devolucoesQ = useDevolucoes();
   const custosQ = useCustos();
   const fotosQ = useFotosProduto();
@@ -368,15 +376,17 @@ export default function DetalheFinanceiro() {
       montarAliquotaResolver(custosQ.data, aliquotasDeVenda({ data: aliquotasQ.data, isError: aliquotasQ.isError })),
       montarCorResolver(coresQ.data, canonicoQ.data),
     ] as const;
-    return (vs: Venda[]) => agruparPorPedido(vs, ...resolvers);
-  }, [custosQ.data, fotosQ.data, canonicoQ.data, aliquotasQ.data, aliquotasQ.isError, coresQ.data]);
+    return (vs: Venda[]) => (naFila ? agruparPendentes : agruparPorPedido)(vs, ...resolvers);
+  }, [naFila, custosQ.data, fotosQ.data, canonicoQ.data, aliquotasQ.data, aliquotasQ.isError, coresQ.data]);
   const pedidos = useMemo(() => agrupar(vendasQ.data ?? []), [agrupar, vendasQ.data]);
   const vendasPorId = useMemo(() => new Map((vendasQ.data ?? []).map((v) => [v.id, v])), [vendasQ.data]);
   const pedidosPorChave = useMemo(() => new Map(pedidos.map((p) => [p.chave, p])), [pedidos]);
 
-  const bruto = r.bruto;
-  const liquido = r.liquido;
-  const retido = r.descontos;
+  // Na fila, `vendas` traz irmãs já sacadas (só para o rateio): o banner soma os pedidos, não as vendas.
+  const totaisFila = useMemo(() => (naFila ? totaisFinanceiro(pedidos) : null), [naFila, pedidos]);
+  const bruto = totaisFila?.bruto ?? r.bruto;
+  const liquido = totaisFila?.liquido ?? r.liquido;
+  const retido = totaisFila?.retido ?? r.descontos;
   const pctRetido = bruto > 0 ? (retido / bruto) * 100 : 0;
 
   const orderIdsDevolucao = useMemo(
@@ -482,12 +492,12 @@ export default function DetalheFinanceiro() {
   // Seleção (F3): marca → digital do pedido no clique. Vale só no período em que foi feita: trocar de período a
   // descarta (A → B → A não a traz de volta). Sobrevive a filtro e busca.
   const [sel, setSel] = useState<{ periodo: string; marcas: Map<string, string> }>(
-    () => ({ periodo: chavePeriodo, marcas: new Map() }),
+    () => ({ periodo: chaveOrigem, marcas: new Map() }),
   );
-  if (sel.periodo !== chavePeriodo) setSel({ periodo: chavePeriodo, marcas: new Map() });
-  const marcas = sel.periodo === chavePeriodo ? sel.marcas : VAZIO;
+  if (sel.periodo !== chaveOrigem) setSel({ periodo: chaveOrigem, marcas: new Map() });
+  const marcas = sel.periodo === chaveOrigem ? sel.marcas : VAZIO;
   const mudarMarcas = (f: (m: Map<string, string>) => Map<string, string>) =>
-    setSel((s) => ({ periodo: chavePeriodo, marcas: f(s.periodo === chavePeriodo ? s.marcas : new Map()) }));
+    setSel((s) => ({ periodo: chaveOrigem, marcas: f(s.periodo === chaveOrigem ? s.marcas : new Map()) }));
   // Poda a cada resposta da janela atual (inclusive vazia): pedido que sumiu ou deixou de ser faturável sai do
   // estado — se reaparecer, não volta marcado. Até o efeito rodar, a leitura abaixo já filtra.
   const carregado = vendasQ.isSuccess;
@@ -567,6 +577,8 @@ export default function DetalheFinanceiro() {
   const [snap, setSnap] = useState<SnapSaque | null>(null);
   const enviando = useRef(false);
 
+  const chaveCacheDe = (j: Janela) => (naFila ? chavePendentes(canalPend, orgId) : chaveVendas(j, 'todos', 'todos', orgId));
+
   function abrirConfirmacao(acao: AcaoSaque) {
     if (chavesAtuais().some((c) => c !== chaveRender)) {
       toast.error('A lista ainda está atualizando: tente de novo.');
@@ -591,7 +603,7 @@ export default function DetalheFinanceiro() {
     setSnap({
       acao, chave: chaveRender, estado, busca, itens, incluidas: new Set(), ignorados,
       auxEm: [custosQ.dataUpdatedAt ?? 0, aliquotasQ.dataUpdatedAt ?? 0],
-      chaveCache: JSON.stringify(chaveVendas(janela, 'todos', 'todos', orgId)),
+      chaveCache: JSON.stringify(chaveCacheDe(janela)),
     });
   }
   // Vale para a URL e os pedidos que o operador viu ao abrir.
@@ -638,12 +650,12 @@ export default function DetalheFinanceiro() {
     // o dia virou a chave do cache não é a do diálogo — recusa (a seleção fica).
     const agoraClique = Date.now();
     const janelaClique = resolverJanela(periodo, agoraClique);
-    const chaveClique = chaveVendas(janelaClique, 'todos', 'todos', orgId);
+    const chaveClique = chaveCacheDe(janelaClique);
     // Dia virou: recusa e acerta o corte da tela na hora (senão reabrir grava a chave velha e recusa de novo).
     if (JSON.stringify(chaveClique) !== snap.chaveCache) { avancar(); return recusar(); }
     const bruto = queryClient.getQueryData<Venda[]>(chaveClique);
     if (!bruto) return recusar();
-    const vendasCache = recortarVendas(bruto, janelaClique);
+    const vendasCache = naFila ? bruto : recortarVendas(bruto, janelaClique);
     const porIdCache = new Map(vendasCache.map((v) => [v.id, v]));
     const pedidosCache = agrupar(vendasCache);
     const porChaveCache = new Map(pedidosCache.map((p) => [p.chave, p]));
@@ -664,7 +676,7 @@ export default function DetalheFinanceiro() {
     if (alvo.length === 0) return;
     enviando.current = true;
     const vars = {
-      ids: alvo.flatMap((it) => it.ids), chaves: alvo.map((it) => it.pedido.chave), periodo: chavePeriodo,
+      ids: alvo.flatMap((it) => it.ids), chaves: alvo.map((it) => it.pedido.chave), periodo: chaveOrigem,
       pedidosIgnorados: snap.ignorados,
     };
     (snap.acao === 'desfazer' ? mutationDesfazer : mutationRegistrar)
@@ -693,7 +705,9 @@ export default function DetalheFinanceiro() {
       <Breadcrumbs items={[{ label: 'Financeiro', to: '/financeiro' }, { label: 'Detalhe do líquido' }]} />
       <PageHeader
         title="Detalhe do líquido"
-        subtitle={`Composição do líquido recebido — ${rotuloPeriodo(periodo)}.`}
+        subtitle={naFila
+          ? 'Tudo o que ainda não foi marcado como sacado, de vendas de qualquer data.'
+          : `Composição do líquido recebido — ${rotuloPeriodo(periodo)}.`}
         actions={
           <div className="flex items-center gap-2">
             <AoVivo isFetching={isFetching} />
@@ -707,7 +721,7 @@ export default function DetalheFinanceiro() {
                   pedidos: pedidosExport,
                   totais: marcadasNoFiltro.length > 0 ? totaisFinanceiro(pedidosExport) : totaisFiltrados,
                   filtros: filtrosExport,
-                  periodo,
+                  periodo: naFila ? null : periodo,
                   config,
                   orderIdsDevolucao,
                   agora,
@@ -741,13 +755,14 @@ export default function DetalheFinanceiro() {
       <div className="mb-5 rounded-lg border bg-[image:var(--brand-gradient-soft)] px-4 py-4 shadow-sm">
         <div className="flex items-baseline justify-between">
           <span className="flex items-center gap-1 text-xs text-muted-foreground">
-            Líquido total (você recebe)
-            <KpiInfoButton infoKey="Líquido total (você recebe)" />
+            {naFila ? 'Líquido pendente de saque' : (
+              <>Líquido total (você recebe)<KpiInfoButton infoKey="Líquido total (você recebe)" /></>
+            )}
           </span>
           <span className="text-2xl font-bold tabular-nums text-success">{fmtBRL(liquido)}</span>
         </div>
         <div className="mt-1 text-xs text-muted-foreground">
-          de {fmtBRL(bruto)} faturados — {pct(pctRetido)} retido pelo ML · {fmtInt(r.pedidos)} venda(s)
+          de {fmtBRL(bruto)} faturados — {pct(pctRetido)} retido pelo ML · {fmtInt(naFila ? pedidos.length : r.pedidos)} venda(s)
         </div>
       </div>
 
@@ -787,10 +802,13 @@ export default function DetalheFinanceiro() {
             disabled={marcadasValidas.length === 0 || ocupado}>
             <CheckCircle2 className="mr-1.5 h-4 w-4" />Registrar saque
           </Button>
-          <Button size="sm" variant="outline" onClick={() => abrirConfirmacao('desfazer')}
-            disabled={marcadasValidas.length === 0 || ocupado}>
-            <RotateCcw className="mr-1.5 h-4 w-4" />Desfazer saque
-          </Button>
+          {/* Na fila só há venda não sacada: desfazer é no detalhe por período. */}
+          {!naFila && (
+            <Button size="sm" variant="outline" onClick={() => abrirConfirmacao('desfazer')}
+              disabled={marcadasValidas.length === 0 || ocupado}>
+              <RotateCcw className="mr-1.5 h-4 w-4" />Desfazer saque
+            </Button>
+          )}
         </div>
       </div>
 
@@ -821,7 +839,7 @@ export default function DetalheFinanceiro() {
             {pedidosOrdenados.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={nCol} className="py-6 text-center text-sm text-muted-foreground">
-                  Sem vendas no período.
+                  {vendasQ.data === undefined && !error ? 'Carregando…' : naFila ? 'Nenhuma venda pendente de saque.' : 'Sem vendas no período.'}
                 </TableCell>
               </TableRow>
             ) : (
@@ -960,7 +978,7 @@ export default function DetalheFinanceiro() {
       </Dialog>
 
       <p className="mt-4 text-xs text-muted-foreground">
-        Cada linha é um pedido do período (carrinho do cliente; packs agrupados, igual ao Faturamento);
+        Cada linha é um pedido {naFila ? 'pendente de saque' : 'do período'} (carrinho do cliente; packs agrupados, igual ao Faturamento);
         clique para ver os itens com custo, líquido e markup. "Retido" é o que o ML/MP desconta da venda
         (comissão + frete). Em pedidos com vários produtos (mesmo envio), o frete é rateado entre os itens
         por peso. O "líquido" aqui é sempre o dinheiro que efetivamente cai na conta — nunca desconta

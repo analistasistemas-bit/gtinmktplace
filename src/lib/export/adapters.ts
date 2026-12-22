@@ -1,3 +1,4 @@
+import type { SaldoPendente } from '@/lib/saldo-pendente';
 import { fmtBRL, fmtInt, fmtMarkup, fmtPct } from '@/lib/formato';
 import { fmtDataCurta, labelStatusPedido, labelStatusEnvio, rotuloChaveEnvio } from '@/lib/ml-status';
 import { filtroAtivo, rotuloTipo, textoFaceta, type FiltroValores, type PublicadoItem, type FiltroPublicados } from '@/lib/publicados';
@@ -36,6 +37,8 @@ function fmtData(iso: string | null | undefined): string {
 }
 
 /** Rótulo legível do período para o cabeçalho do relatório. */
+const ROTULO_PENDENTES = 'Pendentes de saque, todas as datas';
+
 export function rotuloPeriodo(p: Periodo): string {
   if (p.tipo === 'hoje') return 'Hoje';
   if (p.tipo === 'mes_atual') return 'Mês atual';
@@ -540,13 +543,15 @@ const COLS_FIN_SERIE: Coluna[] = [
 
 interface FinanceiroArgs {
   r: ResumoVendas;
+  /** Fila de recebimento, sem corte por período (ADR-0230). */
+  saldo: SaldoPendente;
   serie: PontoSerie[];
   periodo: Periodo;
   config: ExportConfig;
 }
 
 export function buildFinanceiroReport(args: FinanceiroArgs): ReportData {
-  const { r, serie, periodo, config } = args;
+  const { r, saldo, serie, periodo, config } = args;
   return {
     titulo: 'Financeiro',
     periodo: rotuloPeriodo(periodo),
@@ -558,8 +563,8 @@ export function buildFinanceiroReport(args: FinanceiroArgs): ReportData {
           { label: 'Faturamento bruto', valor: fmtBRL(r.bruto) },
           { label: 'Taxas e frete (ML)', valor: fmtBRL(r.descontos) },
           { label: 'Estornos', valor: fmtBRL(r.estornos) },
-          { label: 'Liberado a sacar', valor: fmtBRL(r.aSacar) },
-          { label: 'A liberar', valor: fmtBRL(r.aLiberar) },
+          { label: 'Liberado a sacar (todas as datas)', valor: fmtBRL(saldo.aSacar) },
+          { label: 'A liberar (todas as datas)', valor: fmtBRL(saldo.aLiberar) },
           { label: 'Já sacado no período', valor: fmtBRL(Math.max(0, r.liberado - r.aSacar)) },
         ]
       : undefined,
@@ -592,7 +597,8 @@ interface FinanceiroDetalheArgs {
   totais: { bruto: number; retido: number; liquido: number; markup: number | null };
   /** Rótulos dos filtros da tela (ADR-0219 F3), ex.: "Liberação: Liberado, Sacado", "Busca: ana". */
   filtros: string[];
-  periodo: Periodo;
+  /** null = fila pendente, sem período (ADR-0230). */
+  periodo: Periodo | null;
   config: ExportConfig;
   /** Devoluções reais (type=returns): classifica devolvido × cancelado como a tabela (ADR-0106). */
   orderIdsDevolucao?: Set<number>;
@@ -604,7 +610,7 @@ export function buildFinanceiroDetalheReport(args: FinanceiroDetalheArgs): Repor
   const { pedidos, totais, filtros, periodo, config, orderIdsDevolucao, agora = Date.now() } = args;
   return {
     titulo: 'Financeiro · Detalhe',
-    periodo: rotuloPeriodo(periodo),
+    periodo: periodo ? rotuloPeriodo(periodo) : ROTULO_PENDENTES,
     filtros,
     kpis: config.incluirKpis
       ? [

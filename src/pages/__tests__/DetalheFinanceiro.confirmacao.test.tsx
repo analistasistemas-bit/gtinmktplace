@@ -10,6 +10,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import DetalheFinanceiro from '../DetalheFinanceiro';
 import { useVendas } from '@/hooks/useVendas';
+import { chavePendentes, useVendasPendentes } from '@/hooks/useVendasPendentes';
 import { buildFinanceiroDetalheReport } from '@/lib/export/adapters';
 import type { Venda, VendaItem } from '@/lib/faturamento';
 
@@ -17,6 +18,10 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.f
 vi.mock('@/hooks/useVendas', async (orig) => ({
   ...(await orig<typeof import('@/hooks/useVendas')>()),
   useVendas: vi.fn(),
+}));
+vi.mock('@/hooks/useVendasPendentes', async (orig) => ({
+  ...(await orig<typeof import('@/hooks/useVendasPendentes')>()),
+  useVendasPendentes: vi.fn(() => ({ data: undefined, isFetching: false, isError: false, isSuccess: false, refetch: vi.fn() })),
 }));
 vi.mock('@/hooks/useViews', () => {
   const m = () => ({ mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false });
@@ -149,5 +154,47 @@ describe('DetalheFinanceiro — exportar', () => {
     await user.click(screen.getByRole('button', { name: 'Exportar' }));
 
     expect(vi.mocked(buildFinanceiroDetalheReport).mock.calls[0][0].pedidos).toHaveLength(3);
+  });
+});
+
+describe('DetalheFinanceiro — fila pendente (?escopo=pendentes, ADR-0230)', () => {
+  const ENVIO = { pack_id: 900, shipping_id: 77, frete_vendedor: 20, liquido: 70 };
+
+  function abrir(vendas: Venda[], cache: Venda[] = vendas) {
+    mockVendas([venda(99, { comprador_nick: 'do-periodo' })]);
+    vi.mocked(useVendasPendentes).mockReturnValue({
+      data: vendas, isFetching: false, isError: false, isSuccess: true, refetch: vi.fn(),
+    } as never);
+    const qc = queryClient();
+    qc.setQueryData(chavePendentes('todos', null), cache);
+    return render(
+      <MemoryRouter initialEntries={['/financeiro/detalhe?escopo=pendentes&lib=liberado']}>
+        <QueryClientProvider client={qc}><DetalheFinanceiro /></QueryClientProvider>
+      </MemoryRouter>,
+    );
+  }
+
+  beforeEach(() => { sessionStorage.clear(); vi.mocked(registrarSaque).mockClear(); });
+
+  it('lista a venda antiga com o frete rateado e envia só a pendente, sem a irmã já sacada', async () => {
+    abrir([venda(1, ENVIO), venda(2, { ...ENVIO, sacado_em: '2026-08-02T00:00:00Z' })]);
+    const user = userEvent.setup();
+    expect(screen.queryByText(/do-periodo/)).toBeNull();
+    expect(screen.queryByRole('button', { name: /Desfazer saque/ })).toBeNull();
+    await user.click(screen.getByLabelText('Selecionar todos os pedidos do filtro'));
+    await user.click(screen.getByRole('button', { name: /Registrar saque/ }));
+    expect(await screen.findByText(/Registrar saque de 1 pedido\?/)).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toHaveTextContent('R$ 80,00');
+    await user.click(screen.getByRole('button', { name: /Confirmar registro/ }));
+    expect(vi.mocked(registrarSaque).mock.calls[0][0]).toEqual(['v1']);
+  });
+
+  it('venda já sacada no cache à frente da tela: recusa sem enviar', async () => {
+    abrir([venda(1)], [venda(1, { sacado_em: '2026-08-02T00:00:00Z' })]);
+    const user = userEvent.setup();
+    await user.click(screen.getByLabelText('Selecionar todos os pedidos do filtro'));
+    await user.click(screen.getByRole('button', { name: /Registrar saque/ }));
+    await user.click(await screen.findByRole('button', { name: /Confirmar registro/ }));
+    expect(registrarSaque).not.toHaveBeenCalled();
   });
 });

@@ -9,6 +9,10 @@ import { Input } from '@/components/ui/input';
 import { PageHeader } from '@/components/ui/page-header';
 import { useResumoVendas } from '@/hooks/useResumoVendas';
 import { AoVivo } from '@/components/ui/ao-vivo';
+import { useCustos } from '@/hooks/useCustos';
+import { useVendasPendentes } from '@/hooks/useVendasPendentes';
+import { montarPesoResolver } from '@/lib/custos';
+import { agruparPendentes, saldoPendente } from '@/lib/saldo-pendente';
 import { periodoToParams, janelaAnterior, rotuloAnterior, type Periodo, type PeriodoDias } from '@/lib/metricas';
 import { agruparPorPeriodo, formatProximaLiberacao } from '@/lib/resumo-vendas';
 import { GraficoEvolucao } from '@/components/financeiro/grafico-evolucao';
@@ -21,10 +25,21 @@ import { KpiCard, KpiInfoButton } from '@/components/ui/kpi-card';
 export default function Financeiro() {
   const [periodo, setPeriodo] = useState<Periodo>({ tipo: 'preset', dias: 30 });
   const { canal: canalAtivo, setCanal, habilitados } = useCanalAtivo();
-  const { janela, avancar } = useJanela(periodo);
+  const { janela, agora, avancar } = useJanela(periodo);
   const { resumo: r, isFetching, refetch, erroMensagem, dataUpdatedAt, carregado } = useResumoVendas(janela, canalAtivo);
   const janelaAnt = useMemo(() => janelaAnterior(janela, periodo), [janela, periodo]);
   const { resumo: rAnt, carregado: carregadoAnt } = useResumoVendas(janelaAnt, canalAtivo);
+
+  // ADR-0230: a sacar e a liberar somam a fila inteira, de vendas de qualquer data.
+  const pendentesQ = useVendasPendentes(canalAtivo);
+  const custosQ = useCustos();
+  const pedidosPendentes = useMemo(
+    () => (pendentesQ.data ? agruparPendentes(pendentesQ.data, undefined, montarPesoResolver(custosQ.data)) : null),
+    [pendentesQ.data, custosQ.data],
+  );
+  const saldo = useMemo(() => (pedidosPendentes ? saldoPendente(pedidosPendentes, agora) : null), [pedidosPendentes, agora]);
+  const linkPendentes = (lib: string) =>
+    `/financeiro/detalhe?${new URLSearchParams({ escopo: 'pendentes', lib, ...(canalAtivo !== 'todos' && { canal: canalAtivo }) })}`;
 
   const delta = (atual: number, anterior: number): { texto: string; trend: 'up' | 'down' | 'neutral' } => {
     if (!carregado || !carregadoAnt) return { texto: '—', trend: 'neutral' };
@@ -65,10 +80,10 @@ export default function Financeiro() {
           <div className="flex items-center gap-3">
             <AoVivo isFetching={isFetching} />
             <BotaoExportar
-              disabled={!carregado} // o relatório não leva o período anterior
+              disabled={!carregado || !saldo} // o relatório não leva o período anterior
               temKpis
               montarReport={(config) =>
-                buildFinanceiroReport({ r, serie, periodo, config })
+                buildFinanceiroReport({ r, saldo: saldo!, serie, periodo, config })
               }
             />
             <Button variant="outline" size="sm" onClick={() => { avancar(); refetch(); }} disabled={isFetching}>
@@ -84,6 +99,12 @@ export default function Financeiro() {
       {erroMensagem && (
         <div className="mb-4 rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive motion-safe:animate-in fade-in-0 duration-(--motion-duration-state) ease-enter">
           {erroMensagem} Clique em Atualizar para tentar de novo.
+        </div>
+      )}
+
+      {pendentesQ.isError && (
+        <div role="alert" className="mb-4 rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+          Falha ao ler o saldo a sacar. Clique em Atualizar para tentar de novo.
         </div>
       )}
 
@@ -189,24 +210,28 @@ export default function Financeiro() {
         </div>
       </div>
 
-      {/* Caixa: liberação dos recebimentos destas vendas (NÃO é o "A receber" do MP) */}
+      {/* Caixa: a sacar e a liberar não seguem o período (ADR-0230); não é o saldo do MP. */}
       <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
         <KpiCard
           size="compact"
           icon={Wallet}
           label="Liberado a sacar"
-          value={fmtBRL(r?.aSacar ?? 0)}
+          value={saldo ? fmtBRL(saldo.aSacar) : '—'}
+          loading={pendentesQ.isLoading}
+          to={linkPendentes('liberado')}
           tom="success"
-          hint="já no saldo do ML e ainda não marcado como sacado"
+          hint="vendas de qualquer data, ainda não marcadas como sacadas"
         />
         <KpiCard
           size="compact"
           icon={CalendarClock}
           label="A liberar"
-          value={fmtBRL(r?.aLiberar ?? 0)}
+          value={saldo ? fmtBRL(saldo.aLiberar) : '—'}
+          loading={pendentesQ.isLoading}
+          to={linkPendentes('aliberar')}
           tom="warning"
-          hint={r?.proximaLiberacao
-            ? formatProximaLiberacao(r.proximaLiberacao)
+          hint={!saldo ? undefined : saldo.proximaLiberacao
+            ? formatProximaLiberacao(saldo.proximaLiberacao)
             : 'nada pendente de liberação'}
         />
         <KpiCard
@@ -225,9 +250,10 @@ export default function Financeiro() {
 
       <p className="mt-6 text-xs text-muted-foreground">
         O "líquido" é o que sobra da venda depois das taxas do ML/Mercado Pago e do frete; "liberado
-        a sacar" é a parte dele que já caiu no saldo e você ainda não marcou como sacada.
-        O saldo consolidado do Mercado Pago, com reservas e retenções, fica no app do MP — a API não
-        o expõe de forma confiável.
+        a sacar" e "a liberar" somam vendas de qualquer data que você ainda não marcou como sacadas.
+        Não são o saldo do Mercado Pago: fatura do Mercado Livre, retenção por reclamação e frete pago
+        pelo comprador ficam fora. Confira o disponível no app do Mercado Pago antes de sacar.
+        {saldo != null && saldo.semData > 0 && ` Há ${fmtBRL(saldo.semData)} sem data de liberação informada.`}
       </p>
     </div>
   );

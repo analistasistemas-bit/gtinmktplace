@@ -6977,6 +6977,16 @@ export type Database = {
           descartados: number
         }[]
       }
+      ml_vendas_pendentes: {
+        Args: never
+        Returns: Database["public"]["Tables"]["ml_vendas"]["Row"][]
+        SetofOptions: {
+          from: "*"
+          to: "ml_vendas"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       registrar_saque_ml_vendas: { Args: { p_ids: string[] }; Returns: number }
       reservar_ads_posse: {
         Args: { p_org: string }

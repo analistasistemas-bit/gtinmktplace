@@ -687,8 +687,9 @@ export async function reconciliarLiberacoes(
       const real = porOrder.get(String(v.order_id));
       if (!real) return [];
       if (v.money_release_date && Date.parse(v.money_release_date) === Date.parse(real)) return [];
-      const patch: { money_release_date: string; liberacao_notificada_em?: string } = {
+      const patch: { money_release_date: string; atualizado_em: string; liberacao_notificada_em?: string } = {
         money_release_date: real,
+        atualizado_em: new Date().toISOString(), // sem isto o poll incremental não vê a correção (ADR-0230)
       };
       const diaReal = new Date(real).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
       if (v.liberacao_notificada_em == null && diaReal < hojeBRT) patch.liberacao_notificada_em = diaReal;

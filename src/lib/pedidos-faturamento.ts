@@ -133,8 +133,9 @@ export function agruparPorPedido(
   vendas: Venda[], custoResolver?: CustoResolver, pesoResolver?: PesoResolver,
   fotoResolver?: FotoResolver, aliquotaResolver?: AliquotaResolver,
   corResolver?: CorResolver,
+  /** Rateio já feito sobre um conjunto maior que `vendas` (fila de saque, ADR-0230). */
+  rateio = ratearLiquidoPorFrete(vendas, pesoResolver),
 ): Pedido[] {
-  const rateio = ratearLiquidoPorFrete(vendas, pesoResolver);
   // Venda cancelada não gera líquido (ADR-0038: só faturável entra nos KPIs monetários). Sem essa
   // trava, o líquido cru (ratearLiquidoPorFrete pula não-faturáveis) duplicava o frete de pack e o
   // markup do pedido/item ficava absurdamente negativo em vez de "—".

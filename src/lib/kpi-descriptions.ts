@@ -54,8 +54,10 @@ export const KPI_DESCRIPTIONS: Record<string, string> = {
     'Valor líquido (já descontadas as taxas do ML) recebido por pedido, em média. Diferente do "Ticket médio" de outras telas, que usa o valor bruto.',
   'Já liberado':
     'Parte do líquido destas vendas que já caiu no seu saldo do Mercado Pago.',
+  'Liberado a sacar':
+    'Líquido de todas as vendas já liberadas e ainda não marcadas como sacadas, de qualquer data. Não é o saldo do Mercado Pago: fatura do Mercado Livre, retenção por reclamação e frete pago pelo comprador ficam fora.',
   'A liberar':
-    'Parte do líquido destas vendas que ainda está pendente de liberação pelo Mercado Pago.',
+    'Líquido de todas as vendas que o Mercado Pago ainda vai liberar, de qualquer data.',
   'Vendas no período':
     'Número de pedidos aprovados no período.',
   'Lucro líquido no período':

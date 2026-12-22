@@ -4,6 +4,8 @@
 import { casaFaceta, escreverFacetas, filtroAtivo, lerFaceta, type DefFacetaUrl, type FiltroValores } from '@/lib/faceta';
 import { pedidoCasaBusca, pedidoTemDevolucaoReal, type Pedido } from '@/lib/pedidos-faturamento';
 import { statusLiberacao } from '@/lib/status-liberacao';
+import { parseCanalAtivo, type CanalAtivo } from '@/lib/canal-ativo';
+import { LISTA_CANAIS } from '@/lib/canais';
 import type { Exibicao } from '@/lib/colunas';
 import { periodoFromParams } from '@/lib/metricas';
 import type { ConfigView } from '@/lib/views';
@@ -80,9 +82,24 @@ export function chavePeriodoFin(sp: URLSearchParams): string {
   return JSON.stringify(periodoFromParams((k) => sp.get(k)));
 }
 
-/** Identidade que a confirmação de saque amarra: período, filtro e view (duas views com o mesmo filtro diferem). */
+/** Fila de recebimento sem período (ADR-0230): `?escopo=pendentes`. */
+export function escopoPendentes(sp: URLSearchParams): boolean {
+  return sp.get('escopo') === 'pendentes';
+}
+
+/** Canal da fila; valor que não é canal conhecido vira 'todos'. */
+export function canalPendentes(sp: URLSearchParams): CanalAtivo {
+  return parseCanalAtivo(sp.get('canal'), LISTA_CANAIS.map((c) => c.id));
+}
+
+/** De onde vêm as linhas: o período ou a fila pendente do canal. Trocar de origem descarta a seleção. */
+export function chaveOrigemFin(sp: URLSearchParams): string {
+  return escopoPendentes(sp) ? `pendentes:${canalPendentes(sp)}` : chavePeriodoFin(sp);
+}
+
+/** Identidade que a confirmação de saque amarra: origem, filtro e view (duas views com o mesmo filtro diferem). */
 export function chaveConfirmacaoFin(sp: URLSearchParams): string {
-  return JSON.stringify([chavePeriodoFin(sp), chaveFiltroFin(sp), sp.get(PARAM_VIEW_FIN) ?? '']);
+  return JSON.stringify([chaveOrigemFin(sp), chaveFiltroFin(sp), sp.get(PARAM_VIEW_FIN) ?? '']);
 }
 
 // Views (telas_views, tela 'financeiro-detalhe'): q = filtros no formato da URL (sem view), exibição normalizada.

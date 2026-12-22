@@ -35,6 +35,22 @@ export async function buscarVendas(janela: Janela, origem: OrigemVenda = 'todos'
   return vendas.map(posProcessarVenda);
 }
 
+/** Fila de recebimento (ADR-0230): vendas não sacadas de qualquer data + irmãs do envio. Ordem com desempate por id:
+ *  sem ele, a paginação pode repetir ou pular linha. */
+export async function buscarVendasPendentes(canal: CanalAtivo = 'todos'): Promise<Venda[]> {
+  const vendas = await buscarTodasPaginas<Venda>((de, ate) => {
+    let q = supabase
+      .rpc('ml_vendas_pendentes')
+      .select(SELECT_VENDAS)
+      .order('date_closed', { ascending: false })
+      .order('id')
+      .range(de, ate);
+    if (canal !== 'todos') q = q.eq('canal', canal);
+    return q as unknown as PromiseLike<{ data: Venda[] | null; error: { message: string } | null }>;
+  });
+  return mesclarVendas([], vendas.map(posProcessarVenda));
+}
+
 // 'canal' ainda não está no select (coluna só existe em produção após a migration da Task 4);
 // fallback para 'mercado_livre' preserva o comportamento atual até a Task 9 ligar o filtro real.
 // `custos` sai do objeto: é insumo do embed, já consumido por `comCustoCongelado`. Sem isto ele

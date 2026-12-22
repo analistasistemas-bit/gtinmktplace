@@ -1,0 +1,26 @@
+// ADR-0123/0230: a data corrigida avança `atualizado_em`, senão o poll incremental (ADR-0082) não a vê.
+import { describe, expect, it } from 'vitest';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { reconciliarLiberacoes } from '../io.ts';
+
+describe('reconciliarLiberacoes', () => {
+  it('grava a data nova com atualizado_em; data igual não grava', async () => {
+    const antiga = '2026-12-30T00:00:00Z';
+    const linhas = [1, 2].map((n) => ({ id: `v${n}`, order_id: n, money_release_date: antiga, liberacao_notificada_em: null }));
+    const gravados: Array<{ id: string; patch: Record<string, string> }> = [];
+    const admin = {
+      from: () => ({
+        select: () => ({ eq: () => ({ in: async () => ({ data: linhas, error: null }) }) }),
+        update: (patch: Record<string, string>) => ({
+          eq: async (_c: string, id: string) => { gravados.push({ id, patch }); return { error: null }; },
+        }),
+      }),
+    } as unknown as SupabaseClient;
+    const inicio = Date.now();
+    const r = await reconciliarLiberacoes(admin, 'org', new Map([['1', '2026-12-20T12:00:00Z'], ['2', antiga]]), '2026-12-22');
+    expect(r).toEqual({ corrigidas: 1, marcadas: 1 });
+    expect(gravados.map((g) => g.id)).toEqual(['v1']);
+    expect(gravados[0].patch.money_release_date).toBe('2026-12-20T12:00:00Z');
+    expect(Date.parse(gravados[0].patch.atualizado_em)).toBeGreaterThanOrEqual(inicio);
+  });
+});
