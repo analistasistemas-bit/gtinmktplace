@@ -21,10 +21,10 @@ describe('completarLiberacoes', () => {
 
   it('lê só a venda não coberta; já coberta não gera requisição', async () => {
     const r = await completarLiberacoes('t', CONTA, montarMapaLiquido([noMP[1], noMP[2]], CONTA), [
-      { order_id: 100, pagamentos: [{ id: 1, status: 'approved' }, { id: 2, status: 'approved' }, { id: 9, status: 'rejected' }] },
+      { order_id: 100, pagamentos: [{ id: 1, status: 'approved' }, { id: 2, status: 'approved' }, { id: 9, status: 'rejected' }, null] },
       { order_id: 200, pagamentos: [{ id: 3, status: 'approved' }] },
       { order_id: 300, pagamentos: null },
-    ]);
+    ], Date.now() + 60_000);
     expect(r).toMatchObject({ lidas: 1, falhas: 0 });
     expect([...r.porOrder]).toEqual([['100', TARDE], ['200', CEDO]]);
     expect(fetch).toHaveBeenCalledTimes(1);
@@ -33,15 +33,35 @@ describe('completarLiberacoes', () => {
   it('pedido com um pagamento na varredura e outro fora: vale a maior data', async () => {
     const r = await completarLiberacoes('t', CONTA, montarMapaLiquido([noMP[2]], CONTA), [
       { order_id: 100, pagamentos: [{ id: 1, status: 'approved' }, { id: 2, status: 'approved' }] },
-    ]);
+    ], Date.now() + 60_000);
     expect(r.porOrder.get('100')).toBe(TARDE);
   });
 
   it('leitura falhou: o pedido sai do mapa, em vez de gravar a data incompleta', async () => {
     const r = await completarLiberacoes('t', CONTA, montarMapaLiquido([noMP[2], noMP[3]], CONTA), [
       { order_id: 100, pagamentos: [{ id: 2, status: 'approved' }, { id: 8, status: 'approved' }] },
-    ]);
+    ], Date.now() + 60_000);
     expect([...r.porOrder]).toEqual([['200', CEDO]]);
     expect(r.falhas).toBe(1);
+  });
+
+  it('por id o MP omite o pedido: a data mais tardia ainda conta', async () => {
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      const p = noMP[String(url).split('/').pop()!];
+      return Response.json(p === noMP[1] ? { ...p, order: undefined } : p);
+    });
+    const r = await completarLiberacoes('t', CONTA, montarMapaLiquido([noMP[2]], CONTA), [
+      { order_id: 100, pagamentos: [{ id: 1, status: 'approved' }, { id: 2, status: 'approved' }] },
+    ], Date.now() + 60_000);
+    expect(r.porOrder.get('100')).toBe(TARDE);
+  });
+
+  it('prazo esgotado: não consulta e não grava o pedido incompleto', async () => {
+    const r = await completarLiberacoes('t', CONTA, montarMapaLiquido([noMP[2]], CONTA), [
+      { order_id: 100, pagamentos: [{ id: 1, status: 'approved' }, { id: 2, status: 'approved' }] },
+    ], Date.now() - 1);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(r).toMatchObject({ lidas: 0, falhas: 1 });
+    expect(r.porOrder.size).toBe(0);
   });
 });

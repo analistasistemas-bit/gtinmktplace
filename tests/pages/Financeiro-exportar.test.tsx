@@ -79,4 +79,10 @@ describe('Financeiro — saldo sem corte por período (ADR-0230)', () => {
     expect(screen.getByRole('link', { name: /Liberado a sacar/ })).toHaveTextContent('—');
     expect(screen.getByRole('button', { name: 'Exportar' })).toBeDisabled();
   });
+
+  it('releitura da fila falhou com saldo antigo na tela: Exportar travado', () => {
+    fila.q = { data: [PENDENTE], isLoading: false, isError: true };
+    renderizar();
+    expect(screen.getByRole('button', { name: 'Exportar' })).toBeDisabled();
+  });
 });

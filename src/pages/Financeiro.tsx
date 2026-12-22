@@ -82,7 +82,7 @@ export default function Financeiro() {
           <div className="flex items-center gap-3">
             <AoVivo isFetching={isFetching} />
             <BotaoExportar
-              disabled={!carregado || !saldo} // o relatório não leva o período anterior
+              disabled={!carregado || !saldo || pendentesQ.isError} // o relatório não leva o período anterior
               temKpis
               montarReport={(config) =>
                 buildFinanceiroReport({ r, saldo: saldo!, serie, periodo, config })
@@ -234,7 +234,7 @@ export default function Financeiro() {
           tom="warning"
           hint={!saldo ? undefined : saldo.proximaLiberacao
             ? formatProximaLiberacao(saldo.proximaLiberacao)
-            : 'nada pendente de liberação'}
+            : saldo.semData > 0 ? 'sem data informada pelo Mercado Pago' : 'nada pendente de liberação'}
         />
         <KpiCard
           size="compact"

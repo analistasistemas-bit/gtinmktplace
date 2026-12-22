@@ -638,7 +638,12 @@ export default function DetalheFinanceiro() {
   }
 
   function confirmarSaque() {
-    if (!snap || enviando.current || filaDesatualizada) return;
+    if (!snap || enviando.current) return;
+    if (naFila) {
+      // Direto do cache: a releitura do foco da aba pode ter começado antes deste render.
+      const q = queryClient.getQueryState(chaveCacheDe(resolverJanela(periodo, Date.now())));
+      if (q?.status !== 'success' || q.fetchStatus !== 'idle') return;
+    }
     const recusar = () => { setSnap(null); toast.error('A lista mudou: confira de novo.'); };
     // O cache pode já ter dado novo que este render ainda não mostrou: refaz o recorte dele com as mesmas regras.
     // Janela da hora do clique (o relógio da tela pode estar até 60 s atrás): pedido que saiu do período não vai, e se

@@ -110,27 +110,28 @@ export async function carregarLiquidoMPDoPedido(
 }
 
 /** Venda ainda a liberar, com os pagamentos que o pedido do ML traz (`raw.payments`). */
-export interface VendaALiberar { order_id: number; pagamentos: Array<{ id: number; status?: string | null }> | null }
+export interface VendaALiberar { order_id: number; pagamentos: PedidoML['payments'] | null }
 
 /**
  * order_id → data de liberação, completando a varredura (que para em 2.000 pagamentos) com leitura por pedido das vendas
  * que ela não cobriu inteiras (ADR-0230, Emenda 1). Pedido cuja leitura falhou SAI do mapa: com um pagamento a menos, a
- * maior data poderia ser a errada.
+ * maior data poderia ser a errada. Passado `ateMs`, o que falta conta como falha: a rodada precisa de tempo para gravar.
  */
 export async function completarLiberacoes(
-  token: string, contaId: number, porPayment: Map<string, DadosPagamentoMP>, vendas: VendaALiberar[],
+  token: string, contaId: number, porPayment: Map<string, DadosPagamentoMP>, vendas: VendaALiberar[], ateMs: number,
 ): Promise<{ porOrder: Map<string, string>; lidas: number; falhas: number }> {
   const faltam = vendas.flatMap((v) => {
-    const ids = (v.pagamentos ?? []).filter((p) => p.status === 'approved' || p.status === 'refunded').map((p) => String(p.id));
+    const ids = (v.pagamentos ?? []).flatMap((p) => (p?.id != null && (p.status === 'approved' || p.status === 'refunded') ? [String(p.id)] : []));
     return ids.some((id) => !porPayment.has(id)) ? [{ order: String(v.order_id), ids }] : [];
   });
   const todos = new Map(porPayment);
   const falhas: string[] = [];
   for (const lote of chunk(faltam, 5)) {
     await Promise.all(lote.map(async ({ order, ids }) => {
-      const lido = await carregarLiquidoMPDoPedido(token, contaId, ids);
+      const lido = Date.now() < ateMs ? await carregarLiquidoMPDoPedido(token, contaId, ids) : null;
       if (lido === null) falhas.push(order);
-      else for (const [id, d] of lido) todos.set(id, d);
+      // Por id o MP pode omitir `order`: o vínculo é o do pedido que trouxe o pagamento.
+      else for (const [id, d] of lido) todos.set(id, { ...d, orderId: d.orderId ?? order });
     }));
   }
   const porOrder = mapaLiberacaoPorOrder(todos);

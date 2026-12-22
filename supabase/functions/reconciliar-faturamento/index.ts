@@ -49,6 +49,8 @@ const ORCAMENTO_MS = 120_000;
 const ORCAMENTO_POSVENDA_MS = 60_000;
 // Vendas antigas ainda a liberar conferidas por rodada (ADR-0230). Medido em 22/12: 19 fora da varredura na maior org.
 const MAX_A_LIBERAR = 300;
+// Do início da etapa: depois disso não abre leitura nova (cada uma até 25 s), e sobra tempo para gravar antes dos 150 s.
+const PRAZO_COMPLEMENTO_MS = 70_000;
 
 type ConexaoComDono = ConexaoCanal & { criadoPor: string };
 interface Estado { cx: ConexaoComDono; userId: string; orgId: string; token: string }
@@ -576,6 +578,7 @@ function depsReconciliarReal(admin: ReturnType<typeof adminClient>, orgId: strin
     },
 
     async liberacoes(token, cx, org, hojeBRT) {
+      const inicio = Date.now();
       const liquidoPorPayment = await carregarLiquidoMP(token, Number(cx.contaExternaId));
       if (liquidoPorPayment === null) {
         console.warn(`reconciliar: leitura do MP falhou para a org ${org}; liberações ficam para o próximo ciclo`);
@@ -590,6 +593,7 @@ function depsReconciliarReal(admin: ReturnType<typeof adminClient>, orgId: strin
       if (error) throw new Error(`ler vendas a liberar: ${error.message}`);
       const { porOrder, lidas, falhas } = await completarLiberacoes(
         token, Number(cx.contaExternaId), liquidoPorPayment, (antigas ?? []) as unknown as VendaALiberar[],
+        inicio + PRAZO_COMPLEMENTO_MS,
       );
       if (lidas + falhas > 0) console.log(`reconciliar: org ${org}: ${lidas} vendas fora da varredura do MP lidas por pedido, ${falhas} falharam`);
       const { corrigidas, marcadas } = await reconciliarLiberacoes(admin, org, porOrder, hojeBRT);
