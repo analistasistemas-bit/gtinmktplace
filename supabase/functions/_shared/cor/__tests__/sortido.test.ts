@@ -13,19 +13,24 @@ describe('Sortido no nome da variação (ADR-0004, adendo 2026-12-21)', () => {
   it('"sortido" só no pai não pinta as variações', () => {
     expect(extrairCorDeVariacao('BOTAO 455', 'BOTAO SORTIDO')).toBeNull();
   });
-  it.each(['AGULHA TAMANHOS SORTIDOS', 'AGULHA TAM. SORTIDO', 'ADESIVO ESTAMPAS SORTIDAS', 'CONSORTIDO'])(
+  it.each(['AGULHA TAMANHOS SORTIDOS', 'AGULHA TAM. SORTIDO', 'ADESIVO ESTAMPAS SORTIDAS', 'CONSORTIDO', 'AGULHA TAMANHOS DIVERSOS SORTIDOS', 'ADESIVO ESTAMPADO SORTIDO', 'KIT TIPOS SORTIDOS'])(
     'não é cor: %s', (n) => expect(nomeDizSortido(n)).toBe(false));
+});
+
+it('"cor sortida" explícita vale mesmo com outro eixo no nome', () => {
+  expect(nomeDizSortido('LUVA TAMANHO UNICO COR SORTIDA')).toBe(true);
 });
 
 describe('descricaoDizCoresSortidas', () => {
   it.each(['12 UNIDADES EM CORES SORTIDAS E VIBRANTES', 'cores variadas e sortidas', 'COR SORTIDA'])(
     'libera: %s', (d) => expect(descricaoDizCoresSortidas(d)).toBe(true));
-  it.each(['CONTÉM TAMANHOS SORTIDOS DE STRASS', 'LÁPIS ESTAMPADO COLORIDO SORTIDO', 'várias cores. Tamanhos sortidos', '', null])(
+  it.each(['CONTÉM TAMANHOS SORTIDOS DE STRASS', 'LÁPIS ESTAMPADO COLORIDO SORTIDO', 'várias cores. Tamanhos sortidos', 'COR DOURADA TAMANHOS SORTIDOS', '', null])(
     'não libera: %s', (d) => expect(descricaoDizCoresSortidas(d)).toBe(false));
 });
 
 it('soSortido exige que todas as cores sejam Sortido', () => {
   expect(soSortido(['Sortido'])).toBe(true);
+  expect(soSortido(['Sortido 455'])).toBe(true);
   expect(soSortido(['Ouro 150', 'Sortido'])).toBe(false);
   expect(soSortido([])).toBe(false);
 });
