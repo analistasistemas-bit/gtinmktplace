@@ -687,19 +687,22 @@ export async function reconciliarLiberacoes(
       const real = porOrder.get(String(v.order_id));
       if (!real) return [];
       if (v.money_release_date && Date.parse(v.money_release_date) === Date.parse(real)) return [];
-      const patch: { money_release_date: string; atualizado_em: string; liberacao_notificada_em?: string } = {
+      const patch: { money_release_date: string; liberacao_notificada_em?: string } = {
         money_release_date: real,
-        atualizado_em: new Date().toISOString(), // sem isto o poll incremental não vê a correção (ADR-0230)
       };
       const diaReal = new Date(real).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
       if (v.liberacao_notificada_em == null && diaReal < hojeBRT) patch.liberacao_notificada_em = diaReal;
-      return [{ id: v.id, patch }];
+      return [{ id: v.id, lida: v.money_release_date, patch }];
     });
 
     for (const lote of chunk(pendentes, 5)) {
-      await Promise.all(lote.map(async ({ id, patch }) => {
-        const { error: errUp } = await admin.from('ml_vendas').update(patch).eq('id', id);
+      await Promise.all(lote.map(async ({ id, lida, patch }) => {
+        // atualizado_em: sem ele o poll incremental não vê a correção (ADR-0230). Só grava sobre a data que leu:
+        // outro worker pode ter gravado uma mais nova no intervalo.
+        const q = admin.from('ml_vendas').update({ ...patch, atualizado_em: new Date().toISOString() }).eq('id', id);
+        const { data: gravada, error: errUp } = await (lida ? q.eq('money_release_date', lida) : q.is('money_release_date', null)).select('id');
         if (errUp) { console.error(`reconciliarLiberacoes update ${id}: ${errUp.message}`); return; }
+        if (!gravada?.length) return;
         corrigidas += 1;
         if (patch.liberacao_notificada_em) marcadas += 1;
       }));

@@ -16,14 +16,14 @@ function venda(over: Partial<Venda>): Venda {
 }
 
 describe('saldo pendente', () => {
-  it('separa liberado, a liberar e sem data; venda antiga conta', () => {
+  it('separa liberado e a liberar (que inclui o sem data); venda antiga conta', () => {
     const s = saldoPendente(agruparPendentes([
       venda({ id: 'a', order_id: 1 }),
       venda({ id: 'b', order_id: 2, liquido: 30, money_release_date: '2026-12-25T00:00:00Z' }),
       venda({ id: 'c', order_id: 3, liquido: 20, money_release_date: '2026-12-24T00:00:00Z' }),
       venda({ id: 'd', order_id: 4, liquido: 7, money_release_date: null }),
     ]), AGORA);
-    expect(s).toEqual({ aSacar: 90, aLiberar: 50, semData: 7, proximaLiberacao: '2026-12-24T00:00:00Z' });
+    expect(s).toEqual({ aSacar: 90, aLiberar: 57, semData: 7, proximaLiberacao: '2026-12-24T00:00:00Z' });
   });
 
   it('irmã já sacada entra no rateio do frete e sai do pedido', () => {

@@ -1,6 +1,6 @@
 // Enriquecimento das vendas (ADR-0037): estorno/liberação (Mercado Pago) e GTIN p/ vendas de
 // catálogo. Os carregadores do MP são testados por vitest com o fetch mockado; `carregarGtinsFallback` não.
-import { buscarPagamentoMP, buscarPagamentosMP, type PagamentoMP } from '../mercadopago/financeiro.ts';
+import { buscarLotePagamentosAprovados, buscarPagamentoMP, buscarPagamentosMP, type PagamentoMP } from '../mercadopago/financeiro.ts';
 import { buscarGtinsDosItens } from '../ml/pedidos.ts';
 import type { PedidoML, DadosPagamentoMP } from './venda.ts';
 import { round2 } from '../dinheiro.ts';
@@ -52,6 +52,21 @@ export function mapaLiberacaoPorOrder(
     if (!atual || Date.parse(d.releaseDate) > Date.parse(atual)) out.set(d.orderId, d.releaseDate);
   }
   return out;
+}
+
+/** Um lote de order_id → data de liberação, para a etapa `liberacoes` (ADR-0230). Só aprovados: o estornado por inteiro
+ *  não tem o que liberar. null = a leitura do MP falhou. */
+export async function carregarLoteLiberacoes(
+  token: string, contaId: number, desde: string, ate: string,
+): Promise<{ porOrder: Map<string, string>; proximoAte: string | null } | null> {
+  if (!contaId || !Number.isFinite(contaId)) return { porOrder: new Map(), proximoAte: null };
+  try {
+    const { pagamentos, proximoAte } = await buscarLotePagamentosAprovados(token, desde, ate);
+    return { porOrder: mapaLiberacaoPorOrder(montarMapaLiquido(pagamentos, contaId)), proximoAte };
+  } catch (e) {
+    console.warn('carregarLoteLiberacoes falhou:', (e as Error).message);
+    return null;
+  }
 }
 
 /**

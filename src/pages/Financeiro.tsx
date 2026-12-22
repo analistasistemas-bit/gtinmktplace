@@ -13,6 +13,7 @@ import { useCustos } from '@/hooks/useCustos';
 import { useVendasPendentes } from '@/hooks/useVendasPendentes';
 import { montarPesoResolver } from '@/lib/custos';
 import { agruparPendentes, saldoPendente } from '@/lib/saldo-pendente';
+import { escreverEstadoFin, type StatusFin } from '@/lib/financeiro-detalhe-url';
 import { periodoToParams, janelaAnterior, rotuloAnterior, type Periodo, type PeriodoDias } from '@/lib/metricas';
 import { agruparPorPeriodo, formatProximaLiberacao } from '@/lib/resumo-vendas';
 import { GraficoEvolucao } from '@/components/financeiro/grafico-evolucao';
@@ -38,8 +39,9 @@ export default function Financeiro() {
     [pendentesQ.data, custosQ.data],
   );
   const saldo = useMemo(() => (pedidosPendentes ? saldoPendente(pedidosPendentes, agora) : null), [pedidosPendentes, agora]);
-  const linkPendentes = (lib: string) =>
-    `/financeiro/detalhe?${new URLSearchParams({ escopo: 'pendentes', lib, ...(canalAtivo !== 'todos' && { canal: canalAtivo }) })}`;
+  const linkPendentes = (valores: StatusFin[]) => `/financeiro/detalhe?${escreverEstadoFin(
+    new URLSearchParams({ escopo: 'pendentes', ...(canalAtivo !== 'todos' && { canal: canalAtivo }) }), { filtros: { lib: { valores, negar: false } } },
+  )}`;
 
   const delta = (atual: number, anterior: number): { texto: string; trend: 'up' | 'down' | 'neutral' } => {
     if (!carregado || !carregadoAnt) return { texto: '—', trend: 'neutral' };
@@ -218,7 +220,7 @@ export default function Financeiro() {
           label="Liberado a sacar"
           value={saldo ? fmtBRL(saldo.aSacar) : '—'}
           loading={pendentesQ.isLoading}
-          to={linkPendentes('liberado')}
+          to={linkPendentes(['liberado'])}
           tom="success"
           hint="vendas de qualquer data, ainda não marcadas como sacadas"
         />
@@ -228,7 +230,7 @@ export default function Financeiro() {
           label="A liberar"
           value={saldo ? fmtBRL(saldo.aLiberar) : '—'}
           loading={pendentesQ.isLoading}
-          to={linkPendentes('aliberar')}
+          to={linkPendentes(['aliberar', 'sem_data'])}
           tom="warning"
           hint={!saldo ? undefined : saldo.proximaLiberacao
             ? formatProximaLiberacao(saldo.proximaLiberacao)
@@ -253,7 +255,7 @@ export default function Financeiro() {
         a sacar" e "a liberar" somam vendas de qualquer data que você ainda não marcou como sacadas.
         Não são o saldo do Mercado Pago: fatura do Mercado Livre, retenção por reclamação e frete pago
         pelo comprador ficam fora. Confira o disponível no app do Mercado Pago antes de sacar.
-        {saldo != null && saldo.semData > 0 && ` Há ${fmtBRL(saldo.semData)} sem data de liberação informada.`}
+        {saldo != null && saldo.semData > 0 && ` "A liberar" inclui ${fmtBRL(saldo.semData)} sem data informada.`}
       </p>
     </div>
   );

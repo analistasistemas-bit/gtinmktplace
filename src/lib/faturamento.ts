@@ -35,20 +35,17 @@ export async function buscarVendas(janela: Janela, origem: OrigemVenda = 'todos'
   return vendas.map(posProcessarVenda);
 }
 
-/** Fila de recebimento (ADR-0230): vendas não sacadas de qualquer data + irmãs do envio. Ordem com desempate por id:
- *  sem ele, a paginação pode repetir ou pular linha. */
-export async function buscarVendasPendentes(canal: CanalAtivo = 'todos'): Promise<Venda[]> {
-  const vendas = await buscarTodasPaginas<Venda>((de, ate) => {
-    let q = supabase
-      .rpc('ml_vendas_pendentes')
-      .select(SELECT_VENDAS)
-      .order('date_closed', { ascending: false })
-      .order('id')
-      .range(de, ate);
-    if (canal !== 'todos') q = q.eq('canal', canal);
-    return q as unknown as PromiseLike<{ data: Venda[] | null; error: { message: string } | null }>;
+/** Fila de recebimento (ADR-0230): vendas não sacadas de qualquer data + irmãs do envio. Os ids vêm de um instante só;
+ *  `orgId` é a org da tela: o banco recusa se a sessão já for de outra. */
+export async function buscarVendasPendentes(orgId: string, canal: CanalAtivo = 'todos'): Promise<Venda[]> {
+  const { data, error } = await supabase.rpc('ml_vendas_pendentes_ids', {
+    p_org: orgId, ...(canal !== 'todos' && { p_canal: canal }),
   });
-  return mesclarVendas([], vendas.map(posProcessarVenda));
+  if (error) throw new Error(error.message);
+  const vendas = await buscarVendasPorIds(data);
+  // Venda nunca é apagada: faltou alguma, a sessão trocou de org no meio da leitura. Saldo parcial, não.
+  if (vendas.length !== data.length) throw new Error('A fila de saque veio incompleta.');
+  return vendas;
 }
 
 // 'canal' ainda não está no select (coluna só existe em produção após a migration da Task 4);

@@ -49,7 +49,7 @@ function criarDeps(over: Partial<DepsReconciliar> = {}, pend: string[] = []) {
       const ids = Array.from({ length: 51 }, (_, i) => `a${String(i + 1).padStart(2, '0')}`).filter((id) => id > depoisDe).slice(0, 50);
       return { n: ids.length, ultimo: ids.length === 50 ? ids[ids.length - 1] : null };
     }),
-    liberacoes: vi.fn(async () => 3),
+    liberacoes: vi.fn(async () => ({ n: 3, proximoAte: null as string | null, falhou: false })),
     // ADR-0211: desligada por padrão (DRENAR_CANCELAMENTOS ausente) — os testes de antes valem como estão na main.
     drenagemLigada: vi.fn(() => false),
     drenarCancelamentos: vi.fn(async (_t: string, _cx: ConexaoCanal, _u: string, _l: string, _i: number) => ({ concluidos: 0, pendentes: 0 })),
@@ -234,7 +234,23 @@ describe('passoReconciliar', () => {
     expect(r.proximo).toBeNull();
     expect(r.parcial).toBeNull();
     expect(r.acumulado).toEqual({ reconciliados: 7, liberacoesCorrigidas: 3 });
-    expect(deps.liberacoes).toHaveBeenCalledWith('tok', CX, 'org-1', '2026-09-27');
+    expect(deps.liberacoes).toHaveBeenCalledWith('tok', CX, 'org-1', '2026-09-27', expect.any(String), PARAMS.ate);
+  });
+
+  it('5b. liberacoes em lotes: segue do proximoAte até acabar; MP não lido termina parcial', async () => {
+    const PROX = '2026-09-10T08:00:00.000Z';
+    const deps = criarDeps();
+    vi.mocked(deps.liberacoes)
+      .mockResolvedValueOnce({ n: 2, proximoAte: PROX, falhou: false })
+      .mockResolvedValueOnce({ n: 1, proximoAte: null, falhou: true });
+    const r1 = await rodar(deps, 'liberacoes|');
+    expect(r1).toMatchObject({ proximo: `liberacoes|${PROX}`, acumulado: { liberacoesCorrigidas: 2 } });
+    const r2 = await rodar(deps, r1.proximo, r1.acumulado);
+    const [c1, c2] = vi.mocked(deps.liberacoes).mock.calls;
+    expect(c2[5]).toBe(PROX);
+    expect(c2[4]).toBe(c1[4]); // o início dos 120 dias não anda entre os lotes
+    expect(Date.parse(PARAMS.ate) - Date.parse(c1[4])).toBe(120 * 86_400_000);
+    expect(r2).toMatchObject({ proximo: null, parcial: 'leitura das liberações do MP falhou', acumulado: { liberacoesCorrigidas: 3 } });
   });
 
   it('6. token em toda etapa; SemAcessoRodada propaga de qualquer uma', async () => {

@@ -14,9 +14,10 @@ export function useVendasPendentes(canal: CanalAtivo = 'todos', enabled = true) 
   const orgId = useOrgEfetivaId();
   return useQuery<Venda[], Error>({
     queryKey: chavePendentes(canal, orgId),
-    queryFn: () => buscarVendasPendentes(canal),
+    queryFn: () => buscarVendasPendentes(orgId!, canal),
     enabled: enabled && orgId != null,
     staleTime: 5 * 60_000,
-    refetchOnWindowFocus: true,
+    // 'always': outra aba pode ter registrado saque há segundos.
+    refetchOnWindowFocus: 'always',
   });
 }

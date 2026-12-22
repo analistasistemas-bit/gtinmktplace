@@ -18,10 +18,11 @@ Das vendas escondidas, 97% liberaram antes de completar 30 dias.
 ## Decisão
 
 1. Os dois cards somam **toda** venda faturável com `sacado_em is null`, de qualquer data. Os demais cards seguem no período.
-2. A leitura vem de `ml_vendas_pendentes()` (`security invoker`), que inclui as irmãs do mesmo envio ou pack. O
+2. `ml_vendas_pendentes_ids(p_org, p_canal)` (`security invoker`) devolve os ids num instante só, com as irmãs do mesmo
+   envio ou pack, e recusa se a sessão já for de outra org; a tela lê as vendas por id. Paginar por offset pularia venda. O
    frete é rateado com todas; depois só as pendentes formam o pedido.
 3. Card, detalhe e confirmação usam os mesmos pedidos e o mesmo status (`agruparPendentes` + `saldoPendente`). Pack com
-   parte ainda retida conta inteiro em "A liberar".
+   parte ainda retida conta inteiro em "A liberar", que inclui também o que está sem data informada.
 4. O detalhe ganha `?escopo=pendentes` (com `canal`), aberto pelos cards. Sem o parâmetro, segue por período.
    "Desfazer saque" fica só no detalhe por período: na fila não há venda sacada.
 5. A fila é sempre lida inteira, sem delta: venda sacada em outra aba precisa sair, e o delta só acrescenta. Recarrega
@@ -40,6 +41,16 @@ Das vendas escondidas, 97% liberaram antes de completar 30 dias.
 - **Aumentar o padrão para 90 dias:** só adia o sumiço.
 - **Tirar o corte do `useVendas`:** mudaria faturamento, comparativos, série e relatórios.
 
-## Pendente (entrega 2)
+## Emenda 1 (2026-12-22) — leitura das liberações sem teto
 
-`buscarPagamentosMP` para em 2.000 pagamentos por status. Conta grande não tem os 120 dias cobertos.
+`buscarPagamentosMP` para em 2.000 pagamentos por status, e conta grande tem mais que isso em 120 dias: a data de
+liberação da venda mais antiga deixava de ser corrigida (ADR-0123).
+
+A etapa `liberacoes` da rodada por org passa a ler em lotes de até 2.000 aprovados. O cursor é a data de criação do último
+pagamento lido, com 1 h de sobreposição; a mensagem seguinte continua dali até completar os 120 dias. Conta pequena segue em
+uma mensagem. Página que falha invalida o lote e a rodada termina `parcial`, em vez de passar por completa.
+
+Só pagamentos aprovados entram: o estornado por inteiro não tem o que liberar. O estorno segue pelos pedidos (ADR-0093).
+
+**Fica de fora:** o backfill e o caminho legado ainda usam `buscarPagamentosMP`. Backfill de semana antiga em conta
+grande pode gravar venda sem estorno; a data de liberação é corrigida na rodada seguinte.

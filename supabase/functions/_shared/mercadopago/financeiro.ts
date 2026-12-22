@@ -16,6 +16,7 @@
 export interface PagamentoMP {
   id: number | string;
   status?: string | null;
+  date_created?: string | null;
   date_approved?: string | null;
   /** Quem RECEBE o dinheiro. Venda da conta ⇔ collector_id == id da conta. */
   collector_id?: number | string | null;
@@ -94,6 +95,42 @@ export async function buscarPagamentosMP(
   }
 
   return pagamentos;
+}
+
+const LIMITE_PAGINA = 50;
+const PAGINAS_POR_LOTE = 40; // mesmo volume por invocação de `buscarPagamentosMP`: cabe no tempo e na CPU da edge
+const SOBREPOSICAO_MS = 60 * 60_000;
+
+/**
+ * Um lote dos pagamentos APROVADOS criados em `[desde, ate]`, do mais novo ao mais antigo (ADR-0230, entrega 2).
+ * `proximoAte` = onde o próximo lote começa; null = chegou ao `desde`. Continua pela data do último lido, não por
+ * offset: a conta grande não esbarra em teto nenhum. Os lotes se sobrepõem em 1 h para os pagamentos de um mesmo
+ * pedido caírem juntos. Falha em QUALQUER página lança: lote pela metade passaria por completo.
+ */
+export async function buscarLotePagamentosAprovados(
+  token: string, desde: string, ate: string,
+): Promise<{ pagamentos: PagamentoMP[]; proximoAte: string | null }> {
+  const pagamentos: PagamentoMP[] = [];
+  for (let pagina = 0; pagina < PAGINAS_POR_LOTE; pagina++) {
+    const params = new URLSearchParams({
+      sort: 'date_created', criteria: 'desc', range: 'date_created', begin_date: desde, end_date: ate,
+      status: 'approved', offset: String(pagina * LIMITE_PAGINA), limit: String(LIMITE_PAGINA),
+    });
+    const resp = await fetch(`${MP_API}/v1/payments/search?${params}`, {
+      headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(25_000),
+    });
+    if (!resp.ok) throw new Error(`MP /payments ${resp.status}: ${(await resp.text().catch(() => '')).slice(0, 200)}`);
+    const data = await resp.json();
+    if (!Array.isArray(data?.results)) throw new Error('MP /payments: resposta sem results');
+    pagamentos.push(...data.results as PagamentoMP[]);
+    if (data.results.length < LIMITE_PAGINA) return { pagamentos, proximoAte: null };
+  }
+  const ultimo = Date.parse(pagamentos[pagamentos.length - 1].date_created ?? '');
+  const atual = Date.parse(ate);
+  // Filtro de data ignorado, data ausente ou lote inteiro no mesmo instante: sem avanço a fila giraria para sempre.
+  if (!(ultimo < atual)) throw new Error(`MP /payments: lote sem avanço em ${ate}`);
+  const comFolga = ultimo + SOBREPOSICAO_MS;
+  return { pagamentos, proximoAte: new Date(comFolga < atual ? comFolga : ultimo).toISOString() };
 }
 
 /**

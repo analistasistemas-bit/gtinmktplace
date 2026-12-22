@@ -266,26 +266,29 @@ describe('buildVendasReport — KPIs completos', () => {
 });
 
 describe('buildFinanceiroReport — KPIs completos', () => {
+  const SALDO = { aSacar: 700, aLiberar: 300, semData: 0, proximaLiberacao: null };
   // O export espelha a tela: desde o code-review-v11 o menu Financeiro controla liberação e saque,
   // e lucratividade (markup, lucro, ticket, nº de vendas) vive no Faturamento e no Dashboard.
   it('traz os 7 KPIs da tela, sem os de lucratividade', () => {
     const r = buildFinanceiroReport({
       r: { liquido: 100, bruto: 200, descontos: 100, estornos: 0, pedidos: 5, markup: 0.5, margem: 0.3, lucro: 30, liberado: 60, aLiberar: 40, aSacar: 25, vendas: [] } as never,
-      serie: [], periodo: { tipo: 'preset', dias: 30 }, config: cfg(),
+      saldo: SALDO, serie: [], periodo: { tipo: 'preset', dias: 30 }, config: cfg(),
     });
     expect(labels(r)).toEqual([
       'Líquido das vendas', 'Faturamento bruto', 'Taxas e frete (ML)', 'Estornos',
-      'Liberado a sacar', 'A liberar', 'Já sacado no período',
+      'Liberado a sacar (todas as datas)', 'A liberar (todas as datas)', 'Já sacado no período',
     ]);
   });
 
-  it('"já sacado" é o liberado menos o que ainda dá para sacar', () => {
+  it('"já sacado" é do período; a sacar e a liberar são da fila inteira', () => {
     const r = buildFinanceiroReport({
       r: { liquido: 100, bruto: 200, descontos: 100, estornos: 0, pedidos: 5, markup: null, margem: null, lucro: 0, liberado: 60, aLiberar: 40, aSacar: 25, vendas: [] } as never,
-      serie: [], periodo: { tipo: 'preset', dias: 30 }, config: cfg(),
+      saldo: SALDO, serie: [], periodo: { tipo: 'preset', dias: 30 }, config: cfg(),
     });
     const porLabel = Object.fromEntries((r.kpis ?? []).map((k) => [k.label, k.valor]));
-    expect(porLabel['Liberado a sacar']).toBe(fmtBRL(25));
+    // Saldo vem da fila inteira (ADR-0230), não do período: 700, e não os 25 do resumo.
+    expect(porLabel['Liberado a sacar (todas as datas)']).toBe(fmtBRL(700));
+    expect(porLabel['A liberar (todas as datas)']).toBe(fmtBRL(300));
     expect(porLabel['Já sacado no período']).toBe(fmtBRL(35));
   });
 });

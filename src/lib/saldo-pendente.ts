@@ -21,8 +21,9 @@ export function agruparPendentes(
 
 export interface SaldoPendente {
   aSacar: number;
+  /** Inclui `semData`: também ainda não dá para sacar. */
   aLiberar: number;
-  /** Pedido faturável em que o MP não informou a data de alguma venda. */
+  /** Parte do `aLiberar` em que o MP não informou a data de alguma venda. */
   semData: number;
   proximaLiberacao: string | null;
 }
@@ -34,7 +35,7 @@ export function saldoPendente(pedidos: Pedido[], agoraMs: number): SaldoPendente
     const valor = p.liquido + p.imposto;
     const status = statusLiberacao(p, agoraMs);
     if (status === 'liberado') s.aSacar += valor;
-    else if (status === 'sem_data') s.semData += valor;
+    else if (status === 'sem_data') { s.semData += valor; s.aLiberar += valor; }
     else if (status === 'aliberar') {
       s.aLiberar += valor;
       const d = p.money_release_date!;

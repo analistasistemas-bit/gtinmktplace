@@ -1,5 +1,5 @@
 // ADR-0173: um lote do reconciliar agendado por org, retomável pelo cursor:
-// pendencias (e, com a fila comum vazia, a drenagem de cancelamentos do ADR-0211) → perguntas → claims → enriquecer (linhas antigas) → retornos (chegada do retorno e nota original, ADR-0181) → mensagens (não lidas) → posvenda (ações pendentes) → vendas (72h) → liberacoes (120 d do MP) → fim.
+// pendencias (e, com a fila comum vazia, a drenagem de cancelamentos do ADR-0211) → perguntas → claims → enriquecer (linhas antigas) → retornos (chegada do retorno e nota original, ADR-0181) → mensagens (não lidas) → posvenda (ações pendentes) → vendas (72h) → liberacoes (120 d do MP, em lotes) → fim.
 // Puro — só `import type` e módulos puros —, testável por vitest. Fiação real em index.ts.
 import type { ConexaoCanal } from '../_shared/canais/conexao.ts';
 import type { PedidoML } from '../_shared/faturamento/venda.ts';
@@ -14,6 +14,7 @@ export const LOTE_ENRIQUECER = 20; // 4 GETs por claim (claim, return, detail/re
 export const LOTE_RETORNOS = 5;    // até 3 GETs por claim (return, envio de retorno, nota); post-purchase dá 429 em ~1/3
 export const LOTE_MENSAGENS = 10; // cada pack custa 1 GET de mensagens (timeout 15 s)
 export const LOTE_PEDIDOS = 25;
+export const DIAS_LIBERACOES = 120;
 const PARALELAS = 5;               // mesmo grau do laço legado
 
 export interface DepsReconciliar {
@@ -48,8 +49,10 @@ export interface DepsReconciliar {
   agora(): string;
   /** Upsert + tratarPedidoCancelado, MP por pedido; desfecho de cada um por `desfechoPedido`. Nunca lança por pedido. */
   processarPedidos(token: string, cx: ConexaoCanal, userId: string, orgId: string, pedidos: PedidoML[]): Promise<ResultadoPedidos>;
-  /** carregarLiquidoMP (120 d) + reconciliarLiberacoes. MP null → loga e devolve 0. */
-  liberacoes(token: string, cx: ConexaoCanal, orgId: string, hojeBRT: string): Promise<number>;
+  /** Um lote de pagamentos do MP criados em `[desde, ate]` + reconciliarLiberacoes (ADR-0230). `proximoAte` null =
+   *  acabou; `falhou` = MP não lido (a rodada termina `parcial` e a próxima hora recomeça). */
+  liberacoes(token: string, cx: ConexaoCanal, orgId: string, hojeBRT: string, desde: string, ate: string):
+    Promise<{ n: number; proximoAte: string | null; falhou: boolean }>;
   /** ADR-0211: `DRENAR_CANCELAMENTOS` liga a drenagem nesta org. Desligada, o passo é idêntico ao de antes. */
   drenagemLigada(): boolean;
   /** ADR-0211: um lote da fila de cancelamento, fixado por `lote` (`params.ate`). `inicioMs` = início desta execução:
@@ -203,8 +206,11 @@ export function passoReconciliar(deps: DepsReconciliar, orgId: string): Passo<Pa
     }
 
     if (c.etapa === 'liberacoes') {
-      const n = await deps.liberacoes(token, cx, orgId, params.hojeBRT);
-      return fim(somar(acumulado, 'liberacoesCorrigidas', n), await deps.pendentesAtivos());
+      const desde = new Date(Date.parse(params.ate) - DIAS_LIBERACOES * 86_400_000).toISOString();
+      const r = await deps.liberacoes(token, cx, orgId, params.hojeBRT, desde, c.pos || params.ate);
+      const acc = somar(acumulado, 'liberacoesCorrigidas', r.n);
+      if (r.proximoAte != null) return { proximo: ir('liberacoes', r.proximoAte), acumulado: acc };
+      return fim(r.falhou ? somar(acc, 'liberacoesErro', 1) : acc, await deps.pendentesAtivos());
     }
 
     throw new Error(`reconciliar: etapa desconhecida no cursor: ${cursor}`);
@@ -220,6 +226,7 @@ function fim(acumulado: Acumulado, pendentes: number): ResultadoPasso {
     // ADR-0211: obrigação não concluída, ou drenagem que falhou, deixa a rodada `parcial`.
     canc > 0 ? `${canc} cancelamento(s) aguardando tratamento`
       : (acumulado.cancelamentosErro ?? 0) > 0 ? 'drenagem de cancelamentos falhou' : null,
+    (acumulado.liberacoesErro ?? 0) > 0 ? 'leitura das liberações do MP falhou' : null,
   ].filter(Boolean);
   return { proximo: null, acumulado, parcial: partes.length ? partes.join('; ') : null };
 }

@@ -382,12 +382,6 @@ export default function DetalheFinanceiro() {
   const vendasPorId = useMemo(() => new Map((vendasQ.data ?? []).map((v) => [v.id, v])), [vendasQ.data]);
   const pedidosPorChave = useMemo(() => new Map(pedidos.map((p) => [p.chave, p])), [pedidos]);
 
-  // Na fila, `vendas` traz irmãs já sacadas (só para o rateio): o banner soma os pedidos, não as vendas.
-  const totaisFila = useMemo(() => (naFila ? totaisFinanceiro(pedidos) : null), [naFila, pedidos]);
-  const bruto = totaisFila?.bruto ?? r.bruto;
-  const liquido = totaisFila?.liquido ?? r.liquido;
-  const retido = totaisFila?.retido ?? r.descontos;
-  const pctRetido = bruto > 0 ? (retido / bruto) * 100 : 0;
 
   const orderIdsDevolucao = useMemo(
     () => orderIdsComDevolucaoReal(devolucoesQ.data ?? []),
@@ -687,6 +681,9 @@ export default function DetalheFinanceiro() {
   // Totais e markup agregado sobre os pedidos FILTRADOS (coerente com o que está visível), contando
   // só faturáveis — igual ao banner de KPIs (ADR-0038).
   const totaisFiltrados = useMemo(() => totaisFinanceiro(pedidosFiltrados), [pedidosFiltrados]);
+  // Banner: na fila, o mesmo recorte da tabela (o card de R$ X abre R$ X); por período, o período inteiro.
+  const { bruto, liquido, retido } = naFila ? totaisFiltrados : { bruto: r.bruto, liquido: r.liquido, retido: r.descontos };
+  const pctRetido = bruto > 0 ? (retido / bruto) * 100 : 0;
   // Somatório do que o operador marcou e está vendo (mesma base da coluna "Líquido").
   const resumoSelecao = resumoSelecaoSaque(marcadasNoFiltro);
   const markupTotal = totaisFiltrados.markup;
@@ -762,7 +759,7 @@ export default function DetalheFinanceiro() {
           <span className="text-2xl font-bold tabular-nums text-success">{fmtBRL(liquido)}</span>
         </div>
         <div className="mt-1 text-xs text-muted-foreground">
-          de {fmtBRL(bruto)} faturados — {pct(pctRetido)} retido pelo ML · {fmtInt(naFila ? pedidos.length : r.pedidos)} venda(s)
+          de {fmtBRL(bruto)} faturados — {pct(pctRetido)} retido pelo ML · {fmtInt(naFila ? pedidosFiltrados.length : r.pedidos)} venda(s)
         </div>
       </div>
 
@@ -967,7 +964,8 @@ export default function DetalheFinanceiro() {
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setSnap(null)}>Cancelar</Button>
-            <Button onClick={confirmarSaque} disabled={alvo.length === 0 || ocupado}>
+            {/* Fila sendo relida (foco da aba): espera, para confirmar o que está no banco agora. */}
+            <Button onClick={confirmarSaque} disabled={alvo.length === 0 || ocupado || (naFila && isFetching)}>
               {sv?.acao === 'desfazer'
                 ? <RotateCcw className="mr-1.5 h-4 w-4" />
                 : <CheckCircle2 className="mr-1.5 h-4 w-4" />}
