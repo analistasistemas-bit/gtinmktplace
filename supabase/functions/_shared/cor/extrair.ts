@@ -1,4 +1,5 @@
 import { DICIONARIO_CORES } from './dicionario.ts';
+import { COR_SORTIDO, nomeDizSortido } from './sortido.ts';
 
 interface Termo {
   canonica: string;
@@ -57,7 +58,10 @@ export function extrairCorDeVariacao(
   nomePai: string | null | undefined,
 ): string | null {
   // Variação primeiro: a composta do pai ("Marrom Dourado") não troca a cor dela ("Dourado").
-  return extrairCorDoTexto([nomeVariacao]) ?? extrairCorDoTexto([nomePai]);
+  // "COR SORTIDO" no nome da variação (nunca no do pai: pintaria todas iguais) só perde para cor real.
+  return extrairCorDoTexto([nomeVariacao])
+    ?? (nomeDizSortido(nomeVariacao) ? COR_SORTIDO : null)
+    ?? extrairCorDoTexto([nomePai]);
 }
 
 // Mapa de abreviações comuns de cor (chave em MAIÚSCULAS) → forma por extenso.

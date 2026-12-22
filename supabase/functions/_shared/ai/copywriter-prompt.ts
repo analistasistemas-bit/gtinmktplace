@@ -1,5 +1,6 @@
 import { ordenarCoresAlfabetica } from '../cor/ordenar.ts';
 import { ehCorIndefinida } from '../cor/indefinida.ts';
+import { soSortido } from '../cor/sortido.ts';
 import { corrigirRotuloQuantidade, rotuloQuantidade } from './unidade.ts';
 import { contemMetragem, extrairContagem, extrairLargura, extrairMetragem } from './titulo.ts';
 import {
@@ -615,8 +616,10 @@ export function posProcessarDescricao(
   // mas os dois pontos não se comunicam (um monta a entrada da IA, o outro trata a saída).
   // resolverEixoVariacao é puro e determinístico — chamá-lo duas vezes dá o mesmo resultado e
   // custa menos que atravessar o eixo por dentro de gerarCopy só para reusá-lo.
+  // Só "Sortido": não há cor a escolher, então o bullet "Cor escolhida no anúncio" seria falso.
+  const coresReais = variacoes.map((v) => v.cor).filter((c): c is string => !ehCorIndefinida(c));
   const rotuloEixo = resolverEixoVariacao(variacoes, nomePai, descricaoPai)?.rotulo
-    ?? (variacoes.some((v) => !ehCorIndefinida(v.cor)) ? ROTULO_COR : null);
+    ?? (coresReais.length > 0 && !soSortido(coresReais) ? ROTULO_COR : null);
 
   const completa = garantirConteudoEmbalagem(comPerguntas, nomePai, descricaoPai, rotuloEixo);
   return formatarDescricao(garantirDisclaimerTonalidade(completa));
@@ -997,6 +1000,9 @@ export function montarUserPrompt(input: InputCopy): string {
         `Opções (copie literalmente, não deduza cor a partir delas):\n` +
         opcoes.valores.map((v) => `- ${v}`).join('\n')
       : `Este produto NÃO tem variação. NÃO escreva a seção "🎨" nem cite cores.`,
+    !eixo && soSortido(coresReais)
+      ? 'As peças do pacote vêm em cores sortidas. Em "📦 O QUE VOCÊ RECEBE" escreva "cores sortidas"; NÃO escreva "cor escolhida no anúncio" nem "cor indicada": o comprador não escolhe a cor. NÃO cite quais cores vêm.'
+      : '',
     grade ? 'Este produto é vendido em GRADE de tamanhos — aplique as regras do bloco PRODUTO EM GRADE.' : '',
     grade && input.genero ? `Gênero cadastrado: ${input.genero} — preencha "publico" conforme TÍTULO EM GRADE.` : '',
     unidade ? `Unidade de venda: ${unidade}` : '',

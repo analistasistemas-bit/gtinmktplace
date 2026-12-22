@@ -149,3 +149,31 @@ ser cor conhecida (dicionário, matiz básico ou abreviação), senão vale a re
 passa a expandir para `Branco`. Como as outras camadas, vale para CREATE e variação sem cor;
 o lote que motivou a regra foi corrigido por UPDATE pontual (só origem `descricao`, não editada
 pelo operador).
+
+## Adendo (2026-12-21) — Pacote de cores sortidas
+
+Lote de 21/12: `KIT LANT 6MM 3G COR SORTIDO C/12UND` saiu `Pink` e `KIT GLITTER 3G C/12UND` (a
+descrição diz "12 unidades em cores sortidas") saiu `Dourado`, com a cor no título. A foto mostra o
+pacote com potes de várias cores e um pote aberto em destaque; o Vision leu o pote aberto.
+"Sortido" não era reconhecido no nome nem era resposta possível do Vision.
+
+**Decisão:** nova cor `Sortido` (`_shared/cor/sortido.ts`): pacote com peças de cores diferentes.
+`Multicolor` continua sendo uma peça com várias cores.
+
+1. **Nome da variação** com "sortido/a(s)" → `Sortido`. Cor real no mesmo nome vence; "sortido" só no
+   nome do pai não vale; "tamanhos/modelos/estampas sortidos" não é cor.
+2. **Vision** só recebe a opção `Sortido` quando a descrição diz "cor(es) … sortida(s)". A descrição
+   não define a cor (o adendo de 2026-06-12 continua valendo): ela libera a opção, e a foto de cada
+   variação confirma.
+3. **Título e descrição:** cor única `Sortido` entra no título como qualquer cor única (ADR-0044: é
+   verdadeira e diferencia o anúncio). Família só com `Sortido` não recebe "Cor escolhida no anúncio";
+   a copy diz "cores sortidas".
+
+`Sortido` fica fora de `DICIONARIO_CORES`, que também alimenta o Modelo (ADR-0216) e o texto de kit.
+
+**Alternativa medida e rejeitada:** oferecer `Sortido` ao Vision em toda foto. Em 40 fotos publicadas,
+4 de uma cor só viraram `Sortido` (2 pompons pink, chaton prata, chaton dourado). Com a condição, 4
+fotos em 3 rodadas deram 12 acertos, inclusive o kit Ouro da mesma família.
+
+**Limites:** vale para CREATE e variação sem cor. A cor do Vision fica 90 dias em cache por SKU; SKU já
+lido errado só muda com a edição da cor na Revisão, que limpa o cache.

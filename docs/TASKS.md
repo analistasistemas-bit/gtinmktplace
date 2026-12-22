@@ -1,5 +1,12 @@
 # PubliAI — Tasks
 
+## Cor "Sortido" em pacote de cores sortidas (ADR-0004) — 2026-12-21
+
+- [x] Kit de lantejoulas saiu "Pink" e kit de glitter "Dourado": o Vision lia o pote em destaque. Agora "sortido" no nome da variação vira `Sortido`; no Vision a opção só aparece se a planilha diz "cores sortidas", e a foto confirma.
+- [x] Copy de família só com `Sortido` diz "cores sortidas", sem "cor escolhida no anúncio".
+- [ ] Deploy das edges que usam `cor/extrair.ts`, `ai/vision.ts` e `ai/copywriter-prompt.ts`.
+- [ ] Corrigir os 2 anúncios já publicados.
+
 ## Alterar preço: preview rápido e "Você recebe" na modalidade do anúncio — 2026-12-21
 
 - [x] Preview levava 62 s com 43 cores: cadastro em 8 faixas de id ao mesmo tempo e uma consulta de tarifa por medida, não por cor (emenda ADR-0196).

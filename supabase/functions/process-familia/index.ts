@@ -12,6 +12,7 @@ import { tituloBeleza } from '../_shared/ai/titulo-beleza.ts';
 import { TituloInviavelError, mensagemTituloInviavel } from '../_shared/ai/titulo-montar.ts';
 import { posProcessarDescricao, tamanhosDaGradeCopy } from '../_shared/ai/copywriter-prompt.ts';
 import { ehCorIndefinida } from '../_shared/cor/indefinida.ts';
+import { descricaoDizCoresSortidas } from '../_shared/cor/sortido.ts';
 import { categoriaAceitaCor, corSemAtributo, removerCorDosSlots, removerCorDaDescricao } from '../_shared/cor/sem-atributo.ts';
 import { buscarConcorrencia } from '../_shared/ml/concorrencia.ts';
 import { sugerirPrecoVenda, grossUp, precoProprioEstavel, PRECO_REF_COMISSAO } from '../_shared/preco/sugerir.ts';
@@ -190,7 +191,7 @@ Deno.serve(async (req) => {
           .from('imagens')
           .createSignedUrl(v.imagem_path, 3600);
         if (signErr || !signed?.signedUrl) return v;
-        const visionResult = await extrairCorPorVision(signed.signedUrl);
+        const visionResult = await extrairCorPorVision(signed.signedUrl, descricaoDizCoresSortidas(claimed.descricao_pai));
         try {
           await cacheCorSet(orgId, v.codigo, { cor: visionResult.cor, origem: 'vision' });
         } catch (e) {
