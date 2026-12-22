@@ -41,16 +41,16 @@ Das vendas escondidas, 97% liberaram antes de completar 30 dias.
 - **Aumentar o padrão para 90 dias:** só adia o sumiço.
 - **Tirar o corte do `useVendas`:** mudaria faturamento, comparativos, série e relatórios.
 
-## Emenda 1 (2026-12-22) — leitura das liberações sem teto
+## Emenda 1 (2026-12-22) — venda antiga fora da varredura do MP
 
-`buscarPagamentosMP` para em 2.000 pagamentos por status, e conta grande tem mais que isso em 120 dias: a data de
-liberação da venda mais antiga deixava de ser corrigida (ADR-0123).
+`buscarPagamentosMP` lê do mais novo para trás e para em 2.000 pagamentos por status. Em conta grande isso cobre cerca de um
+mês, e a venda mais antiga ainda a liberar deixava de ter a data corrigida (ADR-0123).
 
-A etapa `liberacoes` da rodada por org passa a ler em lotes de até 2.000 aprovados. O cursor é a data de criação do último
-pagamento lido, com 1 h de sobreposição; a mensagem seguinte continua dali até completar os 120 dias. Conta pequena segue em
-uma mensagem. Página que falha invalida o lote e a rodada termina `parcial`, em vez de passar por completa.
+A etapa `liberacoes` da rodada por org mantém a varredura e completa por pedido: das até 300 vendas mais antigas ainda a
+liberar, lê no MP só as que têm pagamento fora da varredura. Leitura que falha tira o pedido da rodada; a próxima hora
+tenta de novo.
 
-Só pagamentos aprovados entram: o estornado por inteiro não tem o que liberar. O estorno segue pelos pedidos (ADR-0093).
+**Alternativa descartada:** ler os 120 dias em lotes com cursor. A data do pedido é a maior entre os pagamentos, que podem
+cair em lotes diferentes, e a página por offset pula pagamento quando outro muda de status no meio.
 
-**Fica de fora:** o backfill e o caminho legado ainda usam `buscarPagamentosMP`. Backfill de semana antiga em conta
-grande pode gravar venda sem estorno; a data de liberação é corrigida na rodada seguinte.
+**Fica de fora:** o backfill e o caminho legado seguem só com a varredura.

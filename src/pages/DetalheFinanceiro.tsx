@@ -354,6 +354,7 @@ export default function DetalheFinanceiro() {
   const canonicoQ = useAnuncioCanonico();
   const aliquotasQ = useAliquotas();
   const isFetching = vendasQ.isFetching;
+  const filaDesatualizada = naFila && (isFetching || vendasQ.isError);
   const error = vendasQ.isError;
 
   // Banner agregado (líquido/bruto/retido do período) — mesma fonte dos outros menus (ADR-0038).
@@ -637,7 +638,7 @@ export default function DetalheFinanceiro() {
   }
 
   function confirmarSaque() {
-    if (!snap || enviando.current) return;
+    if (!snap || enviando.current || filaDesatualizada) return;
     const recusar = () => { setSnap(null); toast.error('A lista mudou: confira de novo.'); };
     // O cache pode já ter dado novo que este render ainda não mostrou: refaz o recorte dele com as mesmas regras.
     // Janela da hora do clique (o relógio da tela pode estar até 60 s atrás): pedido que saiu do período não vai, e se
@@ -964,8 +965,8 @@ export default function DetalheFinanceiro() {
           )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setSnap(null)}>Cancelar</Button>
-            {/* Fila sendo relida (foco da aba): espera, para confirmar o que está no banco agora. */}
-            <Button onClick={confirmarSaque} disabled={alvo.length === 0 || ocupado || (naFila && isFetching)}>
+            {/* Fila sendo relida, ou releitura que falhou: não confirma sobre valor velho. */}
+            <Button onClick={confirmarSaque} disabled={alvo.length === 0 || ocupado || filaDesatualizada}>
               {sv?.acao === 'desfazer'
                 ? <RotateCcw className="mr-1.5 h-4 w-4" />
                 : <CheckCircle2 className="mr-1.5 h-4 w-4" />}

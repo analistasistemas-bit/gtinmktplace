@@ -7,7 +7,7 @@ import { verificarAssinatura, enfileirarSincronizacaoEstoque } from '../_shared/
 import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
 import { mapearConexao, type ConexaoCanal } from '../_shared/canais/conexao.ts';
 import { buscarPedidosPeriodo, buscarPedidosPeriodoEstrito, buscarPedido, memoCatalogo, upsertVenda, buscarShipment, buscarFreteVendedor, reconciliarLiberacoes } from '../_shared/faturamento/io.ts';
-import { carregarLiquidoMP, carregarLiquidoMPDoPedido, carregarLoteLiberacoes, carregarGtinsDaVenda, mapaLiberacaoPorOrder } from '../_shared/faturamento/enriquecimento.ts';
+import { carregarLiquidoMP, carregarLiquidoMPDoPedido, carregarGtinsDaVenda, completarLiberacoes, mapaLiberacaoPorOrder, type VendaALiberar } from '../_shared/faturamento/enriquecimento.ts';
 import { buscarPerguntasSeller, buscarTituloItem, upsertPergunta, carregarPerguntasLocais } from '../_shared/faturamento/perguntas-io.ts';
 import { buscarClaimsSeller, lerClaimCompleto, upsertDevolucao, carregarDevolucoesLocais, enriquecerPendentes, resolverPedidoDoClaim, varrerRetornos } from '../_shared/faturamento/devolucoes-io.ts';
 import { mapearPergunta } from '../_shared/faturamento/pergunta.ts';
@@ -47,6 +47,8 @@ const PARALELAS = 5;
 const ORCAMENTO_MS = 120_000;
 // Teto da etapa posvenda por mensagem do fan-out (sob o limite de 150 s da edge).
 const ORCAMENTO_POSVENDA_MS = 60_000;
+// Vendas antigas ainda a liberar conferidas por rodada (ADR-0230). Medido em 22/12: 19 fora da varredura na maior org.
+const MAX_A_LIBERAR = 300;
 
 type ConexaoComDono = ConexaoCanal & { criadoPor: string };
 interface Estado { cx: ConexaoComDono; userId: string; orgId: string; token: string }
@@ -573,18 +575,28 @@ function depsReconciliarReal(admin: ReturnType<typeof adminClient>, orgId: strin
       return r;
     },
 
-    async liberacoes(token, cx, org, hojeBRT, desde, ate) {
-      const lote = await carregarLoteLiberacoes(token, Number(cx.contaExternaId), desde, ate);
-      if (lote === null) {
+    async liberacoes(token, cx, org, hojeBRT) {
+      const liquidoPorPayment = await carregarLiquidoMP(token, Number(cx.contaExternaId));
+      if (liquidoPorPayment === null) {
         console.warn(`reconciliar: leitura do MP falhou para a org ${org}; liberações ficam para o próximo ciclo`);
-        return { n: 0, proximoAte: null, falhou: true };
+        return 0;
       }
       // Erro de banco aqui LANÇA (→ retry): a etapa roda isolada, não derruba vendas como no legado.
-      const { corrigidas, marcadas } = await reconciliarLiberacoes(admin, org, lote.porOrder, hojeBRT);
+      // As mais antigas ainda a liberar: a varredura lê do mais novo para trás e pode não chegar nelas.
+      const { data: antigas, error } = await admin.from('ml_vendas').select('order_id, pagamentos:raw->payments')
+        .eq('org_id', org).eq('canal', 'mercado_livre').is('sacado_em', null).in('status', ['paid', 'partially_refunded'])
+        .or(`money_release_date.is.null,money_release_date.gt.${new Date().toISOString()}`)
+        .order('date_closed', { ascending: true }).limit(MAX_A_LIBERAR);
+      if (error) throw new Error(`ler vendas a liberar: ${error.message}`);
+      const { porOrder, lidas, falhas } = await completarLiberacoes(
+        token, Number(cx.contaExternaId), liquidoPorPayment, (antigas ?? []) as unknown as VendaALiberar[],
+      );
+      if (lidas + falhas > 0) console.log(`reconciliar: org ${org}: ${lidas} vendas fora da varredura do MP lidas por pedido, ${falhas} falharam`);
+      const { corrigidas, marcadas } = await reconciliarLiberacoes(admin, org, porOrder, hojeBRT);
       if (corrigidas > 0) {
         console.log(`reconciliar: ${corrigidas} datas de liberação corrigidas (org ${org}), ${marcadas} marcadas como já notificadas`);
       }
-      return { n: corrigidas, proximoAte: lote.proximoAte, falhou: false };
+      return corrigidas;
     },
 
     // ADR-0211: fila de cancelamento. Desligada sem DRENAR_CANCELAMENTOS. Toda RPC que falha lança (a drenagem

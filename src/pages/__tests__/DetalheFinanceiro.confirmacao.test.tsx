@@ -160,10 +160,10 @@ describe('DetalheFinanceiro — exportar', () => {
 describe('DetalheFinanceiro — fila pendente (?escopo=pendentes, ADR-0230)', () => {
   const ENVIO = { pack_id: 900, shipping_id: 77, frete_vendedor: 20, liquido: 70 };
 
-  function abrir(vendas: Venda[], cache: Venda[] = vendas) {
+  function abrir(vendas: Venda[], cache: Venda[] = vendas, estado = {}) {
     mockVendas([venda(99, { comprador_nick: 'do-periodo' })]);
     vi.mocked(useVendasPendentes).mockReturnValue({
-      data: vendas, isFetching: false, isError: false, isSuccess: true, refetch: vi.fn(),
+      data: vendas, isFetching: false, isError: false, isSuccess: true, refetch: vi.fn(), ...estado,
     } as never);
     const qc = queryClient();
     qc.setQueryData(chavePendentes('todos', null), cache);
@@ -196,5 +196,13 @@ describe('DetalheFinanceiro — fila pendente (?escopo=pendentes, ADR-0230)', ()
     await user.click(screen.getByRole('button', { name: /Registrar saque/ }));
     await user.click(await screen.findByRole('button', { name: /Confirmar registro/ }));
     expect(registrarSaque).not.toHaveBeenCalled();
+  });
+
+  it.each([['relendo', { isFetching: true }], ['releitura falhou', { isError: true }]])('%s: não deixa confirmar', async (_n, estado) => {
+    abrir([venda(1)], undefined, estado);
+    const user = userEvent.setup();
+    await user.click(screen.getByLabelText('Selecionar todos os pedidos do filtro'));
+    await user.click(screen.getByRole('button', { name: /Registrar saque/ }));
+    expect(await screen.findByRole('button', { name: /Confirmar registro/ })).toBeDisabled();
   });
 });

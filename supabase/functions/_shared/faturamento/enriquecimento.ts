@@ -1,6 +1,7 @@
 // Enriquecimento das vendas (ADR-0037): estorno/liberação (Mercado Pago) e GTIN p/ vendas de
 // catálogo. Os carregadores do MP são testados por vitest com o fetch mockado; `carregarGtinsFallback` não.
-import { buscarLotePagamentosAprovados, buscarPagamentoMP, buscarPagamentosMP, type PagamentoMP } from '../mercadopago/financeiro.ts';
+import { chunk } from './utils.ts';
+import { buscarPagamentoMP, buscarPagamentosMP, type PagamentoMP } from '../mercadopago/financeiro.ts';
 import { buscarGtinsDosItens } from '../ml/pedidos.ts';
 import type { PedidoML, DadosPagamentoMP } from './venda.ts';
 import { round2 } from '../dinheiro.ts';
@@ -52,21 +53,6 @@ export function mapaLiberacaoPorOrder(
     if (!atual || Date.parse(d.releaseDate) > Date.parse(atual)) out.set(d.orderId, d.releaseDate);
   }
   return out;
-}
-
-/** Um lote de order_id → data de liberação, para a etapa `liberacoes` (ADR-0230). Só aprovados: o estornado por inteiro
- *  não tem o que liberar. null = a leitura do MP falhou. */
-export async function carregarLoteLiberacoes(
-  token: string, contaId: number, desde: string, ate: string,
-): Promise<{ porOrder: Map<string, string>; proximoAte: string | null } | null> {
-  if (!contaId || !Number.isFinite(contaId)) return { porOrder: new Map(), proximoAte: null };
-  try {
-    const { pagamentos, proximoAte } = await buscarLotePagamentosAprovados(token, desde, ate);
-    return { porOrder: mapaLiberacaoPorOrder(montarMapaLiquido(pagamentos, contaId)), proximoAte };
-  } catch (e) {
-    console.warn('carregarLoteLiberacoes falhou:', (e as Error).message);
-    return null;
-  }
 }
 
 /**
@@ -121,6 +107,35 @@ export async function carregarLiquidoMPDoPedido(
     console.warn('carregarLiquidoMPDoPedido falhou:', (e as Error).message);
     return null;
   }
+}
+
+/** Venda ainda a liberar, com os pagamentos que o pedido do ML traz (`raw.payments`). */
+export interface VendaALiberar { order_id: number; pagamentos: Array<{ id: number; status?: string | null }> | null }
+
+/**
+ * order_id → data de liberação, completando a varredura (que para em 2.000 pagamentos) com leitura por pedido das vendas
+ * que ela não cobriu inteiras (ADR-0230, Emenda 1). Pedido cuja leitura falhou SAI do mapa: com um pagamento a menos, a
+ * maior data poderia ser a errada.
+ */
+export async function completarLiberacoes(
+  token: string, contaId: number, porPayment: Map<string, DadosPagamentoMP>, vendas: VendaALiberar[],
+): Promise<{ porOrder: Map<string, string>; lidas: number; falhas: number }> {
+  const faltam = vendas.flatMap((v) => {
+    const ids = (v.pagamentos ?? []).filter((p) => p.status === 'approved' || p.status === 'refunded').map((p) => String(p.id));
+    return ids.some((id) => !porPayment.has(id)) ? [{ order: String(v.order_id), ids }] : [];
+  });
+  const todos = new Map(porPayment);
+  const falhas: string[] = [];
+  for (const lote of chunk(faltam, 5)) {
+    await Promise.all(lote.map(async ({ order, ids }) => {
+      const lido = await carregarLiquidoMPDoPedido(token, contaId, ids);
+      if (lido === null) falhas.push(order);
+      else for (const [id, d] of lido) todos.set(id, d);
+    }));
+  }
+  const porOrder = mapaLiberacaoPorOrder(todos);
+  for (const order of falhas) porOrder.delete(order);
+  return { porOrder, lidas: faltam.length - falhas.length, falhas: falhas.length };
 }
 
 /** ml_item_id → GTIN, só p/ itens cujo id NÃO está no escopo (vendas de catálogo). */

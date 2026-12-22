@@ -88,7 +88,7 @@ export default function Financeiro() {
                 buildFinanceiroReport({ r, saldo: saldo!, serie, periodo, config })
               }
             />
-            <Button variant="outline" size="sm" onClick={() => { avancar(); refetch(); }} disabled={isFetching}>
+            <Button variant="outline" size="sm" onClick={() => { avancar(); refetch(); pendentesQ.refetch(); }} disabled={isFetching}>
               <RefreshCw className={cn('mr-1.5 h-4 w-4', isFetching && 'animate-spin')} />
               {isFetching ? 'Atualizando…' : 'Atualizar'}
             </Button>
