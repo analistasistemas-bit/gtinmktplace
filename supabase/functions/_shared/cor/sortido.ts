@@ -6,8 +6,9 @@ export const COR_SORTIDO = 'Sortido';
 const RE_SORTIDO = /(?<![\p{L}])sortid[oa]s?(?![\p{L}])/iu;
 const RE_COR_SORTIDA = /(?<![\p{L}])cor(?:es)?\s+sortid[oa]s?(?![\p{L}])/iu;
 // "TAMANHOS SORTIDOS", "TAMANHOS DIVERSOS SORTIDOS": o sortimento é de outra coisa, não de cor.
+// "TAMANHO UNICO SORTIDO" e "TAMANHO M SORTIDO" fixam o tamanho: aí o sortimento é de cor.
 const RE_SORTIDO_DE_OUTRO_EIXO =
-  /(?<![\p{L}])(?:tam|tamanhos?|medidas?|modelos?|tipos?|formatos?|n[uú]meros?|numera[cç][aã]o|estampas?|estampad[oa]s?|desenhos?|letras?)\.?\s+(?:\p{L}+\s+){0,2}sortid[oa]s?(?![\p{L}])/iu;
+  /(?<![\p{L}])(?:tam|tamanhos?|medidas?|modelos?|tipos?|formatos?|n[uú]meros?|numera[cç][aã]o|estampas?|estampad[oa]s?|desenhos?|letras?)\.?\s+(?:(?:e|divers[oa]s|variad[oa]s|diferentes)\s+)*sortid[oa]s?(?![\p{L}])/iu;
 
 export function nomeDizSortido(nome: string | null | undefined): boolean {
   if (!nome) return false;

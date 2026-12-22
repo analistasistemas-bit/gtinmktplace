@@ -19,6 +19,8 @@ describe('Sortido no nome da variação (ADR-0004, adendo 2026-12-21)', () => {
 
 it('"cor sortida" explícita vale mesmo com outro eixo no nome', () => {
   expect(nomeDizSortido('LUVA TAMANHO UNICO COR SORTIDA')).toBe(true);
+  expect(nomeDizSortido('LUVA TAMANHO UNICO SORTIDO')).toBe(true);
+  expect(nomeDizSortido('CAMISETA TAMANHO M SORTIDO')).toBe(true);
 });
 
 describe('descricaoDizCoresSortidas', () => {
