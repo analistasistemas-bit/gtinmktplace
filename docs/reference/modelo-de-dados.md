@@ -2137,7 +2137,7 @@ Escrita só pela edge `envios-despacho` (service role); leitura por membro da or
 1 linha por envio (`org_id, shipping_id` = pk). `prazo` (`expected_date` do `/sla`, provisório enquanto buffered), `sla_status` (sinal oficial: `delayed` = atrasado, não necessariamente com efeito na reputação), `sem_impacto` (`true` não afeta, `false` pode afetar, `null` sem classificação), `entregue_em` (`/history`), `punido_em` (`/delays`), `detectada_em`, `historico` (punição anterior a `envios_conta.ativado_em`: sem Telegram e sem badge), `notificado_em`, `cancelado`, `final` (sai da varredura).
 
 ### `envios_conta`
-1 por org: `agenda`/`agenda_semana` (por dia da semana: `work`, `corte`, `limite`), `agenda_tipo`, `reputacao` (`level_id` + `metrics`), `reputacao_nivel`, `ativado_em`, `sincronizado_em`, `erro`.
+1 por org: `agenda` (última leitura, por dia da semana: `work`, `corte`, `limite`), `agenda_semana` (sem uso desde 23/12/2026), `agenda_tipo`, `reputacao` (`level_id` + `metrics`), `reputacao_nivel`, `ativado_em`, `sincronizado_em`, `erro`.
 
 ### `envios_visto`
 1 por usuário: `visto_em` da última abertura da aba Envios (badge por usuário).

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  atrasoSemImpacto, diffAgenda, envioFinal, extrairEntrega, mensagemAgendaMudou, mensagemAgendaSemana, mensagemCorMudou,
+  atrasoSemImpacto, envioFinal, extrairEntrega, mensagemAgendaDia, mensagemCorMudou,
   mensagemPreventivo, mensagemPunidas, normalizarAgenda, situacaoDespacho, type Agenda, type EventoHistorico,
 } from '../regras.ts';
 
@@ -148,27 +148,46 @@ describe('agenda', () => {
     expect(a.dias.saturday).toEqual({ work: false, corte: null, limite: null });
     expect(normalizarAgenda('xd_drop_off', { erro: 1 })).toBeNull();
   });
-  it('diff só olha de hoje em diante', () => {
-    const nova: Agenda = { ...a, dias: { ...a.dias, wednesday: { work: true, corte: '11:30', limite: '14:00' }, monday: { work: true, corte: '10:00', limite: '12:00' } } };
-    // quarta (idx 2): segunda já passou.
-    expect(diffAgenda(a, nova, 2)).toEqual(['wednesday']);
-    expect(diffAgenda(a, a, 0)).toEqual([]);
-    expect(diffAgenda(a, { ...a, tipo: 'drop_off' }, 4)).toEqual(['friday', 'saturday', 'sunday']);
-  });
-  it('mensagem da semana lista os dias com despacho, inclusive sábado', () => {
-    const comSabado: Agenda = { ...a, dias: { ...a.dias, saturday: { work: true, corte: '09:00', limite: '11:00' } } };
-    const txt = mensagemAgendaSemana(comSabado, { nivel: '3_yellow', atrasos: { value: 38, rate: 0.1007 } }, '07/12');
-    expect(txt).toContain('Seg · vendas até 13:30 · levar até 16:00');
-    expect(txt).toContain('Sáb · vendas até 09:00 · levar até 11:00');
-    expect(txt).toContain('Sem despacho: Dom');
+  // 07/12/2026 é segunda. A leitura de segunda traz de quarta em diante um valor provisório.
+  const seg = T('2026-12-07T07:00:00-03:00');
+  const sex = T('2026-12-11T07:00:00-03:00');
+  const sab = T('2026-12-12T07:00:00-03:00');
+  const dom = T('2026-12-13T07:00:00-03:00');
+  const com = (dias: Partial<Agenda['dias']>): Agenda => ({ ...a, dias: { ...a.dias, ...dias } });
+  const folga = { work: false, corte: null, limite: null };
+
+  it('mostra só hoje e amanhã, nunca o resto da semana; reputação na segunda', () => {
+    const txt = mensagemAgendaDia(a, a, { nivel: '3_yellow', atrasos: { value: 38, rate: 0.1007 } }, seg)!;
+    expect(txt).toContain('🚚 Horário de despacho (07/12)');
+    expect(txt).toContain('Hoje, Seg 07/12 · vendas até 13:30 · levar até 16:00');
+    expect(txt).toContain('Amanhã, Ter 08/12 · vendas até 12:30 · levar até 15:00');
+    expect(txt).not.toMatch(/Qua|Qui|Sex|a confirmar|mudou/);
     expect(txt).toContain('🟡 Amarelo');
     expect(txt).toContain('38 (10,07%)');
   });
-  it('mensagem de mudança mostra antes e depois', () => {
-    const nova: Agenda = { ...a, dias: { ...a.dias, wednesday: { work: true, corte: '11:30', limite: '14:00' } } };
-    const txt = mensagemAgendaMudou(a, nova, ['wednesday']);
-    expect(txt).toContain('Qua · levar até 14:00 (antes 15:00)');
-    expect(txt).toContain('Qua · vendas até 11:30 (antes 12:30)');
+  it('próximo despacho depois de amanhã sai "a confirmar" (sexta → segunda)', () => {
+    const txt = mensagemAgendaDia(a, a, null, sex)!;
+    expect(txt).toContain('Hoje, Sex 11/12');
+    expect(txt).toContain('Próximo, Seg 14/12 · vendas até 13:30 · levar até 16:00 (a confirmar)');
+    expect(txt).not.toContain('Amanhã');
+  });
+  it('sem despacho hoje nem amanhã: silêncio; domingo avisa a segunda', () => {
+    expect(mensagemAgendaDia(a, a, null, sab)).toBeNull();
+    const txt = mensagemAgendaDia(a, a, null, dom)!;
+    expect(txt).toContain('Hoje, Dom 13/12 · sem despacho');
+    expect(txt).toContain('Amanhã, Seg 14/12');
+  });
+  it('horário de hoje diferente do lido ontem é destacado, inclusive quando o despacho some', () => {
+    const antes = com({ monday: { work: true, corte: '12:00', limite: '14:30' } });
+    expect(mensagemAgendaDia(antes, a, null, seg)).toContain('⚠️ Horário de hoje mudou: antes vendas até 12:00 · levar até 14:30');
+    // Feriado de última hora na sexta: sem despacho hoje nem amanhã, mas precisa avisar.
+    const txt = mensagemAgendaDia(a, com({ friday: folga }), null, sex)!;
+    expect(txt).toContain('Hoje, Sex 11/12 · sem despacho');
+    expect(txt).toContain('⚠️ Horário de hoje mudou: antes vendas até 12:30 · levar até 15:00');
+  });
+  it('mudança no dia seguinte não vira alerta, e 1ª leitura também não', () => {
+    expect(mensagemAgendaDia(com({ tuesday: folga }), a, null, seg)).not.toContain('mudou');
+    expect(mensagemAgendaDia(null, a, null, seg)).not.toContain('mudou');
   });
 });
 

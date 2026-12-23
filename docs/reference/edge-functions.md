@@ -110,7 +110,7 @@
 | **Notificação gerencial e bot (ADR-0190)** ||||
 | notificar-carrinho | false | QStash worker (job `{orgId, chave}`) + schedule `*/5` com `{"varrer":true}` | sim (linha `notificacao_carrinho` + reserva por chave/chat; no máximo 1 mensagem por carrinho) |
 | resumo-diario | false | QStash schedule `0 11 * * *` (sem body) → 1 job `{orgId, dia}` por org | sim (chave por dia) |
-| envios-despacho | false | QStash schedule `0 10 * * *` `{tipo:'agenda'}` e `0 11-23,0,1 * * *` `{tipo:'varredura'}` (sem orgId) → 1 job `{orgId, tipo}` por org com ML; agenda/reputação/atrasos (classifica `sem_impacto`)/aviso preventivo e categoria `envios` (ADR-0217) | sim (chaves `envios_agenda`, `envios_agenda_mudou`, `envios_punidas`, `envios_preventivo`, `envios_cor` por org) |
+| envios-despacho | false | QStash schedule `0 10 * * *` `{tipo:'agenda'}` e `0 11-23,0,1 * * *` `{tipo:'varredura'}` (sem orgId) → 1 job `{orgId, tipo}` por org com ML; agenda/reputação/atrasos (classifica `sem_impacto`)/aviso preventivo e categoria `envios` (ADR-0217) | sim (chaves `envios_agenda`, `envios_punidas`, `envios_preventivo`, `envios_cor` por org) |
 | reposicao-diaria | false | QStash schedule `30 11 * * *` (sem body) → 1 job `{orgId, dia}` por org com módulo `reposicao`; grava `reposicao_fotos` e notifica `reposicao` (ADR-0207) | sim (pk da foto + chave `reposicao:<org>:<dia>`) |
 | telegram-bot | false | webhook do Telegram (header `X-Telegram-Bot-Api-Secret-Token`) + QStash worker + schedule `*/5` com `{"varrer":true}` | sim (PK `bot_id, update_id`; lease de 60 s) |
 | **Pulse (ADR-0119)** ||||

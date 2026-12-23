@@ -159,3 +159,20 @@ Rodada 4 (Fable 5.2): APROVADO, desde que não haja `delayed` não histórico se
 O trigger também desfaz correção manual de `true` para `false`; reclassificar em massa exige desligá-lo.
 
 **Limite conhecido.** Exclusão aprovada pelo ML não chega pela API: um atraso perdoado depois continua como "pode afetar".
+
+## Adendo 2026-12-23 (2): mensagem diária no lugar da semanal
+
+**Substitui o item 1 da Decisão** (mensagem de segunda + alerta "horário mudou"). Aprovado pelo Diego em 23/12.
+
+**Problema.** `GET /users/{id}/shipping/schedule/{tipo}` só acerta hoje e amanhã. Medido nas mensagens de 07, 14 e 21/12 contra o
+prazo real dos envios: na leitura de segunda, segunda e terça batem, e de quarta em diante vem um valor provisório. Em 21/12 uma
+loja recebeu "Qua · levar até 14:30" e o certo era 15:30; em outra, 14:45 contra 13:45. A correção só saía na véspera.
+
+**Decisão**
+1. Todo dia às 07:00 (BRT): horário de hoje e do próximo despacho. O próximo sai "(a confirmar)" quando não é amanhã.
+2. Sem despacho hoje nem amanhã, não há mensagem, salvo se o horário de hoje mudou.
+3. Se o horário de hoje difere da leitura anterior, a própria mensagem destaca o valor antigo. O alerta separado deixa de existir.
+4. A cor da reputação segue só na mensagem de segunda.
+5. `envios_conta.agenda_semana` fica sem uso; a coluna permanece para não exigir migration.
+
+**Limite conhecido.** A faixa da semana na aba Envios continua mostrando os dias provisórios sem marcação.

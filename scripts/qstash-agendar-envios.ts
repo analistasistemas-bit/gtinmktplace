@@ -1,5 +1,5 @@
 // ADR-0217 (Envios: prazo de despacho): agendamentos do QStash. Idempotente (scheduleId fixo = upsert).
-// - envios-agenda: 07:00 BRT (10:00 UTC) — lê o horário de despacho; segunda manda a semana, outros dias só mudança.
+// - envios-agenda: 07:00 BRT (10:00 UTC) — lê o horário de despacho; manda o horário de hoje e do próximo despacho.
 // - envios-varredura: de hora em hora, 08:00–22:00 BRT (11–23 e 00–01 UTC) — prazos, punições, preventivo, reputação.
 // Rodar só depois do deploy da edge `envios-despacho` (antes, o QStash chamaria uma função inexistente):
 //   QSTASH_TOKEN=... SUPABASE_URL=https://<ref>.supabase.co \

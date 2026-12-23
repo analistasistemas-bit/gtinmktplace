@@ -96,14 +96,14 @@
   - selos "Atrasada · pode afetar" e "Atrasada · não afeta" a reputação, com vendas e envios lado a lado (23/12);
   - badge pulsante dos atrasos que podem afetar, por usuário, que some ao abrir a aba.
 - **Telegram (categoria Envios, para todos), via edge `envios-despacho`:**
-  - horário da semana na segunda às 07:00 e alerta quando o horário mudar;
+  - todo dia às 07:00, horário de hoje e do próximo despacho (o ML só acerta hoje e amanhã; adendo 23/12 do ADR-0217);
   - aviso 1 h antes do limite;
   - atrasos que podem afetar a reputação, agrupados de hora em hora;
   - mudança de cor da reputação.
 - **Escopo e carga inicial:**
   - vale para todas as orgs com ML, só nos envios por Agências e Correios (Full e Coleta ficam fora);
   - carga inicial de 60 dias: atrasos anteriores à ativação ficam na aba como histórico, sem Telegram e sem badge.
-- Pendente: aceite na Hairfly (mensagem de segunda e 1º atraso novo no Telegram) e Coleta (`cross_docking`).
+- Pendente: aceite na Hairfly (mensagem diária e 1º atraso novo no Telegram) e Coleta (`cross_docking`).
 
 ## Modelo do anúncio como termos de busca (ADR-0216): no ar desde 2026-12-05
 

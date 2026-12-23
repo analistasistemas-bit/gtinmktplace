@@ -134,12 +134,6 @@ export function indiceDiaBrt(agora: Date): number {
 
 const igual = (a: DiaAgenda, b: DiaAgenda) => a.work === b.work && a.corte === b.corte && a.limite === b.limite;
 
-/** Dias de hoje (índice) até domingo cuja agenda mudou; troca de tipo logístico muda todos. */
-export function diffAgenda(antes: Agenda | null, atual: Agenda, hojeIdx: number): DiaSemana[] {
-  if (!antes) return [];
-  return DIAS.slice(hojeIdx).filter((d) => antes.tipo !== atual.tipo || !igual(antes.dias[d], atual.dias[d]));
-}
-
 // ---- Reputação ---------------------------------------------------------------------------------------------------
 
 export const NIVEIS = ['1_red', '2_orange', '3_yellow', '4_light_green', '5_green'] as const;
@@ -160,31 +154,34 @@ function brt(iso: string): { dia: string; hora: string } {
 export const horaBrt = (iso: string) => brt(iso).hora;
 export const diaHoraBrt = (iso: string) => { const b = brt(iso); return `${b.dia} ${b.hora}`; };
 
-export function mensagemAgendaSemana(
-  a: Agenda, rep: { nivel: string | null; atrasos?: { value: number; rate: number } | null } | null, semanaDe: string,
-): string {
-  const com = DIAS.filter((d) => a.dias[d].work);
-  const sem = DIAS.filter((d) => !a.dias[d].work).map((d) => ROTULO_DIA[d]);
+const horario = (d: DiaAgenda) => (d.work ? `vendas até ${d.corte ?? '?'} · levar até ${d.limite ?? '?'}` : 'sem despacho');
+
+/**
+ * Horário de hoje e do próximo despacho; null = nada a avisar (sem despacho hoje nem amanhã).
+ * O ML só acerta a agenda de hoje e de amanhã: mais longe que isso vem um valor provisório (ADR-0217, adendo da
+ * mensagem diária), por isso o próximo despacho depois de amanhã sai "a confirmar". `antes` = leitura anterior.
+ */
+export function mensagemAgendaDia(
+  antes: Agenda | null, a: Agenda, rep: { nivel: string | null; atrasos?: { value: number; rate: number } | null } | null, agora: Date,
+): string | null {
+  const hojeIdx = indiceDiaBrt(agora);
+  const em = (n: number) => DIAS[(hojeIdx + n) % 7];
+  const data = (n: number) => brt(new Date(agora.getTime() + n * 24 * 3600_000).toISOString()).dia;
+  const hoje = a.dias[em(0)];
+  const anterior = antes?.dias[em(0)];
+  const mudou = !!anterior && !igual(anterior, hoje);
+  const prox = [1, 2, 3, 4, 5, 6].find((n) => a.dias[em(n)].work);
+  if (!hoje.work && prox !== 1 && !mudou) return null;
   return blocos(
-    [`🚚 Horário de despacho da semana (${semanaDe})`],
-    com.map((d) => `${ROTULO_DIA[d]} · vendas até ${a.dias[d].corte ?? '?'} · levar até ${a.dias[d].limite ?? '?'}`),
-    [sem.length ? `Sem despacho: ${sem.join(', ')}` : null],
+    [`🚚 Horário de despacho (${data(0)})`],
+    [
+      `Hoje, ${ROTULO_DIA[em(0)]} ${data(0)} · ${horario(hoje)}`,
+      mudou && `⚠️ Horário de hoje mudou: antes ${horario(anterior)}`,
+    ],
+    [!!prox && `${prox === 1 ? 'Amanhã' : 'Próximo'}, ${ROTULO_DIA[em(prox)]} ${data(prox)} · ${horario(a.dias[em(prox)])}${prox === 1 ? '' : ' (a confirmar)'}`],
     rep ? [`Reputação: ${rotuloNivel(rep.nivel)}`, rep.atrasos ? `Atrasos: ${rep.atrasos.value} (${pct(rep.atrasos.rate)})` : null] : [],
     [RODAPE],
   );
-}
-
-export function mensagemAgendaMudou(antes: Agenda, atual: Agenda, dias: DiaSemana[]): string {
-  const linhas: string[] = [];
-  if (antes.tipo !== atual.tipo) linhas.push('O tipo de envio da conta mudou.');
-  for (const d of dias) {
-    const [a, n] = [antes.dias[d], atual.dias[d]];
-    const r = ROTULO_DIA[d];
-    if (!n.work) { linhas.push(`${r} · sem despacho${a.work ? ` (antes levar até ${a.limite})` : ''}`); continue; }
-    if (a.limite !== n.limite || !a.work) linhas.push(`${r} · levar até ${n.limite}${a.work ? ` (antes ${a.limite})` : ' (antes sem despacho)'}`);
-    if (a.work && a.corte !== n.corte) linhas.push(`${r} · vendas até ${n.corte} (antes ${a.corte})`);
-  }
-  return blocos(['⚠️ Horário de despacho mudou'], linhas, [RODAPE]);
 }
 
 export function mensagemPreventivo(limite: string, n: number): string {

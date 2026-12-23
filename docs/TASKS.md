@@ -254,6 +254,7 @@ Plano: `docs/superpowers/plans/2026-12-06-telas-views.md` (revisão Fable 5.2 + 
 - [ ] Conferir em 09/12: fronteira da carga em ~09/10 e "Punidas em 60 dias" perto de 260.
 - [x] Separar atraso que pode afetar do que não afeta a reputação (adendo 23/12 do ADR-0217): no ar 23/12 (main `47f2148aa`, `envios-despacho` v8); varredura real igual ao painel do ML no dia conferido.
 - [ ] Aceite: 1º aviso no Telegram com a regra nova.
+- [ ] Mensagem diária com hoje e o próximo despacho, no lugar da semanal (adendo 23/12 (2) do ADR-0217): falta merge, deploy de `envios-despacho` e aceite na 1ª mensagem.
 
 ## Modelo do anúncio como termos de busca (ADR-0216) — 2026-12-05
 

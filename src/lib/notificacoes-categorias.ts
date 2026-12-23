@@ -40,5 +40,5 @@ export const CATEGORIA_DESCRICAO: Record<CategoriaNotificacao, string> = {
   vendas_gerencial: 'Total do carrinho, lucro e margem a cada venda. Só admin.',
   resumo_diario: 'Resultado do dia anterior às 8h. Só admin.',
   reposicao: 'Produtos que entraram em ruptura, vão faltar ou precisam de pedido; pedidos atrasados e rascunhos esperando aprovação.',
-  envios: 'Horário de despacho da semana, aviso 1 h antes do limite, atrasos que podem afetar a reputação e mudança de cor da reputação.',
+  envios: 'Horário de despacho de hoje e do próximo dia, aviso 1 h antes do limite, atrasos que podem afetar a reputação e mudança de cor da reputação.',
 };

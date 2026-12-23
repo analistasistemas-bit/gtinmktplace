@@ -3,7 +3,7 @@
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { diaBrt } from '../notificacoes/gerencial/janelas.ts';
 import {
-  atrasoSemImpacto, diffAgenda, envioCancelado, envioFinal, extrairEntrega, horaBrt, indiceDiaBrt, maisCedo, mensagemAgendaMudou, mensagemAgendaSemana,
+  atrasoSemImpacto, envioCancelado, envioFinal, extrairEntrega, horaBrt, indiceDiaBrt, maisCedo, mensagemAgendaDia,
   mensagemCorMudou, mensagemPreventivo, mensagemPunidas, normalizarAgenda, saiuDoVendedor,
   type Agenda, type EventoHistorico, type PunidaMsg,
 } from './regras.ts';
@@ -44,12 +44,12 @@ async function emLotes<T>(itens: T[], n: number, fn: (t: T) => Promise<void>, at
 }
 
 interface ContaRow {
-  org_id: string; agenda: Agenda | null; agenda_semana: Agenda | null;
+  org_id: string; agenda: Agenda | null;
   reputacao: Record<string, unknown> | null; reputacao_nivel: string | null; ativado_em: string;
 }
 
 async function lerConta(admin: SupabaseClient, orgId: string): Promise<ContaRow> {
-  const sel = 'org_id, agenda, agenda_semana, reputacao, reputacao_nivel, ativado_em';
+  const sel = 'org_id, agenda, reputacao, reputacao_nivel, ativado_em';
   const { data, error } = await admin.from('envios_conta').select(sel).eq('org_id', orgId).maybeSingle();
   if (error) throw new Error(`ler envios_conta: ${error.message}`);
   if (data) return data as ContaRow;
@@ -129,24 +129,10 @@ async function processarAgenda(
 
   const dia = diaBrt(agora);
   const hoje = indiceDiaBrt(agora);
-  let avisada = conta.agenda_semana;
-  let enviados = 0;
-  if (hoje === 0 || !conta.agenda_semana) {
-    const rep = await lerReputacao(deps, ml.token, ml.contaId);
-    const [, m, d] = dia.split('-');
-    enviados = await deps.notificar(orgId, mensagemAgendaSemana(agenda, rep, `${d}/${m}`), `envios_agenda:${orgId}:${dia}`);
-    avisada = agenda;
-  } else {
-    const mudou = diffAgenda(conta.agenda_semana, agenda, hoje);
-    if (mudou.length) {
-      enviados = await deps.notificar(orgId, mensagemAgendaMudou(conta.agenda_semana, agenda, mudou),
-        `envios_agenda_mudou:${orgId}:${dia}:${hashCurto(JSON.stringify(agenda))}`);
-      avisada = agenda;
-    }
-  }
-  await atualizarConta(admin, orgId, {
-    agenda_tipo: tipo, agenda, agenda_semana: avisada, erro: null, sincronizado_em: agora.toISOString(),
-  });
+  const rep = hoje === 0 ? await lerReputacao(deps, ml.token, ml.contaId) : null; // reputação só na segunda
+  const texto = mensagemAgendaDia(conta.agenda, agenda, rep, agora);
+  const enviados = texto ? await deps.notificar(orgId, texto, `envios_agenda:${orgId}:${dia}`) : 0;
+  await atualizarConta(admin, orgId, { agenda_tipo: tipo, agenda, erro: null, sincronizado_em: agora.toISOString() });
   return { enviados };
 }
 

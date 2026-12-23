@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { hashCurto, lerEnvio, notificarPunidas, type DepsEnvios, type RespostaML } from '../io.ts';
+import { hashCurto, lerEnvio, notificarPunidas, processarJobEnvios, type DepsEnvios, type RespostaML } from '../io.ts';
 
 const cand = (o: Record<string, unknown> = {}) => ({
   shipping_id: 48719455551, shipping_status: 'ready_to_ship', shipping_substatus: 'printed', logistica: 'xd_drop_off',
@@ -192,5 +192,50 @@ describe('hashCurto', () => {
   it('estável e sensível à entrada', () => {
     expect(hashCurto('1,2,3')).toBe(hashCurto('1,2,3'));
     expect(hashCurto('1,2,3')).not.toBe(hashCurto('1,2,4'));
+  });
+});
+
+describe('agenda diária', () => {
+  const dia = (corte: string, from: string) => ({ work: true, detail: [{ cutoff: corte, from }] });
+  const off = { work: false, detail: null };
+  // Caso real de 21–22/12/2026 (Zaven): na segunda o ML devolvia quarta 14:30; o certo, lido na terça, era 15:30.
+  const semana = (quarta: [string, string]) => ({ schedule: {
+    monday: dia('13:00', '15:30'), tuesday: dia('13:00', '15:30'), wednesday: dia(...quarta),
+    thursday: off, friday: off, saturday: off, sunday: off,
+  } });
+  async function rodar(agora: string, quarta: [string, string], agenda: unknown = null) {
+    const conta = { org_id: 'o1', agenda, reputacao: null, reputacao_nivel: null, ativado_em: '2026-12-05T20:00:00Z' };
+    const gravado: Record<string, unknown>[] = [];
+    const admin = { from: () => ({
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: conta, error: null }) }) }),
+      update: (c: Record<string, unknown>) => { gravado.push(c); return { eq: async () => ({ error: null }) }; },
+    }) };
+    const notificar = vi.fn(async (_o: string, _t: string, _c: string) => 1);
+    const mlGet = async (_t: string, path: string): Promise<RespostaML> => {
+      if (path.endsWith('/shipping_preferences')) return { status: 200, body: { logistics: [{ mode: 'me2', types: [{ type: 'xd_drop_off', status: 'active' }] }] } };
+      if (path.includes('/shipping/schedule/')) return { status: 200, body: semana(quarta) };
+      return { status: 200, body: { seller_reputation: { level_id: '5_green', metrics: { delayed_handling_time: { value: 0, rate: 0 } } } } };
+    };
+    const d = { conta: async () => ({ token: 't', contaId: '1' }), mlGet, notificar } as unknown as DepsEnvios;
+    await processarJobEnvios(admin as never, { orgId: 'o1', tipo: 'agenda' }, new Date(agora), d);
+    return { notificar, agenda: gravado.at(-1)?.agenda };
+  }
+
+  it('segunda não promete a quarta; terça e quarta trazem o horário certo', async () => {
+    const seg = await rodar('2026-12-21T10:00:00Z', ['12:00', '14:30']);
+    expect(seg.notificar.mock.calls[0][1]).not.toContain('14:30');
+    expect(seg.notificar.mock.calls[0][1]).toContain('🟢 Verde');
+    const ter = await rodar('2026-12-22T10:00:00Z', ['13:00', '15:30'], seg.agenda);
+    expect(ter.notificar.mock.calls[0][1]).toContain('Amanhã, Qua 23/12 · vendas até 13:00 · levar até 15:30');
+    expect(ter.notificar.mock.calls[0][1]).not.toContain('Reputação');
+    expect(ter.notificar.mock.calls[0][2]).toBe('envios_agenda:o1:2026-12-22');
+    const qua = await rodar('2026-12-23T10:00:00Z', ['13:00', '15:30'], ter.agenda);
+    expect(qua.notificar.mock.calls[0][1]).toContain('Hoje, Qua 23/12 · vendas até 13:00 · levar até 15:30');
+    expect(qua.notificar.mock.calls[0][1]).not.toContain('mudou');
+  });
+  it('dia sem despacho hoje nem amanhã não notifica, mas grava a leitura', async () => {
+    const r = await rodar('2026-12-24T10:00:00Z', ['13:00', '15:30']);
+    expect(r.notificar).not.toHaveBeenCalled();
+    expect(r.agenda).toBeTruthy();
   });
 });
