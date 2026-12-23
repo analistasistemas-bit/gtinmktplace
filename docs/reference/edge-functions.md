@@ -1962,6 +1962,10 @@ Lógica em `supabase/functions/_shared/galeria/`. Nenhuma edge desta família es
   data corrigida cai em dia já passado e nunca notificada recebe `liberacao_notificada_em` daquele
   dia — a notificação diária só olha o dia corrente, e marcar evita que o backlog dispare de uma
   vez se a janela do Telegram mudar. Resposta ganhou `liberacoesCorrigidas`. Redeploy: **v71**.
+  **ADR-0230 (22/12/2026, só no modo por org):** a varredura para em 2.000 pagamentos por status; das até 300 vendas mais
+  antigas ainda a liberar, as que têm pagamento fora dela são lidas por pedido (`completarLiberacoes`, sem leitura nova
+  após 70 s de etapa). Leitura que falha tira o pedido da rodada. A correção só grava sobre a data que leu e avança
+  `atualizado_em`. Redeploy: `reconciliar-faturamento` **v152** e as outras 6 que importam `io.ts` (lista em `docs/TASKS.md`).
   Rede de segurança: re-sincroniza as últimas ~72h
   de todos os usuários com credencial (cobre webhooks perdidos) e re-sincroniza o estorno/líquido via Mercado Pago das vendas associadas a devoluções/claims (resolvendo `order_id` por `shipping_id` se o claim for de `shipment`), sem limite de janela — `buscarClaimsSeller` varre TODOS os
   claims opened+closed do vendedor (a **varredura no ML** segue completa; o que passou a ser

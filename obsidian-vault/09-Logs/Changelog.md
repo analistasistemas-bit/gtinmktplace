@@ -1,9 +1,13 @@
 ---
 tags: [logs, changelog]
-atualizado: 2026-12-19
+atualizado: 2026-12-23
 ---
 
 # Changelog
+
+## 2026-12-22 — Saldo a sacar sem corte por período (ADR-0230) — main `341f553ba`
+- Financeiro: "Liberado a sacar" e "A liberar" somam toda venda não sacada, de qualquer data (antes, só vendas dos últimos 30 dias por padrão). Migration `20261222174947`.
+- Reconciliação lê por pedido a venda antiga que a varredura de 2.000 pagamentos não alcança. 7 edges redeployadas; rodada das 20:00 BRT sem erro.
 
 ## 2026-12-19 — "Aplicar preço às demais" sem rajada no banco — main `6d8b4c970`
 - Revisão: aplicar o preço a todas as variações recarrega a lista da família uma vez, no fim (antes: uma recarga de `familias + variacoes(*)` por variação; 101 variações travaram a API por ~2 min em 18/12 10:24 BRT). Só frontend, revisão Grok.
