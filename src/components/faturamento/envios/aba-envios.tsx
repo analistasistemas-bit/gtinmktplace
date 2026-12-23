@@ -17,7 +17,7 @@ import {
   DIAS, NIVEIS, ROTULO_DIA, diaHoraBrt, indiceDiaBrt, pct, situacaoDespacho, type Agenda, type Situacao,
 } from '../../../../supabase/functions/_shared/envios/regras';
 
-type Filtro = Exclude<Situacao, 'cancelado'> | 'punidas';
+type Filtro = Exclude<Situacao, 'cancelado'> | 'pode_afetar' | 'nao_afeta';
 
 const SITUACAO: Record<Situacao, { rotulo: string; tom: StatusTone }> = {
   sem_prazo: { rotulo: 'Lendo o prazo', tom: 'neutral' },
@@ -35,14 +35,26 @@ const COR_NIVEL: Record<string, string> = {
   '1_red': '#e5484d', '2_orange': '#f59e0b', '3_yellow': '#facc15', '4_light_green': '#a3d977', '5_green': '#2f9e66',
 };
 
-const ehPunida = (v: VendaEnvio) => v.sla_status === 'delayed';
+const ROTULO_ATRASO = {
+  pode_afetar: 'Atrasos que podem afetar a reputação', nao_afeta: 'Atrasos que não afetam a reputação',
+} as const;
+
+const atrasou = (v: VendaEnvio) => v.sla_status === 'delayed';
+// Ainda sem classificação conta como "pode afetar" (mesma régua do badge, `envios_badge`).
+const podeAfetar = (v: VendaEnvio) => atrasou(v) && v.sem_impacto !== true;
+
+/** O painel do ML conta envios; a lista mostra vendas. Os dois números lado a lado evitam a comparação errada. */
+const vendasEnvios = (ls: Array<{ v: VendaEnvio }>) => {
+  const e = new Set(ls.map((l) => l.v.shipping_id)).size;
+  return `${ls.length === 1 ? '1 venda' : `${ls.length} vendas`} em ${e === 1 ? '1 envio' : `${e} envios`}`;
+};
 
 function CartaoReputacao({ conta }: { conta: ContaEnvios | null }) {
   const nivel = conta?.reputacao_nivel ?? null;
   const m = conta?.reputacao?.metrics ?? {};
   const dias = /(\d+)/.exec(m.delayed_handling_time?.period ?? '')?.[1] ?? '60';
   const linhas: Array<[string, { rate?: number; value?: number } | undefined, boolean]> = [
-    ['Envios atrasados', m.delayed_handling_time, true],
+    ['Atrasos que afetaram', m.delayed_handling_time, true],
     ['Reclamações', m.claims, false],
     ['Cancelamentos', m.cancellations, false],
   ];
@@ -112,9 +124,9 @@ function LinhaVenda({ v, situacao, nova, produto }: {
 }) {
   const s = SITUACAO[situacao];
   const titulo = produto?.titulo ?? v.titulo;
-  const punida = ehPunida(v);
-  // Um destaque por linha: punida já diz o essencial; a situação vira texto neutro ao lado.
-  const tom: StatusTone = punida ? 'neutral' : s.tom;
+  const atraso = atrasou(v);
+  // Um destaque por linha: o selo do atraso já diz o essencial; a situação vira texto neutro ao lado.
+  const tom: StatusTone = atraso ? 'neutral' : s.tom;
   return (
     <div className={cn('flex flex-col gap-2 rounded-lg border bg-card p-3 lg:flex-row lg:items-center', nova && 'border-destructive/60')}>
       <div className="flex min-w-0 flex-1 gap-3">
@@ -132,11 +144,15 @@ function LinhaVenda({ v, situacao, nova, produto }: {
         <dt className="text-muted-foreground">Entregue</dt><dd className="tabular-nums">{v.entregue_em ? diaHoraBrt(v.entregue_em) : '—'}</dd>
       </dl>
       <div className="flex flex-wrap items-center gap-1.5 lg:w-60 lg:justify-end">
-        {punida && (
-          <StatusPill tone="danger" className="whitespace-nowrap" title="O Mercado Livre marcou o envio como atrasado">
-            {nova ? 'Punida · nova' : 'Punida'}
+        {atraso && (podeAfetar(v) ? (
+          <StatusPill tone="danger" className="whitespace-nowrap" title="Estimativa: o número oficial está em Atrasos que afetaram">
+            Atrasada · pode afetar
           </StatusPill>
-        )}
+        ) : (
+          <StatusPill tone="info" className="whitespace-nowrap" title="Etiqueta impressa até o prazo e entrega no mesmo dia">
+            Atrasada · não afeta
+          </StatusPill>
+        ))}
         <StatusPill tone={tom} className="whitespace-nowrap">{s.rotulo}</StatusPill>
       </div>
     </div>
@@ -155,7 +171,7 @@ export function AbaEnvios() {
   const [filtro, setFiltro] = useState<Filtro>('vence_hoje');
   const marcou = useRef(false);
 
-  // Abrir a aba = ver: some o badge; as punições novas desde a visita anterior ficam destacadas no topo.
+  // Abrir a aba = ver: some o badge; os atrasos novos que podem afetar, desde a visita anterior ficam destacados no topo.
   // Só marca depois que a lista carregou: falha na leitura não zera o badge de punições nunca vistas.
   const carregou = vendasQ.isSuccess && vendasQ.isFetchedAfterMount;
   useEffect(() => {
@@ -163,25 +179,26 @@ export function AbaEnvios() {
     marcou.current = true;
     // Cursor = última punição que esta tela mostrou; o que chegar depois continua contando no badge.
     const ate = (vendasQ.data ?? []).reduce<string | null>((m, v) =>
-      ehPunida(v) && !v.historico && v.detectada_em && (!m || v.detectada_em > m) ? v.detectada_em : m, null);
+      podeAfetar(v) && !v.historico && v.detectada_em && (!m || v.detectada_em > m) ? v.detectada_em : m, null);
     marcar.mutate(ate, { onSuccess: (v) => setVistoAntes(v && Number.isFinite(Date.parse(v)) ? v : null), onError: () => setVistoAntes('sem') });
   }, [marcar, carregou, vendasQ.data]);
 
   const linhas = useMemo(() => (vendasQ.data ?? []).map((v) => ({ v, s: situacaoDespacho(v, agora) })), [vendasQ.data, agora]);
-  const ehNova = (v: VendaEnvio) => ehPunida(v) && !v.historico && !!v.detectada_em
+  const ehNova = (v: VendaEnvio) => podeAfetar(v) && !v.historico && !!v.detectada_em
     && vistoAntes !== undefined && vistoAntes !== 'sem'
     && (vistoAntes === null || Date.parse(v.detectada_em) > Date.parse(vistoAntes));
-  const casa = (f: Filtro, l: { v: VendaEnvio; s: Situacao }) => (f === 'punidas' ? ehPunida(l.v) : l.s === f);
+  const casa = (f: Filtro, l: { v: VendaEnvio; s: Situacao }) => (
+    f === 'pode_afetar' ? podeAfetar(l.v) : f === 'nao_afeta' ? atrasou(l.v) && !podeAfetar(l.v) : l.s === f);
   const n = (f: Filtro) => linhas.filter((l) => casa(f, l)).length;
-  // Pendentes: prazo mais próximo primeiro; entregues e punidas: mais recentes primeiro.
+  // Pendentes: prazo mais próximo primeiro; entregues e atrasos: mais recentes primeiro.
   const sentido = filtro === 'no_prazo' || filtro === 'vence_hoje' || filtro === 'atrasado_nao_despachado' ? 1 : -1;
   const prazoMs = (v: VendaEnvio) => Date.parse(v.prazo ?? '') || 0;
-  // Punidas novas ficam num bloco próprio, com título: misturadas à lista, pareciam furar o filtro.
+  // Atrasos novos ficam num bloco próprio, com título: misturados à lista, pareciam furar o filtro.
   const novas = linhas.filter((l) => ehNova(l.v)).sort((a, b) => prazoMs(b.v) - prazoMs(a.v));
   const filtradas = linhas.filter((l) => !ehNova(l.v) && casa(filtro, l))
     .sort((a, b) => sentido * (prazoMs(a.v) - prazoMs(b.v)));
   const produtos = useProdutosPedidos([...novas, ...filtradas].map((l) => l.v.order_id));
-  const rotuloFiltro = filtro === 'punidas' ? 'Punidas em 60 dias' : SITUACAO[filtro].rotulo;
+  const rotuloFiltro = filtro === 'pode_afetar' || filtro === 'nao_afeta' ? ROTULO_ATRASO[filtro] : SITUACAO[filtro].rotulo;
   const lendo = n('sem_prazo');
   const atrasados = n('atrasado_nao_despachado');
 
@@ -219,9 +236,10 @@ export function AbaEnvios() {
       <div className="grid gap-2 sm:grid-cols-3">
         {caixa('Ainda com vocês', [['No prazo', 'no_prazo'], ['Vence hoje', 'vence_hoje'], ['Atrasado, não despachado', 'atrasado_nao_despachado']], atrasados > 0)}
         {caixa('Entregues na agência', [['No prazo', 'entregue_no_prazo'], ['Fora do horário', 'fora_do_horario'], ['Fora do dia', 'fora_do_dia']])}
-        <div role="group" aria-label="Reputação" className="space-y-0.5 rounded-lg border bg-card p-1.5">
-          <p className="px-2 py-1 text-sm font-medium">Reputação</p>
-          <Contador rotulo="Punidas em 60 dias" n={n('punidas')} ativo={filtro === 'punidas'} onClick={() => setFiltro('punidas')} className="pl-5 text-xs" />
+        <div role="group" aria-label="Atrasos em 60 dias" className="space-y-0.5 rounded-lg border bg-card p-1.5">
+          <p className="px-2 py-1 text-sm font-medium">Atrasos em 60 dias</p>
+          <Contador rotulo="Podem afetar a reputação" n={n('pode_afetar')} ativo={filtro === 'pode_afetar'} onClick={() => setFiltro('pode_afetar')} className="pl-5 text-xs" />
+          <Contador rotulo="Não afetam" n={n('nao_afeta')} ativo={filtro === 'nao_afeta'} onClick={() => setFiltro('nao_afeta')} className="pl-5 text-xs" />
         </div>
       </div>
       {!conta && (
@@ -243,15 +261,17 @@ export function AbaEnvios() {
         </p>
       )}
       {novas.length > 0 && (
-        <section aria-label={`Punidas desde a sua última visita (${novas.length})`} className="space-y-2">
-          <h3 className="text-sm font-medium text-destructive">Punidas desde a sua última visita ({novas.length})</h3>
+        <section aria-label={`${ROTULO_ATRASO.pode_afetar} desde a sua última visita`} className="space-y-2">
+          <h3 className="text-sm font-medium text-destructive">{ROTULO_ATRASO.pode_afetar} desde a sua última visita ({vendasEnvios(novas)})</h3>
           {novas.map(({ v, s }) => (
             <LinhaVenda key={v.order_id} v={v} situacao={s} nova produto={produtos.get(v.order_id)} />
           ))}
         </section>
       )}
       <section aria-label={rotuloFiltro} className="space-y-2">
-        {novas.length > 0 && <h3 className="text-sm font-medium">{rotuloFiltro} ({filtradas.length})</h3>}
+        {(novas.length > 0 || filtro === 'pode_afetar' || filtro === 'nao_afeta') && (
+          <h3 className="text-sm font-medium">{rotuloFiltro} ({vendasEnvios(filtradas)})</h3>
+        )}
         {filtradas.length === 0 ? (
           <div className="flex flex-col items-center gap-2 rounded-lg border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
             <Inbox className="h-6 w-6" aria-hidden />

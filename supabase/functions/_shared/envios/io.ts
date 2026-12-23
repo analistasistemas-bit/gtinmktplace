@@ -3,7 +3,7 @@
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { diaBrt } from '../notificacoes/gerencial/janelas.ts';
 import {
-  diffAgenda, envioCancelado, envioFinal, extrairEntrega, horaBrt, indiceDiaBrt, mensagemAgendaMudou, mensagemAgendaSemana,
+  atrasoSemImpacto, diffAgenda, envioCancelado, envioFinal, extrairEntrega, horaBrt, indiceDiaBrt, maisCedo, mensagemAgendaMudou, mensagemAgendaSemana,
   mensagemCorMudou, mensagemPreventivo, mensagemPunidas, normalizarAgenda, saiuDoVendedor,
   type Agenda, type EventoHistorico, type PunidaMsg,
 } from './regras.ts';
@@ -156,6 +156,7 @@ interface Candidato {
   shipping_id: number; shipping_status: string | null; shipping_substatus: string | null; logistica: string | null;
   tem_linha: boolean; prazo: string | null; sla_status: string | null; entregue_em: string | null;
   punido_em: string | null; detectada_em: string | null; historico?: boolean | null;
+  sem_impacto?: boolean | null;
 }
 
 async function processarVarredura(
@@ -215,6 +216,8 @@ export async function lerEnvio(
     return {
       prazo: c.prazo, sla_status: c.sla_status, entregue_em: c.entregue_em, punido_em: c.punido_em,
       detectada_em: c.detectada_em, historico: c.historico ?? false, cancelado: true, final: true,
+      // Sem /sla não há mais o que ler: atraso não classificado fica como "pode afetar" e sai da fila.
+      sem_impacto: c.sem_impacto ?? (c.sla_status === 'delayed' ? false : null),
     };
   }
   if (sla.status !== 200) return null; // 429/5xx/404 sem cancelamento: tenta na próxima rodada
@@ -223,11 +226,19 @@ export async function lerEnvio(
   const slaStatus = s.status ?? c.sla_status;
 
   let entregue = c.entregue_em;
+  let semImpacto = c.sem_impacto ?? null;
   const prazoPassou = prazo ? Date.parse(prazo) < agora.getTime() : false;
-  if (!entregue && (saiuDoVendedor(c) || slaStatus === 'delayed' || prazoPassou)) {
+  if ((!entregue && (saiuDoVendedor(c) || slaStatus === 'delayed' || prazoPassou))
+    || (slaStatus === 'delayed' && semImpacto === null)) {
     // Falha no /history ou /delays não descarta o /sla já lido: grava o que tem e relê depois.
     const h = await deps.mlGet(token, `/shipments/${c.shipping_id}/history`).catch(() => ({ status: 0, body: null }));
-    if (h.status === 200) entregue = extrairEntrega(h.body as EventoHistorico[]);
+    if (h.status === 200) {
+      const hist = h.body as EventoHistorico[];
+      entregue = maisCedo(extrairEntrega(hist), entregue);
+      // Já saiu do vendedor, mas o histórico não traz a entrega: leitura incompleta, espera a próxima.
+      const incompleto = !entregue && saiuDoVendedor(c);
+      if (slaStatus === 'delayed' && !incompleto) semImpacto = atrasoSemImpacto(prazo, hist, agora, entregue) ?? semImpacto;
+    }
   }
 
   let punido = c.punido_em;
@@ -253,7 +264,7 @@ export async function lerEnvio(
   return {
     prazo, sla_status: slaStatus, entregue_em: entregue, punido_em: punido, detectada_em: detectada,
     // Cancelado (ex.: fraude com /sla 200) sai da varredura, salvo punição ainda sem data (/delays falhou).
-    historico, cancelado, final: final || (cancelado && (slaStatus !== 'delayed' || !!punido)),
+    sem_impacto: semImpacto, historico, cancelado, final: final || (cancelado && (slaStatus !== 'delayed' || !!punido)),
   };
 }
 
@@ -273,15 +284,21 @@ async function vendasDosEnvios(admin: SupabaseClient, orgId: string, shippingIds
   return vendas.map((v) => ({ ...v, titulo: titulos.get(v.id) ?? null }));
 }
 
+// Só o atraso que pode afetar a reputação. O ainda não classificado espera a releitura por até 48 h do prazo;
+// depois avisa assim mesmo, para uma falha contínua do /history não esconder o atraso.
+const ESPERA_CLASSIFICACAO_MS = 48 * 3600_000;
+const vencido = (agoraIso: string) => `prazo.lt.${new Date(Date.parse(agoraIso) - ESPERA_CLASSIFICACAO_MS).toISOString()}`;
+const podeAfetar = (agoraIso: string) => `sem_impacto.eq.false,and(sem_impacto.is.null,${vencido(agoraIso)})`;
+
 // Lote com membros fixos: a chave é gravada nas linhas ANTES do envio. Um retry (falha ao marcar
 // notificado_em) reenvia o mesmo lote com a mesma chave, e a reserva por chat (reservarNotificacao) não duplica.
-async function notificarPunidas(admin: SupabaseClient, orgId: string, agoraIso: string, deps: DepsEnvios): Promise<number> {
-  const campos = 'shipping_id, prazo, entregue_em, notificacao_chave';
+export async function notificarPunidas(admin: SupabaseClient, orgId: string, agoraIso: string, deps: DepsEnvios): Promise<number> {
+  const campos = 'shipping_id, prazo, entregue_em, notificacao_chave, sem_impacto';
   const pend = await admin.from('envios_despacho').select(campos)
     .eq('org_id', orgId).not('notificacao_chave', 'is', null).is('notificado_em', null)
     .order('shipping_id').range(0, 499);
   if (pend.error) throw new Error(`ler lote pendente: ${pend.error.message}`);
-  type Linha = { shipping_id: number; prazo: string | null; entregue_em: string | null; notificacao_chave: string | null };
+  type Linha = { shipping_id: number; prazo: string | null; entregue_em: string | null; notificacao_chave: string | null; sem_impacto: boolean | null };
   let envios = (pend.data ?? []) as Linha[];
   let chave = envios[0]?.notificacao_chave ?? null;
   if (chave) {
@@ -290,7 +307,7 @@ async function notificarPunidas(admin: SupabaseClient, orgId: string, agoraIso: 
     // Punição sem data (/delays falhou) espera a releitura confirmar, salvo se o envio já saiu da varredura.
     const { data, error } = await admin.from('envios_despacho').select('shipping_id')
       .eq('org_id', orgId).eq('sla_status', 'delayed').eq('historico', false).is('notificado_em', null)
-      .is('notificacao_chave', null).or('punido_em.not.is.null,final.eq.true')
+      .is('notificacao_chave', null).or(`punido_em.not.is.null,final.eq.true,${vencido(agoraIso)}`).or(podeAfetar(agoraIso))
       .order('shipping_id').range(0, 499);
     if (error) throw new Error(`ler punidas: ${error.message}`);
     const ids = ((data ?? []) as Array<{ shipping_id: number }>).map((e) => e.shipping_id);
@@ -300,19 +317,21 @@ async function notificarPunidas(admin: SupabaseClient, orgId: string, agoraIso: 
     // nunca pega a mesma venda; cada um envia só o que de fato fixou.
     const { data: fix, error: eFix } = await admin.from('envios_despacho').update({ notificacao_chave: chave })
       .eq('org_id', orgId).in('shipping_id', ids).is('notificacao_chave', null)
-      .eq('sla_status', 'delayed').eq('historico', false).is('notificado_em', null).select(campos);
+      .eq('sla_status', 'delayed').eq('historico', false).is('notificado_em', null).or(podeAfetar(agoraIso)).select(campos);
     if (eFix) throw new Error(`fixar lote: ${eFix.message}`);
     envios = (fix ?? []) as Linha[];
   }
   if (!envios.length) return 0;
   const porEnvio = new Map(envios.map((e) => [e.shipping_id, e]));
-  const vendas = await vendasDosEnvios(admin, orgId, envios.map((e) => e.shipping_id));
+  // Lote pendente de rodada anterior: quem foi classificado como "não afeta" depois da reserva sai do texto.
+  const avisar = envios.filter((e) => e.sem_impacto !== true).map((e) => e.shipping_id);
+  const vendas = avisar.length ? await vendasDosEnvios(admin, orgId, avisar) : [];
   const itens: PunidaMsg[] = vendas.map((v) => ({
     orderId: v.order_id, titulo: v.titulo, prazo: porEnvio.get(v.shipping_id)?.prazo ?? null,
     entregue_em: porEnvio.get(v.shipping_id)?.entregue_em ?? null,
   }));
   const ids = envios.map((e) => e.shipping_id);
-  const n = itens.length ? await deps.notificar(orgId, mensagemPunidas(itens), chave) : 0;
+  const n = itens.length ? await deps.notificar(orgId, mensagemPunidas(itens, new Set(vendas.map((v) => v.shipping_id)).size), chave) : 0;
   const { error: e } = await admin.from('envios_despacho').update({ notificado_em: agoraIso })
     .eq('org_id', orgId).in('shipping_id', ids);
   if (e) throw new Error(`marcar notificadas: ${e.message}`);

@@ -252,7 +252,7 @@ Plano: `docs/superpowers/plans/2026-12-06-telas-views.md` (revisão Fable 5.2 + 
 - [x] Auditoria contra o painel "Envios incorretos" do ML (Avil): reputação bate; lista 150 × 249 (71 iguais). Adendo no ADR-0217.
 - [x] Carga dos 60 dias: lote 100→300, reserva 30→200; venda nunca lida sai de "Entregue no prazo" (main `21408b7c`, envios-despacho v3, 08/12).
 - [ ] Conferir em 09/12: fronteira da carga em ~09/10 e "Punidas em 60 dias" perto de 260.
-- [ ] Contar como punida só o que afeta a reputação (79 `delayed` aparecem como "Não afetada" no ML) — pede ADR.
+- [ ] Separar atraso que pode afetar do que não afeta a reputação (adendo 23/12 do ADR-0217): código na branch; falta merge, `db push`, deploy da `envios-despacho` e aceite.
 
 ## Modelo do anúncio como termos de busca (ADR-0216) — 2026-12-05
 

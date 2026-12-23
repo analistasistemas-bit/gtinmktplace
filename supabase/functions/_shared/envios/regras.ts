@@ -81,6 +81,27 @@ export function extrairEntrega(hist: EventoHistorico[] | null | undefined): stri
   return tempos.length ? new Date(Math.min(...tempos)).toISOString() : null;
 }
 
+export const maisCedo = (a: string | null, b: string | null): string | null =>
+  (a && b ? (ms(a) <= ms(b) ? a : b) : a ?? b);
+
+/**
+ * O atraso (`delayed`) deixou a reputação intacta? A API do ML não informa; a regra foi medida contra o painel dele
+ * (ADR-0217, adendo 23/12): etiqueta impressa até o prazo e entrega no mesmo dia não afetaram em 64 de 65 vendas e
+ * 75 de 75 envios. Fora disso, pode afetar (false). null = ainda não dá para saber.
+ */
+export function atrasoSemImpacto(
+  prazo: string | null, hist: EventoHistorico[] | null, agora: Date, entregueConhecida: string | null = null,
+): boolean | null {
+  if (!prazo || !Array.isArray(hist) || !hist.length) return null;
+  const entregue = maisCedo(extrairEntrega(hist), entregueConhecida); // histórico parcial não atrasa a entrega já lida
+  const impressoes = hist.filter((h) => h.substatus === 'printed');
+  if (!impressoes.length && entregue) return null; // pacote entregue sempre teve etiqueta: histórico incompleto
+  if (!impressoes.some((h) => ms(h.date) <= ms(prazo))) return false;
+  const mesmoDia = diaBrt(new Date(entregue ?? agora)) === diaBrt(new Date(prazo));
+  // Ainda com o vendedor no dia do prazo: a entrega de hoje decide.
+  return mesmoDia ? (entregue ? true : null) : false;
+}
+
 // ---- Agenda de despacho ----------------------------------------------------------------------------------------
 
 export const DIAS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'] as const;
@@ -177,14 +198,14 @@ export function mensagemPreventivo(limite: string, n: number): string {
 export interface PunidaMsg { orderId: number; titulo: string | null; prazo: string | null; entregue_em: string | null }
 const MAX_LISTA = 20;
 
-export function mensagemPunidas(itens: PunidaMsg[]): string {
+export function mensagemPunidas(itens: PunidaMsg[], envios: number): string {
   const n = itens.length;
   const lista = itens.slice(0, MAX_LISTA).map((i) => [
     `#${i.orderId}${i.titulo ? ` · ${i.titulo}` : ''}`,
     `prazo ${i.prazo ? diaHoraBrt(i.prazo) : '?'} · ${i.entregue_em ? `entregue ${diaHoraBrt(i.entregue_em)}` : 'ainda não entregue'}`,
   ]);
   return blocos(
-    [n === 1 ? '🔴 1 venda punida por envio atrasado' : `🔴 ${n} vendas punidas por envio atrasado`],
+    [`🔴 ${n === 1 ? '1 venda' : `${n} vendas`} (${envios === 1 ? '1 envio' : `${envios} envios`}) com atraso que pode afetar a reputação`],
     ...lista,
     [n > MAX_LISTA ? `e mais ${n - MAX_LISTA}` : null],
     [RODAPE],

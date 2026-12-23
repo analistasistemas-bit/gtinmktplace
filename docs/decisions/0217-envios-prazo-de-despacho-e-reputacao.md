@@ -121,3 +121,41 @@ Auditoria venda a venda contra "Envios incorretos" do ML (Avil, 60 dias): a repu
 3. **Aberto: `delayed` ≠ punição na reputação.** 79 vendas `delayed` aparecem no ML como "Não afetada" (57 sem pedido de exclusão, 22 com exclusão aprovada). Contar só o que afeta a reputação exige confirmar se a API expõe esse sinal; decisão própria.
 4. **Aberto: coleta.** 63 das 249 punições são `cross_docking` (fora da aba, item "Coleta" acima). Motivo no ML: "O pacote foi entregue em uma Agência Mercado Livre".
 5. **Aba:** punidas novas ficam num bloco próprio com título; a lista do filtro mostra só o filtro (antes misturava e parecia que o filtro falhava).
+
+## Adendo 2026-12-23: atraso que pode afetar × atraso que não afeta a reputação
+
+**Substitui o item 3 da Decisão** (punição = `sla.status = delayed`) e fecha o item 3 do adendo de 08/12. Aprovado pelo Diego em 23/12.
+
+**Problema.** Em 22/12 a aba mostrou 18 vendas "punidas" onde o painel do ML mostra 9 envios atrasados, 1 com efeito na
+reputação. `delayed` marca todo atraso. `/sla`, `/delays`, `/shipments` e `/orders` não trazem campo que diga se afetou.
+
+**Regra medida** contra o painel do ML, pelo `/history` do envio:
+
+| Situação do envio `delayed` | Resultado no ML |
+|---|---|
+| Etiqueta impressa até o prazo e entrega no mesmo dia (BRT) | não afetou em 64 de 65 vendas (13 com exclusão aprovada) e em 75 de 75 envios |
+| Impressa depois do prazo, mesmo dia | varia: 174 vendas afetaram, 88 não |
+| Entregue em outro dia | costuma afetar, com exceções |
+
+**Decisão**
+1. `envios_despacho.sem_impacto`: `true` = não afeta (1ª linha da tabela); `false` = pode afetar; `null` = ainda sem classificação
+   (`/history` não lido, ou pacote ainda com o vendedor no dia do prazo).
+2. A palavra "Punida" sai da tela e do Telegram. Selos: "Atrasada · pode afetar" e "Atrasada · não afeta".
+3. Badge e bloco de novidades: `delayed` com `sem_impacto` diferente de `true`. Telegram: só `false`; o `null` espera a releitura e
+   é avisado 48 h depois do prazo, para uma falha contínua do `/history` não esconder o atraso.
+4. O número oficial continua sendo `delayed_handling_time.value` (cartão de reputação, "Atrasos que afetaram"). A classificação é estimativa.
+5. A tela mostra vendas e envios lado a lado: o histórico de envios do ML conta envios.
+6. Atrasos já gravados voltam à fila de `envios_candidatos` até serem classificados; não geram aviso novo.
+
+**Deploy.** Migration, edge e front em sequência, depois de a varredura da hora (minuto 0) e suas retentativas terminarem: com a migration e a edge antiga,
+um atraso novo ainda seria avisado pela regra anterior. Antes, conferir que não há lote reservado sem envio.
+
+**Revisão Codex (23/12, gpt-6.2-sol high, rodada 1): REPROVADO.** Aplicado: espera de 48 h no lugar de `final`; histórico vazio ou
+parcial não classifica errado. Rodada 2: REPROVADO. Aplicado: trigger
+`envios_despacho_preserva` ("não afeta" é definitivo, a classificação não volta a `null`, vale a entrega mais antiga); entrega sem evento de
+impressão fica indefinida; aviso após 48 h mesmo sem `punido_em`; lote pendente reconferido antes do reenvio.
+Rodada 3: REPROVADO por 1 ponto, aplicado: envio que já saiu do vendedor sem entrega no histórico fica indefinido.
+Rodada 4 (Fable 5.2): APROVADO, desde que não haja `delayed` não histórico sem `notificado_em` antes do deploy (medido 23/12: zero).
+O trigger também desfaz correção manual de `true` para `false`; reclassificar em massa exige desligá-lo.
+
+**Limite conhecido.** Exclusão aprovada pelo ML não chega pela API: um atraso perdoado depois continua como "pode afetar".

@@ -101,7 +101,7 @@ export default function Faturamento() {
                   <span aria-hidden className="relative inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-destructive-foreground">
                     {punicoes}
                   </span>
-                  <span className="sr-only">{punicoes === 1 ? '1 venda punida por atraso, não vista' : `${punicoes} vendas punidas por atraso, não vistas`}</span>
+                  <span className="sr-only">{punicoes === 1 ? '1 venda com atraso que pode afetar a reputação, não vista' : `${punicoes} vendas com atraso que pode afetar a reputação, não vistas`}</span>
                 </span>
               )}
             </TabsTrigger>

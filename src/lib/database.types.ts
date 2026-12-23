@@ -6228,6 +6228,7 @@ export type Database = {
           pack_id: number
           prazo: string
           punido_em: string
+          sem_impacto: boolean
           shipping_id: number
           shipping_status: string
           shipping_substatus: string

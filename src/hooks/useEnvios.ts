@@ -12,6 +12,8 @@ export interface VendaEnvio {
   shipping_id: number; shipping_status: string | null; shipping_substatus: string | null; logistica: string | null;
   prazo: string | null; sla_status: string | null; entregue_em: string | null; punido_em: string | null;
   detectada_em: string | null; historico: boolean; cancelado: boolean; titulo: string | null;
+  /** true = atraso não afeta a reputação; false = pode afetar; null = sem atraso ou ainda não classificado. */
+  sem_impacto: boolean | null;
 }
 
 export interface ContaEnvios {
@@ -56,7 +58,7 @@ export function useContaEnvios() {
   });
 }
 
-/** Punições novas desde a última visita deste usuário à aba (some ao abrir a aba). */
+/** Atrasos novos que podem afetar a reputação, desde a última visita deste usuário à aba (some ao abrir a aba). */
 export function useEnviosBadge(): number {
   const q = useQuery({
     queryKey: [...QK_ENVIOS, 'badge'],

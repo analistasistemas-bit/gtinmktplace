@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  diffAgenda, envioFinal, extrairEntrega, mensagemAgendaMudou, mensagemAgendaSemana, mensagemCorMudou,
+  atrasoSemImpacto, diffAgenda, envioFinal, extrairEntrega, mensagemAgendaMudou, mensagemAgendaSemana, mensagemCorMudou,
   mensagemPreventivo, mensagemPunidas, normalizarAgenda, situacaoDespacho, type Agenda, type EventoHistorico,
 } from '../regras.ts';
 
@@ -55,6 +55,38 @@ describe('situacaoDespacho', () => {
     const agora = T('2026-12-05T10:00:00-03:00');
     expect(situacaoDespacho({ ...base, venda_status: 'cancelled', shipping_status: 'delivered', entregue_em: '2026-12-04T14:10:00-03:00' }, agora))
       .toBe('entregue_no_prazo');
+  });
+});
+
+describe('atrasoSemImpacto', () => {
+  // Caso real de 22/12/2026: prazo 13:45, etiqueta impressa 10:45. 8 envios entregues 14:33 (não afetaram) e 1 no dia 23 (afetou).
+  const prazo = '2026-12-22T13:45:00-03:00';
+  const impresso = { date: '2026-12-22T09:45:09.459-04:00', status: 'ready_to_ship', substatus: 'printed' };
+  const entregue = (date: string) => ({ date, status: 'ready_to_ship', substatus: 'dropped_off' });
+  const agora = T('2026-12-23T10:00:00-03:00');
+  it('impressa até o limite e entregue no mesmo dia: não afeta', () =>
+    expect(atrasoSemImpacto(prazo, [impresso, entregue('2026-12-22T13:33:00.545-04:00')], agora)).toBe(true));
+  it('entregue em outro dia: pode afetar', () =>
+    expect(atrasoSemImpacto(prazo, [impresso, entregue('2026-12-23T07:59:05.154-04:00')], agora)).toBe(false));
+  it('o dia é o de Brasília, não o UTC', () =>
+    expect(atrasoSemImpacto(prazo, [impresso, entregue('2026-12-22T22:30:00-03:00')], agora)).toBe(true));
+  it('impressa depois do limite: pode afetar; entregue sem evento de impressão: histórico incompleto, indefinido', () => {
+    const tarde = { ...impresso, date: '2026-12-22T13:46:00-03:00' };
+    expect(atrasoSemImpacto(prazo, [tarde, entregue('2026-12-22T14:33:00-03:00')], agora)).toBe(false);
+    expect(atrasoSemImpacto(prazo, [entregue('2026-12-22T14:33:00-03:00')], agora)).toBeNull();
+  });
+  it('reimpressão depois do limite não anula a 1ª impressão no prazo', () =>
+    expect(atrasoSemImpacto(prazo, [{ ...impresso, date: '2026-12-22T14:00:00-03:00' }, impresso, entregue('2026-12-22T14:33:00-03:00')], agora)).toBe(true));
+  it('não entregue: indefinido até o fim do dia do prazo, depois pode afetar', () => {
+    expect(atrasoSemImpacto(prazo, [impresso], T('2026-12-22T15:00:00-03:00'))).toBeNull();
+    expect(atrasoSemImpacto(prazo, [impresso], agora)).toBe(false);
+  });
+  it('entrega já conhecida vale mais que um evento posterior do histórico parcial', () =>
+    expect(atrasoSemImpacto(prazo, [impresso, { date: '2026-12-23T08:00:00-03:00', status: 'shipped', substatus: null }], agora, '2026-12-22T22:30:00-03:00')).toBe(true));
+  it('sem histórico legível ou sem prazo: indefinido', () => {
+    expect(atrasoSemImpacto(prazo, null, agora)).toBeNull();
+    expect(atrasoSemImpacto(prazo, [], agora)).toBeNull();
+    expect(atrasoSemImpacto(null, [impresso], agora)).toBeNull();
   });
 });
 
@@ -149,8 +181,8 @@ describe('mensagens', () => {
     const txt = mensagemPunidas([
       { orderId: 2000019969107164, titulo: 'Kit Shampoo E Condicionador', prazo: '2026-12-04T15:00:00-03:00', entregue_em: '2026-12-04T15:16:16.765-04:00' },
       { orderId: 2000019955145196, titulo: null, prazo: '2026-12-04T15:00:00-03:00', entregue_em: null },
-    ]);
-    expect(txt).toContain('🔴 2 vendas punidas por envio atrasado');
+    ], 1);
+    expect(txt).toContain('🔴 2 vendas (1 envio) com atraso que pode afetar a reputação');
     expect(txt).toContain('#2000019969107164 · Kit Shampoo E Condicionador');
     expect(txt).toContain('prazo 04/12 15:00 · entregue 04/12 16:16');
     expect(txt).toContain('prazo 04/12 15:00 · ainda não entregue');

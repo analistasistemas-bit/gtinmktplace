@@ -38,7 +38,7 @@ const venda = (o: Partial<VendaEnvio>): VendaEnvio => ({
   order_id: 1, pack_id: null, date_created: '2026-12-03T10:00:00-03:00', venda_status: 'paid',
   shipping_id: 10, shipping_status: 'ready_to_ship', shipping_substatus: 'printed', logistica: 'xd_drop_off',
   prazo: '2026-12-04T15:00:00-03:00', sla_status: 'on_time', entregue_em: null, punido_em: null,
-  detectada_em: null, historico: false, cancelado: false, titulo: 'Kit Shampoo', ...o,
+  detectada_em: null, historico: false, cancelado: false, sem_impacto: null, titulo: 'Kit Shampoo', ...o,
 });
 
 describe('AbaEnvios', () => {
@@ -73,9 +73,9 @@ describe('AbaEnvios', () => {
     ];
     mutate.mockImplementation((_v, o) => o.onSuccess('2026-12-01T00:00:00Z'));
     render(<MemoryRouter><AbaEnvios /></MemoryRouter>);
-    const novas = screen.getByRole('region', { name: /Punidas desde a sua última visita/ });
+    const novas = screen.getByRole('region', { name: /Atrasos que podem afetar a reputação desde a sua última visita/ });
     expect(novas).toHaveTextContent('Punida C');
-    expect(screen.getByText('Punida · nova')).toBeInTheDocument();
+    expect(screen.getByText('Atrasada · pode afetar')).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: /Atrasado, não despachado/ }));
     const filtrada = screen.getByRole('region', { name: 'Atrasado, não despachado' });
@@ -91,7 +91,7 @@ describe('AbaEnvios', () => {
     })];
     mutate.mockImplementation((_v, o) => o.onSuccess('-infinity'));
     render(<MemoryRouter><AbaEnvios /></MemoryRouter>);
-    expect(screen.getByText('Punida · nova')).toBeInTheDocument();
+    expect(screen.getByText('Atrasada · pode afetar')).toBeInTheDocument();
   });
 
   it('filtro "Fora do dia" lista só as entregues em dia posterior ao prazo', async () => {
@@ -104,7 +104,27 @@ describe('AbaEnvios', () => {
     await userEvent.click(screen.getByRole('button', { name: /Fora do dia/ }));
     expect(screen.getByText('Dia seguinte D')).toBeInTheDocument();
     expect(screen.queryByText('No prazo E')).not.toBeInTheDocument();
-    expect(screen.getByText('Punida')).toBeInTheDocument(); // histórico: punida, mas nunca "nova"
-    expect(screen.queryByText('Punida · nova')).not.toBeInTheDocument();
+    expect(screen.getByText('Atrasada · pode afetar')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: /última visita/ })).not.toBeInTheDocument(); // histórico nunca é "nova"
+  });
+
+  it('caso real 22/12: atraso sem impacto não é novidade; pacote com várias vendas conta 1 envio', async () => {
+    vi.useRealTimers();
+    const atraso = { prazo: '2026-12-22T13:45:00-03:00', sla_status: 'delayed', detectada_em: '2026-12-22T18:00:07Z' };
+    vendas = [
+      venda({ ...atraso, order_id: 6, shipping_id: 60, titulo: 'Mesmo dia F', entregue_em: '2026-12-22T14:33:00-03:00', sem_impacto: true }),
+      venda({ ...atraso, order_id: 7, shipping_id: 60, titulo: 'Mesmo dia G', entregue_em: '2026-12-22T14:33:00-03:00', sem_impacto: true }),
+      venda({ ...atraso, order_id: 8, shipping_id: 80, titulo: 'Outro dia H', entregue_em: '2026-12-23T08:59:00-03:00', sem_impacto: false }),
+    ];
+    mutate.mockImplementation((_v, o) => o.onSuccess(null));
+    render(<MemoryRouter><AbaEnvios /></MemoryRouter>);
+    const novas = screen.getByRole('region', { name: /última visita/ });
+    expect(novas).toHaveTextContent('Outro dia H');
+    expect(novas).toHaveTextContent('1 venda em 1 envio');
+    expect(novas).not.toHaveTextContent('Mesmo dia F');
+    await userEvent.click(screen.getByRole('button', { name: /Não afetam/ }));
+    const lista = screen.getByRole('region', { name: 'Atrasos que não afetam a reputação' });
+    expect(lista).toHaveTextContent('2 vendas em 1 envio');
+    expect(screen.getAllByText('Atrasada · não afeta')).toHaveLength(2);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { hashCurto, lerEnvio, type DepsEnvios, type RespostaML } from '../io.ts';
+import { hashCurto, lerEnvio, notificarPunidas, type DepsEnvios, type RespostaML } from '../io.ts';
 
 const cand = (o: Record<string, unknown> = {}) => ({
   shipping_id: 48719455551, shipping_status: 'ready_to_ship', shipping_substatus: 'printed', logistica: 'xd_drop_off',
@@ -82,7 +82,7 @@ describe('lerEnvio', () => {
       shipping_status: 'cancelled', sla_status: 'delayed', punido_em: '2026-12-04T19:00:00Z', historico: true,
     }), new Date(), ATIVADO);
     expect(Object.keys(l!).sort()).toEqual(
-      ['cancelado', 'detectada_em', 'entregue_em', 'final', 'historico', 'prazo', 'punido_em', 'sla_status']);
+      ['cancelado', 'detectada_em', 'entregue_em', 'final', 'historico', 'prazo', 'punido_em', 'sem_impacto', 'sla_status']);
     expect(l).toMatchObject({ historico: true, punido_em: '2026-12-04T19:00:00Z', sla_status: 'delayed' });
   });
   it('timeout no /delays não descarta o /sla delayed; histórico que vira nova ganha detectada_em agora', async () => {
@@ -117,6 +117,74 @@ describe('lerEnvio', () => {
     });
     const r = await lerEnvio(d, 'tk', cand({ detectada_em: '2026-12-08T19:00:00Z', punido_em: '2026-12-08T18:10:00Z' }), new Date('2026-12-08T20:00:00Z'), ATIVADO);
     expect(r).toMatchObject({ detectada_em: '2026-12-08T19:00:00Z', punido_em: '2026-12-08T18:10:00Z' });
+  });
+});
+
+describe('lerEnvio: sem_impacto', () => {
+  const sla = { status: 200, body: { status: 'delayed', expected_date: '2026-12-22T13:45:00-03:00' } };
+  const delays = { status: 200, body: { delays: [{ type: 'sla_delayed', date: '2026-12-22T17:34:44Z' }] } };
+  const history = { status: 200, body: [
+    { date: '2026-12-22T09:45:09-04:00', status: 'ready_to_ship', substatus: 'printed' },
+    { date: '2026-12-22T13:33:00-04:00', status: 'ready_to_ship', substatus: 'dropped_off' },
+  ] };
+  const agora = new Date('2026-12-22T18:00:00Z');
+  it('mesmo dia com etiqueta no prazo: sem impacto', async () => {
+    const { d } = deps({ sla, delays, history });
+    expect(await lerEnvio(d, 'tk', cand(), agora, ATIVADO)).toMatchObject({ sla_status: 'delayed', sem_impacto: true });
+  });
+  it('entrega já conhecida, atraso ainda sem classificação: relê o /history', async () => {
+    const { d } = deps({ sla, delays, history });
+    expect(await lerEnvio(d, 'tk', cand({ entregue_em: '2026-12-22T17:33:00Z' }), agora, ATIVADO)).toMatchObject({ sem_impacto: true });
+  });
+  it('já classificado e entregue: não relê o /history e preserva', async () => {
+    const { d, mlGet } = deps({ sla, delays });
+    const c = cand({ entregue_em: '2026-12-22T17:33:00Z', punido_em: '2026-12-22T17:34:44Z', sem_impacto: true });
+    expect(await lerEnvio(d, 'tk', c, agora, ATIVADO)).toMatchObject({ sem_impacto: true });
+    expect(mlGet).toHaveBeenCalledTimes(1);
+  });
+  it('/history falhou: fica indefinido (null), não vira "pode afetar"', async () => {
+    const { d } = deps({ sla, delays });
+    expect(await lerEnvio(d, 'tk', cand(), agora, ATIVADO)).toMatchObject({ sem_impacto: null });
+  });
+  it('histórico parcial (sem o evento de entrega) usa a entrega já conhecida', async () => {
+    const { d } = deps({ sla, delays, history: { status: 200, body: [history.body[0]] } });
+    const c = cand({ entregue_em: '2026-12-22T17:33:00Z' });
+    expect(await lerEnvio(d, 'tk', c, new Date('2026-12-23T18:00:00Z'), ATIVADO))
+      .toMatchObject({ sem_impacto: true, entregue_em: '2026-12-22T17:33:00Z' });
+  });
+  it('já saiu do vendedor e o histórico omite a entrega: indefinido, mesmo no dia seguinte', async () => {
+    const { d } = deps({ sla, delays, history: { status: 200, body: [history.body[0]] } });
+    const c = cand({ shipping_status: 'shipped', shipping_substatus: null });
+    expect(await lerEnvio(d, 'tk', c, new Date('2026-12-23T11:00:00Z'), ATIVADO)).toMatchObject({ sem_impacto: null });
+  });
+  it('no prazo: null e sem chamada extra', async () => {
+    const { d, mlGet } = deps({ sla: { status: 200, body: { status: 'on_time', expected_date: '2026-12-30T13:45:00-03:00' } } });
+    expect(await lerEnvio(d, 'tk', cand(), agora, ATIVADO)).toMatchObject({ sem_impacto: null });
+    expect(mlGet).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('notificarPunidas', () => {
+  it('lote só com atraso que pode afetar; indefinido só 48 h depois do prazo', async () => {
+    const chamadas: Array<[string, unknown[]]> = [];
+    const q: Record<string, unknown> = {};
+    for (const m of ['select', 'eq', 'not', 'is', 'or', 'order', 'in', 'update']) {
+      q[m] = (...a: unknown[]) => { chamadas.push([m, a]); return q; };
+    }
+    q.range = async () => ({ data: [], error: null });
+    const notificar = vi.fn();
+    await notificarPunidas({ from: () => q } as never, 'org', '2026-12-22T18:00:00Z', { notificar } as unknown as DepsEnvios);
+    expect(chamadas).toContainEqual(['or', ['sem_impacto.eq.false,and(sem_impacto.is.null,prazo.lt.2026-12-20T18:00:00.000Z)']]);
+    expect(chamadas).toContainEqual(['or', ['punido_em.not.is.null,final.eq.true,prazo.lt.2026-12-20T18:00:00.000Z']]);
+    expect(notificar).not.toHaveBeenCalled();
+  });
+  it('lote pendente reclassificado como "não afeta" não é reenviado', async () => {
+    const q: Record<string, unknown> = { then: (ok: (v: unknown) => void) => ok({ error: null }) };
+    for (const m of ['select', 'eq', 'not', 'is', 'or', 'order', 'in', 'update']) q[m] = () => q;
+    q.range = async () => ({ data: [{ shipping_id: 1, prazo: null, entregue_em: null, notificacao_chave: 'k', sem_impacto: true }], error: null });
+    const notificar = vi.fn();
+    expect(await notificarPunidas({ from: () => q } as never, 'org', '2026-12-22T18:00:00Z', { notificar } as unknown as DepsEnvios)).toBe(0);
+    expect(notificar).not.toHaveBeenCalled();
   });
 });
 
