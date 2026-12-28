@@ -68,8 +68,9 @@ export function situacaoDe(d: Devolucao): SituacaoRetorno {
   if (d.recebida_em) return d.retorno_destino === 'outro' ? 'outro_destino' : 'chegou';
   // Sem `return_id` só é "não houve retorno" em mediação encerrada e já lida no ML; claim de devolução tem retorno por definição.
   if (d.return_id == null) return d.type !== 'returns' && d.fechado_em && d.enriquecido_em ? 'sem_retorno' : 'nao_informado';
-  if (d.retorno_checado_em || DESISTIU.has(d.return_status ?? '')) return 'nao_voltou';
-  if (ETIQUETA.has(d.return_status ?? '')) return 'nao_informado';
+  if (d.retorno_checado_em || d.return_status === 'not_delivered' || DESISTIU.has(d.return_status ?? '')) return 'nao_voltou';
+  // Só postado está a caminho: etiqueta gerada ou status que não conhecemos não provam nada.
+  if (!POSTADO.has(d.return_status ?? '')) return 'nao_informado';
   return d.aberto_em && Date.parse(d.aberto_em) >= Date.parse(INICIO_RASTREIO_RETORNO) ? 'a_caminho' : 'nao_informado';
 }
 
@@ -83,6 +84,8 @@ function custoNaoRecuperado(situacao: SituacaoRetorno, v: Venda | undefined, ite
     if (v.estorno == null) return null;
     if (v.estorno < v.total_amount - (v.cupom_vendedor ?? 0) - 0.01) return 0;
   }
+  // Sem entrega confirmada o produto pode nem ter saído da loja ("não recebi", envio cancelado).
+  if (v.shipping_status !== 'delivered') return null;
   if (itens.length === 0 || itens.some((i) => i.custo == null)) return null;
   return round2(itens.reduce((s, i) => s + (i.custo ?? 0), 0));
 }

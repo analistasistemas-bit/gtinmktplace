@@ -43,6 +43,10 @@ que o produto também foi devolvido e o dinheiro saiu (55 contra 79), e mediaç�
 
 - Depende do ADR-0231 em produção **antes** (migration, worker e agendamento): `frete_fatura` faz parte do `select` das vendas.
 
+- O custo do produto só conta com entrega ao comprador confirmada; sem ela, "não informado" (2 pedidos em 28/12/2026).
+- Dois números mudam sozinhos depois: retorno a caminho que não chega passa a contar o custo no mês do estorno, e a tarifa de
+  um envio se redivide quando outro pedido dele é reembolsado. O total por envio não muda.
+
 ## Alternativas descartadas
 
 - **Tratar mediação `cancelled` sem estorno registrado como reembolsada.** Medido: todo reembolso integral vira `cancelled`,

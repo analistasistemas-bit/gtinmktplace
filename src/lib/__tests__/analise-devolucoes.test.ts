@@ -14,7 +14,7 @@ const dev = (o: Partial<Devolucao>): Devolucao => ({
   valor_em_jogo: null, return_status: 'delivered', return_status_money: 'refunded', acoes_pendentes: null, return_id: 5,
   aberto_em: '2026-11-01T12:00:00Z', fechado_em: '2026-11-10T12:00:00Z', valor_estornado: 100, ...o,
 });
-const venda = (o: Partial<Venda>) => ({ id: String(o.order_id ?? 10), itens: [], order_id: 10, status: 'refunded', total_amount: 100, cupom_vendedor: 0, estorno: 100, date_closed: '2026-11-02T12:00:00Z', ...o }) as Venda;
+const venda = (o: Partial<Venda>) => ({ id: String(o.order_id ?? 10), itens: [], order_id: 10, shipping_status: 'delivered', status: 'refunded', total_amount: 100, cupom_vendedor: 0, estorno: 100, date_closed: '2026-11-02T12:00:00Z', ...o }) as Venda;
 const item = (o: Partial<ItemPedido> = {}) => ({ codigo: 'A1', titulo: 'Tapete', cor: 'Azul', quantity: 2, custo: 30, imagem_path: null, ...o }) as ItemPedido;
 const montar = (ds: Devolucao[], v: Venda[] = [venda({})], its: ItemPedido[] = [item()]) =>
   montarLinhas(ds, new Map(v.map((x) => [x.order_id, x])), new Map(v.map((x) => [x.order_id, its])));
@@ -71,6 +71,8 @@ describe('retorno e custo não recuperado', () => {
     expect(situacaoDe(dev({}))).toBe('a_caminho');
     expect(situacaoDe(dev({ return_status: 'expired' }))).toBe('nao_voltou');
     expect(situacaoDe(dev({ return_status: 'label_generated' }))).toBe('nao_informado');
+    expect(situacaoDe(dev({ return_status: 'not_delivered' }))).toBe('nao_voltou');
+    expect(situacaoDe(dev({ return_status: 'status_novo_do_ml' }))).toBe('nao_informado');
     expect(situacaoDe(dev({ aberto_em: '2026-09-01T00:00:00Z' }))).toBe('nao_informado');
   });
 
@@ -83,6 +85,8 @@ describe('retorno e custo não recuperado', () => {
     expect(custo({ type: 'mediations', return_id: null }, { estorno: 90, cupom_vendedor: 10 })).toBe(30);
     expect(custo({ type: 'mediations', return_id: null }, { status: 'cancelled', estorno: null })).toBe(30);
     expect(custo({ type: 'mediations', return_id: null }, { status: 'partially_refunded' })).toBe(0);
+    expect(custo({ type: 'mediations', return_id: null }, { status: 'cancelled', shipping_status: 'cancelled' })).toBeNull();
+    expect(custo({ return_status: 'not_delivered' }, { status: 'cancelled' })).toBe(30);
     expect(custo({ return_id: null }, { status: 'partially_refunded' })).toBe(0);
     expect(custo({ type: 'mediations', return_id: null, enriquecido_em: null }, { status: 'cancelled' })).toBeNull();
     expect(custo({ type: 'mediations', return_id: null }, { estorno: null })).toBeNull();
