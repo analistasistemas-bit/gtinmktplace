@@ -23,8 +23,8 @@
 - [x] Lista de vendas ordenada também por `id`: com datas iguais, a paginação podia repetir ou pular venda.
 - [x] Revisões: Codex gpt-6.2-sol high (3 rodadas) e Fable 5.2 (4ª, aprovado).
 - [x] No ar em 28/12: main `4c0b7fe98`, migration `frete_devolucao_fatura`, agendamento `ler-frete-fatura` (minuto 23 de cada hora) e 11 edges (ler-frete-fatura v1, agentes v40, fechar-mes-plataforma v21, materializar-metricas v35, notificar-carrinho v40, notificar-liberacao v59, platform-admin v47, pulse-sonar-vendas v38, resumo-diario v35, sync-venda v163, telegram-bot v35).
-- [ ] Carga do histórico: 663 envios na fila em 28/12. A 1ª rodada leu 20 e parou no limite do ML.
-- [ ] Conferir em produção uma devolução parcial e uma total contra a fatura.
+- [ ] Carga do histórico: 663 envios na fila em 28/12. As 3 primeiras rodadas leram 102 (20, 48 e 34), parando no limite do ML. Loja sem conexão com o ML fica na fila até reconectar.
+- [x] Conferido em produção com a fatura lida: parcial com frete de R$ 41,41 cancelado (lucro de R$ 33,36, antes prejuízo) e total com frete de R$ 21,14 cancelado (perda de frete zero).
 
 ## Financeiro: saldo a sacar sem corte por período (ADR-0230) — 2026-12-22
 
