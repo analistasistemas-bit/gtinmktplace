@@ -61,7 +61,7 @@ O coração do produto é a jornada planilha → anúncio, espelhada nos status 
                                      ▼
 2. process-familia (QStash worker) ───────────────────────────►  familia: processando→pronto/erro
    │ claim atômico (pendente→processando)
-   │ resolve cor (dicionário→Vision→cache Redis)
+   │ resolve cor (estampa no nome→dicionário→Vision→cache Redis)
    │ gera copy (OpenRouter), detecta categoria, monta atributos,
    │ calcula estratégia de preço, análise de concorrência
                                      ▼

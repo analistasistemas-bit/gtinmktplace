@@ -1,5 +1,13 @@
 # PubliAI — Tasks
 
+## Estampa escrita no nome preenche a variação (ADR-0004, adendo) — 2026-12-28
+
+- [x] `Est. X` / `Estampa X` no nome do produto vira o nome da variação, antes da busca por cor e da foto. Antes saía "Outra" ou a cor predominante da foto.
+- [x] Retroteste nos nomes reais do banco e revisão Grok 4.7 medium (2 rodadas); achados reais corrigidos.
+- [x] No ar em 28/12: main `5be490100` e 6 edges (process-familia v263, update-familia-ml v199, regenerar-copy-familia v96, gerar-texto-kit v20, preview-kit-virtual v46, reconciliar-convergencia-up v134). Sem migration.
+- [ ] Operador: aceite no próximo lote estampado.
+- [ ] Limite conhecido: se o nome do filho não repete o do pai, a seção da descrição sai "CORES DISPONÍVEIS" em vez de "ESTAMPAS DISPONÍVEIS" (os itens saem certos).
+
 ## Reposição: aba "Envio ao Full" (ADR-0233) — 2026-12-28
 
 - [x] Sugestão de quanto mandar ao Full por produto, cor e tamanho: giro de 30, 60 (padrão) ou 90 dias, ou personalizado até 120; mínimo de 15 por produto, dividido pelo giro de cada variação e limitado ao estoque da casa.

@@ -13,7 +13,7 @@ Etapa central do [[Fluxo Completo]]. Edge function `process-familia` (worker QSt
 ```mermaid
 flowchart TD
     Claim["Claim atômico<br/>pendente→processando"] --> Cor
-    Cor["Resolução de cor<br/>dicionário → Vision → cache Redis"] --> Copy
+    Cor["Resolução de cor<br/>estampa no nome → dicionário → Vision → cache Redis"] --> Copy
     Copy["Copy (OpenRouter)<br/>título + descrição"] --> Cat
     Cat["Categoria<br/>preditor/LLM closed-set"] --> Atr
     Atr["Atributos obrigatórios<br/>por IA closed-set"] --> Preco
@@ -22,6 +22,7 @@ flowchart TD
 
 ## Resolução de cor (camadas, ADR-0004)
 
+0. **Estampa no nome** (`extrairEstampa`, `_shared/ai/eixo-variacao.ts`) — `… Est. Carnaval-2` → `Carnaval-2`; `Est.22` → `Estampa 22`
 1. **Dicionário** (`_shared/cor/dicionario.ts`) — termos conhecidos no texto/nome
 2. **Vision** (OpenRouter, `_shared/ai/*`) — fallback quando o texto não basta
 3. **Cache Redis** (`cache:cor:*`, TTL 90d) — evita rechamar IA para o mesmo código

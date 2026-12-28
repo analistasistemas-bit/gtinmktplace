@@ -5,6 +5,9 @@ atualizado: 2026-12-28
 
 # Changelog
 
+## 2026-12-28 — Estampa escrita no nome preenche a variação (ADR-0004) — main `5be490100`
+- `… Est. Carnaval-2` vira `Carnaval-2` na variação, antes da busca por cor e da foto (antes: "Outra" ou a cor da foto). 6 edges, sem migration.
+
 ## 2026-12-28 — Aba Devoluções e frete da fatura (ADR-0231, ADR-0232) — main `4c0b7fe98` e `19908a295`
 - Faturamento ganhou a aba Devoluções: estorno, taxa, motivos, produtos que mais voltam e perda real.
 - Venda devolvida usa o frete cancelado e a tarifa de devolução da fatura do ML. Migration `20261228135945`, 11 edges e agendamento `ler-frete-fatura` de hora em hora.
