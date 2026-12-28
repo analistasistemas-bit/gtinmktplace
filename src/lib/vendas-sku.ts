@@ -84,7 +84,8 @@ export function dentroDaJanela(data: string | null, j: Janela): boolean {
 }
 
 export function metricas(a: AcumuladorSku): MetricasSku {
-  const lucro = a.itensComCusto > 0 ? round2(a.liquidoComCusto - a.custo - a.perdaDevolucao) : null;
+  const lucro = a.itensComCusto > 0 ? round2(a.liquidoComCusto - a.custo - a.perdaDevolucao)
+    : a.itensSemCusto === 0 && a.perdaDevolucao > 0 ? -round2(a.perdaDevolucao) : null; // só devoluções: a perda é conhecida
   const fonteCusto: FonteCusto =
     a.itensSemCusto > 0 ? (a.itensComCusto > 0 ? 'parcial' : 'sem_custo')
       : a.itensEstimados > 0 ? 'estimado' : 'real';

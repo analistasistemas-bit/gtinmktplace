@@ -91,7 +91,7 @@ export interface Pedido {
   brutoFaturavel: number;
   /** Frete de ida do envio (uma vez por pack), já sem o que o ML cancelou na fatura (ADR-0231). null = sem frete. */
   frete: number | null;
-  /** Tarifa de devolução cobrada pelo ML (ADR-0231). */
+  /** Tarifa de devolução dos envios que ainda têm venda, já dentro do `liquido` (ADR-0231). */
   freteDevolucao: number;
   /** Frete perdido em envio todo devolvido (ADR-0231): fora do `liquido`, dentro de lucro e markup. */
   perdaDevolucao: number;
@@ -163,8 +163,17 @@ export function agruparPorPedido(
       membros.reduce((s, v) => s + (ehFaturavel(v.status) ? brutoDaVenda(v) : 0), 0),
     );
     const liquido = round2(membros.reduce((s, v) => s + liquidoMembro(v), 0));
-    const freteEnvio = freteDoEnvio(membros);
-    const frete = freteEnvio.ida > 0 ? freteEnvio.ida : null;
+    // Um pack pode ter mais de um envio. Havendo venda, só os envios dela entram aqui: o todo devolvido vai em `perdaDevolucao`.
+    const envios = new Map<number, Venda[]>();
+    for (const v of membros) {
+      const k = v.shipping_id ?? 0;
+      envios.set(k, [...(envios.get(k) ?? []), v]);
+    }
+    const comVenda = [...envios.values()].filter((e) => e.some((v) => ehFaturavel(v.status)));
+    const fretes = (comVenda.length > 0 ? comVenda : [...envios.values()]).map(freteDoEnvio);
+    const ida = round2(fretes.reduce((s, f) => s + f.ida, 0));
+    const frete = ida > 0 ? ida : null;
+    const freteDevolucao = round2(fretes.reduce((s, f) => s + f.devolucao, 0));
     const perdaDevolucao = round2(membros.reduce((s, v) => s + (perdas.get(v.id) ?? 0), 0));
     // Só faturáveis: a comissão da order cancelada volta ao vendedor (mesma base de `liquido`/Retido).
     const comissao = round2(membros.reduce((s, v) => s + (ehFaturavel(v.status) ? v.sale_fee_total ?? 0 : 0), 0));
@@ -275,7 +284,7 @@ export function agruparPorPedido(
       sacado_em,
       sacado_por,
       estorno: round2(membros.reduce((s, v) => s + (v.estorno ?? 0), 0)),
-      unidades, unidadesFaturaveis, bruto, brutoFaturavel, frete, freteDevolucao: freteEnvio.devolucao, perdaDevolucao, liquido: liquidoComImposto, custo, imposto, markup, comissao,
+      unidades, unidadesFaturaveis, bruto, brutoFaturavel, frete, freteDevolucao, perdaDevolucao, liquido: liquidoComImposto, custo, imposto, markup, comissao,
       rastreio: primeiro.tracking_number,
       uf: primeiro.uf ?? null,
       cidade: primeiro.cidade ?? null,

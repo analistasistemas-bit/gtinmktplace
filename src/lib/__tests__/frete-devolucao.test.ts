@@ -1,11 +1,13 @@
 // ADR-0231: frete de venda devolvida confirmado na fatura do ML. Os números do 1º caso são de um pack real.
 import { describe, it, expect } from 'vitest';
-import { calcularResumo, perdasDeDevolucao, ratearLiquidoPorFrete, type AliquotaResolver, type CustoResolver } from '../resumo-vendas';
+import { calcularResumo, perdasDeDevolucao, ratearLiquidoPorFrete, ratearPorValor, type AliquotaResolver, type CustoResolver } from '../resumo-vendas';
 import { agruparPorPedido, calcularKpisPedidos, totaisFinanceiro } from '../pedidos-faturamento';
 import { cascataDoPedido } from '../cascata-pedido';
 import { montarDetalheVendas } from '../detalhe-vendas';
 import { agregarPorSku, metricas, somarAcumuladores } from '../vendas-sku';
-import { lucroDoPeriodo, resultadoPorItem } from '../../../supabase/functions/_shared/notificacoes/gerencial/resultado';
+import { lucroDoPeriodo, resultadoCarrinho, resultadoPorItem, topPorLucro, type ResultadoItem } from '../../../supabase/functions/_shared/notificacoes/gerencial/resultado';
+import { selecionarEstoqueAcabando } from '../../../supabase/functions/_shared/notificacoes/gerencial/estoque-acabando';
+import { calcularMes, diario, topFamilias } from '../../../supabase/functions/_shared/platform-admin/monthly-report';
 import { montarMapasCusto } from '../../../supabase/functions/_shared/platform-admin/sales-costs';
 import type { Venda, VendaItem } from '../faturamento';
 
@@ -128,7 +130,7 @@ describe('devolução total (ADR-0231)', () => {
     expect(depois.perdaDevolucoes).toBe(22.22);
     const p = agruparPorPedido([devolvida(PERDA)], custo, undefined, undefined, aliq)[0];
     expect(p.liquido).toBe(0);
-    expect(cascata(p)).toMatchObject({ frete: 9.15, freteDevolucao: 13.07, recebido: -22.22, ajustes: 0, margem: -22.22 });
+    expect(cascata(p)).toMatchObject({ frete: 0, freteDevolucao: 0, recebido: 0, ajustes: 0, perdaDevolucao: 22.22, margem: -22.22 });
   });
 
   it('markup agregado igual entre Faturamento, Financeiro e resumo', () => {
@@ -154,5 +156,72 @@ describe('devolução total (ADR-0231)', () => {
     const vs = [1, 2, 3].map((n) => devolvida({ id: `d${n}`, order_id: n, pack_id: 8, shipping_id: 8, frete_vendedor: 10, frete_fatura_cobrado: 10, frete_fatura_cancelado: 0, frete_devolucao: 0 }));
     const soma = [...perdasDeDevolucao(vs).values()].reduce((s, x) => s + x, 0);
     expect(Math.round(soma * 100) / 100).toBe(10);
+  });
+});
+
+describe('achados da revisão (ADR-0231)', () => {
+  const PERDA = { frete_fatura_cobrado: 20, frete_fatura_cancelado: 0, frete_devolucao: 5 };
+  const paga = (over: Partial<Venda> = {}) => venda({ id: 'p', order_id: 1, pack_id: 7, shipping_id: 1, total_amount: 100, sale_fee_total: 10,
+    frete_vendedor: 10, liquido: 80, itens: [item({ id: 'ip', custo_congelado: 30, codigo: 'A' })], ...over });
+  const cancelada = (over: Partial<Venda> = {}) => venda({ id: 'c', order_id: 2, pack_id: 7, shipping_id: 2, status: 'cancelled', total_amount: 100,
+    frete_vendedor: 20, itens: [item({ id: 'ic', custo_congelado: 30, codigo: 'A' })], ...PERDA, ...over });
+
+  it('irmão pago fora do recorte: a cancelada não vira devolução total', () => {
+    expect(perdasDeDevolucao([cancelada({ envio_com_venda: true })]).size).toBe(0);
+    expect(perdasDeDevolucao([cancelada({ envio_com_venda: false })]).get('c')).toBe(25);
+    // marca velha num irmão que não foi relido: vale a do que foi
+    const vs = [cancelada({ envio_com_venda: true }), cancelada({ id: 'd', order_id: 3, envio_com_venda: false })];
+    expect(perdasDeDevolucao(vs).size).toBe(2);
+  });
+
+  it('pack com um envio pago e outro devolvido: líquido preservado, perda abaixo dele', () => {
+    const p = agruparPorPedido([paga(), cancelada()], custo, undefined, undefined, () => null)[0];
+    expect(cascata(p)).toMatchObject({ frete: 10, freteDevolucao: 0, ajustes: 0, recebido: 80, perdaDevolucao: 25, margem: 25 });
+  });
+
+  it('pack com dois envios pagos: soma o frete dos dois', () => {
+    const p = agruparPorPedido([paga(), paga({ id: 'q', order_id: 3, shipping_id: 3, frete_vendedor: 20, liquido: 70 })], custo, undefined, undefined, () => null)[0];
+    expect(cascata(p)).toMatchObject({ frete: 30, ajustes: 0, recebido: 150 });
+  });
+
+  it('order sem envio nem pack usa a fatura lida', () => {
+    const v = paga({ pack_id: null, shipping_id: null, frete_vendedor: 20, liquido: 70, frete_fatura_cobrado: 20, frete_fatura_cancelado: 20, frete_devolucao: 0 });
+    expect(ratearLiquidoPorFrete([v]).get('p')).toEqual({ liquido: 90, frete: 0 });
+  });
+
+  it('rateio em centavos: nenhuma parte negativa e soma exata', () => {
+    expect(ratearPorValor(0.02, [1, 1, 1, 1])).toEqual([0.01, 0.01, 0, 0]);
+    expect(ratearPorValor(10, [1, 1, 1])).toEqual([3.34, 3.33, 3.33]);
+    expect(ratearPorValor(5, [])).toEqual([]);
+  });
+
+  it('SKU só com devoluções mostra a perda; sem custo cadastrado continua sem lucro', () => {
+    const acc = somarAcumuladores(agregarPorSku(agruparPorPedido([cancelada()], custo), janela, new Map(), new Set()).map((l) => l.acc));
+    expect(metricas(acc)).toMatchObject({ lucro: -25, markup: null });
+    expect(metricas({ ...acc, itensSemCusto: 1 }).lucro).toBeNull();
+  });
+
+  const ri = (over: Partial<ResultadoItem>): ResultadoItem => ({ orderId: 1, packChave: '1', codigo: 'A', titulo: 'A', quantidade: 1, venda: 100,
+    liquido: 80, imposto: 0, impostoOk: true, custo: 40, custoEstimado: false, faturavel: true, freteNaoLido: false, lucro: 40, ...over });
+  const devolvido = ri({ orderId: 2, faturavel: false, lucro: null, perda: 25 });
+
+  it('carrinho e rankings do Telegram descontam a perda', () => {
+    expect(resultadoCarrinho([ri({}), devolvido], true)).toMatchObject({ lucro: 15, markup: 15 / 40 });
+    expect(topPorLucro([devolvido, ri({})], 5)).toEqual([{ titulo: 'A', lucro: 15 }]);
+    const dias = new Map([1, 3, 4].map((n) => [n, `2026-12-1${n}T12:00:00Z`]));
+    const cat = new Map([['A', { codigo: 'A', estoque: 0, ehKit: false, nome: 'A', nomeFamilia: null }]]);
+    const r = selecionarEstoqueAcabando([devolvido, ri({}), ri({ orderId: 3 }), ri({ orderId: 4 })], dias, cat, '2026-12-15T00:00:00Z');
+    expect(r[0].lucro30).toBe(95);
+  });
+
+  it('relatório mensal: família, dia e mês só com devolução', () => {
+    const fam = topFamilias([ri({}), devolvido], new Map([['A', { codigoPai: 'PAI', nomeFamilia: 'F' }]]));
+    expect(fam.rows[0]).toMatchObject({ profit_cents: 1500, gross_cents: 10000, units: 1 });
+    const vs = [paga({ id: 'a', order_id: 1 }), cancelada({ id: 'b', order_id: 2 })];
+    const ads = [{ dia: '2026-12-11', cost: 5 }] as unknown as Parameters<typeof diario>[4];
+    const d = diario('2026-12', vs, [ri({}), devolvido], [], ads, new Date('2026-12-28T12:00:00Z'));
+    expect(d.find((x) => x.day === '2026-12-11')!.profit_after_ads_cents).toBe(1000);
+    const ctx = { maps: montarMapasCusto([]), custosOk: true, configOk: true, rates: { nacional: 4, importado: 4, ufEmpresa: null, internaPct: null, vigencias: [] } };
+    expect(calcularMes([cancelada()], ctx, new Date()).componentes).toMatchObject({ profit_cents: -2500, excluded_items: 0 });
   });
 });

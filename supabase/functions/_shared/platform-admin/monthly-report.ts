@@ -17,7 +17,7 @@ import type {
   AdsKpis, AfterAdsUnavailableReason, Cents, DailyPoint, FamilyRow, Month, PeriodKpis, ProfitExclusions,
   SeriesPoint, TopFamilies, TrafficKpis,
 } from './types.ts';
-import { lucroDoPeriodo, resultadoPorItem, type ResultadoItem } from '../notificacoes/gerencial/resultado.ts';
+import { lucroDoPeriodo, resultadoPorItem, somaPerda, type ResultadoItem } from '../notificacoes/gerencial/resultado.ts';
 import { diaBrt } from '../notificacoes/gerencial/janelas.ts';
 
 const DIA_MS = 86_400_000;
@@ -56,8 +56,9 @@ export function calcularMes(vendas: Venda[], ctx: ContextoCalculo, agora: Date) 
   const itens = resultadoPorItem(vendas, ctx);
   const lp = lucroDoPeriodo(itens, ctx.configOk);
   // Catálogo ilegível: o custo não é conhecido — nada de lucro com só o custo congelado.
-  const temLucro = ctx.custosOk && lp.lucro != null && lp.itensComLucro > 0;
   const faturaveis = vendas.filter((v) => ehFaturavel(v.status));
+  // Mês só com devoluções: a perda de frete é conhecida, sem depender de custo (ADR-0231).
+  const temLucro = ctx.custosOk && lp.lucro != null && (lp.itensComLucro > 0 || (faturaveis.length === 0 && somaPerda(itens) > 0));
   const componentes: ComponentesMes = {
     gross_cents: cents(resumo.bruto), orders: resumo.pedidos, units: resumo.unidades,
     ticket_cents: cents(resumo.ticket), net_cents: cents(resumo.liquido),
@@ -255,8 +256,13 @@ const TOP = 5;
 export function topFamilias(itens: ResultadoItem[], catalogo: Map<string, FamiliaDoCodigo>): TopFamilies {
   type Acc = { key: string; name: string | null; units: number; venda: number; lucro: number; coberto: number; custo: number; calc: number; fora: number };
   const grupos = new Map<string, Acc>();
+  const perdas = new Map<string, number>();   // frete de devolução total (ADR-0231): reduz o lucro de família com venda
   let semCodigo = 0, desconhecida = 0, total = 0;
   for (const it of itens) {
+    if (it.perda) {
+      const key = catalogo.get(it.codigo?.trim() ?? '')?.codigoPai?.trim();
+      if (key) perdas.set(key, (perdas.get(key) ?? 0) + it.perda);
+    }
     if (!it.faturavel) continue;
     total += it.venda;
     const codigo = it.codigo?.trim() || null;
@@ -278,7 +284,7 @@ export function topFamilias(itens: ResultadoItem[], catalogo: Map<string, Famili
   const rows = ordenadas.map(({ g, gross }): FamilyRow => {
     const antes = universo > 0 ? acum / universo : 0;
     acum += gross;
-    const profit = g.calc > 0 ? cents(g.lucro) : null;
+    const profit = g.calc > 0 ? cents(g.lucro - (perdas.get(g.key) ?? 0)) : null;
     const custo = cents(g.custo), coberto = cents(g.coberto);
     return {
       key: g.key, name: g.name, units: g.units, gross_cents: gross,
@@ -332,11 +338,12 @@ export function diario(
   const lucroPorDia = new Map<string, number>();
   if (comAposAds) {
     const diaDaOrder = new Map(vendas.map((v) => [v.order_id, dataDaVenda(v)]));
-    for (const it of fat) {
+    for (const it of itens) {
+      if (!it.faturavel && !it.perda) continue;
       const data = diaDaOrder.get(it.orderId);
       if (!data) continue;
       const d = diaBrt(new Date(Date.parse(data)));
-      lucroPorDia.set(d, (lucroPorDia.get(d) ?? 0) + it.lucro!);
+      lucroPorDia.set(d, (lucroPorDia.get(d) ?? 0) + (it.lucro ?? 0) - (it.perda ?? 0));
     }
   }
   const adsPorDia = new Map((adsCompletos ?? []).map((a) => [a.dia, Number(a.cost)]));

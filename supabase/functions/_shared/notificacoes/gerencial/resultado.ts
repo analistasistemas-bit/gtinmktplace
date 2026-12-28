@@ -117,6 +117,9 @@ export interface ResultadoCarrinho {
   semCusto: string[];
 }
 
+/** Frete de devolução total (ADR-0231): está em itens NÃO faturáveis, então some de quem filtra antes de somar. */
+export const somaPerda = (itens: ResultadoItem[]) => itens.reduce((s, it) => s + (it.perda ?? 0), 0);
+
 const nomeItem = (it: ResultadoItem) => it.titulo ?? it.codigo ?? '';
 
 /** Lucro do carrinho = Σ lucro dos itens faturáveis; vazio com motivo se algum item não fecha. */
@@ -129,7 +132,7 @@ export function resultadoCarrinho(itens: ResultadoItem[], configOk: boolean): Re
     : fat.some((it) => it.freteNaoLido) ? 'frete_nao_lido'
     : fat.some((it) => it.custo == null) ? 'sem_custo'
     : null;
-  const lucro = motivo == null && fat.length > 0 ? round2(fat.reduce((s, it) => s + (it.lucro ?? 0), 0)) : null;
+  const lucro = motivo == null && fat.length > 0 ? round2(fat.reduce((s, it) => s + (it.lucro ?? 0), 0) - somaPerda(itens)) : null;
   const custo = fat.reduce((s, it) => s + (it.custo ?? 0), 0);
   return {
     venda,
@@ -170,7 +173,7 @@ export function lucroDoPeriodo(itens: ResultadoItem[], configOk: boolean): Lucro
   const comLucro = fat.filter((it) => it.lucro != null);
   const soma = (xs: ResultadoItem[], f: (it: ResultadoItem) => number) => round2(xs.reduce((s, it) => s + f(it), 0));
   const vendaTotal = soma(fat, (it) => it.venda);
-  const lucro = round2(soma(comLucro, (it) => it.lucro!) - soma(itens, (it) => it.perda ?? 0));
+  const lucro = round2(soma(comLucro, (it) => it.lucro!) - somaPerda(itens));
   const custo = soma(comLucro, (it) => it.custo!);
   return {
     lucro: configOk ? lucro : null,
@@ -194,10 +197,10 @@ export function lucroDoPeriodo(itens: ResultadoItem[], configOk: boolean): Lucro
 export function topPorLucro(itens: ResultadoItem[], n: number): { titulo: string; lucro: number }[] {
   const porChave = new Map<string, { titulo: string; lucro: number }>();
   for (const it of itens) {
-    if (it.lucro == null) continue;
+    if (it.lucro == null && !it.perda) continue;
     const chave = it.codigo ?? it.titulo ?? '';
     const acc = porChave.get(chave) ?? { titulo: nomeItem(it), lucro: 0 };
-    acc.lucro += it.lucro;
+    acc.lucro += (it.lucro ?? 0) - (it.perda ?? 0);
     porChave.set(chave, acc);
   }
   return [...porChave.values()]

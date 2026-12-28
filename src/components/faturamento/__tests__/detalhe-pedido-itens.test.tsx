@@ -230,9 +230,8 @@ describe('DetalhePedidoItens — cascata de dinheiro', () => {
       custo: null, itens: [item({ faturavel: false, liquido: 0, perdaDevolucao: 22.22 })],
     }));
     const dinheiro = screen.getByRole('region', { name: 'Dinheiro' });
-    expect(within(dinheiro).getByText('R$ 9,15')).toBeInTheDocument();
-    expect(within(dinheiro).getByText('Frete de devolução')).toBeInTheDocument();
-    expect(within(dinheiro).getByText('R$ 13,07')).toBeInTheDocument();
+    expect(within(dinheiro).getByText('Frete da devolução total')).toBeInTheDocument();
+    expect(within(dinheiro).getByText('R$ 22,22')).toBeInTheDocument();
     expect(within(dinheiro).getByText('−R$ 22,22')).toBeInTheDocument();
   });
 

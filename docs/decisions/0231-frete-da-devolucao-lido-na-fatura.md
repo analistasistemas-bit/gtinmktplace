@@ -20,18 +20,22 @@
    `BXDE` (cancelamento dele), `CXDED` (tarifa de devolução) e `BXDED` (cancelamento dela; não observado, tratado por simetria).
 2. **Gravação:** três valores em `ml_vendas`, repetidos em cada pedido do envio como já é `frete_vendedor`:
    `frete_fatura_cobrado`, `frete_fatura_cancelado`, `frete_devolucao`. Nulo = fatura não lida → conta antiga, sem mudança.
-   Só o worker novo escreve; o `upsertVenda` não toca nessas colunas.
+   Só o worker novo escreve; o `upsertVenda` não toca nessas colunas. A fatura é do envio: a gravação só vale se o pedido ainda
+   for do envio consultado, e um trigger zera os valores quando o pedido troca de envio.
 3. **Frete de ida efetivo** = `frete_vendedor × (1 − cancelado ÷ cobrado)`. Usa a proporção, não o valor da fatura: em 2 envios
    `CXDE` era maior que `frete_vendedor` e a causa não foi provada (hipótese: parte paga pelo comprador).
 4. **Devolução parcial** (envio com algum pedido faturável): frete efetivo + tarifa de devolução entram no rateio
    (`ratearLiquidoPorFrete`), logo no líquido de todas as telas.
 5. **Devolução total** (nenhum pedido faturável): a perda é o frete de ida efetivo, **só se a fatura mostrar a cobrança**, mais
    a tarifa de devolução. Reduz lucro, markup e margem. **Não** reduz bruto, líquido, "a liberar" nem "a sacar": não há
-   venda a receber, e a fila de saque não pode mudar por uma venda cancelada.
+   venda a receber, e a fila de saque não pode mudar por uma venda cancelada. No detalhe, sai abaixo do "Líquido após ML".
+   Quem decide se o envio é todo devolvido é o banco (`envio_com_venda`, campo calculado): a tela lê recortes por origem e data
+   que podem trazer só o pedido cancelado.
 6. **Fila única:** o limite do ML é 5 chamadas/min e vale para o aplicativo inteiro (6 lojas em paralelo: 5 receberam 429, às
    vezes embrulhado em HTTP 400). Um agendamento por hora faz até 4 chamadas de até 20 pedidos, sem um job por loja; no
    primeiro 429 a rodada para. A mesma fila faz a carga do histórico.
 7. **Releitura:** no máximo 1×/dia, enquanto houver reclamação aberta há menos de 120 dias ou fechada/recebida há menos de 45.
+   Resposta incompleta não vira zero: mantém o valor, marca a tentativa e volta em 7 dias.
 
 ## Consequências
 
@@ -40,3 +44,5 @@
 - Um mês fechado pode mudar até 45 dias depois do fim da devolução.
 - Venda cancelada **sem** reclamação (`tem_devolucao = false`) fica fora: não foi medida.
 - Se `CXDE` não cobrir outra logística (Full, Flex), nada muda para ela: sem cobrança na fatura, vale o `frete_vendedor`.
+- Limite que continua (já valia para o frete, ADR-0042): quando pedidos do MESMO envio caem em recortes diferentes, cada recorte
+  conta o frete do envio inteiro. Somar dois recortes conta duas vezes; ver tudo junto conta uma.

@@ -40,6 +40,8 @@ export interface Venda {
   frete_fatura_cobrado?: number | null;
   frete_fatura_cancelado?: number | null;
   frete_devolucao?: number | null;
+  /** Calculado no banco: o envio ainda tem pedido faturável, mesmo que ele esteja fora do recorte lido. null = fatura não lida. */
+  envio_com_venda?: boolean | null;
   estorno: number | null;
   money_release_date: string | null;
   sacado_em: string | null;

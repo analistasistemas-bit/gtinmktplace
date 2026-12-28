@@ -367,7 +367,9 @@ export function perdasDeDevolucao(vendas: Venda[]): Map<string, number> {
   }
   const out = new Map<string, number>();
   for (const membros of envios.values()) {
-    if (membros.some((m) => ehFaturavel(m.status))) continue; // parcial: o rateio já cobra dos pedidos que ficaram
+    // Parcial: o rateio já cobra dos pedidos que ficaram. O pago pode estar fora do recorte (origem, data); basta um membro
+    // dizer que não há venda no envio, porque a marca dos outros pode ser anterior ao último cancelamento.
+    if (membros.some((m) => ehFaturavel(m.status)) || membros.every((m) => m.envio_com_venda)) continue;
     const f = freteDoEnvio(membros);
     const perda = round2((f.cobrado ? f.ida : 0) + f.devolucao);
     if (perda <= 0) continue;
@@ -376,10 +378,18 @@ export function perdasDeDevolucao(vendas: Venda[]): Map<string, number> {
   return out;
 }
 
-/** Divide `total` pelo valor de cada parte (partes iguais se nenhuma tem valor); a maior absorve o centavo. */
+/** Divide `total` pelo valor de cada parte (partes iguais se nenhuma tem valor), em centavos inteiros: os que sobram vão para
+ *  as maiores frações, então nenhuma parte fica negativa e a soma é exata. */
 export function ratearPorValor(total: number, valores: number[]): number[] {
   const base = valores.some((v) => v > 0) ? valores.map((v) => Math.max(0, v)) : valores.map(() => 1);
-  return ratearProporcional(total, base, base.indexOf(Math.max(...base)));
+  const soma = base.reduce((s, b) => s + b, 0);
+  const centavos = Math.round(total * 100);
+  const exatas = base.map((b) => (centavos * b) / soma);
+  const partes = exatas.map(Math.floor);
+  const sobra = centavos - partes.reduce((s, p) => s + p, 0);
+  exatas.map((e, i) => ({ i, f: e - partes[i] })).sort((x, y) => y.f - x.f || x.i - y.i)
+    .slice(0, sobra).forEach(({ i }) => { partes[i] += 1; });
+  return partes.map((p) => p / 100);
 }
 
 export function ratearLiquidoPorFrete(
@@ -388,7 +398,7 @@ export function ratearLiquidoPorFrete(
   const grupos = new Map<number, Venda[]>();
   for (const v of vendas) {
     if (!ehFaturavel(v.status)) continue;
-    const sid = v.shipping_id ?? v.pack_id;
+    const sid = v.shipping_id ?? v.pack_id ?? (v.frete_fatura_cobrado != null ? v.order_id : null);
     if (sid == null) continue;
     const g = grupos.get(sid);
     if (g) g.push(v); else grupos.set(sid, [v]);
