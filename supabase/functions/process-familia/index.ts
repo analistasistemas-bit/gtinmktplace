@@ -6,6 +6,7 @@ import { extrairCorDeVariacao, extrairCorECodigo } from '../_shared/cor/extrair.
 import { pool } from '../_shared/concorrencia/pool.ts';
 import { cacheCorGet, cacheCorSet, type OrigemCor } from '../_shared/redis/cache-cor.ts';
 import { extrairCorPorVision } from '../_shared/ai/vision.ts';
+import { extrairEstampa } from '../_shared/ai/eixo-variacao.ts';
 import { gerarCopy } from '../_shared/ai/copywriter.ts';
 import { diagnosticarTitulo, type DescarteTitulo } from '../_shared/ai/titulo-pos.ts';
 import { tituloBeleza } from '../_shared/ai/titulo-beleza.ts';
@@ -164,6 +165,10 @@ Deno.serve(async (req) => {
     // 3. Resolver cor de cada variação (pool máx 5 paralelas)
     const resolvidasBrutas = await pool(POOL_VISION, variacoes ?? [], async (v: Variacao) => {
       if (v.cor) return v;
+
+      // Estampa nomeada na planilha vence cor: o Vision responderia a cor predominante da foto.
+      const estampa = extrairEstampa(v.nome, claimed.nome_pai, claimed.descricao_pai);
+      if (estampa) return { ...v, cor: estampa, cor_origem: 'descricao' as OrigemCor };
 
       // Camada 0 — código + nome literal da cor quando o NOME tem "{número} {cor}".
       const comCodigo = extrairCorECodigo(v.nome ?? '');

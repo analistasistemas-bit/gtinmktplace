@@ -177,3 +177,16 @@ fotos em 3 rodadas deram 12 acertos, inclusive o kit Ouro da mesma família.
 
 **Limites:** vale para CREATE e variação sem cor. A cor do Vision fica 90 dias em cache por SKU; SKU já
 lido errado só muda com a edição da cor na Revisão, que limpa o cache.
+
+## Adendo (2026-12-28) — Estampa escrita no nome
+
+Lote de 28/12: quatro tecidos `… Est. Sombrinha-1`, `… Est. Carnaval-2` saíram com `Azul Claro` e
+`Outra`. Nenhuma camada de texto conhecia estampa, e o Vision respondia a cor predominante da foto. O
+ADR-0115 já lia o eixo do nome, mas só para a descrição.
+
+**Decisão:** antes das camadas de cor, `extrairEstampa` (`_shared/ai/eixo-variacao.ts`) lê o sufixo
+`Est. X` / `Estampa X` depois do nome do pai e grava `X` em `variacoes.cor`, com origem `descricao`.
+Começando por número, vira `Estampa 5`. A abreviação `Est` só vale quando o nome do pai ou a
+descrição falam de estampa. Se o nome do filho não repete o do pai, vale o `Est.X` do fim, com uma
+palavra. "Estampa sortida" e `EST 12UND` não nomeiam uma estampa e seguem para as camadas seguintes. A seção
+`ESTAMPAS DISPONÍVEIS` passa a usar o mesmo texto do campo. Vale para CREATE e variação sem cor.

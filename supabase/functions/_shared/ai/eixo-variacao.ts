@@ -45,10 +45,39 @@ export function extrairSufixoVariacao(
   return sufixo || null;
 }
 
-// "Est.6", "Est-6", "EST 6", "Est6" — a planilha escreve das quatro formas para a mesma coisa.
-// Só o formato numerado é reescrito; qualquer outro sufixo vai literal, porque reescrever o que
-// não se reconhece seria inventar (ADR-0098).
-const RE_ESTAMPA_NUMERADA = /^est[.\-\s]?\s*(\d+)$/i;
+// "Est.6", "Est-6", "EST 6", "Est6", "Est. Carnaval-1", "Estampa Floral": o prefixo exige separador
+// ou dígito em seguida, para "Estrela" e "Estampado" não casarem.
+const RE_PREFIXO_ESTAMPA = /^est(ampa)?(?:[.\-:\s]+|(?=\d))(?=[\p{L}\d])(.+)$/iu;
+
+const RE_QUANTIDADE = /^\d+(?:[.,]\d+)?\s*(?:und?s?|unid(?:ades?)?|p[cç]s?|cm|mm|mts?|metros?|m|kg|g)\.?$/i;
+// Nome do filho que não repete o do pai ao pé da letra (planilha real, PAI 92710170) ou que é só
+// "Est.22": vale o "Est.X" no fim, com UMA palavra — sem o pai, não há como saber onde X termina.
+const RE_ESTAMPA_NO_FIM = /(?:^|\s)(est[.\-:\s]*[\p{L}\d][^\s]*)$/iu;
+
+/** Só o prefixo sai; o nome da estampa vai literal (ADR-0098). Número sozinho não diz nada: "Estampa 6". */
+function nomeDaEstampa(sufixo: string): string | null {
+  const nome = sufixo.match(RE_PREFIXO_ESTAMPA)?.[2];
+  // "Estampa Sortida" e "EST 12UND" (quantidade/medida) não nomeiam uma estampa.
+  if (!nome || /^sortid[oa]s?$/i.test(nome) || RE_QUANTIDADE.test(nome)) return null;
+  return /^\d/.test(nome) ? `Estampa ${nome}` : nome;
+}
+
+/**
+ * Estampa escrita no nome da variação ("{nome_pai} Est. Carnaval-1" → "Carnaval-1"), para o campo
+ * da variação (ADR-0004, adendo 2026-12-28). A abreviação "Est" só vale quando o pai ou a
+ * descrição falam de estampa: em "Kit Agulha EST 12UND" ela é outra coisa.
+ */
+export function extrairEstampa(
+  nomeVariacao: string | null | undefined,
+  nomePai: string | null | undefined,
+  descricaoPai?: string | null,
+): string | null {
+  const sufixo = extrairSufixoVariacao(nomeVariacao, nomePai);
+  if (sufixo && /^estampa/i.test(sufixo)) return nomeDaEstampa(sufixo);
+  if (rotuloDaFonte(nomePai ?? '', descricaoPai ?? '') !== ROTULO_ESTAMPA) return null;
+  const trecho = sufixo ?? (nomeVariacao ?? '').trim().match(RE_ESTAMPA_NO_FIM)?.[1];
+  return trecho ? nomeDaEstampa(trecho) : null;
+}
 
 const ROTULO_COR = 'CORES DISPONÍVEIS';
 const ROTULO_ESTAMPA = 'ESTAMPAS DISPONÍVEIS';
@@ -100,10 +129,7 @@ export function resolverEixoVariacao(
   }
 
   const rotulo = rotuloDaFonte(nomePai, descricaoPai);
-  const valores = Array.from(new Set(sufixos.map((s) => {
-    const numerada = s.match(RE_ESTAMPA_NUMERADA);
-    return numerada && rotulo === ROTULO_ESTAMPA ? `Estampa ${numerada[1]}` : s;
-  })));
+  const valores = Array.from(new Set(sufixos.map((s) => (rotulo === ROTULO_ESTAMPA && nomeDaEstampa(s)) || s)));
   if (valores.length < 2) return null;
 
   return { rotulo, valores: ordenarNatural(valores) };

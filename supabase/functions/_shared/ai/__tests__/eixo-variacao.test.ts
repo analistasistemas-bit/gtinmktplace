@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { extrairSufixoVariacao, resolverEixoVariacao } from '../eixo-variacao';
+import { extrairEstampa, extrairSufixoVariacao, resolverEixoVariacao } from '../eixo-variacao';
 
 const PAI = 'Tecido Oxford Liso de 10m Estampas Exclusivas de Natal Premium';
 const DESC = 'Tecido Oxford Liso de 10 metros Contínuo estampas de Natal com qualidade Premium.';
@@ -74,5 +74,57 @@ describe('resolverEixoVariacao', () => {
 
   it('sufixos repetidos que colapsam em um só valor → null, não discriminam nada', () => {
     expect(resolverEixoVariacao([est('Est.6'), est('Est-6')], PAI, DESC)).toBeNull();
+  });
+});
+
+describe('extrairEstampa', () => {
+  const VISCO = 'Tecido Viscolinho Estampado 100% Viscose 5 Metros x 1,47m';
+
+  it.each(['Sombrinha-1', 'Macara-1', 'Carnaval-2', 'Carnaval-1'])('lote #87: "Est. %s" → nome da estampa', (e) => {
+    expect(extrairEstampa(`${VISCO} Est. ${e}`, VISCO)).toBe(e);
+  });
+
+  it.each([
+    ['Est.5', 'Estampa 5'], ['Est-6', 'Estampa 6'], ['EST 6', 'Estampa 6'], ['Est6', 'Estampa 6'],
+    ['EST.04/1', 'Estampa 04/1'], ['EST.CTA-14', 'CTA-14'], ['Estampa Floral', 'Floral'],
+    ['Est. Rosa Azul', 'Rosa Azul'],
+  ])('%s → %s', (sufixo, esperado) => {
+    expect(extrairEstampa(`${VISCO} ${sufixo}`, VISCO)).toBe(esperado);
+  });
+
+  it.each(['Azul', 'Estrela', 'Estampado Azul', 'Est.', 'Est. -', 'Estampa Sortida', 'Estampas Sortidas'])(
+    '"%s" não é estampa nomeada → null', (sufixo) => {
+      expect(extrairEstampa(`${VISCO} ${sufixo}`, VISCO)).toBeNull();
+    },
+  );
+
+  it('"EST" só é estampa quando o pai fala de estampa; por extenso vale sempre', () => {
+    expect(extrairEstampa('Kit Agulha EST 12UND', 'Kit Agulha')).toBeNull();
+    expect(extrairEstampa('Fita Cetim Estampa Floral', 'Fita Cetim')).toBe('Floral');
+  });
+
+  it('"estampa" só na descrição também libera a abreviação', () => {
+    expect(extrairEstampa('Tecido Oxford Est. Floral', 'Tecido Oxford', 'Tecido estampado macio')).toBe('Floral');
+  });
+
+  it.each(['EST 12UND', 'EST. 5 metros', 'EST 10cm'])('"%s" é quantidade → null', (sufixo) => {
+    expect(extrairEstampa(`${VISCO} ${sufixo}`, VISCO)).toBeNull();
+  });
+
+  it('nome que não repete o do pai: vale o "Est.X" do fim (PAI 92710170)', () => {
+    const pai = 'Tecido Oxford Liso de 10m Estampas de Natal';
+    expect(extrairEstampa('Tecido Oxford Liso de 10m Estampas Exclusivas de Natal Premium Est.18', pai)).toBe('Estampa 18');
+    expect(extrairEstampa('Est.22', pai)).toBe('Estampa 22');
+    expect(extrairEstampa('EST.CTA-14', pai)).toBe('CTA-14');
+    expect(extrairEstampa('Tecido Estrela', pai)).toBeNull();
+    expect(extrairEstampa('Tecido Est. Floral Azul 5m', pai)).toBeNull();
+    expect(extrairEstampa(null, pai)).toBeNull();
+  });
+
+  it('a lista da descrição usa o mesmo texto do campo da variação', () => {
+    const vs = ['Est. Carnaval-2', 'Est. Carnaval-1'].map((e) => ({ nome: `${VISCO} ${e}` }));
+    expect(resolverEixoVariacao(vs, VISCO, '')).toEqual({
+      rotulo: 'ESTAMPAS DISPONÍVEIS', valores: ['Carnaval-1', 'Carnaval-2'],
+    });
   });
 });
