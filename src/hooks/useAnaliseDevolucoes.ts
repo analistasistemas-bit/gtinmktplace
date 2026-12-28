@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useJanela } from '@/hooks/useJanela';
 import { useVendas } from '@/hooks/useVendas';
 import { useCustos } from '@/hooks/useCustos';
@@ -42,8 +42,7 @@ export function useAnaliseDevolucoes(periodo: Periodo) {
     enabled: orgId != null && devQ.data != null,
     queryFn: () => buscarVendasPorPedidos(orderIds),
     staleTime: 60_000,
-    // Outra lista de pedidos da MESMA org: mantém a tela enquanto lê. Troca de org nunca reaproveita.
-    placeholderData: (ant, q) => (q?.queryKey[2] === orgId ? keepPreviousData(ant) : undefined),
+    // Sem `placeholderData`: com a lista de pedidos anterior o rateio do frete sairia errado e daria para exportar assim.
   });
 
   const dados = useMemo(() => {

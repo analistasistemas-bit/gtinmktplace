@@ -474,7 +474,7 @@ export function buildAnaliseDevolucoesReport({ linhas, resumo, taxa, periodo, fi
       { label: 'Pedidos estornados', valor: fmtInt(resumo.pedidos) },
       { label: 'Taxa de devolução (período inteiro)', valor: taxa == null ? '—' : `${(taxa * 100).toFixed(1).replace('.', ',')}%` },
       { label: 'Custo não recuperado', valor: resumo.custo == null ? 'Não informado' : fmtBRL(resumo.custo) },
-      { label: 'Frete perdido', valor: resumo.frete == null ? 'Não lido' : fmtBRL(resumo.frete) },
+      { label: 'Frete perdido', valor: resumo.frete == null ? 'Não informado' : fmtBRL(resumo.frete) },
       { label: resumo.incompletos > 0 ? 'Perda conhecida' : 'Perda', valor: resumo.perda == null ? 'Não informada' : fmtBRL(resumo.perda) },
       { label: 'Pedidos com dado de perda faltando', valor: fmtInt(resumo.incompletos) },
     ] : undefined,

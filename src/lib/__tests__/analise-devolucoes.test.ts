@@ -63,7 +63,8 @@ describe('retorno e custo não recuperado', () => {
   it('situação do retorno; antes do rastreio (01/10) é não informado, não "a caminho"', () => {
     expect(situacaoDe(dev(chegou))).toBe('chegou');
     expect(situacaoDe(dev({ ...chegou, retorno_destino: 'outro' }))).toBe('outro_destino');
-    expect(situacaoDe(dev({ return_id: null }))).toBe('sem_retorno');
+    expect(situacaoDe(dev({ type: 'mediations', return_id: null }))).toBe('sem_retorno');
+    expect(situacaoDe(dev({ return_id: null }))).toBe('nao_informado');
     expect(situacaoDe(dev({ retorno_checado_em: '2026-11-09T00:00:00Z' }))).toBe('nao_voltou');
     expect(situacaoDe(dev({}))).toBe('a_caminho');
     expect(situacaoDe(dev({ aberto_em: '2026-09-01T00:00:00Z' }))).toBe('nao_informado');
@@ -73,16 +74,16 @@ describe('retorno e custo não recuperado', () => {
     const custo = (d: Partial<Devolucao>, v: Partial<Venda> = {}, its = [item()]) => montar([dev(d)], [venda(v)], its)[0].custoNaoRecuperado;
     expect(custo(chegou)).toBe(0);
     expect(custo({})).toBe(0);
-    expect(custo({ return_id: null })).toBe(30);
-    expect(custo({ return_id: null }, { estorno: 20 })).toBe(0);
-    expect(custo({ return_id: null }, { estorno: 90, cupom_vendedor: 10 })).toBe(30);
-    expect(custo({ return_id: null }, { status: 'cancelled', estorno: null })).toBe(30);
-    expect(custo({ return_id: null }, { status: 'partially_refunded' })).toBe(0);
-    expect(custo({ return_id: null }, { estorno: null })).toBeNull();
-    expect(custo({ return_id: null }, {}, [item({ custo: null })])).toBeNull();
-    expect(custo({ return_id: null }, {}, [])).toBeNull();
+    expect(custo({ type: 'mediations', return_id: null })).toBe(30);
+    expect(custo({ type: 'mediations', return_id: null }, { estorno: 20 })).toBe(0);
+    expect(custo({ type: 'mediations', return_id: null }, { estorno: 90, cupom_vendedor: 10 })).toBe(30);
+    expect(custo({ type: 'mediations', return_id: null }, { status: 'cancelled', estorno: null })).toBe(30);
+    expect(custo({ type: 'mediations', return_id: null }, { status: 'partially_refunded' })).toBe(0);
+    expect(custo({ type: 'mediations', return_id: null }, { estorno: null })).toBeNull();
+    expect(custo({ type: 'mediations', return_id: null }, {}, [item({ custo: null })])).toBeNull();
+    expect(custo({ type: 'mediations', return_id: null }, {}, [])).toBeNull();
     expect(custo({ aberto_em: '2026-09-01T00:00:00Z' })).toBeNull();
-    expect(montarLinhas([dev({ return_id: null })], new Map(), new Map())[0].custoNaoRecuperado).toBeNull();
+    expect(montarLinhas([dev({ type: 'mediations', return_id: null })], new Map(), new Map())[0].custoNaoRecuperado).toBeNull();
   });
 });
 
@@ -97,7 +98,7 @@ describe('frete perdido (fatura do ML, ADR-0231)', () => {
     expect(fretePerdidoPorVenda([v('1', { frete_fatura: fat({ cancelado: 20 }) })], SEM).get('1')).toBe(12);
   });
   it('envio que ainda tem venda: só a tarifa; cancelado sem cobrança: zero; fatura não lida: null', () => {
-    expect(fretePerdidoPorVenda([v('1', { frete_fatura: fat({ com_venda: true }) })], SEM).get('1')).toBe(12);
+    expect(fretePerdidoPorVenda([v('1', { frete_fatura: fat({ com_venda: true }) })], new Set([1])).get('1')).toBe(12);
     expect(fretePerdidoPorVenda([v('1', { status: 'partially_refunded', frete_fatura: fat({ com_venda: true, devolucao: 0 }) })], SEM).get('1')).toBe(0);
     expect(fretePerdidoPorVenda([v('1', { frete_fatura: fat({ cobrado: 0, devolucao: 0 }) })], SEM).get('1')).toBe(0);
     expect(fretePerdidoPorVenda([v('1', { frete_fatura: null })], SEM).get('1')).toBeNull();
@@ -114,6 +115,21 @@ describe('frete perdido (fatura do ML, ADR-0231)', () => {
     expect(nov(vs)).toBe(16.01);
     expect(nov([...vs].reverse())).toBe(16.01);
     expect(resumir(montar(ds, vs)).frete).toBe(32.01);
+  });
+  it('dado que falta vira null, nunca zero nem palpite', () => {
+    // sem a base do frete de ida; tarifa sem dono conhecido; devolução ainda sem return_id
+    expect(fretePerdidoPorVenda([v('1', { frete_vendedor: null, frete_fatura: fat({ cobrado: 30, cancelado: 15, devolucao: 0 }) })], SEM).get('1')).toBeNull();
+    expect(fretePerdidoPorVenda([v('1', { frete_fatura: fat({ com_venda: true }) })], SEM).get('1')).toBeNull();
+    expect(montar([dev({ return_id: null })], [venda({ status: 'cancelled' })])[0].custoNaoRecuperado).toBeNull();
+  });
+  it('irmão sem data divide o frete mesmo sem aparecer; claim fora da análise não atrai tarifa', () => {
+    const f = { frete_fatura: fat() };
+    const ls = montar([dev({}), dev({ claim_id: 2, order_id: 11, fechado_em: null, aberto_em: null })], [v('10', f), v('11', f)]);
+    expect(ls.map((l) => l.fretePerdido)).toEqual([16]);
+    const g = { frete_fatura: fat({ com_venda: true }) };
+    const m = montar([dev({}), dev({ claim_id: 2, order_id: 11, type: 'mediations', return_id: null }),
+      dev({ claim_id: 3, order_id: 11, return_status_money: 'retained' })], [v('10', g), v('11', { ...g, status: 'partially_refunded' })]);
+    expect(Object.fromEntries(m.map((l) => [l.orderId, l.fretePerdido]))).toEqual({ 10: 12, 11: 0 });
   });
   it('nenhuma fatura lida: frete null, não zero; sem devolução: zero', () => {
     expect(resumir(montar([dev(chegouEm)]))).toMatchObject({ custo: 0, frete: null, perda: 0, incompletos: 1 });

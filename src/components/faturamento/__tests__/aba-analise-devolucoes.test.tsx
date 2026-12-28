@@ -60,10 +60,10 @@ describe('AbaAnaliseDevolucoes', () => {
     expect(hook.refetch).toHaveBeenCalled();
   });
 
-  it('sem nenhuma fatura lida, o cartão diz "frete não lido", nunca R$ 0,00 de frete', () => {
+  it('sem nenhuma fatura lida, o cartão diz "frete não informado", nunca R$ 0,00 de frete', () => {
     hook.dados = comLinhas([linha({ custoNaoRecuperado: 0, fretePerdido: null })]);
     renderAba();
-    expect(screen.getByText(/produto, frete não lido\. 1 pedido com dado faltando/)).toBeInTheDocument();
+    expect(screen.getByText(/produto, frete não informado\. 1 pedido com dado faltando/)).toBeInTheDocument();
   });
 
   it('lê o filtro da URL', () => {

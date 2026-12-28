@@ -34,8 +34,9 @@ que o produto também foi devolvido e o dinheiro saiu (55 contra 79), e mediaç�
    funções do ADR-0231: envio sem nenhuma venda perde a ida efetiva e a tarifa; envio que ainda tem venda perde só a tarifa.
    O valor é do envio e se divide entre os pedidos devolvidos dele, de qualquer mês: a tela lê todas as devoluções da loja e só
    depois recorta o período, então dois meses nunca contam o mesmo frete. Em envio com venda, a tarifa vai só para os pedidos
-   com retorno. Fatura não lida é "frete não lido", nunca zero; com dado faltando, o cartão vira "Perda conhecida" e diz em
-   quantos pedidos. Estorno parcial não entra na perda: já está no valor estornado.
+   com retorno. Fatura não lida é "frete não informado", nunca zero; com dado faltando, o cartão vira "Perda conhecida" e diz em
+   quantos pedidos. O mesmo vale quando falta a base do frete de ida ou não se sabe qual pedido gerou a tarifa. Devolução
+   ainda sem identificação do retorno tem o destino "Não informado", não é produto perdido. Estorno parcial não entra na perda: já está no valor estornado.
 
 ## Consequências
 

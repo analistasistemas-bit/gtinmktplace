@@ -34,7 +34,7 @@ export interface LinhaAnalise {
   codigo: string | null; titulo: string | null; cor: string | null; imagemPath: string | null; unidades: number;
   /** Custo do produto que não voltou: 0 = não se aplica (voltou, a caminho, reembolso parcial); null = não dá para saber. */
   custoNaoRecuperado: number | null;
-  /** Frete de ida e tarifa de devolução que ficaram com a loja, da fatura do ML (ADR-0231). null = fatura não lida. */
+  /** Frete de ida e tarifa de devolução que ficaram com a loja, da fatura do ML (ADR-0231). null = não dá para saber. */
   fretePerdido: number | null;
 }
 
@@ -51,7 +51,8 @@ export function grupoDe(d: Devolucao): GrupoDevolucao | null {
 
 export function situacaoDe(d: Devolucao): SituacaoRetorno {
   if (d.recebida_em) return d.retorno_destino === 'outro' ? 'outro_destino' : 'chegou';
-  if (d.return_id == null) return 'sem_retorno';
+  // Claim de devolução tem retorno por definição: sem `return_id` é leitura pendente, não produto que ficou com o comprador.
+  if (d.return_id == null) return d.type === 'returns' ? 'nao_informado' : 'sem_retorno';
   if (d.retorno_checado_em) return 'nao_voltou';
   return d.aberto_em && Date.parse(d.aberto_em) >= Date.parse(INICIO_RASTREIO_RETORNO) ? 'a_caminho' : 'nao_informado';
 }
@@ -70,7 +71,8 @@ function custoNaoRecuperado(situacao: SituacaoRetorno, v: Venda | undefined, ite
   return round2(itens.reduce((s, i) => s + (i.custo ?? 0), 0));
 }
 
-/** venda.id → frete perdido com a devolução; null = fatura não lida. Envio sem nenhuma venda: a mesma perda que o lucro das
+/** venda.id → frete perdido com a devolução; null = não dá para saber (fatura não lida, sem a base do
+ *  frete de ida, ou tarifa sem dono conhecido). Envio sem nenhuma venda: a mesma perda que o lucro das
  *  outras telas já desconta. Envio que ainda tem venda: só a tarifa de devolução, porque a ida segue paga por quem ficou.
  *  O valor é do envio: pedidos devolvidos juntos dividem, nunca repetem. Por isso recebe as vendas de TODAS as devoluções, não
  *  só as do período. `comRetorno`: pedidos cujo produto voltou; são eles que geram a tarifa num envio com venda. */
@@ -87,11 +89,14 @@ export function fretePerdidoPorVenda(todas: Venda[], comRetorno: Set<number>): M
   for (const membros of envios.values()) {
     const f = membros.find((m) => m.frete_fatura)?.frete_fatura;
     if (!f) { membros.forEach((m) => out.set(m.id, null)); continue; }
+    if (!f.com_venda && f.cobrado > f.cancelado && membros.every((m) => m.frete_vendedor == null)) {
+      membros.forEach((m) => out.set(m.id, null)); continue;
+    }
     if (!f.com_venda) { membros.forEach((m) => out.set(m.id, totais.get(m.id) ?? 0)); continue; }
     const voltaram = membros.filter((m) => comRetorno.has(m.order_id));
-    const pagam = voltaram.length > 0 ? voltaram : membros;
-    const tarifa = ratearPorValor(f.devolucao, pagam.map((m) => brutoDaVenda(m)));
-    membros.forEach((m) => out.set(m.id, tarifa[pagam.indexOf(m)] ?? 0));
+    if (f.devolucao > 0 && voltaram.length === 0) { membros.forEach((m) => out.set(m.id, null)); continue; }
+    const tarifa = ratearPorValor(f.devolucao, voltaram.map((m) => brutoDaVenda(m)));
+    membros.forEach((m) => out.set(m.id, tarifa[voltaram.indexOf(m)] ?? 0));
   }
   return out;
 }
@@ -114,8 +119,10 @@ export function montarLinhas(
     }
     porPedido.set(chave, { d, grupo, data });
   }
-  const devolvidas = [...porPedido.values()].flatMap(({ d }) => vendas.get(d.order_id ?? NaN) ?? []);
-  const comRetorno = new Set(devolucoes.flatMap((d) => (d.return_id != null && d.order_id != null ? [d.order_id] : [])));
+  // O rateio usa todo claim da análise, até o que não tem data para aparecer: ele também divide o frete do envio.
+  const noRateio = devolucoes.flatMap((d) => { const grupo = grupoDe(d); return grupo && d.order_id != null ? [{ id: d.order_id, grupo }] : []; });
+  const devolvidas = [...new Set(noRateio.map((x) => x.id))].flatMap((id) => vendas.get(id) ?? []);
+  const comRetorno = new Set(noRateio.filter((x) => x.grupo !== 'sem_devolucao').map((x) => x.id));
   const fretes = fretePerdidoPorVenda(devolvidas, comRetorno);
   return [...porPedido.values()].map(({ d, grupo, data }) => {
     const orderId = d.order_id;

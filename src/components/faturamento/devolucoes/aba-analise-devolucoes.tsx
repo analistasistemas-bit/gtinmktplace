@@ -69,7 +69,7 @@ function colunaDe(id: ColunaDev): Column<LinhaAnalise> {
       const total = perdaDaLinha(l);
       if (total == null) return <NaoInformado />;
       const partes = [l.custoNaoRecuperado == null ? 'produto não informado' : l.custoNaoRecuperado > 0 && `produto ${fmtBRL(l.custoNaoRecuperado)}`,
-        l.fretePerdido == null ? 'frete não lido' : l.fretePerdido > 0 && `frete ${fmtBRL(l.fretePerdido)}`].filter(Boolean);
+        l.fretePerdido == null ? 'frete não informado' : l.fretePerdido > 0 && `frete ${fmtBRL(l.fretePerdido)}`].filter(Boolean);
       return (
         <>
           <span className="block">{total === 0 ? NADA : fmtBRL(total)}</span>
@@ -239,7 +239,7 @@ export function AbaAnaliseDevolucoes({ url: urlPagina, montagemDecidida, podeEsc
             ?? `${fmtInt(dados.taxa.devolvidos)} de ${nPedidos(dados.taxa.base)}`} />
         <KpiCard size="compact" icon={PackageX} label={resumo.incompletos > 0 ? 'Perda conhecida' : 'Perda'} infoKey="Perda::devolucoes" tom="warning"
           value={resumo.perda == null ? 'Não informada' : fmtBRL(resumo.perda)}
-          hint={`${resumo.custo == null ? 'Produto não informado' : `${fmtBRL(resumo.custo)} produto`}, ${resumo.frete == null ? 'frete não lido' : `${fmtBRL(resumo.frete)} frete`}${resumo.incompletos > 0 ? `. ${nPedidos(resumo.incompletos)} com dado faltando` : ''}`} />
+          hint={`${resumo.custo == null ? 'Produto não informado' : `${fmtBRL(resumo.custo)} produto`}, ${resumo.frete == null ? 'frete não informado' : `${fmtBRL(resumo.frete)} frete`}${resumo.incompletos > 0 ? `. ${nPedidos(resumo.incompletos)} com dado faltando` : ''}`} />
       </div>
 
       <EvolucaoDevolucoes serie={r.serie} passo={r.passo}>
