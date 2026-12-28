@@ -5,6 +5,10 @@ atualizado: 2026-12-28
 
 # Changelog
 
+## 2026-12-28 — Aba Devoluções e frete da fatura (ADR-0231, ADR-0232) — main `4c0b7fe98` e `19908a295`
+- Faturamento ganhou a aba Devoluções: estorno, taxa, motivos, produtos que mais voltam e perda real.
+- Venda devolvida usa o frete cancelado e a tarifa de devolução da fatura do ML. Migration `20261228135945`, 11 edges e agendamento `ler-frete-fatura` de hora em hora.
+
 ## 2026-12-28 — Reposição: aba "Envio ao Full" (ADR-0233) — main `b1d937c99`
 - Sugere quanto mandar ao Full por produto, cor e tamanho, pelo giro; limite do envio, lista para planilha e falta no rascunho de compra. Só leitura no ML.
 

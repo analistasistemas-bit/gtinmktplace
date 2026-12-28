@@ -4,6 +4,13 @@
 
 **Ultima atualizacao:** 2026-12-28
 
+## Faturamento: aba Devoluções e frete da fatura (ADR-0231 e ADR-0232): no ar desde 2026-12-28, aceite real pendente
+
+- **Aba Devoluções:** valor estornado, pedidos, taxa e perda (produto que não voltou + frete e tarifa), por data do estorno, em três grupos. É análise; a fila de ação segue no Pós-venda.
+- **Frete da fatura:** em venda devolvida, o frete de ida cancelado e a tarifa de devolução vêm da fatura do ML. O lucro de meses fechados muda conforme a leitura avança.
+- **Leitura:** uma rodada por hora, para todas as lojas, até o limite do ML. Sem a fatura, a tela mostra "Perda conhecida".
+- **Deploy:** main `4c0b7fe98` e `19908a295`, migration `frete_devolucao_fatura`, 11 edges (lista em `docs/TASKS.md`).
+
 ## Reposição: aba "Envio ao Full" (ADR-0233): no ar desde 2026-12-28, aceite real pendente
 
 - **Regra:** ideal por produto = maior entre 15 e giro × dias (30, 60, 90 ou até 120), dividido pelo giro da variação; enviar nunca passa da casa. Produto já no Full, em kit ou não lido no ML fica sem sugestão.

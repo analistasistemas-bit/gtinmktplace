@@ -13,7 +13,7 @@
 - [x] Aba de análise em Faturamento: valor estornado, pedidos, taxa, perda (produto + frete da fatura), evolução, motivos, produtos que mais voltam e tabela com filtros, visões e exportação.
 - [x] Leitura de devoluções paginada, sem claim repetido (vale também para o Dashboard).
 - [x] Revisões: Codex gpt-6.2-sol high (1 rodada na tela, 3 na perda), Grok 4.7 xhigh e Fable 5.2 high; achados reais corrigidos.
-- [ ] Merge depois do ADR-0231 no ar (migration, worker e agendamento). Sem migration nem edge próprias.
+- [x] No ar em 28/12: main `19908a295`, depois do ADR-0231. Sem migration nem edge próprias. Aba aberta em produção com dados reais, sem erro.
 - [ ] Aceite do operador com dados reais; até a fatura ser lida, a perda aparece como "Perda conhecida".
 
 ## Faturamento: frete de venda devolvida lido na fatura (ADR-0231) — 2026-12-28
@@ -22,7 +22,8 @@
 - [x] Devolução total: o frete que ficou com a loja reduz o lucro, sem mexer em bruto, líquido, a liberar nem a sacar.
 - [x] Lista de vendas ordenada também por `id`: com datas iguais, a paginação podia repetir ou pular venda.
 - [x] Revisões: Codex gpt-6.2-sol high (3 rodadas) e Fable 5.2 (4ª, aprovado).
-- [ ] Merge, migration, deploy das 10 edges (`ler-frete-fatura`, `agentes`, `fechar-mes-plataforma`, `materializar-metricas`, `notificar-carrinho`, `notificar-liberacao`, `platform-admin`, `resumo-diario`, `sync-venda`, `telegram-bot`) e agendamento `ler-frete-fatura`.
+- [x] No ar em 28/12: main `4c0b7fe98`, migration `frete_devolucao_fatura`, agendamento `ler-frete-fatura` (minuto 23 de cada hora) e 11 edges (ler-frete-fatura v1, agentes v40, fechar-mes-plataforma v21, materializar-metricas v35, notificar-carrinho v40, notificar-liberacao v59, platform-admin v47, pulse-sonar-vendas v38, resumo-diario v35, sync-venda v163, telegram-bot v35).
+- [ ] Carga do histórico: 663 envios na fila em 28/12. A 1ª rodada leu 20 e parou no limite do ML.
 - [ ] Conferir em produção uma devolução parcial e uma total contra a fatura.
 
 ## Financeiro: saldo a sacar sem corte por período (ADR-0230) — 2026-12-22

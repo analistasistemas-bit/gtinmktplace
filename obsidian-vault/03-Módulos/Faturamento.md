@@ -1,6 +1,6 @@
 ---
 tags: [modulo, faturamento]
-atualizado: 2026-11-17
+atualizado: 2026-12-28
 ---
 
 # Faturamento
@@ -11,6 +11,10 @@ Ver [[Financeiro]], [[Estoque]], [[Notificações]], [[Índice de ADRs]].
 ## Operação
 
 - Menu Faturamento com Vendas, Devoluções, Perguntas (com IA) e Mensagens.
+- **Aba Devoluções é análise** (2026-12-28, ADR-0232): estorno, taxa, motivos, produtos e perda, por data do
+  estorno. A fila de ação das devoluções fica em Pós-venda.
+- **Frete de venda devolvida vem da fatura do ML** (ADR-0231): `ler-frete-fatura`, de hora em hora, grava por
+  envio em `ml_envio_fatura`; sem leitura, vale a conta antiga.
 - Webhooks ML recebidos por `ml-webhook` para `orders_v2`, `questions`, `claims` e `shipments`.
 - **Pós-venda deixou de ser só leitura** (2026-10-28, [[Índice de ADRs]] ADR-0192): aba Pós-venda
   (Reclamações, Devoluções, Mensagens). Reclamações e devoluções têm ações de escrita no ML
