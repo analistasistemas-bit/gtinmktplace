@@ -75,8 +75,8 @@ export function extrairEstampa(
   const sufixo = extrairSufixoVariacao(nomeVariacao, nomePai);
   if (sufixo && /^estampa/i.test(sufixo)) return nomeDaEstampa(sufixo);
   if (rotuloDaFonte(nomePai ?? '', descricaoPai ?? '') !== ROTULO_ESTAMPA) return null;
-  const trecho = sufixo ?? (nomeVariacao ?? '').trim().match(RE_ESTAMPA_NO_FIM)?.[1];
-  return trecho ? nomeDaEstampa(trecho) : null;
+  const noFim = (nomeVariacao ?? '').trim().match(RE_ESTAMPA_NO_FIM)?.[1];
+  return nomeDaEstampa(sufixo ?? '') ?? nomeDaEstampa(noFim ?? '');
 }
 
 const ROTULO_COR = 'CORES DISPONÍVEIS';

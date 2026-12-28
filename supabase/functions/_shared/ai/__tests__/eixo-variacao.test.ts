@@ -114,6 +114,8 @@ describe('extrairEstampa', () => {
   it('nome que não repete o do pai: vale o "Est.X" do fim (PAI 92710170)', () => {
     const pai = 'Tecido Oxford Liso de 10m Estampas de Natal';
     expect(extrairEstampa('Tecido Oxford Liso de 10m Estampas Exclusivas de Natal Premium Est.18', pai)).toBe('Estampa 18');
+    expect(extrairEstampa(`${pai} Premium Est.18`, pai)).toBe('Estampa 18');
+    expect(extrairEstampa('Outro Tecido Est. Sombrinha-1', pai)).toBe('Sombrinha-1');
     expect(extrairEstampa('Est.22', pai)).toBe('Estampa 22');
     expect(extrairEstampa('EST.CTA-14', pai)).toBe('CTA-14');
     expect(extrairEstampa('Tecido Estrela', pai)).toBeNull();
