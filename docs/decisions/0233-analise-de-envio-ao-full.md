@@ -1,6 +1,6 @@
 # ADR-0233 — Análise de envio ao Full
 
-**Status:** Aceito (desenho aprovado em 2026-12-28; em desenvolvimento)
+**Status:** Aceito (desenho aprovado em 2026-12-28; no ar em 2026-12-28)
 **Data:** 2026-12-28
 **Decisor:** Diego
 **Relacionado:** [ADR-0207](0207-reposicao-de-estoque-e-pedido-de-compra.md) (velocidade por SKU; "separação de estoque Full" estava fora da v1),
