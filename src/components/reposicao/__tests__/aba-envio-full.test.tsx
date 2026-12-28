@@ -1,4 +1,4 @@
-// ADR-0231: aba "Envio ao Full".
+// ADR-0233: aba "Envio ao Full".
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -84,6 +84,11 @@ describe('Envio ao Full', () => {
     fireEvent.change(campo, { target: { value: '50' } });
     expect(screen.getByText('Passou do limite: corte 20 un.')).toBeInTheDocument();
     expect(botao('Copiar lista')).toBeEnabled();
+    // Número inválido não apaga o limite que valia.
+    fireEvent.change(campo, { target: { value: '0' } });
+    expect(screen.getByText('Digite um número inteiro de unidades. Continua valendo 50.')).toBeInTheDocument();
+    fireEvent.change(campo, { target: { value: '' } });
+    expect(screen.getByText(/Você pode enviar até/)).toBeInTheDocument();
   });
 
   it('ajuste na grade respeita a casa, entra na cópia e volta à sugestão', () => {

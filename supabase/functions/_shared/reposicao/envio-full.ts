@@ -1,4 +1,4 @@
-// ADR-0231 — quanto enviar ao Full por SKU. Puro e sem imports (como calculo.ts): carregado pelo front.
+// ADR-0233 — quanto enviar ao Full por SKU. Puro e sem imports (como calculo.ts): carregado pelo front.
 // `v` é a velocidade final da Reposição (ADR-0207): aqui não há segunda conta de demanda.
 
 /** Mínimo de unidades por PRODUTO (não por variação). */

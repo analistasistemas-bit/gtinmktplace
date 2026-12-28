@@ -1,4 +1,4 @@
-// ADR-0231: quanto enviar ao Full por SKU.
+// ADR-0233: quanto enviar ao Full por SKU.
 import { describe, expect, it } from 'vitest';
 import { calcularEnvio, type SkuEnvio } from '../envio-full';
 

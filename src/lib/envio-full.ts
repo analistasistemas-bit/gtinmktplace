@@ -1,4 +1,4 @@
-// ADR-0231 — aba "Envio ao Full": preferências, linhas da lista e o texto copiado. Puro (fora o localStorage).
+// ADR-0233 — aba "Envio ao Full": preferências, linhas da lista e o texto copiado. Puro (fora o localStorage).
 import { criarRegistroColunas, type DefColuna } from '@/lib/colunas';
 import { calcularEnvio, type EnvioProduto, type LinhaEnvio } from '../../supabase/functions/_shared/reposicao/envio-full';
 import type { SituacaoFull } from '../../supabase/functions/_shared/reposicao/tipos';

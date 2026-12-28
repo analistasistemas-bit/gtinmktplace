@@ -14,6 +14,7 @@ const acoes = {
   encerrarSaldo: vi.fn(), reabrirSaldo: vi.fn(), naoRepor: vi.fn(), removerNaoRepor: vi.fn(), definirMultiplo: vi.fn(),
 };
 const estado: { data: RespostaReposicao | undefined; isError: boolean; admin: boolean; views: ViewSalva[]; viewsCarregadas: boolean } = { data: undefined, isError: false, admin: true, views: [], viewsCarregadas: true };
+const reler = vi.fn();
 const mut = () => ({ mutate: vi.fn(), isPending: false, mutateAsync: vi.fn() });
 vi.mock('@/hooks/useViews', () => ({
   useViews: () => (estado.viewsCarregadas ? { data: estado.views, isSuccess: true } : { data: undefined, isSuccess: false }),
@@ -22,7 +23,8 @@ vi.mock('@/hooks/useViews', () => ({
 }));
 vi.mock('@/hooks/useReposicao', async (orig) => ({
   ...(await orig<typeof import('@/hooks/useReposicao')>()),
-  useReposicao: () => ({ data: estado.data, isLoading: false, isError: estado.isError, error: null, refetch: vi.fn(), pendente: false, ...acoes }),
+  useReposicao: () => ({ data: estado.data, isLoading: false, isError: estado.isError, error: null, refetch: reler, pendente: false, ...acoes }),
+  useSituacaoFull: () => ({ data: { CALCA: 'fora' }, isLoading: false, isFetching: false, refetch: vi.fn() }),
 }));
 vi.mock('@/hooks/useFotosProduto', () => ({ useFotosProduto: () => ({ data: undefined }) }));
 vi.mock('@/hooks/useOperacoes', async (orig) => ({
@@ -773,5 +775,28 @@ describe('Reposição: filtros e views (ADR-0219 F6)', () => {
     await userEvent.click(screen.getByRole('tab', { name: 'Sugestões' }));
     expect(url().getAll('urgencia')).toEqual(['ruptura']);
     expect(screen.getByRole('button', { name: /^Ruptura/ })).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('Reposição: aba Envio ao Full (ADR-0233)', () => {
+  const por = () => userEvent.click(screen.getByRole('button', { name: 'Pôr a falta de Calça Sarja Masculina no rascunho de compra' }));
+  const comRascunho = (quantidade: number) => ({
+    ...base(), rascunhos: [{ fornecedor: { id: 'f1', nome: 'Fornecedor A' }, itens: [{ codigo: 'C1', codigoPai: 'CALCA', quantidade }] }],
+  });
+
+  it('relê o rascunho antes de gravar a falta: nunca diminui o que outra pessoa pôs', async () => {
+    acoes.salvarRascunho.mockReset().mockResolvedValue({});
+    renderTela();
+    await userEvent.click(screen.getByRole('tab', { name: 'Envio ao Full' }));
+    reler.mockResolvedValueOnce({ data: comRascunho(500), isError: false });
+    await por();
+    reler.mockResolvedValueOnce({ data: undefined, isError: true });
+    await por();
+    expect(acoes.salvarRascunho).not.toHaveBeenCalled();
+    reler.mockResolvedValueOnce({ data: comRascunho(10), isError: false });
+    await por();
+    expect(acoes.salvarRascunho).toHaveBeenCalledWith({
+      fornecedorNome: 'Fornecedor A', itens: [{ codigo: 'C1', codigoPai: 'CALCA', quantidade: 60, sugerida: 60 }],
+    });
   });
 });

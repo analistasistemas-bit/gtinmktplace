@@ -1,9 +1,12 @@
 ---
 tags: [logs, changelog]
-atualizado: 2026-12-23
+atualizado: 2026-12-28
 ---
 
 # Changelog
+
+## 2026-12-28 — Reposição: aba "Envio ao Full" (ADR-0233) — branch, deploy pendente
+- Sugere quanto mandar ao Full por produto, cor e tamanho, pelo giro; limite do envio, lista para planilha e falta no rascunho de compra. Só leitura no ML.
 
 ## 2026-12-22 — Saldo a sacar sem corte por período (ADR-0230) — main `341f553ba`
 - Financeiro: "Liberado a sacar" e "A liberar" somam toda venda não sacada, de qualquer data (antes, só vendas dos últimos 30 dias por padrão). Migration `20261222174947`.

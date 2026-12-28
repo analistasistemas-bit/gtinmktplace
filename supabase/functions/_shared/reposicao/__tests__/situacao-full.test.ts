@@ -1,4 +1,4 @@
-// ADR-0231: produto no Full, em kit ou ilegível fica sem sugestão de envio.
+// ADR-0233: produto no Full, em kit ou ilegível fica sem sugestão de envio.
 import { describe, expect, it } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { classificarSituacao, lerSituacaoFull } from '../situacao-full';

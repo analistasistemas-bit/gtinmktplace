@@ -1,4 +1,4 @@
-// ADR-0231: preferências, linhas e texto copiado da aba "Envio ao Full".
+// ADR-0233: preferências, linhas e texto copiado da aba "Envio ao Full".
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FamiliaVisao } from '@/hooks/useReposicao';
 import { gravarGiro, gravarLimite, lerGiro, lerInteiro, lerLimite, montarProdutosEnvio, quantidadeDe, textoListaEnvio, totalDe } from '../envio-full';

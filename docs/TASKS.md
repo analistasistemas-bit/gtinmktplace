@@ -1,5 +1,13 @@
 # PubliAI — Tasks
 
+## Reposição: aba "Envio ao Full" (ADR-0233) — 2026-12-28
+
+- [x] Sugestão de quanto mandar ao Full por produto, cor e tamanho: giro de 30, 60 (padrão) ou 90 dias, ou personalizado até 120; mínimo de 15 por produto, dividido pelo giro de cada variação e limitado ao estoque da casa.
+- [x] Limite do envio digitado, ajuste na grade, cópia da lista para planilha e falta enviada ao rascunho de compra. Nada é escrito no ML.
+- [x] Conferido com dados reais da org piloto (22 produtos com sugestão, 2 em kit) e revisão Grok 4.7 medium.
+- [ ] Merge na main e deploy da edge `reposicao`.
+- [ ] Operador: aceite no 1º envio.
+
 ## Financeiro: saldo a sacar sem corte por período (ADR-0230) — 2026-12-22
 
 - [x] "Liberado a sacar" e "A liberar" cortavam pela data da venda (padrão 30 dias): o que liberava e não era marcado antes disso sumia da tela com o dinheiro ainda no Mercado Pago. Agora somam toda venda não sacada, e o card abre a mesma lista no Detalhe do líquido.

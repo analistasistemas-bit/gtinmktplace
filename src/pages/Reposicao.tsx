@@ -34,7 +34,7 @@ import { AvisoLoja } from '@/components/reposicao/aviso-loja';
 import { CardsUrgencia, type CardFiltro } from '@/components/reposicao/cards-urgencia';
 import { ROTULO_URGENCIA } from '@/components/reposicao/por-que';
 import { ConfigInicial } from '@/components/reposicao/config-inicial';
-import { ListaFamilias, type AcoesLista } from '@/components/reposicao/lista-familias';
+import { ListaFamilias, type AcoesLista, rascunhoDaFamilia } from '@/components/reposicao/lista-familias';
 import { BarraRascunho } from '@/components/reposicao/barra-rascunho';
 import { SheetPedido } from '@/components/reposicao/sheet-pedido';
 import { AbaEnvioFull, type EstadoEnvio } from '@/components/reposicao/aba-envio-full';
@@ -206,7 +206,13 @@ export default function Reposicao() {
           <AbaEnvioFull familias={visao.familias} rascunhos={r.data.rascunhos} pendente={r.pendente} estado={envioFull} onEstado={setEnvioFull}
             onRascunho={async (f, itens) => {
               try {
-                await r.salvarRascunho({ fornecedorNome: f.fornecedor.nome, itens });
+                // Relê antes de gravar: outra pessoa pode ter aumentado o rascunho, e salvar troca a quantidade.
+                const atual = await r.refetch();
+                if (atual.isError || !atual.data) throw new Error('Não foi possível conferir o rascunho agora. Tente de novo.');
+                const jaTem = new Map(rascunhoDaFamilia(f, atual.data.rascunhos)?.itens.map((i) => [i.codigo, i.quantidade]));
+                const novos = itens.filter((i) => i.quantidade > (jaTem.get(i.codigo) ?? 0));
+                if (!novos.length) { toast.info('O rascunho já tem essa falta.'); return; }
+                await r.salvarRascunho({ fornecedorNome: f.fornecedor.nome, itens: novos });
                 toast.success(`Falta adicionada ao rascunho de ${f.fornecedor.nome}.`);
               } catch (e) { falhou(e); }
             }} />

@@ -5,7 +5,7 @@
 **Goal:** aba "Envio ao Full" na Reposição com a quantidade a enviar por SKU.
 **Architecture:** função pura em `_shared/reposicao`; leitura nova `GET /reposicao?visao=full` para a situação no ML; aba própria no front que junta as duas.
 **Tech Stack:** React, TanStack Query, Deno edge, vitest.
-**Spec:** `docs/superpowers/specs/2026-12-28-envio-full-analise-design.md` · **ADR:** 0231
+**Spec:** `docs/superpowers/specs/2026-12-28-envio-full-analise-design.md` · **ADR:** 0233
 
 ## Global Constraints
 

@@ -1,4 +1,4 @@
-// ADR-0231: quanto mandar ao Full de cada cor e tamanho, pelo giro. Só análise: não escreve no ML nem move estoque.
+// ADR-0233: quanto mandar ao Full de cada cor e tamanho, pelo giro. Só análise: não escreve no ML nem move estoque.
 import { useId, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Copy, PackageCheck, Search } from 'lucide-react';
 import { toast } from 'sonner';
@@ -91,7 +91,12 @@ function CampoLimite({ limite, total, onLimite }: { limite: number | null; total
       <div className="flex items-center gap-2 text-sm">
         <Input id={id} type="number" inputMode="numeric" min={1} value={texto} placeholder="Ex.: 1000" aria-invalid={invalido} aria-describedby={`${id}-d`}
           className="h-11 w-28 tabular-nums md:h-9"
-          onChange={(e) => { setTexto(e.target.value); onLimite(lerInteiro(e.target.value, LIMITE_MAX)); }} />
+          onChange={(e) => {
+            setTexto(e.target.value);
+            const n = lerInteiro(e.target.value, LIMITE_MAX);
+            // `badInput`: o campo numérico lê "1e" como vazio, e isso não é apagar o limite.
+            if (n !== null || (e.target.value === '' && !e.target.validity.badInput)) onLimite(n);
+          }} />
         un.
       </div>
       {limite !== null && (
@@ -99,7 +104,7 @@ function CampoLimite({ limite, total, onLimite }: { limite: number | null; total
           className={cn('h-1.5', passou && '[&>[data-slot=progress-indicator]]:bg-danger')} />
       )}
       <p id={`${id}-d`} className={cn('text-xs', passou || invalido ? 'text-danger' : 'text-muted-foreground')}>
-        {invalido ? 'Digite um número inteiro de unidades.'
+        {invalido ? `Digite um número inteiro de unidades.${limite === null ? '' : ` Continua valendo ${fmtInt(limite)}.`}`
           : limite === null ? 'Copie do painel do Mercado Livre: "Você pode enviar até".'
             : passou ? `Passou do limite: corte ${un(total - limite)}` : `${fmtInt(total)} de ${un(limite)} · sobram ${fmtInt(limite - total)}`}
       </p>
@@ -291,7 +296,7 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
         </div>
       </div>
       <p className="text-caption">
-        Mínimo de 15 unidades por produto, divididas pelo giro de cada cor e tamanho. O envio é criado no painel do Mercado Livre: aqui nada é enviado nem sai do estoque.
+        Mínimo de 15 unidades por produto, divididas pelo giro de cada cor e tamanho. O giro só conta os dias em que havia estoque, então o ideal pode passar do que vendeu. O envio é criado no painel do Mercado Livre: aqui nada é enviado nem sai do estoque.
       </p>
 
       <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center">
@@ -319,7 +324,7 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
           <Table>
             <TableHeader><TableRow>
               <TableHead className="w-10 pl-4">
-                <Checkbox aria-label="Marcar todos os produtos da lista" disabled={!marcaveis.length} checked={todos} onCheckedChange={(v) => marcar(marcaveis, v === true)} />
+                <Checkbox className="after:-inset-3.5" aria-label="Marcar todos os produtos da lista" disabled={!marcaveis.length} checked={todos} onCheckedChange={(v) => marcar(marcaveis, v === true)} />
               </TableHead>
               <TableHead>Produto</TableHead>
               {colunas.map((c) => <TableHead key={c} className={cn(c !== 'fornecedor' && 'text-right')}>{REGISTRO_ENVIO.def(c).rotulo}</TableHead>)}
@@ -331,11 +336,17 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
                 const aberto = !!p.envio && abertos.has(pai);
                 const Seta = aberto ? ChevronDown : ChevronRight;
                 const enviar = totalDe(p, ajustes);
-                const nome = <span className="min-w-40 max-w-md whitespace-normal font-medium">{p.familia.nome}</span>;
+                const nome = (
+                  <span className="flex min-w-40 max-w-md flex-col whitespace-normal font-medium">
+                    <span>{p.familia.nome}</span>
+                    {/* No celular a coluna Enviar fica fora da vista. */}
+                    <span className="text-caption font-normal md:hidden" aria-hidden>{p.envio ? `Enviar ${fmtInt(enviar)} de ${fmtInt(p.casa)}` : ROTULO_SITUACAO[p.situacao]}</span>
+                  </span>
+                );
                 const linha = (
                   <TableRow key={pai}>
                     <TableCell className="pl-4">
-                      {p.envio && <Checkbox aria-label={`Marcar ${p.familia.nome}`} disabled={enviar === 0} checked={enviar > 0 && estado.marcados.includes(pai)}
+                      {p.envio && <Checkbox className="after:-inset-3.5" aria-label={`Marcar ${p.familia.nome}`} disabled={enviar === 0} checked={enviar > 0 && estado.marcados.includes(pai)}
                         onCheckedChange={(v) => marcar([pai], v === true)} />}
                     </TableCell>
                     <TableCell>

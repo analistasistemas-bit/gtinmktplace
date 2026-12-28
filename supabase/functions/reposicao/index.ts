@@ -1,4 +1,4 @@
-// ADR-0207 — Reposição: GET serve a tela (sugestão + pedidos; `?visao=full` = situação no Full, ADR-0231), POST grava as ações (acoes.ts).
+// ADR-0207 — Reposição: GET serve a tela (sugestão + pedidos; `?visao=full` = situação no Full, ADR-0233), POST grava as ações (acoes.ts).
 // JWT do app; gate pelo módulo `reposicao`. Leitura: membro (ou suporte); escrita: membro, e
 // `aprovar`, `salvar_config`, `definir_multiplo` e editar pedido já aprovado só admin (ou suporte com escopo full). Escrita com service role: as tabelas não têm
 // policy de escrita para `authenticated`.

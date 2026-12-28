@@ -34,3 +34,13 @@ O admin revisa e **aprova**. Depois de aprovado, só admin edita. Use **Copiar p
 ## 6. Saldo parcial
 
 Se chegou menos, o pedido fica **Parcial** e o sistema pergunta se o restante ainda vem. Responder "não" mostra os itens que serão encerrados e **encerra o saldo**; dá para reabrir depois. Pedido passado da data prevista aparece como **Atrasado**.
+
+## 7. Preparar um envio ao Full
+
+1. Abra **Reposição › Envio ao Full** e escolha os dias de estoque (60 é o recomendado).
+2. Digite o **Limite do envio** que aparece no painel do Mercado Livre em "Você pode enviar até".
+3. Marque os produtos. Abra um produto para ajustar cor e tamanho.
+4. Se passar do limite, a tela diz quantas unidades cortar.
+5. Clique em **Copiar lista**, cole numa planilha e crie o envio no painel do Mercado Livre.
+
+A tela só analisa: não cria o envio nem baixa o estoque. **Pôr no rascunho** leva ao pedido de compra o que falta em casa.

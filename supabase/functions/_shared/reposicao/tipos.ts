@@ -48,7 +48,7 @@ export interface RespostaReposicao {
   pedidos: PedidoDTO[];
 }
 
-/** ADR-0231: situação do produto para o envio ao Full, lida ao vivo no ML. */
+/** ADR-0233: situação do produto para o envio ao Full, lida ao vivo no ML. */
 export type SituacaoFull = 'fora' | 'full' | 'kit' | 'nao_lida';
 /** Resposta do GET /reposicao?visao=full. Só produtos com anúncio no ML; os demais ficam ausentes. */
 export interface RespostaSituacaoFull { produtos: Record<string, SituacaoFull> }

@@ -1,4 +1,4 @@
-// ADR-0231 — situação de cada produto publicado para o envio ao Full, com a logística lida AO VIVO no ML
+// ADR-0233 — situação de cada produto publicado para o envio ao Full, com a logística lida AO VIVO no ML
 // (ADR-0223: não é guardada no banco). Só leitura.
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { paginarTudo } from '../pagina.ts';

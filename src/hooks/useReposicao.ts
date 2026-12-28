@@ -33,7 +33,7 @@ async function chamar<T>(body?: Record<string, unknown>): Promise<T> {
   return data as T;
 }
 
-/** ADR-0231: situação de cada produto no ML (Full, kit), lida ao vivo. Só com a aba "Envio ao Full" aberta. */
+/** ADR-0233: situação de cada produto no ML (Full, kit), lida ao vivo. Só com a aba "Envio ao Full" aberta. */
 export function useSituacaoFull() {
   return useQuery({
     // Fora de QK_REPOSICAO: salvar rascunho não muda a situação no ML, e cada leitura varre os anúncios da loja.

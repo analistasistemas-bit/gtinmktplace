@@ -1,4 +1,4 @@
-# ADR-0231 — Análise de envio ao Full
+# ADR-0233 — Análise de envio ao Full
 
 **Status:** Aceito (desenho aprovado em 2026-12-28; em desenvolvimento)
 **Data:** 2026-12-28
