@@ -1,4 +1,4 @@
-// ADR-0207 — Reposição: GET serve a tela (sugestão + pedidos), POST grava as ações (acoes.ts).
+// ADR-0207 — Reposição: GET serve a tela (sugestão + pedidos; `?visao=full` = situação no Full, ADR-0231), POST grava as ações (acoes.ts).
 // JWT do app; gate pelo módulo `reposicao`. Leitura: membro (ou suporte); escrita: membro, e
 // `aprovar`, `salvar_config`, `definir_multiplo` e editar pedido já aprovado só admin (ou suporte com escopo full). Escrita com service role: as tabelas não têm
 // policy de escrita para `authenticated`.
@@ -10,7 +10,11 @@ import { exigirModulo } from '../_shared/produto/modulo.ts';
 import { diaBrt } from '../_shared/notificacoes/gerencial/janelas.ts';
 import { calcularReposicao } from '../_shared/reposicao/calculo.ts';
 import { lerDados } from '../_shared/reposicao/dados.ts';
-import type { RespostaReposicao } from '../_shared/reposicao/tipos.ts';
+import { lerSituacaoFull } from '../_shared/reposicao/situacao-full.ts';
+import { lerLogisticasML } from '../_shared/ml/logisticas.ts';
+import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
+import { resolverConexaoEstrita } from '../_shared/canais/conexao.ts';
+import type { RespostaReposicao, RespostaSituacaoFull } from '../_shared/reposicao/tipos.ts';
 import { processarAcao } from './acoes.ts';
 
 const json = (body: unknown, status = 200) =>
@@ -32,6 +36,16 @@ Deno.serve(async (req) => {
   try {
     if (req.method === 'GET') {
       if (!(await exigirModulo(admin, ctx.orgId, 'reposicao'))) return json({ error: SEM_MODULO }, 403);
+      if (new URL(req.url).searchParams.get('visao') === 'full') {
+        const conexao = await resolverConexaoEstrita(admin, ctx.orgId, 'mercado_livre');
+        // Um token para todos os blocos. Sem conexão ou com token recusado, a leitura vira 'erro' (não lida).
+        let token: Promise<string> | undefined;
+        const getToken = () => (token ??= conexao ? getValidAccessTokenConexao(conexao) : Promise.reject(new Error('sem conexão ML')));
+        const resposta: RespostaSituacaoFull = {
+          produtos: await lerSituacaoFull(admin, ctx.orgId, (ids, apagados) => lerLogisticasML(fetch, getToken, ids, apagados)),
+        };
+        return json(resposta);
+      }
       const d = await lerDados(admin, ctx.orgId, hoje);
       if ('semConfig' in d) {
         const vazio: RespostaReposicao = { config: null, resultado: null, skus: [], familias: [], naoRepor: [], rascunhos: [], pedidos: [] };
