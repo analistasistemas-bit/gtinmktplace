@@ -85,7 +85,7 @@ export async function lerFaturas(deps: DepsFatura): Promise<{ chamadas: number; 
       chamadas += 1;
       const r = await deps.fatura(token, pagina).catch((e: Error) => ({ status: 0, body: e.message as unknown }));
       if (ehLimite(r.status, r.body)) return { chamadas, envios, limite: true };
-      if (r.status >= 400 && r.status < 500 && r.status !== 401 && r.status !== 403) { recusado = true; break; }
+      if (r.status >= 400 && r.status < 500 && ![401, 403, 408].includes(r.status)) { recusado = true; break; }
       const lidos = r.status === 200 ? resultados(r.body) : null;
       if (!lidos) { falha = r.status === 0 ? String(r.body) : `HTTP ${r.status}`; break; }
       results.push(...lidos);

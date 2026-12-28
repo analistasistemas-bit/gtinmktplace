@@ -170,7 +170,13 @@ export function agruparPorPedido(
       envios.set(k, [...(envios.get(k) ?? []), v]);
     }
     const comVenda = [...envios.values()].filter((e) => e.some((v) => ehFaturavel(v.status)));
-    const fretes = (comVenda.length > 0 ? comVenda : [...envios.values()]).map(freteDoEnvio);
+    // Com o frete rateado, vale a parte destes pedidos: na fila de saque a irmã já sacada está fora de `vendas`, dentro do rateio.
+    const fretes = (comVenda.length > 0 ? comVenda : [...envios.values()]).map((e) => {
+      const partes = e.flatMap((v) => (ehFaturavel(v.status) ? rateio.get(v.id) ?? [] : []));
+      return partes.length > 0
+        ? { ida: partes.reduce((s, r) => s + r.frete, 0), devolucao: partes.reduce((s, r) => s + r.devolucao, 0) }
+        : freteDoEnvio(e);
+    });
     const ida = round2(fretes.reduce((s, f) => s + f.ida, 0));
     const frete = ida > 0 ? ida : null;
     const freteDevolucao = round2(fretes.reduce((s, f) => s + f.devolucao, 0));

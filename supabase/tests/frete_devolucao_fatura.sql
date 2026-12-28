@@ -78,6 +78,23 @@ begin
   select order_ids into v_ids from public.frete_fatura_pendentes(v_outras, 5000) where envio = 99000;
   if v_ids is distinct from array[992]::bigint[] then raise exception 'envio antigo fora da fila: %', v_ids; end if;
 
+  -- resposta pedida quando 991 ainda era do envio: a composição mudou, descarta tudo
+  perform public.frete_fatura_gravar(v_org, '[{"envio":99000,"order_ids":[991,992],"cobrado":41.41,"cancelado":0,"devolucao":25}]', false);
+  if (select public.frete_fatura(v) ->> 'devolucao' from public.ml_vendas v where org_id = v_org and order_id = 992) <> '0' then raise exception 'gravou resposta de outra composição'; end if;
+  -- troca que preserva a quantidade de pedidos também volta à fila
+  perform public.frete_fatura_gravar(v_org, '[{"envio":99000,"order_ids":[992],"cobrado":41.41,"cancelado":41.41,"devolucao":0}]', false);
+  update public.ml_envio_fatura set proxima_em = now() where org_id = v_org and envio = 99000;
+  if exists (select 1 from public.frete_fatura_pendentes(v_outras, 5000) where envio = 99000) then raise exception 'composição igual não deveria voltar'; end if;
+  update public.ml_vendas set shipping_id = 99001 where org_id = v_org and order_id = 992;
+  update public.ml_vendas set shipping_id = 99000 where org_id = v_org and order_id = 994;
+  if not exists (select 1 from public.frete_fatura_pendentes(v_outras, 5000) where envio = 99000) then raise exception 'troca 1 por 1 não voltou'; end if;
+  -- leitura incompleta não engole o aviso de que a última venda saiu
+  perform public.frete_fatura_gravar(v_org, '[{"envio":99000,"order_ids":[994],"cobrado":41.41,"cancelado":41.41,"devolucao":0}]', false);
+  update public.ml_vendas set status = 'cancelled' where org_id = v_org and order_id = 994;
+  update public.ml_vendas set atualizado_em = '2020-01-01' where org_id = v_org and order_id = 994;
+  perform public.frete_fatura_gravar(v_org, '[{"envio":99000,"order_ids":[994],"cobrado":null,"cancelado":null,"devolucao":null}]', false);
+  if (select atualizado_em from public.ml_vendas where org_id = v_org and order_id = 994) = '2020-01-01' then raise exception 'aviso perdido na leitura incompleta'; end if;
+
   -- rodízio: org recém-tentada vai para o fim
   if (select org_id from public.frete_fatura_pendentes('{}', 1)) = v_org and cardinality(v_outras) > 1 then raise exception 'org tentada agora furou a fila'; end if;
 
@@ -91,8 +108,8 @@ begin
   v_t := clock_timestamp();
   perform * from public.frete_fatura_pendentes('{}', 20);
   if clock_timestamp() - v_t > interval '2 seconds' then raise exception 'fila lenta: %', clock_timestamp() - v_t; end if;
-  insert into public.ml_envio_fatura (org_id, envio, cobrado, cancelado, devolucao, com_venda, pedidos, pendente, proxima_em)
-  select distinct org_id, coalesce(shipping_id, pack_id, order_id), 1, 0, 0, true, 1, false, now() from public.ml_vendas where tem_devolucao and org_id is not null
+  insert into public.ml_envio_fatura (org_id, envio, cobrado, cancelado, devolucao, com_venda, order_ids, pendente, proxima_em)
+  select distinct on (org_id, coalesce(shipping_id, pack_id, order_id)) org_id, coalesce(shipping_id, pack_id, order_id), 1, 0, 0, true, array[order_id], false, now() from public.ml_vendas where tem_devolucao and org_id is not null
   on conflict do nothing;
   v_t := clock_timestamp();
   select count(public.frete_fatura(v)), count(*) into v_n, v_card from public.ml_vendas v;

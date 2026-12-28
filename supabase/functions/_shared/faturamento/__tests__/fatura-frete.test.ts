@@ -72,7 +72,7 @@ describe('lerFaturas', () => {
     expect(gravados).toEqual([{ org: 'b', envio: 20, order_ids: [2], cobrado: 0, cancelado: 0, devolucao: 0 }]);
   });
   it('403 ou 500: pula a loja sem marcar como lida', async () => {
-    for (const status of [401, 403, 500]) {
+    for (const status of [401, 403, 408, 500]) {
       const { deps, gravados, falhas } = montar([envio('a', 1), envio('b', 2)], async (_t, ids) => (ids[0] === 1 ? { status, body: null } : vazia('', ids)));
       await lerFaturas(deps);
       expect(gravados).toHaveLength(1);

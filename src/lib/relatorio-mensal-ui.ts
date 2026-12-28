@@ -58,7 +58,7 @@ export const MOTIVO_APOS_ADS: Record<string, string> = {
 // Cascata e série (tela e PDF usam as mesmas funções): só leem campos do contrato.
 // ---------------------------------------------------------------------------------------------
 export type LinhaCascata = {
-  chave: 'bruto' | 'canal' | 'imposto' | 'liquido' | 'custo' | 'lucro' | 'ads' | 'apos_ads';
+  chave: 'bruto' | 'canal' | 'imposto' | 'liquido' | 'custo' | 'devolucoes' | 'lucro' | 'ads' | 'apos_ads';
   rotulo: string; valor: number | null; sub?: string; tipo: 'total' | 'menos' | 'final';
   /** Saldo de onde a saída parte e onde termina (centavos do contrato); null = indisponível. */
   de: number | null; ate: number | null;
@@ -67,13 +67,16 @@ export type LinhaCascata = {
 /** Linhas da cascata pelos saldos do contrato. Custo só encadeia com lucro de cobertura total: com lucro
  *  parcial o custo é só dos itens calculáveis e não fecha com o líquido de todos os itens. */
 export function linhasCascata(k: PeriodKpis): LinhaCascata[] {
+  const perda = k.return_loss_cents ?? 0;
+  const antesDaPerda = k.profit_partial || k.profit_cents == null ? null : k.profit_cents + perda;
   const total = (valor: number | null) => ({ de: valor == null ? null : 0, ate: valor });
   return [
     { chave: 'bruto', rotulo: 'Faturamento da loja', valor: k.gross_cents, tipo: 'total', ...total(k.gross_cents) },
     { chave: 'canal', rotulo: 'Comissão e frete do ML', valor: k.channel_costs_cents, tipo: 'menos', de: k.gross_cents, ate: k.net_cents },
     { chave: 'imposto', rotulo: 'Imposto', valor: k.tax_cents, sub: k.tax_cents == null ? 'alíquota não confirmada' : undefined, tipo: 'menos', de: k.net_cents, ate: k.net_after_tax_cents },
     { chave: 'liquido', rotulo: 'Líquido', valor: k.net_after_tax_cents, tipo: 'total', ...total(k.net_after_tax_cents) },
-    { chave: 'custo', rotulo: 'Custo dos produtos', valor: k.cost_cents, tipo: 'menos', de: k.net_after_tax_cents, ate: k.profit_partial ? null : k.profit_cents },
+    { chave: 'custo', rotulo: 'Custo dos produtos', valor: k.cost_cents, tipo: 'menos', de: k.net_after_tax_cents, ate: antesDaPerda },
+    ...(perda > 0 ? [{ chave: 'devolucoes' as const, rotulo: 'Frete de devoluções totais', valor: perda, tipo: 'menos' as const, de: antesDaPerda, ate: antesDaPerda == null ? null : k.profit_cents }] : []),
     { chave: 'lucro', rotulo: k.profit_partial ? 'Lucro (parcial)' : 'Lucro', valor: k.profit_cents, tipo: 'total', ...total(k.profit_cents) },
     { chave: 'ads', rotulo: 'Ads da conta', valor: k.ads_cost_cents, sub: k.ads_cost_cents == null ? 'indisponível' : undefined, tipo: 'menos', de: k.profit_cents, ate: k.profit_after_ads_cents },
     {

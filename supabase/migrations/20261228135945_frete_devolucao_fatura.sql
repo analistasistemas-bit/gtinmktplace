@@ -8,7 +8,7 @@ create table public.ml_envio_fatura (
   cancelado  numeric,                    -- cancelamento dele (BXDE)
   devolucao  numeric,                    -- tarifa de devolução (CXDED − BXDED)
   com_venda  boolean not null,           -- tinha pedido faturável na última conferência (só para `frete_fatura_revisar`)
-  pedidos    integer not null,           -- quantos pedidos o envio tinha na tentativa
+  order_ids  bigint[] not null,          -- pedidos que o envio tinha na tentativa, em ordem
   pendente   boolean not null,           -- a última tentativa não trouxe a leitura completa
   tentada_em timestamptz not null default now(),
   proxima_em timestamptz not null,       -- antes disto a fila não volta a este envio
@@ -72,7 +72,7 @@ language sql stable security invoker set search_path = '' as $$
      where e.org_id <> all (coalesce(p_excluir, '{}'))
        and (f.envio is null or f.proxima_em <= now())
        and p.order_ids is not null
-       and (f.envio is null or f.pendente or f.pedidos <> cardinality(p.order_ids) or exists (
+       and (f.envio is null or f.pendente or f.order_ids <> p.order_ids or exists (
              select 1 from public.ml_devolucoes d
               where d.org_id = e.org_id and d.order_id = any (p.order_ids)
                 and case when d.fechado_em is null then d.aberto_em > now() - interval '120 days'
@@ -96,19 +96,26 @@ declare
   l record;
   v_antes public.ml_envio_fatura;
   v_com_venda boolean;
+  v_pedidos bigint[];
+  v_agora bigint[];
 begin
   for l in select * from jsonb_to_recordset(p_linhas) as x(envio bigint, order_ids jsonb, cobrado numeric, cancelado numeric, devolucao numeric)
   loop
     select * into v_antes from public.ml_envio_fatura f where f.org_id = p_org and f.envio = l.envio;
-    select coalesce(bool_or(p.faturavel), false) into v_com_venda from public.ml_envio_pedidos(p_org, l.envio) p;
-    insert into public.ml_envio_fatura as f (org_id, envio, cobrado, cancelado, devolucao, com_venda, pedidos, pendente, tentada_em, proxima_em)
-    values (p_org, l.envio, l.cobrado, l.cancelado, l.devolucao, v_com_venda, jsonb_array_length(l.order_ids), l.cobrado is null, now(),
+    select coalesce(bool_or(p.faturavel), false), array_agg(p.order_id order by p.order_id) into v_com_venda, v_agora
+      from public.ml_envio_pedidos(p_org, l.envio) p;
+    select array_agg(x::bigint order by x::bigint) into v_pedidos from jsonb_array_elements_text(l.order_ids) x;
+    -- Pedido entrou ou saiu do envio durante a consulta ao ML: a resposta pode somar outro envio. Descarta; a fila relê.
+    continue when v_agora is distinct from v_pedidos;
+    insert into public.ml_envio_fatura as f (org_id, envio, cobrado, cancelado, devolucao, com_venda, order_ids, pendente, tentada_em, proxima_em)
+    values (p_org, l.envio, l.cobrado, l.cancelado, l.devolucao, v_com_venda, v_pedidos, l.cobrado is null, now(),
             now() + case when p_falha then interval '6 hours' when l.cobrado is null then interval '7 days' else interval '24 hours' end)
     on conflict (org_id, envio) do update
       set cobrado = coalesce(excluded.cobrado, f.cobrado), cancelado = coalesce(excluded.cancelado, f.cancelado),
-          devolucao = coalesce(excluded.devolucao, f.devolucao), com_venda = excluded.com_venda, pedidos = excluded.pedidos,
+          devolucao = coalesce(excluded.devolucao, f.devolucao), com_venda = excluded.com_venda, order_ids = excluded.order_ids,
           pendente = excluded.pendente, tentada_em = excluded.tentada_em, proxima_em = excluded.proxima_em;
-    if l.cobrado is not null and (l.cobrado, l.cancelado, l.devolucao, v_com_venda)
+    if coalesce(l.cobrado, v_antes.cobrado) is not null
+       and (coalesce(l.cobrado, v_antes.cobrado), coalesce(l.cancelado, v_antes.cancelado), coalesce(l.devolucao, v_antes.devolucao), v_com_venda)
          is distinct from (v_antes.cobrado, v_antes.cancelado, v_antes.devolucao, v_antes.com_venda) then
       update public.ml_vendas v set atualizado_em = now()
        where v.id in (select p.id from public.ml_envio_pedidos(p_org, l.envio) p);

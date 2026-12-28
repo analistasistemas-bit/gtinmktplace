@@ -44,6 +44,7 @@ export type ComponentesSerie = {
 };
 export type ComponentesMes = ComponentesSerie & {
   ticket_cents: Cents; seller_coupon_cents: Cents; cancelled_orders: number; exclusions: ProfitExclusions;
+  return_loss_cents: Cents;
 };
 
 /** Volume (calcularResumo) + lucro por item calculável. `resumo`/`itens` voltam para quem precisa do
@@ -70,6 +71,7 @@ export function calcularMes(vendas: Venda[], ctx: ContextoCalculo, agora: Date) 
     covered_gross_cents: temLucro ? cents(lp.vendaComLucro) : 0,
     item_gross_cents: cents(lp.vendaFaturavel),
     excluded_items: temLucro ? lp.itensSemLucro : itens.filter((it) => it.faturavel).length,
+    return_loss_cents: temLucro ? cents(somaPerda(itens)) : 0,
     exclusions: {
       sem_custo: cents(lp.vendaSemCusto), aliquota_nao_confirmada: cents(lp.vendaSemImposto),
       frete_nao_lido: cents(lp.vendaFreteNaoLido),
@@ -121,6 +123,7 @@ export function kpisDoPeriodo(c: ComponentesMes, refundsCents: Cents | null, ads
     unit_price_cents: c.units > 0 ? Math.round(c.gross_cents / c.units) : null,
     cancelled_orders: c.cancelled_orders, refunds_cents: refundsCents, seller_coupon_cents: c.seller_coupon_cents,
     net_cents: c.net_cents, tax_cents: c.tax_cents, cost_cents: c.cost_cents, profit_cents: c.profit_cents,
+    return_loss_cents: c.return_loss_cents,
     covered_gross_cents: c.covered_gross_cents,
     excluded_items: c.excluded_items, exclusions: c.exclusions,
     // Saldos prontos da cascata (a UI e o PDF só formatam): comissão + frete do ML, líquido após imposto e
@@ -360,10 +363,13 @@ export function diario(
 
 export type PontoMes = { month: Month; componentes: ComponentesSerie | null; unavailable_reason: 'volume' | 'leitura' | null };
 
+/** Mês com venda ou com perda de devolução conhecida (ADR-0231). */
+export const temMovimento = (c: Pick<ComponentesSerie, 'orders' | 'profit_cents'>) => c.orders > 0 || c.profit_cents != null;
+
 /** Até 12 meses ascendentes terminando na competência, a partir do 1º mês com venda (ou indisponível:
  *  "não sei" não é "sem venda"). */
 export function serieMensal(pontos: PontoMes[], adsPorMes: Map<Month, Pick<AdsKpis, 'coverage' | 'cost_cents'> | null>): SeriesPoint[] {
-  const inicio = pontos.findIndex((p) => p.componentes == null || p.componentes.orders > 0 || p.componentes.profit_cents != null);
+  const inicio = pontos.findIndex((p) => p.componentes == null || temMovimento(p.componentes));
   if (inicio < 0) return [];
   return pontos.slice(inicio).map((p) => {
     const c = p.componentes;

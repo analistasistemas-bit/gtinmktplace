@@ -296,6 +296,8 @@ export type PeriodKpis = {
   /** Custo dos itens com lucro calculável (base do markup). */
   cost_cents: Cents | null;
   profit_cents: Cents | null;
+  /** Frete perdido em devoluções totais (ADR-0231), já descontado do lucro. Ausente em resposta de versão anterior. */
+  return_loss_cents?: Cents;
   covered_gross_cents: Cents;
   /** covered ÷ faturamento dos itens faturáveis (mesmo conjunto de itens). */
   profit_coverage: number | null;

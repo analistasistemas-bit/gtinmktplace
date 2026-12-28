@@ -8,7 +8,9 @@ import { agregarPorSku, metricas, somarAcumuladores } from '../vendas-sku';
 import { lucroDoPeriodo, resultadoCarrinho, resultadoPorItem, topPorLucro, type ResultadoItem } from '../../../supabase/functions/_shared/notificacoes/gerencial/resultado';
 import { selecionarEstoqueAcabando } from '../../../supabase/functions/_shared/notificacoes/gerencial/estoque-acabando';
 import { liquidoDasLiberadas } from '../../../supabase/functions/_shared/faturamento/liberacao';
-import { calcularMes, diario, serieMensal, topFamilias } from '../../../supabase/functions/_shared/platform-admin/monthly-report';
+import { agruparPendentes } from '../saldo-pendente';
+import { linhasCascata } from '../relatorio-mensal-ui';
+import { calcularMes, diario, kpisDoPeriodo, serieMensal, temMovimento, topFamilias } from '../../../supabase/functions/_shared/platform-admin/monthly-report';
 import { montarMapasCusto } from '../../../supabase/functions/_shared/platform-admin/sales-costs';
 import type { Venda, VendaItem } from '../faturamento';
 
@@ -92,13 +94,13 @@ describe('devolução parcial (ADR-0231)', () => {
     const cheio = ratearLiquidoPorFrete([venda({ ...v, frete_fatura: { cobrado: 50, cancelado: 0, devolucao: 0, com_venda: false } })]);
     expect(cheio.get('a')?.liquido ?? 70).toBe(70);
     const metade = ratearLiquidoPorFrete([venda({ ...v, frete_fatura: { cobrado: 50, cancelado: 25, devolucao: 0, com_venda: false } })]);
-    expect(metade.get('a')).toEqual({ liquido: 80, frete: 10 });
+    expect(metade.get('a')).toEqual({ liquido: 80, frete: 10, devolucao: 0 });
   });
 
   it('venda sozinha com tarifa de devolução (reembolso parcial) também desconta', () => {
     const r = ratearLiquidoPorFrete([venda({ id: 'a', status: 'partially_refunded', total_amount: 100, sale_fee_total: 10,
       frete_vendedor: 20, liquido: 70, frete_fatura: { cobrado: 20, cancelado: 0, devolucao: 15, com_venda: false } })]);
-    expect(r.get('a')).toEqual({ liquido: 55, frete: 35 });
+    expect(r.get('a')).toEqual({ liquido: 55, frete: 20, devolucao: 15 });
   });
 });
 
@@ -182,7 +184,7 @@ describe('achados da revisão (ADR-0231)', () => {
 
   it('tarifa de centavos entre pedidos pagos: nenhuma parte negativa', () => {
     const vs = [1, 2, 3, 4].map((n) => paga({ id: `p${n}`, order_id: n, frete_vendedor: 0, frete_fatura: { cobrado: 0, cancelado: 0, devolucao: 0.02, com_venda: true } }));
-    expect([...ratearLiquidoPorFrete(vs).values()].map((x) => x.frete)).toEqual([0.01, 0.01, 0, 0]);
+    expect([...ratearLiquidoPorFrete(vs).values()].map((x) => x.devolucao)).toEqual([0.01, 0.01, 0, 0]);
   });
 
   it('pack com um envio pago e outro devolvido: líquido preservado, perda abaixo dele', () => {
@@ -197,7 +199,7 @@ describe('achados da revisão (ADR-0231)', () => {
 
   it('order sem envio nem pack usa a fatura lida', () => {
     const v = paga({ pack_id: null, shipping_id: null, frete_vendedor: 20, liquido: 70, frete_fatura: { cobrado: 20, cancelado: 20, devolucao: 0, com_venda: false } });
-    expect(ratearLiquidoPorFrete([v]).get('p')).toEqual({ liquido: 90, frete: 0 });
+    expect(ratearLiquidoPorFrete([v]).get('p')).toEqual({ liquido: 90, frete: 0, devolucao: 0 });
   });
 
   it('rateio em centavos: nenhuma parte negativa e soma exata', () => {
@@ -238,6 +240,28 @@ describe('achados da revisão (ADR-0231)', () => {
     expect(soDev.find((x) => x.day === '2026-12-11')!.profit_after_ads_cents).toBe(-3000);
     const mes = calcularMes([cancelada()], ctx, new Date()).componentes;
     expect(serieMensal([{ month: '2026-12', componentes: mes, unavailable_reason: null }], new Map())).toHaveLength(1);
+  });
+
+  it('fila de saque: com a irmã já sacada, o pedido mostra só a parte dele do frete', () => {
+    const f = { frete_vendedor: 20, liquido: 70, frete_fatura: { cobrado: 20, cancelado: 0, devolucao: 10, com_venda: true } };
+    const p = agruparPendentes([paga(f), paga({ id: 'q', order_id: 3, sacado_em: '2026-12-20T00:00:00Z', ...f })], custo, undefined, undefined, () => null)[0];
+    expect(cascata(p)).toMatchObject({ frete: 10, freteDevolucao: 5, ajustes: 0, recebido: 75 });
+  });
+
+  it('relatório mensal: a perda aparece na cascata e a conta fecha', () => {
+    const ctx = { maps: montarMapasCusto([]), custosOk: true, configOk: true, rates: { nacional: 0, importado: 0, ufEmpresa: null, internaPct: null, vigencias: [] } };
+    const k = kpisDoPeriodo(calcularMes([cancelada()], ctx, new Date()).componentes, null, null);
+    const l = linhasCascata({ ...k, net_after_tax_cents: 8000, cost_cents: 3000, profit_cents: 2500 });
+    expect(l.find((x) => x.chave === 'custo')).toMatchObject({ de: 8000, ate: 5000 });
+    expect(l.find((x) => x.chave === 'devolucoes')).toMatchObject({ valor: 2500, de: 5000, ate: 2500 });
+    expect(linhasCascata({ ...k, return_loss_cents: 0 }).some((x) => x.chave === 'devolucoes')).toBe(false);
+    expect(temMovimento({ orders: 0, profit_cents: -2500 })).toBe(true);
+    expect(temMovimento({ orders: 0, profit_cents: null })).toBe(false);
+  });
+
+  it('Detalhe de vendas: anúncio externo só com devolução guarda a perda na seção', () => {
+    const v = cancelada({ is_publiai: false, itens: [item({ id: 'ic', is_publiai: false })] });
+    expect(montarDetalheVendas([v], custo).externo).toMatchObject({ perda: 25, lucro: -25 });
   });
 
   it('aviso de liberação: pedido avulso usa a fatura lida', () => {

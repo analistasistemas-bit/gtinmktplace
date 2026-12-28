@@ -292,7 +292,7 @@ async function computeMonth(
   }, now);
   if (!costsAvailable || !configState.configAvailable) summary.markup = null;
   // Só o que o cache guarda: ao vivo e servido do cache têm o mesmo formato.
-  const { ticket_cents: _t, seller_coupon_cents: _s, cancelled_orders: _c, exclusions: _e, ...componentes } = completos;
+  const { ticket_cents: _t, seller_coupon_cents: _s, cancelled_orders: _c, exclusions: _e, return_loss_cents: _r, ...componentes } = completos;
   const updated = sales.map((sale) => sale.atualizado_em).filter(Boolean).sort().at(-1) ?? null;
 
   return {

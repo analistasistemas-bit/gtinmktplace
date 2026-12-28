@@ -60,6 +60,8 @@ export interface SecaoVendas {
   custo: number;
   /** Lucro consolidado da seção (Σ líquido − Σ imposto − Σ custo dos itens com custo). */
   lucro: number;
+  /** Frete de devoluções totais (ADR-0231), já descontado do lucro. */
+  perda: number;
   /** Markup ponderado da seção. null = nenhum item com custo. */
   markup: number | null;
 }
@@ -131,6 +133,7 @@ function secao(grupos: Grupo[], linhas: LinhaVenda[], total: number, perda: numb
     taxas: taxasDe(valor, liquidoTotal, comissaoTotal, impostoTotal),
     custo: round2(custoTotal),
     lucro: custoTotal > 0 || perda > 0 ? round2(liqComCusto - custoTotal) : 0,
+    perda: round2(perda),
     markup: custoTotal > 0 ? (liqComCusto - custoTotal) / custoTotal : null,
   };
 }

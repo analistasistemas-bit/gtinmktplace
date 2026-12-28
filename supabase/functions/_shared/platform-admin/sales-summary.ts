@@ -338,7 +338,13 @@ function pesoDaVenda(v: Venda, resolver?: PesoResolver): number {
  * (`ml_vendas.liquido`, já gravado como `bruto − comissão − frete` para pedidos avulsos) vale.
  * Retorna venda.id → { líquido composto, frete atribuído ao pedido }.
  */
-export interface RateioPedido { liquido: number; frete: number }
+export interface RateioPedido {
+  liquido: number;
+  /** Frete de ida atribuído ao pedido. */
+  frete: number;
+  /** Tarifa de devolução atribuída ao pedido (ADR-0231). */
+  devolucao: number;
+}
 
 /** Frete de UM envio (ADR-0231), contado uma vez: os valores vêm repetidos em cada pedido. O cancelamento entra como
  *  proporção do cobrado, porque a fatura pode trazer valor diferente do `frete_vendedor`. */
@@ -418,10 +424,11 @@ export function ratearLiquidoPorFrete(
     for (let i = 1; i < base.length; i++) if (base[i] > base[idxMax]) idxMax = i;
 
     // Frete do envio rateado (peso, senão valor); comissão = sale_fee_total real de cada pedido.
-    const fretes = lida ? ratearPorValor(freteEnvio, base) : ratearProporcional(freteEnvio, base, idxMax);
+    const fretes = lida ? ratearPorValor(ida, base) : ratearProporcional(ida, base, idxMax);
+    const devolucoes = ratearPorValor(devolucao, base);
     membros.forEach((m, i) => {
-      const liquido = round2(brutoDaVenda(m) - (m.sale_fee_total ?? 0) - fretes[i]);
-      out.set(m.id, { liquido, frete: fretes[i] });
+      const liquido = round2(brutoDaVenda(m) - (m.sale_fee_total ?? 0) - fretes[i] - devolucoes[i]);
+      out.set(m.id, { liquido, frete: fretes[i], devolucao: devolucoes[i] });
     });
   }
   return out;

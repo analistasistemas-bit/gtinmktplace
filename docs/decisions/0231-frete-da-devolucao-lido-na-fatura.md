@@ -35,7 +35,8 @@
    vezes embrulhado em HTTP 400). Um agendamento por hora faz até 4 chamadas de até 20 pedidos, sem um job por loja, em
    rodízio (a loja tentada há mais tempo primeiro); no primeiro 429 a rodada para. A mesma fila faz a carga do histórico.
 7. **Releitura:** no máximo 1×/dia, enquanto houver reclamação aberta há menos de 120 dias ou fechada/recebida há menos de 45.
-   Resposta incompleta não vira zero: mantém o valor e volta em 7 dias. Chamada que falhou volta em 6 h.
+   Resposta incompleta não vira zero: mantém o valor e volta em 7 dias. Chamada que falhou volta em 6 h. Se o envio
+   ganhou ou perdeu pedido durante a consulta, a resposta é descartada.
 8. **Caches:** a cada rodada, o worker confere se algum envio ganhou ou perdeu a última venda e marca os pedidos irmãos como
    alterados. Tela já aberta e mês em cache podem levar até 1 h para refletir; leitura nova já vem certa.
 
