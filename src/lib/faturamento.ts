@@ -65,15 +65,20 @@ const LOTES_EM_VOO = 4;
  *  sem filtro de janela (o dossiê já recebeu os ids prontos via `vendas_sku_dossie_ids`). Lotes de
  *  80 ids: `select` + 150 uuids por `.in` já perto de 8 KB de URL. Até {@link LOTES_EM_VOO} lotes
  *  em paralelo; qualquer lote com erro rejeita tudo (nunca dado parcial). */
-export async function buscarVendasPorIds(ids: string[]): Promise<Venda[]> {
-  const lotes: string[][] = [];
+export const buscarVendasPorIds = (ids: string[]): Promise<Venda[]> => buscarVendasPor('id', ids);
+
+/** Como {@link buscarVendasPorIds}, por order_id do ML (aba Devoluções: a venda pode ser de qualquer data). */
+export const buscarVendasPorPedidos = (orderIds: number[]): Promise<Venda[]> => buscarVendasPor('order_id', orderIds);
+
+async function buscarVendasPor(coluna: 'id' | 'order_id', ids: string[] | number[]): Promise<Venda[]> {
+  const lotes: (string[] | number[])[] = [];
   for (let inicio = 0; inicio < ids.length; inicio += LOTE_IDS_DOSSIE) lotes.push(ids.slice(inicio, inicio + LOTE_IDS_DOSSIE));
   const porLote: Venda[][] = [];
   let proximo = 0;
   const trabalhador = async () => {
     while (proximo < lotes.length) {
       const i = proximo++;
-      const { data, error } = await supabase.from('ml_vendas').select(SELECT_VENDAS).in('id', lotes[i]);
+      const { data, error } = await supabase.from('ml_vendas').select(SELECT_VENDAS).in(coluna, lotes[i] as string[]);
       if (error) throw new Error(error.message);
       porLote[i] = (data ?? []) as unknown as Venda[];
     }

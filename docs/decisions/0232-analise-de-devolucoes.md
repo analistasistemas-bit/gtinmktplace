@@ -1,0 +1,37 @@
+# ADR-0232 — Análise de devoluções no Faturamento
+
+**Status:** Aceito (plano aprovado pelo Diego em 2026-12-28, fases 1 e 2 em sequência)
+**Data:** 2026-12-28
+**Relacionados:** ADR-0037 (claims), ADR-0106 (devolução conta no período do estorno), ADR-0172 (taxa por coorte),
+ADR-0181 (retorno e nota original), ADR-0192 (ações do Pós-venda), ADR-0219 (filtros, colunas e views)
+
+## Contexto
+
+O app lê devoluções desde o ADR-0037, mas só as mostrava como fila de ação no Pós-venda e numa lista escondida
+("Histórico"). Não havia como ver quanto voltou, quais produtos, por que motivo e o que não voltou.
+
+Medido nos claims abertos desde julho/2026: o critério "Devolução" (`returns` + `refunded`) deixa de fora mediações em
+que o produto também foi devolvido e o dinheiro saiu (55 contra 79), e mediações com estorno sem envio de volta (49).
+
+## Decisão
+
+1. **Aba própria** em Faturamento, só de análise (`?aba=analise-devolucoes`). Pós-venda segue como a fila de ação, e
+   `?aba=devolucoes` continua levando a ela.
+2. **Três grupos, sem mudar o Dashboard:** *Devolução* (o critério do ADR-0106), *Mediação com devolução* (`mediations`
+   com `return_id` e dinheiro devolvido) e *Reembolso sem devolução* (`mediations` sem `return_id` e com estorno).
+   Cancelamentos ficam fora.
+3. **Uma linha por pedido.** O estorno é da venda (`ml_vendas.estorno`); pedido com dois claims soma uma vez, no grupo de
+   maior prioridade (a ordem acima). Claim que o ML manda sem pedido conta na lista, com valor "Não informado". O período segue a data do estorno.
+4. **Taxa por coorte** (ADR-0172 D-4), com devolução e mediação com devolução. Difere da coluna de Vendas SKU, que conta
+   qualquer `returns`, reembolsado ou não, e nenhuma mediação.
+5. **Custo não recuperado:** custo do produto em reembolso integral sem retorno. Reembolso parcial conta zero (o comprador
+   ficou com o produto e pagou parte). Retorno desconhecido ou para outro destino é "não informado", nunca zero.
+   O rastreio do retorno existe para claims abertos desde 01/10/2026; antes disso, sem chegada = "não informado".
+6. `resolution.applied_coverage` **não** é usado como "o ML pagou": nos dados ele acompanha o reembolso ao comprador,
+   inclusive em arrependimento com estorno na conta do vendedor.
+
+## Alternativas descartadas
+
+- **Ampliar o Histórico do Pós-venda:** continua escondido e mistura analisar com resolver.
+- **Página no menu lateral:** exige permissão nova e foge do pedido.
+- **Somar as mediações no Dashboard:** mudaria um número já conferido (ADR-0106).

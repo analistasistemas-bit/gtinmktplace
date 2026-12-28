@@ -1,0 +1,164 @@
+// ADR-0232: análise de devoluções (Faturamento › Devoluções). Puro: uma linha por PEDIDO, em um de três grupos.
+// O estorno é da venda (ml_vendas.estorno): pedido com dois claims soma uma vez.
+import { dataNoPeriodo, type Devolucao } from './devolucoes';
+import { intervalosBRT, type Intervalo, type Passo } from './calendario-brt';
+import { round2 } from './formato';
+import type { Janela } from './metricas';
+import type { ItemPedido } from './pedidos-faturamento';
+import type { Venda } from './faturamento';
+import { ehFaturavel } from './resumo-vendas';
+import { dentroDaJanela } from './vendas-sku';
+
+export const GRUPOS = ['devolucao', 'mediacao', 'sem_devolucao'] as const;
+export type GrupoDevolucao = (typeof GRUPOS)[number];
+export const ROTULO_GRUPO: Record<GrupoDevolucao, string> = {
+  devolucao: 'Devolução', mediacao: 'Mediação com devolução', sem_devolucao: 'Reembolso sem devolução',
+};
+
+export const SITUACOES = ['chegou', 'a_caminho', 'outro_destino', 'nao_voltou', 'sem_retorno', 'nao_informado'] as const;
+export type SituacaoRetorno = (typeof SITUACOES)[number];
+export const ROTULO_SITUACAO: Record<SituacaoRetorno, string> = {
+  chegou: 'Chegou', a_caminho: 'A caminho', outro_destino: 'Outro destino', nao_voltou: 'Envio não concluído',
+  sem_retorno: 'Sem envio de volta', nao_informado: 'Não informado',
+};
+export const SEM_MOTIVO = 'Não informado';
+
+/** O rastreio do retorno só é lido para claims abertos a partir daqui (CORTE_FILAS em devolucoes-io.ts). */
+export const INICIO_RASTREIO_RETORNO = '2026-10-01T03:00:00Z';
+
+export interface LinhaAnalise {
+  /** null = o ML mandou o claim sem pedido: conta na lista (como no Dashboard), sem valor nem produto. */
+  orderId: number | null; packId: number | null; claimId: number; tipoClaim: string | null;
+  grupo: GrupoDevolucao; motivo: string; data: string; valor: number | null;
+  situacao: SituacaoRetorno; diasRetorno: number | null; afetaReputacao: boolean | null;
+  codigo: string | null; titulo: string | null; cor: string | null; imagemPath: string | null; unidades: number;
+  /** Custo do produto que não voltou: 0 = não se aplica (voltou, a caminho, reembolso parcial); null = não dá para saber. */
+  custoNaoRecuperado: number | null;
+}
+
+const ORDEM: Record<GrupoDevolucao, number> = { devolucao: 0, mediacao: 1, sem_devolucao: 2 };
+
+/** Grupo de um claim. "Devolução" é o critério do Dashboard (ADR-0106). null = fora da análise. */
+export function grupoDe(d: Devolucao): GrupoDevolucao | null {
+  const estornado = (d.valor_estornado ?? 0) > 0;
+  if (d.type === 'returns') return d.return_status_money === 'refunded' ? 'devolucao' : null;
+  if (d.type !== 'mediations') return null;
+  if (d.return_id != null) return d.return_status_money === 'refunded' || estornado ? 'mediacao' : null;
+  return estornado ? 'sem_devolucao' : null;
+}
+
+export function situacaoDe(d: Devolucao): SituacaoRetorno {
+  if (d.recebida_em) return d.retorno_destino === 'outro' ? 'outro_destino' : 'chegou';
+  if (d.return_id == null) return 'sem_retorno';
+  if (d.retorno_checado_em) return 'nao_voltou';
+  return d.aberto_em && Date.parse(d.aberto_em) >= Date.parse(INICIO_RASTREIO_RETORNO) ? 'a_caminho' : 'nao_informado';
+}
+
+function custoNaoRecuperado(situacao: SituacaoRetorno, v: Venda | undefined, itens: ItemPedido[]): number | null {
+  if (situacao === 'chegou' || situacao === 'a_caminho') return 0;
+  if (situacao === 'outro_destino' || situacao === 'nao_informado' || !v) return null;
+  // Reembolso parcial: o comprador ficou com o produto e pagou parte dele. Não é produto perdido.
+  if ((v.estorno ?? 0) < v.total_amount - (v.cupom_vendedor ?? 0) - 0.01) return 0;
+  if (itens.length === 0 || itens.some((i) => i.custo == null)) return null;
+  return round2(itens.reduce((s, i) => s + (i.custo ?? 0), 0));
+}
+
+/** Uma linha por pedido. Dois claims no mesmo pedido: vale o grupo de maior prioridade e, no empate, o mais recente. */
+export function montarLinhas(
+  devolucoes: Devolucao[], vendas: Map<number, Venda>, itensPorOrder: Map<number, ItemPedido[]>,
+): LinhaAnalise[] {
+  const porPedido = new Map<number, { d: Devolucao; grupo: GrupoDevolucao; data: string }>();
+  for (const d of devolucoes) {
+    const grupo = grupoDe(d);
+    const data = dataNoPeriodo(d);
+    if (!grupo || !data) continue;
+    // Sem pedido não há com o que juntar: chave própria (negativa, não colide com order_id).
+    const chave = d.order_id ?? -d.claim_id;
+    const atual = porPedido.get(chave);
+    if (atual) {
+      const dif = ORDEM[grupo] - ORDEM[atual.grupo];
+      if (dif > 0 || (dif === 0 && Date.parse(data) <= Date.parse(atual.data))) continue;
+    }
+    porPedido.set(chave, { d, grupo, data });
+  }
+  return [...porPedido.values()].map(({ d, grupo, data }) => {
+    const orderId = d.order_id;
+    const itens = orderId == null ? [] : itensPorOrder.get(orderId) ?? [];
+    const situacao = situacaoDe(d);
+    const i = itens[0];
+    return {
+      orderId, packId: d.pack_id ?? null, claimId: d.claim_id, tipoClaim: d.type, grupo, data,
+      motivo: d.reason_texto?.trim() || SEM_MOTIVO, valor: d.valor_estornado ?? null, situacao,
+      diasRetorno: d.recebida_em && d.aberto_em
+        ? Math.max(0, Math.round((Date.parse(d.recebida_em) - Date.parse(d.aberto_em)) / 86_400_000)) : null,
+      afetaReputacao: d.afeta_reputacao === 'affected' ? true : d.afeta_reputacao === 'not_affected' ? false : null,
+      codigo: i?.codigo?.trim() || null, titulo: i?.titulo ?? null, cor: i?.cor ?? null, imagemPath: i?.imagem_path ?? null,
+      unidades: itens.reduce((s, x) => s + x.quantity, 0),
+      custoNaoRecuperado: custoNaoRecuperado(situacao, orderId == null ? undefined : vendas.get(orderId), itens),
+    };
+  }).sort((a, b) => Date.parse(b.data) - Date.parse(a.data) || b.claimId - a.claimId);
+}
+
+export const linhasDaJanela = (ls: LinhaAnalise[], j: Janela) => ls.filter((l) => dentroDaJanela(l.data, j));
+
+export interface ResumoAnalise { valor: number; pedidos: number; semValor: number; custo: number; semCusto: number }
+export function resumir(ls: LinhaAnalise[]): ResumoAnalise {
+  return {
+    valor: round2(ls.reduce((s, l) => s + (l.valor ?? 0), 0)), pedidos: ls.length,
+    semValor: ls.filter((l) => l.valor == null).length,
+    custo: round2(ls.reduce((s, l) => s + (l.custoNaoRecuperado ?? 0), 0)),
+    semCusto: ls.filter((l) => l.custoNaoRecuperado == null).length,
+  };
+}
+
+/** Taxa por coorte (ADR-0172 D-4): dos pedidos VENDIDOS na janela, quantos já tiveram devolução reembolsada, em
+ *  qualquer data. Reembolso sem devolução não entra. null = nenhuma venda na janela. */
+export function taxaDevolucao(
+  vendas: Venda[], linhas: LinhaAnalise[], j: Janela,
+): { taxa: number | null; devolvidos: number; base: number } {
+  const voltaram = new Set(linhas.filter((l) => l.grupo !== 'sem_devolucao').map((l) => l.orderId));
+  let base = 0;
+  let devolvidos = 0;
+  for (const v of vendas) {
+    if (!dentroDaJanela(v.date_closed, j)) continue;
+    const dev = voltaram.has(v.order_id);
+    if (!dev && !ehFaturavel(v.status)) continue;
+    base++;
+    if (dev) devolvidos++;
+  }
+  return { taxa: base > 0 ? devolvidos / base : null, devolvidos, base };
+}
+
+export type PontoDevolucao = Record<GrupoDevolucao, number> & { intervalo: Intervalo; total: number; pedidos: number };
+export function serieDevolucoes(ls: LinhaAnalise[], j: Janela, passo: Passo, agora: Date = new Date()): PontoDevolucao[] {
+  return intervalosBRT(j.desde, j.ate, passo, agora).map((intervalo) => {
+    const de = Date.parse(intervalo.inicio);
+    const ate = Date.parse(intervalo.fim);
+    const dentro = ls.filter((l) => { const t = Date.parse(l.data); return t >= de && t < ate; });
+    const soma = (g: GrupoDevolucao) => resumir(dentro.filter((l) => l.grupo === g)).valor;
+    return {
+      intervalo, devolucao: soma('devolucao'), mediacao: soma('mediacao'), sem_devolucao: soma('sem_devolucao'),
+      total: resumir(dentro).valor, pedidos: dentro.length,
+    };
+  });
+}
+
+export interface ItemRanking { chave: string; pedidos: number; valor: number; exemplo: LinhaAnalise; motivoPrincipal: string }
+/** Ranking por pedidos (empate: valor). `chaveDe` null = linha fora do ranking. */
+export function ranking(ls: LinhaAnalise[], chaveDe: (l: LinhaAnalise) => string | null): ItemRanking[] {
+  const m = new Map<string, LinhaAnalise[]>();
+  for (const l of ls) {
+    const k = chaveDe(l);
+    if (k == null) continue;
+    const g = m.get(k);
+    if (g) g.push(l); else m.set(k, [l]);
+  }
+  return [...m].map(([chave, g]) => {
+    const cont = new Map<string, number>();
+    for (const l of g) cont.set(l.motivo, (cont.get(l.motivo) ?? 0) + 1);
+    return {
+      chave, pedidos: g.length, valor: resumir(g).valor, exemplo: g[0],
+      motivoPrincipal: [...cont].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'pt-BR'))[0][0],
+    };
+  }).sort((a, b) => b.pedidos - a.pedidos || b.valor - a.valor || a.chave.localeCompare(b.chave, 'pt-BR'));
+}

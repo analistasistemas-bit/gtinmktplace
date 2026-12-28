@@ -1,0 +1,126 @@
+import { describe, expect, it } from 'vitest';
+import { devolucoesConcluidasNoPeriodo, type Devolucao } from '@/lib/devolucoes';
+import {
+  grupoDe, linhasDaJanela, montarLinhas, ranking, resumir, serieDevolucoes, situacaoDe, taxaDevolucao,
+} from '@/lib/analise-devolucoes';
+import {
+  casaLinhaDev, chaveConfigDev, contagensDev, escreverEstadoDev, lerEstadoDev, normalizarConfigDev,
+} from '@/lib/analise-devolucoes-url';
+import type { Venda } from '@/lib/faturamento';
+import type { ItemPedido } from '@/lib/pedidos-faturamento';
+
+const dev = (o: Partial<Devolucao>): Devolucao => ({
+  id: String(o.claim_id ?? 1), claim_id: 1, order_id: 10, stage: 'claim', status: 'closed', type: 'returns', reason_texto: 'Defeito',
+  valor_em_jogo: null, return_status: null, return_status_money: 'refunded', acoes_pendentes: null, return_id: 5,
+  aberto_em: '2026-11-01T12:00:00Z', fechado_em: '2026-11-10T12:00:00Z', valor_estornado: 100, ...o,
+});
+const venda = (o: Partial<Venda>) => ({ order_id: 10, status: 'refunded', total_amount: 100, cupom_vendedor: 0, estorno: 100, date_closed: '2026-11-02T12:00:00Z', ...o }) as Venda;
+const item = (o: Partial<ItemPedido> = {}) => ({ codigo: 'A1', titulo: 'Tapete', cor: 'Azul', quantity: 2, custo: 30, imagem_path: null, ...o }) as ItemPedido;
+const montar = (ds: Devolucao[], v: Venda[] = [venda({})], its: ItemPedido[] = [item()]) =>
+  montarLinhas(ds, new Map(v.map((x) => [x.order_id, x])), new Map(v.map((x) => [x.order_id, its])));
+const NOV = { desde: '2026-11-01T03:00:00Z', ate: '2026-12-01T02:59:59Z' };
+
+describe('grupos', () => {
+  it('separa devolução, mediação com devolução e reembolso sem devolução; o resto fica fora', () => {
+    expect(grupoDe(dev({}))).toBe('devolucao');
+    expect(grupoDe(dev({ return_status_money: 'retained' }))).toBeNull();
+    expect(grupoDe(dev({ type: 'mediations' }))).toBe('mediacao');
+    expect(grupoDe(dev({ type: 'mediations', return_status_money: 'retained', valor_estornado: 0 }))).toBeNull();
+    expect(grupoDe(dev({ type: 'mediations', return_id: null, return_status_money: null }))).toBe('sem_devolucao');
+    expect(grupoDe(dev({ type: 'mediations', return_id: null, valor_estornado: null }))).toBeNull();
+    expect(grupoDe(dev({ type: 'cancel_purchase' }))).toBeNull();
+  });
+
+  it('o grupo Devolução bate com o card do Dashboard no mesmo período', () => {
+    const ds = [
+      dev({ claim_id: 1, order_id: 10 }), dev({ claim_id: 2, order_id: 11, valor_estornado: 40 }),
+      dev({ claim_id: 3, order_id: 12, type: 'mediations' }), dev({ claim_id: 4, order_id: 13, fechado_em: '2026-12-05T12:00:00Z' }),
+    ];
+    const r = resumir(linhasDaJanela(montar(ds), NOV).filter((l) => l.grupo === 'devolucao'));
+    expect({ qtd: r.pedidos, valor: r.valor }).toEqual(devolucoesConcluidasNoPeriodo(ds, NOV.desde, NOV.ate));
+  });
+
+  it('dois claims no mesmo pedido somam o estorno uma vez, no grupo de maior prioridade em qualquer ordem', () => {
+    const a = dev({ claim_id: 1 });
+    const b = dev({ claim_id: 2, type: 'mediations', return_id: null, fechado_em: '2026-11-20T12:00:00Z' });
+    for (const ds of [[a, b], [b, a]]) {
+      const ls = montar(ds);
+      expect(ls).toHaveLength(1);
+      expect(ls[0]).toMatchObject({ grupo: 'devolucao', claimId: 1, valor: 100 });
+    }
+  });
+});
+
+it('claim sem pedido entra na contagem (como no Dashboard), sem valor inventado', () => {
+  const ls = montar([dev({ order_id: null, valor_estornado: null }), dev({ claim_id: 2 })]);
+  expect(ls).toHaveLength(2);
+  expect(ls.find((l) => l.orderId == null)).toMatchObject({ valor: null, codigo: null, custoNaoRecuperado: 0 });
+  expect(resumir(ls)).toMatchObject({ pedidos: 2, valor: 100 });
+});
+
+describe('retorno e custo não recuperado', () => {
+  const chegou = { recebida_em: '2026-11-08T12:00:00Z', retorno_destino: 'vendedor' as const };
+  it('situação do retorno; antes do rastreio (01/10) é não informado, não "a caminho"', () => {
+    expect(situacaoDe(dev(chegou))).toBe('chegou');
+    expect(situacaoDe(dev({ ...chegou, retorno_destino: 'outro' }))).toBe('outro_destino');
+    expect(situacaoDe(dev({ return_id: null }))).toBe('sem_retorno');
+    expect(situacaoDe(dev({ retorno_checado_em: '2026-11-09T00:00:00Z' }))).toBe('nao_voltou');
+    expect(situacaoDe(dev({}))).toBe('a_caminho');
+    expect(situacaoDe(dev({ aberto_em: '2026-09-01T00:00:00Z' }))).toBe('nao_informado');
+  });
+
+  it('conta o custo só em reembolso integral sem retorno; desconhecido é null', () => {
+    const custo = (d: Partial<Devolucao>, v: Partial<Venda> = {}, its = [item()]) => montar([dev(d)], [venda(v)], its)[0].custoNaoRecuperado;
+    expect(custo(chegou)).toBe(0);
+    expect(custo({})).toBe(0);
+    expect(custo({ return_id: null })).toBe(30);
+    expect(custo({ return_id: null }, { estorno: 20 })).toBe(0);
+    expect(custo({ return_id: null }, { estorno: 90, cupom_vendedor: 10 })).toBe(30);
+    expect(custo({ return_id: null }, {}, [item({ custo: null })])).toBeNull();
+    expect(custo({ return_id: null }, {}, [])).toBeNull();
+    expect(custo({ aberto_em: '2026-09-01T00:00:00Z' })).toBeNull();
+    expect(montarLinhas([dev({ return_id: null })], new Map(), new Map())[0].custoNaoRecuperado).toBeNull();
+  });
+});
+
+describe('agregações', () => {
+  it('taxa por coorte: vendidos no período; cancelado fora da base; reembolso sem devolução não conta', () => {
+    const vendas = [
+      venda({ order_id: 10, status: 'cancelled' }), venda({ order_id: 11, status: 'paid' }), venda({ order_id: 12, status: 'cancelled' }),
+      venda({ order_id: 13, status: 'paid' }), venda({ order_id: 14, status: 'paid', date_closed: '2026-10-01T12:00:00Z' }),
+    ];
+    const ls = montar([dev({}), dev({ claim_id: 2, order_id: 13, type: 'mediations', return_id: null })], vendas);
+    expect(taxaDevolucao(vendas, ls, NOV)).toEqual({ taxa: 1 / 3, devolvidos: 1, base: 3 });
+    expect(taxaDevolucao([], ls, NOV).taxa).toBeNull();
+  });
+
+  it('série soma o mesmo total das linhas e ranking ordena por pedidos', () => {
+    const ds = [dev({}), dev({ claim_id: 2, order_id: 11, valor_estornado: 40, fechado_em: '2026-11-25T12:00:00Z', reason_texto: null })];
+    const ls = linhasDaJanela(montar(ds, [venda({}), venda({ order_id: 11 })]), NOV);
+    const serie = serieDevolucoes(ls, NOV, 'semana', new Date('2027-01-01'));
+    expect(serie.reduce((s, p) => s + p.total, 0)).toBe(140);
+    expect(serie.filter((p) => p.pedidos).length).toBe(2);
+    expect(ranking(ls, (l) => l.codigo)).toMatchObject([{ chave: 'A1', pedidos: 2, valor: 140 }]);
+    expect(ranking(ls, (l) => l.motivo).map((r) => r.chave)).toEqual(['Defeito', 'Não informado']);
+  });
+});
+
+describe('URL', () => {
+  it('ida e volta sem tocar nos parâmetros das outras abas; valor inválido some', () => {
+    const sp = new URLSearchParams('aba=analise-devolucoes&periodo=mes_atual&origem=nacional&dgrupo=mediacao&dgrupo=xx&dnao=grupo&dview=v1');
+    const e = lerEstadoDev(sp);
+    expect(e.filtros.grupo).toEqual({ valores: ['mediacao'], negar: true });
+    const volta = escreverEstadoDev(sp, { filtros: {} });
+    expect(volta.toString()).toBe('aba=analise-devolucoes&periodo=mes_atual&origem=nacional&dview=v1');
+  });
+
+  it('filtro, busca e contagens usam o mesmo predicado; view tolera lixo', () => {
+    const ls = montar([dev({}), dev({ claim_id: 2, order_id: 11, type: 'mediations' })], [venda({}), venda({ order_id: 11 })]);
+    const e = { filtros: { grupo: { valores: ['mediacao'] } } };
+    expect(ls.filter((l) => casaLinhaDev(l, e, '')).map((l) => l.orderId)).toEqual([11]);
+    expect(ls.filter((l) => casaLinhaDev(l, { filtros: {} }, 'tapete azul'))).toHaveLength(2);
+    expect(ls.filter((l) => casaLinhaDev(l, { filtros: {} }, 'cortina'))).toHaveLength(0);
+    expect([...contagensDev(ls, e, '').grupo]).toEqual(expect.arrayContaining([['devolucao', 1], ['mediacao', 1]]));
+    expect(chaveConfigDev(normalizarConfigDev('x'))).toBe(chaveConfigDev(normalizarConfigDev(null)));
+  });
+});

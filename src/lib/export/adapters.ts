@@ -9,6 +9,8 @@ import { nomeExibicaoComprador, retidoDoPedido, rotuloNaoFaturavel, type Pedido,
 import type { Devolucao } from '@/lib/devolucoes';
 import { labelTipoDevolucao } from '@/lib/devolucoes';
 import { labelStatusLiberacao, statusLiberacao } from '@/lib/status-liberacao';
+import { ROTULO_GRUPO, ROTULO_SITUACAO, type LinhaAnalise, type ResumoAnalise } from '@/lib/analise-devolucoes';
+import type { EstadoDev } from '@/lib/analise-devolucoes-url';
 import type { Pergunta } from '@/lib/perguntas';
 import type { GeografiaVendas } from '@/lib/geografia-vendas';
 import type { ResumoVendas, PontoSerie } from '@/lib/resumo-vendas';
@@ -431,6 +433,54 @@ export function buildDevolucoesReport(lista: Devolucao[]): ReportData {
         acoes: d.acoes_pendentes?.length
           ? d.acoes_pendentes.map((a) => ACAO_DEVOLUCAO_LABEL[a.action] ?? a.action.replace(/_/g, ' ')).join(', ')
           : '—',
+      },
+    })),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Faturamento · Análise de devoluções (ADR-0232)
+// ---------------------------------------------------------------------------
+
+const COLS_ANALISE_DEVOLUCOES: Coluna[] = [
+  { chave: 'data', titulo: 'Estorno' },
+  { chave: 'pedido', titulo: 'Pedido' },
+  { chave: 'sku', titulo: 'SKU' },
+  { chave: 'produto', titulo: 'Produto' },
+  { chave: 'grupo', titulo: 'Grupo' },
+  { chave: 'motivo', titulo: 'Motivo' },
+  { chave: 'valor', titulo: 'Estornado', alinhamento: DIR },
+  { chave: 'retorno', titulo: 'Retorno do produto' },
+  { chave: 'custo', titulo: 'Custo não recuperado', alinhamento: DIR },
+];
+
+export function buildAnaliseDevolucoesReport({ linhas, resumo, taxa, periodo, filtros: f, busca, config }: {
+  linhas: LinhaAnalise[]; resumo: ResumoAnalise; taxa: number | null; periodo: Periodo;
+  filtros: EstadoDev['filtros']; busca: string; config: ExportConfig;
+}): ReportData {
+  const filtros: string[] = [];
+  if (filtroAtivo(f.grupo)) filtros.push(`Grupo: ${textoFaceta(f.grupo, (v) => ROTULO_GRUPO[v as LinhaAnalise['grupo']])}`);
+  if (filtroAtivo(f.motivo)) filtros.push(`Motivo: ${textoFaceta(f.motivo)}`);
+  if (filtroAtivo(f.retorno)) filtros.push(`Retorno: ${textoFaceta(f.retorno, (v) => ROTULO_SITUACAO[v as LinhaAnalise['situacao']])}`);
+  if (filtroAtivo(f.reputacao)) filtros.push(`Reputação: ${textoFaceta(f.reputacao, (v) => ({ afeta: 'Afeta', nao_afeta: 'Não afeta' })[v] ?? 'Não informado')}`);
+  if (busca.trim()) filtros.push(`Busca: ${busca.trim()}`);
+  return {
+    titulo: 'Faturamento · Devoluções',
+    periodo: rotuloPeriodo(periodo),
+    filtros,
+    kpis: config.incluirKpis ? [
+      { label: 'Valor estornado', valor: fmtBRL(resumo.valor) },
+      { label: 'Pedidos estornados', valor: fmtInt(resumo.pedidos) },
+      { label: 'Taxa de devolução (período inteiro)', valor: taxa == null ? '—' : `${(taxa * 100).toFixed(1).replace('.', ',')}%` },
+      { label: 'Custo não recuperado', valor: fmtBRL(resumo.custo) },
+    ] : undefined,
+    colunas: COLS_ANALISE_DEVOLUCOES,
+    linhas: linhas.map((l) => ({
+      celulas: {
+        data: fmtDataCurta(l.data), pedido: String(l.packId ?? l.orderId ?? 'Não informado'), sku: l.codigo ?? '—',
+        produto: [l.titulo, l.cor].filter(Boolean).join(' · ') || '—', grupo: ROTULO_GRUPO[l.grupo], motivo: l.motivo,
+        valor: l.valor == null ? 'Não informado' : fmtBRL(l.valor), retorno: ROTULO_SITUACAO[l.situacao],
+        custo: l.custoNaoRecuperado == null ? 'Não informado' : fmtBRL(l.custoNaoRecuperado),
       },
     })),
   };

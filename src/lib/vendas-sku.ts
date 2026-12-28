@@ -458,8 +458,6 @@ export function montarVendasSku(p: {
     desde: new Date(fim - 2 * LIMITES.janelaTendenciaDias * DIA_MS).toISOString(),
     ate: new Date(fim - LIMITES.janelaTendenciaDias * DIA_MS - 1).toISOString(),
   };
-  // ponytail: p.devolucoes vem de buscarDevolucoes, que não pagina — teto de 1.000 linhas do PostgREST
-  // (175 em 2026-09-27). Passando disso, paginar como buscarVendas.
   const devolvidas = orderIdsComDevolucaoReal(p.devolucoes);
   const linhas = agregarPorSku(recorte(p.janela), p.janela, p.catalogo, devolvidas)
     .sort((a, b) => (b.m.lucro ?? -Infinity) - (a.m.lucro ?? -Infinity) || a.codigo.localeCompare(b.codigo));
