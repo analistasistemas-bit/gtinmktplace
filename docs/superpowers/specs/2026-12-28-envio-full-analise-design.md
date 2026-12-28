@@ -46,7 +46,8 @@ estoque em casa, a caminho e a cobertura escolhida (45 ou 60 dias; padrão 60).
 ## Produtos sem sugestão (aparecem com o motivo)
 
 - **Já está no Full:** sem o saldo do CD a conta mandaria estoque em dobro. Além disso, venda Full não gera movimento de estoque
-  (ADR-0223), então a velocidade cairia a zero. Só volta a ter sugestão com o espelho do ADR-0224.
+  (ADR-0223), então a velocidade cairia a zero. Volta a ter sugestão com o espelho do ADR-0224 ou
+  com o saldo da API de reposição do ML, depois de conferido com saldo real.
 - **Tem kit:** peça no Full trava o kit (ADR-0223).
 - **Logística não lida:** se o ML não respondeu, a tela diz isso e não sugere quantidade.
 - Produto sem anúncio publicado não aparece.
@@ -64,7 +65,10 @@ Cobertura [60 dias ▾]                         2 produtos · 63 un.  [Copiar li
 
 - Ordem: maior giro primeiro. Busca, filtro e colunas no padrão do ADR-0218.
 - Ao abrir o produto: grade cor × tamanho, com a quantidade a enviar editável e limitada ao estoque em casa.
-- O operador marca os produtos; o total de unidades marcadas fica visível, porque o ML limita o espaço por envio.
+- O operador marca os produtos e o total de unidades marcadas fica visível.
+- **Limite do envio:** campo em que o operador digita o "Você pode enviar até N un." do painel do ML (não encontramos esse número
+  na API). Uma barra mostra marcadas × limite; acima dele, a tela avisa quantas unidades cortar. O valor fica lembrado no
+  navegador. Campo vazio = sem barra. Passar do limite não bloqueia a cópia.
 - **Copiar lista:** colunas SKU, produto, cor, tamanho e quantidade, separadas por tabulação, para colar em planilha.
 - **Pôr no rascunho:** leva a falta para o rascunho de compra do fornecedor. Se o SKU já está no rascunho, fica a maior quantidade.
 - Aviso curto quando o número ainda é estimado pela família (poucas vendas), igual ao da aba Sugestões.
@@ -77,10 +81,30 @@ Cobertura [60 dias ▾]                         2 produtos · 63 un.  [Copiar li
   ela não pede esse campo (só o multiget de propagação pede). Mexe no conector compartilhado: redeployar as funções afetadas.
 - **Sem migration, sem tabela nova e sem escrita no ML.** A lista não é guardada: ao sair da tela, os ajustes se perdem.
 
+## API de reposição do ML (testada na org piloto em 2026-12-28: 3 GETs, só leitura)
+
+`GET /marketplace/fbm/sellers/{seller_id}/user-products/replenishment?country=BR` respondeu 200, com o mesmo código e a mesma
+sugestão que o painel mostra. Por User Product traz `inventory_id`, `stock.total_stock`, urgência, vendas no Full por semana e
+`recommendation.suggested_quantity`.
+
+- **Só há recomendação para item com `inventory_id`:** 3 dos 20 itens lidos (a org tem 364). Os outros 344 não foram lidos.
+- **A sugestão não considera o estoque da casa:** as 3 variações com sugestão (3, 4 e 2 un.) têm zero em casa.
+- **Nenhum campo de espaço ou limite do vendedor** na resposta.
+- `shipping_urgency=URGENT,THIS_WEEK` voltou vazio, embora existam itens `URGENT`: não usar esse filtro.
+- Página de 20 itens; `limit=100` dá HTTP 400 (máximo não medido). A loja inteira custa cerca de 19 consultas com 20 por página.
+- Os 20 `user_product_id` casaram com SKUs do app.
+
+**Decisão proposta:** a sugestão do ML fica **fora da v1**. No primeiro envio ela cobre poucos itens e ignora a casa. Depois do
+primeiro envio, `total_stock` e as vendas no Full podem liberar a sugestão para produto que já está no Full. Falta ver esses campos
+com saldo real: nos itens lidos, o saldo era zero.
+
 ## Não-objetivos
 
+- Mostrar a sugestão do ML na v1 (ver a seção acima).
+
 - Criar o envio, agendar ou gerar etiqueta (a API do ML não permite).
-- Descontar o saldo do CD, histórico de envios e reenvio de produto já no Full: dependem do ADR-0224.
+- Descontar o saldo do CD, histórico de envios e reenvio de produto já no Full: dependem do
+  ADR-0224 ou da API de reposição do ML.
 - Mover ou baixar estoque da casa.
 - Escolher sozinho o que cortar quando o espaço do ML não basta.
 
@@ -93,7 +117,7 @@ Cobertura [60 dias ▾]                         2 produtos · 63 un.  [Copiar li
 ## Aceite
 
 - Testes: alvo mínimo, produto sem venda, grade maior que 15, limite da casa, soma dos inteiros, falta com pedido a caminho,
-  Não repor, kit, Full e logística não lida.
+  Não repor, kit, Full, logística não lida e limite do envio (vazio, abaixo e acima).
 - Conferir à mão 3 produtos da org piloto contra as vendas e o estoque.
 - Decisão registrada em ADR antes do código.
 
