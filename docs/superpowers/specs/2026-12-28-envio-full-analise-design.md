@@ -1,6 +1,6 @@
 # Análise de envio ao Full: desenho
 
-**Data:** 2026-12-28 · **Status:** proposto, aguardando aprovação do Diego
+**Data:** 2026-12-28 · **Status:** aprovado pelo Diego em 2026-12-28
 **Relacionado:** [ADR-0207](../../decisions/0207-reposicao-de-estoque-e-pedido-de-compra.md) (velocidade por SKU), [ADR-0223](../../decisions/0223-protecao-do-estoque-full.md) (proteção do Full), [ADR-0224](../../decisions/0224-espelho-estoque-casa-cd-full.md) (espelho casa × CD, sem código)
 
 ## Intenção
@@ -20,19 +20,21 @@ dias, 490 un.
 ## Decidido pelo Diego
 
 - O mínimo de unidades vale **por produto**, dividido pelo giro de cada variação.
+- **Giro:** opções fixas de 30, 60 e 90 dias, com 60 como padrão e recomendado, mais "Personalizado", em que se digita até 120 dias.
+- Aba dentro de Reposição, limite do envio digitado e sugestão do ML fora da v1.
 
 ## Abordagens
 
 | | Como | Troca | |
 |---|---|---|---|
-| **A** | Aba "Envio ao Full" no menu Reposição | Reusa a velocidade por SKU e liga a falta em casa à compra. Exige o módulo `reposicao` | **Recomendada** |
+| **A** | Aba "Envio ao Full" no menu Reposição | Reusa a velocidade por SKU e liga a falta em casa à compra. Exige o módulo `reposicao` | **Escolhida** |
 | B | Menu próprio "Envio ao Full" | Mais visível, mas repete dados e separa duas decisões que se completam | |
 | C | Colunas na tela Estoque | Sem tela nova, mas Estoque é consulta e cadastro e já é densa | |
 
 ## Cálculo (função pura em `_shared/reposicao/`)
 
 Entrada: `v` (velocidade final por SKU do `calcularReposicao`, já com dias sem estoque, ofertas, picos, curva e tendência),
-estoque em casa, a caminho e a cobertura escolhida (45 ou 60 dias; padrão 60).
+estoque em casa, a caminho e o giro escolhido em dias (30, 60, 90 ou personalizado de 1 a 120, inteiro; padrão 60).
 
 1. **Alvo do produto** = maior entre 15 e ⌈Σ v × cobertura⌉. Vale também para produto sem venda.
 2. **Divisão:** o alvo é repartido na proporção de `v`, em inteiros, pelo maior resto. Produto sem nenhuma venda: partes iguais
@@ -40,7 +42,8 @@ estoque em casa, a caminho e a cobertura escolhida (45 ou 60 dias; padrão 60).
 3. **Piso:** toda variação com estoque em casa leva pelo menos 1, porque o que fica em casa para de vender quando o produto entra
    no Full. Com grade grande, a soma pode passar do alvo.
 4. **Enviar** = menor entre o ideal da variação e o estoque em casa. O que faltar numa variação **não** é transferido para outra.
-5. **Falta** = ideal − casa − a caminho em pedidos de compra, nunca negativa.
+5. **Falta** = parte do giro (sem o mínimo de 15 nem o piso) − casa − a caminho em pedidos de compra, nunca negativa. O mínimo
+   existe para dar relevância com o que já há em casa; não manda comprar produto que não gira.
 6. Variação em "Não repor" com estoque leva só o piso e nunca gera falta. Produto inteiro fora de linha não aparece.
 
 ## Produtos sem sugestão (aparecem com o motivo)
@@ -56,15 +59,18 @@ estoque em casa, a caminho e a cobertura escolhida (45 ou 60 dias; padrão 60).
 
 ```
 Reposição   [Sugestões] [Pedidos] [Envio ao Full]
-Cobertura [60 dias ▾]                         2 produtos · 63 un.  [Copiar lista]
+Giro [30] [60 recomendado] [90] [Personalizado]   2 produtos · 63 un.  [Copiar lista]
 ☑ Produto             Vendeu 60d  Ideal  Em casa  Enviar  Falta
 ☑ ▸ Produto A             45        62      390      62      –
 ☑ ▸ Produto B             41        72        1       1     71   [Pôr no rascunho]
 –   Produto C             18         –       22       –      –   Já está no Full
 ```
 
-- Ordem: maior giro primeiro. Busca, filtro e colunas no padrão do ADR-0218.
-- Ao abrir o produto: grade cor × tamanho, com a quantidade a enviar editável e limitada ao estoque em casa.
+- **Giro:** vale para todos os produtos e recalcula na hora. "Personalizado" abre um campo de 1 a 120; valor inválido não é aplicado
+  e a tela diz o intervalo aceito. A escolha fica lembrada no navegador.
+- Ordem: maior giro primeiro. Busca, filtros (Situação e Fornecedor) e Exibição no padrão do ADR-0218; views salvas ficam para depois.
+- Ao abrir o produto: grade cor × tamanho, com a quantidade a enviar editável e limitada ao estoque em casa. O ajuste continua valendo se o giro mudar; "Voltar à
+  sugestão" desfaz.
 - O operador marca os produtos e o total de unidades marcadas fica visível.
 - **Limite do envio:** campo em que o operador digita o "Você pode enviar até N un." do painel do ML (não encontramos esse número
   na API). Uma barra mostra marcadas × limite; acima dele, a tela avisa quantas unidades cortar. O valor fica lembrado no
@@ -76,9 +82,9 @@ Cobertura [60 dias ▾]                         2 produtos · 63 un.  [Copiar li
 ## O que muda no código
 
 - Função pura nova com testes e a aba nova no frontend.
-- `reposicao` (GET): dois campos por família, `publicado` e `temKit`.
-- `status-publicados`: a consulta ao vivo em lote passa a pedir também `shipping` ao ML e devolve se o anúncio está no Full. Hoje
-  ela não pede esse campo (só o multiget de propagação pede). Mexe no conector compartilhado: redeployar as funções afetadas.
+- `reposicao`: leitura nova `GET ?visao=full`, que devolve a situação de cada produto publicado (`fora`, `full`, `kit` ou
+  `nao_lida`), com a logística lida ao vivo pelo `_shared/ml/logisticas.ts` do ADR-0223. O GET atual não muda e nenhuma outra
+  função é redeployada.
 - **Sem migration, sem tabela nova e sem escrita no ML.** A lista não é guardada: ao sair da tela, os ajustes se perdem.
 
 ## API de reposição do ML (testada na org piloto em 2026-12-28: 3 GETs, só leitura)
@@ -94,7 +100,7 @@ sugestão que o painel mostra. Por User Product traz `inventory_id`, `stock.tota
 - Página de 20 itens; `limit=100` dá HTTP 400 (máximo não medido). A loja inteira custa cerca de 19 consultas com 20 por página.
 - Os 20 `user_product_id` casaram com SKUs do app.
 
-**Decisão proposta:** a sugestão do ML fica **fora da v1**. No primeiro envio ela cobre poucos itens e ignora a casa. Depois do
+**Decisão:** a sugestão do ML fica **fora da v1**. No primeiro envio ela cobre poucos itens e ignora a casa. Depois do
 primeiro envio, `total_stock` e as vendas no Full podem liberar a sugestão para produto que já está no Full. Falta ver esses campos
 com saldo real: nos itens lidos, o saldo era zero.
 
