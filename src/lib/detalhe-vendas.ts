@@ -1,5 +1,5 @@
 import type { Venda } from './faturamento';
-import { ehFaturavel, ratearLiquidoPorFrete, impostoDoItem, brutoDaVenda, valorDoItem, type CustoResolver, type PesoResolver, type AliquotaResolver } from './resumo-vendas';
+import { ehFaturavel, perdasDeDevolucao, ratearLiquidoPorFrete, ratearPorValor, impostoDoItem, brutoDaVenda, valorDoItem, type CustoResolver, type PesoResolver, type AliquotaResolver } from './resumo-vendas';
 import { canonizarItem, type MapaCanonico } from './anuncio-canonico';
 import { round2 } from './formato';
 import { normalizarParaBusca } from './texto';
@@ -77,6 +77,8 @@ interface Grupo {
   /** Custo total acumulado (custo unitário × qtd) dos itens com custo. */
   custo: number;
   temCusto: boolean;
+  /** Frete de devoluções totais do produto (ADR-0231): reduz lucro/markup, não o líquido. */
+  perda: number;
   titulo: string | null;
   /** Título do anúncio dono (o original), preferido quando a linha funde vendas de catálogo. */
   tituloDono: string | null;
@@ -104,11 +106,12 @@ function taxasDe(valor: number, liquido: number, comissao: number, imposto: numb
   return { total: round2(com + frete + imp), comissao: com, frete, imposto: imp };
 }
 
-function secao(grupos: Grupo[], linhas: LinhaVenda[], total: number): SecaoVendas {
+function secao(grupos: Grupo[], linhas: LinhaVenda[], total: number, perda: number): SecaoVendas {
   const unidades = linhas.reduce((a, l) => a + l.unidades, 0);
   const valor = round2(linhas.reduce((a, l) => a + l.valor, 0));
   // Consolidado ponderado: soma líquido (já líquido de imposto) e custo só dos produtos com custo.
-  let liqComCusto = 0;
+  // `perda` inclui a de produto sem venda no período, que não tem linha.
+  let liqComCusto = -perda;
   let custoTotal = 0;
   // Taxas da seção somam TODOS os produtos (independe de ter custo cadastrado).
   let liquidoTotal = 0;
@@ -127,7 +130,7 @@ function secao(grupos: Grupo[], linhas: LinhaVenda[], total: number): SecaoVenda
     pctTotal: total > 0 ? (valor / total) * 100 : 0,
     taxas: taxasDe(valor, liquidoTotal, comissaoTotal, impostoTotal),
     custo: round2(custoTotal),
-    lucro: custoTotal > 0 ? round2(liqComCusto - custoTotal) : 0,
+    lucro: custoTotal > 0 || perda > 0 ? round2(liqComCusto - custoTotal) : 0,
     markup: custoTotal > 0 ? (liqComCusto - custoTotal) / custoTotal : null,
   };
 }
@@ -183,7 +186,7 @@ export function montarDetalheVendas(
       // (ver anuncio-canonico.ts).
       const key = it.ml_item_id ? canonizarItem(it.ml_item_id, canonico, it.ean) : it.id;
       const g = grupos.get(key)
-        ?? { unidades: 0, valor: 0, liquido: 0, comissao: 0, imposto: 0, custo: 0, temCusto: false, titulo: null, tituloDono: null, codigo: null, ean: null, publiai: it.is_publiai };
+        ?? { unidades: 0, valor: 0, liquido: 0, comissao: 0, imposto: 0, custo: 0, temCusto: false, perda: 0, titulo: null, tituloDono: null, codigo: null, ean: null, publiai: it.is_publiai };
       const valorItem = valorDoItem(it);
       g.unidades += it.quantity;
       g.valor += valorItem;
@@ -204,13 +207,27 @@ export function montarDetalheVendas(
   }
   total = round2(total);
 
+  const perdas = perdasDeDevolucao(vendas);
+  let perdaApp = 0, perdaExterno = 0;
+  for (const v of vendas) {
+    const perda = perdas.get(v.id);
+    if (perda == null) continue;
+    if (v.itens.length === 0) { if (v.is_publiai) perdaApp += perda; else perdaExterno += perda; continue; }
+    ratearPorValor(perda, v.itens.map((it) => valorDoItem(it))).forEach((parte, i) => {
+      const it = v.itens[i];
+      const g = grupos.get(it.ml_item_id ? canonizarItem(it.ml_item_id, canonico, it.ean) : it.id);
+      if (g) g.perda += parte;
+      if (g?.publiai ?? it.is_publiai) perdaApp += parte; else perdaExterno += parte;
+    });
+  }
+
   const pct = (valor: number) => (total > 0 ? (valor / total) * 100 : 0);
   const appG: Grupo[] = [];
   const externoG: Grupo[] = [];
   const app: LinhaVenda[] = [];
   const externo: LinhaVenda[] = [];
   for (const [id, g] of grupos) {
-    const { lucro, markup } = lucroMarkup(g.liquido, g.imposto, g.custo, g.temCusto);
+    const { lucro, markup } = lucroMarkup(g.liquido - g.perda, g.imposto, g.custo, g.temCusto);
     const linha: LinhaVenda = {
       id,
       titulo: g.tituloDono ?? g.titulo ?? id,
@@ -231,5 +248,5 @@ export function montarDetalheVendas(
   app.sort((a, b) => b.valor - a.valor);
   externo.sort((a, b) => b.valor - a.valor);
 
-  return { total, pedidos, app: secao(appG, app, total), externo: secao(externoG, externo, total) };
+  return { total, pedidos, app: secao(appG, app, total, perdaApp), externo: secao(externoG, externo, total, perdaExterno) };
 }

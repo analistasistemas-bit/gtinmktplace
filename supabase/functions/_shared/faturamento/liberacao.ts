@@ -3,7 +3,7 @@ import { ratearLiquidoPorFrete } from '../platform-admin/sales-summary.ts';
 import type { Venda } from '../platform-admin/sales-types.ts';
 
 export type VendaLiberacao = Pick<Venda,
-  'id' | 'status' | 'shipping_id' | 'pack_id' | 'frete_vendedor' | 'sale_fee_total' | 'total_amount'
+  'id' | 'status' | 'shipping_id' | 'pack_id' | 'frete_vendedor' | 'frete_fatura_cobrado' | 'frete_fatura_cancelado' | 'frete_devolucao' | 'sale_fee_total' | 'total_amount'
   | 'cupom_vendedor' | 'liquido'>;
 
 /**

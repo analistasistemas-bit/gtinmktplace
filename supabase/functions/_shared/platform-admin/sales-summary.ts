@@ -84,6 +84,8 @@ export interface ResumoVendas {
   frete: number;
   /** Σ imposto por origem (ADR-0055) das faturáveis. Reduz lucro/markup/margem, não o líquido do ML. */
   imposto: number;
+  /** Frete perdido em devoluções totais (ADR-0231). Já descontado de lucro/markup/margem; fora do líquido. */
+  perdaDevolucoes: number;
   /** Nº de vendas faturáveis com custo cadastrado (base do lucro/markup/margem). */
   vendasComCusto: number;
   /** Nº de pedidos faturáveis no período (= pedidos/packs), para a nota de cobertura. */
@@ -257,6 +259,10 @@ export function calcularResumo(
     }
   }
 
+  // Devolução total não tem líquido nem custo, mas o frete dela saiu do bolso da loja (ADR-0231).
+  const perdaDevolucoes = round2([...perdasDeDevolucao(vendas).values()].reduce((s, p) => s + p, 0));
+  liqComCusto -= perdaDevolucoes;
+
   // Breakdown do retido: comissão = sale_fee_total (autoritativo, não duplica em pack); o "frete
   // efetivo" é o RESIDUAL (descontos − comissão), não a soma crua de frete_vendedor — que o ML
   // grava repetido em cada pedido do pack e é o frete BRUTO da etiqueta (antes de subsídio do ML).
@@ -282,6 +288,7 @@ export function calcularResumo(
     comissao: comissaoTotal,
     frete: round2(Math.max(0, descontos - comissaoTotal)),
     imposto: round2(impostoPeriodo),
+    perdaDevolucoes,
     vendasComCusto,
     totalVendas: pedidos,
     margem: liqComCusto > 0 ? (liqComCusto - custoTotal) / liqComCusto : null,
@@ -325,11 +332,55 @@ function pesoDaVenda(v: Venda, resolver?: PesoResolver): number {
  * de cada pedido (NÃO derivamos do net do MP — ver ADR-0042: o net é inconsistente, ora desconta
  * frete cheio, ora comissão).
  *
+ * Com a fatura lida (ADR-0231), o frete do envio é o de ida efetivo mais a tarifa de devolução, inclusive em singles.
+ *
  * Singles (grupo de 1), sem frete, ou não faturáveis ficam fora do mapa — o líquido cru
  * (`ml_vendas.liquido`, já gravado como `bruto − comissão − frete` para pedidos avulsos) vale.
  * Retorna venda.id → { líquido composto, frete atribuído ao pedido }.
  */
 export interface RateioPedido { liquido: number; frete: number }
+
+type FreteLido = Pick<Venda, 'frete_vendedor' | 'frete_fatura_cobrado' | 'frete_fatura_cancelado' | 'frete_devolucao'>;
+
+/** Frete de UM envio (ADR-0231), contado uma vez: os valores vêm repetidos em cada pedido. O cancelamento entra como
+ *  proporção do cobrado, porque a fatura pode trazer valor diferente do `frete_vendedor`. */
+export function freteDoEnvio(membros: FreteLido[]): { ida: number; devolucao: number; lida: boolean; cobrado: boolean } {
+  const maior = (f: (m: FreteLido) => number | null | undefined) => Math.max(0, ...membros.map((m) => Number(f(m) ?? 0)));
+  const cobrado = maior((m) => m.frete_fatura_cobrado);
+  const cancelado = cobrado > 0 ? Math.min(1, maior((m) => m.frete_fatura_cancelado) / cobrado) : 0;
+  return {
+    ida: round2(maior((m) => m.frete_vendedor) * (1 - cancelado)),
+    devolucao: round2(maior((m) => m.frete_devolucao)),
+    lida: membros.some((m) => m.frete_fatura_cobrado != null),
+    cobrado: cobrado > 0,
+  };
+}
+
+/** venda.id → frete perdido em envio TODO cancelado/devolvido (ADR-0231). Sem cobrança na fatura, o `frete_vendedor` é só
+ *  cotação (venda cancelada antes do envio) e não conta. Vendas sem perda ficam fora do mapa. */
+export function perdasDeDevolucao(vendas: Venda[]): Map<string, number> {
+  const envios = new Map<number, Venda[]>();
+  for (const v of vendas) {
+    const chave = v.shipping_id ?? v.pack_id ?? v.order_id;
+    const g = envios.get(chave);
+    if (g) g.push(v); else envios.set(chave, [v]);
+  }
+  const out = new Map<string, number>();
+  for (const membros of envios.values()) {
+    if (membros.some((m) => ehFaturavel(m.status))) continue; // parcial: o rateio já cobra dos pedidos que ficaram
+    const f = freteDoEnvio(membros);
+    const perda = round2((f.cobrado ? f.ida : 0) + f.devolucao);
+    if (perda <= 0) continue;
+    ratearPorValor(perda, membros.map((m) => brutoDaVenda(m))).forEach((p, i) => out.set(membros[i].id, p));
+  }
+  return out;
+}
+
+/** Divide `total` pelo valor de cada parte (partes iguais se nenhuma tem valor); a maior absorve o centavo. */
+export function ratearPorValor(total: number, valores: number[]): number[] {
+  const base = valores.some((v) => v > 0) ? valores.map((v) => Math.max(0, v)) : valores.map(() => 1);
+  return ratearProporcional(total, base, base.indexOf(Math.max(...base)));
+}
 
 export function ratearLiquidoPorFrete(
   vendas: Venda[], pesoResolver?: PesoResolver,
@@ -345,14 +396,16 @@ export function ratearLiquidoPorFrete(
 
   const out = new Map<string, RateioPedido>();
   for (const membros of grupos.values()) {
-    if (membros.length < 2) continue;
+    const { ida, devolucao, lida } = freteDoEnvio(membros);
+    if (membros.length < 2 && !lida) continue;
     // Frete do envio: o mesmo valor repetido em cada pedido do pack → conta uma vez.
-    const freteEnvio = Math.max(0, ...membros.map((m) => m.frete_vendedor ?? 0));
-    if (freteEnvio <= 0) continue;
+    const freteEnvio = round2(ida + devolucao);
+    if (freteEnvio <= 0 && !lida) continue;
 
     const pesos = membros.map((m) => pesoDaVenda(m, pesoResolver));
     const usaPeso = pesos.every((p) => p > 0);
-    const base = usaPeso ? pesos : membros.map((m) => brutoDaVenda(m));
+    let base = usaPeso ? pesos : membros.map((m) => brutoDaVenda(m));
+    if (lida && base.every((b) => b <= 0)) base = membros.map(() => 1);
     const baseTotal = base.reduce((s, b) => s + b, 0);
     if (baseTotal <= 0) continue;
     // Maior base absorve o resíduo de centavos do arredondamento do frete.

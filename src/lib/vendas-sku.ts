@@ -29,6 +29,8 @@ export interface AcumuladorSku {
   brutoComCusto: number; liquidoComCusto: number; custo: number; brutoCustoReal: number;
   itensComCusto: number; itensSemCusto: number; itensEstimados: number;
   canceladas: number; pedidosBaseDevolucao: number; pedidosDevolvidos: number;
+  /** Frete de devoluções totais (ADR-0231): reduz o lucro, não o líquido. */
+  perdaDevolucao: number;
 }
 
 export type FonteCusto = 'real' | 'estimado' | 'parcial' | 'sem_custo';
@@ -66,7 +68,7 @@ const vazio = (): AcumuladorSku => ({
   unidades: 0, unidadesComCusto: 0, pedidos: 0, bruto: 0, liquido: 0, imposto: 0,
   brutoComCusto: 0, liquidoComCusto: 0, custo: 0, brutoCustoReal: 0,
   itensComCusto: 0, itensSemCusto: 0, itensEstimados: 0,
-  canceladas: 0, pedidosBaseDevolucao: 0, pedidosDevolvidos: 0,
+  canceladas: 0, pedidosBaseDevolucao: 0, pedidosDevolvidos: 0, perdaDevolucao: 0,
 });
 
 export function somarAcumuladores(accs: AcumuladorSku[]): AcumuladorSku {
@@ -82,7 +84,7 @@ export function dentroDaJanela(data: string | null, j: Janela): boolean {
 }
 
 export function metricas(a: AcumuladorSku): MetricasSku {
-  const lucro = a.itensComCusto > 0 ? round2(a.liquidoComCusto - a.custo) : null;
+  const lucro = a.itensComCusto > 0 ? round2(a.liquidoComCusto - a.custo - a.perdaDevolucao) : null;
   const fonteCusto: FonteCusto =
     a.itensSemCusto > 0 ? (a.itensComCusto > 0 ? 'parcial' : 'sem_custo')
       : a.itensEstimados > 0 ? 'estimado' : 'real';
@@ -121,6 +123,7 @@ export function agregarPorSku(
       const devolvido = ordensDevolvidas.has(it.orderId);
       const valor = it.unit_price * it.quantity - it.cupom_vendedor;
       g.chaves.add(p.chave);
+      a.perdaDevolucao += it.perdaDevolucao;
       g.titulo ??= it.titulo;
       g.imagem ??= it.imagem_path;
       if (it.faturavel) {

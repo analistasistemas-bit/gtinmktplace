@@ -3,7 +3,7 @@
 // (src/lib/cascata-pedido.ts): o "Lucro" do Telegram é o "Lucro (do pedido)" da tela, ao centavo.
 // Única diferença deliberada: item faturável sem alíquota resolvida fica SEM lucro (a tela usa imposto 0).
 // Todo consumidor (carrinho, período, top, atenção) lê só `item.lucro` — nenhuma conta nova aqui.
-import { ehFaturavel, impostoDoItem, ratearLiquidoPorFrete, valorDoItem } from '../../platform-admin/sales-summary.ts';
+import { ehFaturavel, impostoDoItem, perdasDeDevolucao, ratearLiquidoPorFrete, ratearPorValor, valorDoItem } from '../../platform-admin/sales-summary.ts';
 import { montarAliquotaResolver, montarCustoResolver, montarPesoResolver } from '../../platform-admin/sales-costs.ts';
 import type { ContextoCalculo } from '../../platform-admin/metrics-repository.ts';
 import type { Venda } from '../../platform-admin/sales-types.ts';
@@ -31,6 +31,8 @@ export interface ResultadoItem {
   faturavel: boolean;
   freteNaoLido: boolean;
   lucro: number | null;
+  /** Fatia do frete perdido em devolução total (ADR-0231); só presente quando > 0. Entra no lucro do período. */
+  perda?: number;
   /** Venda de kit criado no PubliAI (`kit_item_id`); só presente quando true. No preco_venda nunca vira 🟡 (ADR-0212 E14). */
   kit?: true;
 }
@@ -51,6 +53,7 @@ export function resultadoPorItem(vendas: Venda[], ctx: ContextoCalculo): Resulta
     if (g) g.push(v); else grupos.set(chave, [v]);
   }
 
+  const perdas = perdasDeDevolucao(vendas);
   const out: ResultadoItem[] = [];
   for (const [chave, membros] of grupos) {
     membros.sort((a, b) => a.order_id - b.order_id);
@@ -62,6 +65,8 @@ export function resultadoPorItem(vendas: Venda[], ctx: ContextoCalculo): Resulta
     const liqItens = itensFlat.map(({ it, faturavel }) => (faturavel && valorItensFaturaveis > 0
       ? round2((liquido * valorDoItem(it)) / valorItensFaturaveis)
       : 0));
+    const perdaItens = membros.flatMap((v) => (perdas.has(v.id)
+      ? ratearPorValor(perdas.get(v.id)!, v.itens.map((it) => valorDoItem(it))) : v.itens.map(() => 0)));
     let idxMaior = -1;
     itensFlat.forEach(({ it, faturavel }, i) => {
       if (faturavel && (idxMaior < 0 || valorDoItem(it) > valorDoItem(itensFlat[idxMaior].it))) idxMaior = i;
@@ -93,6 +98,7 @@ export function resultadoPorItem(vendas: Venda[], ctx: ContextoCalculo): Resulta
         custoEstimado: custo != null && it.custo_congelado == null, faturavel, freteNaoLido,
         // espelha cascata-pedido.ts:46 (margem = liquido − custo, com liquido já sem imposto)
         lucro: faturavel && impostoOk && custo != null && !freteNaoLido ? round2(liq - imposto - custo) : null,
+        ...(perdaItens[i] > 0 ? { perda: perdaItens[i] } : {}),
         ...(v.kit_item_id != null ? { kit: true as const } : {}),
       });
     });
@@ -164,7 +170,7 @@ export function lucroDoPeriodo(itens: ResultadoItem[], configOk: boolean): Lucro
   const comLucro = fat.filter((it) => it.lucro != null);
   const soma = (xs: ResultadoItem[], f: (it: ResultadoItem) => number) => round2(xs.reduce((s, it) => s + f(it), 0));
   const vendaTotal = soma(fat, (it) => it.venda);
-  const lucro = soma(comLucro, (it) => it.lucro!);
+  const lucro = round2(soma(comLucro, (it) => it.lucro!) - soma(itens, (it) => it.perda ?? 0));
   const custo = soma(comLucro, (it) => it.custo!);
   return {
     lucro: configOk ? lucro : null,

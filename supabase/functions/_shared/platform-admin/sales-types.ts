@@ -36,6 +36,10 @@ export interface Venda {
   cupom_vendedor?: number | null;
   sale_fee_total: number | null;
   frete_vendedor: number | null;
+  /** ADR-0231 — fatura do ML, repetida em cada pedido do envio. null/ausente = não lida. Use `freteDoEnvio`. */
+  frete_fatura_cobrado?: number | null;
+  frete_fatura_cancelado?: number | null;
+  frete_devolucao?: number | null;
   estorno: number | null;
   money_release_date: string | null;
   sacado_em: string | null;

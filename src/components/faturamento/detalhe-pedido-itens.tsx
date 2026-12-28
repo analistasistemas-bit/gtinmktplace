@@ -218,7 +218,8 @@ function ZonaDinheiro({ p, tipoAnuncio }: { p: Pedido; tipoAnuncio: string | nul
           </div>
         )}
         <Linha op="−" rotulo={tipoAnuncio ? `Comissão ${tipoAnuncio}` : 'Comissão ML'} valor={fmtBRL(c.comissao)} />
-        <Linha op="−" rotulo="Frete vendedor" valor={p.frete != null && p.faturavel ? fmtBRL(c.frete) : '—'} />
+        <Linha op="−" rotulo="Frete vendedor" valor={(p.frete != null && p.faturavel) || c.frete > 0 ? fmtBRL(c.frete) : '—'} />
+        {c.freteDevolucao >= 0.01 && <Linha op="−" rotulo="Frete de devolução" valor={fmtBRL(c.freteDevolucao)} />}
         {Math.abs(c.ajustes) >= 0.01 && (
           // `ajustes` é o que ainda sai da venda até o líquido: positivo = desconto (−), negativo = crédito (+).
           <Linha rotulo="Outros ajustes" valor={c.ajustes > 0 ? `−${fmtBRL(c.ajustes)}` : `+${fmtBRL(-c.ajustes)}`} />

@@ -9,8 +9,10 @@ export interface CascataPedido {
   /** Valor da venda que conta como faturamento (`brutoFaturavel`). */
   venda: number;
   comissao: number;
-  /** Frete do vendedor; 0 quando o pedido todo é cancelado/devolvido. */
+  /** Frete de ida pago pelo vendedor; no pedido todo devolvido, só o que a fatura do ML confirmou (ADR-0231). */
   frete: number;
+  /** Tarifa de devolução cobrada pelo ML (ADR-0231). */
+  freteDevolucao: number;
   /** Resíduo para a conta fechar (arredondamento, rateio do frete no pack); 0 na maioria dos pedidos.
    *  Não é estorno: o líquido não desconta `estorno`, que o detalhe mostra à parte. */
   ajustes: number;
@@ -39,16 +41,22 @@ export function cascataDoPedido(p: Pedido): CascataPedido {
     : null;
 
   const venda = p.brutoFaturavel;
-  const frete = p.faturavel ? p.frete ?? 0 : 0;
-  const recebido = round2(p.liquido + p.imposto);
+  const perda = p.perdaDevolucao;
+  // Todo devolvido: a perda é frete de ida (se cobrado) + tarifa de devolução. Pack com um envio devolvido e outro pago:
+  // a perda do devolvido entra na linha de devolução.
+  const freteDevolucao = p.faturavel ? round2(p.freteDevolucao + perda) : Math.min(p.freteDevolucao, perda);
+  const frete = p.faturavel ? p.frete ?? 0 : round2(perda - freteDevolucao);
+  const recebido = round2(p.liquido + p.imposto - perda);
   const faturaveis = p.itens.filter((it) => it.faturavel);
   const custoCompleto = faturaveis.length > 0 && faturaveis.every((it) => it.custo != null);
-  const margem = custoCompleto && p.custo != null ? round2(p.liquido - p.custo) : null;
+  const margem = custoCompleto && p.custo != null ? round2(p.liquido - p.custo - perda)
+    : !p.faturavel && perda > 0 ? -perda : null;
   return {
     venda,
     comissao: p.comissao,
     frete,
-    ajustes: round2(venda - p.comissao - frete - recebido),
+    freteDevolucao,
+    ajustes: round2(venda - p.comissao - frete - freteDevolucao - recebido),
     recebido,
     imposto: p.imposto,
     aliquotaPct,

@@ -2,7 +2,7 @@
 // numa única linha — um carrinho do cliente vira um pedido, e os produtos vão para o detalhe.
 // Reaproveita o rateio de frete (ratearLiquidoPorFrete) e o custo (CustoResolver). Pura e testável.
 import type { Venda, VendaItem } from './faturamento';
-import { ehFaturavel, ratearLiquidoPorFrete, impostoDoItem, brutoDaVenda, valorDoItem, type CustoResolver, type PesoResolver, type AliquotaResolver } from './resumo-vendas';
+import { ehFaturavel, freteDoEnvio, perdasDeDevolucao, ratearLiquidoPorFrete, ratearPorValor, impostoDoItem, brutoDaVenda, valorDoItem, type CustoResolver, type PesoResolver, type AliquotaResolver } from './resumo-vendas';
 import type { FotoResolver } from './fotos-produto';
 import type { CorResolver } from './cor-produto';
 import { calcularMarkup } from './markup';
@@ -39,6 +39,8 @@ export interface ItemPedido {
   /** Tem custo, mas não congelado na venda (ADR-0109): veio do custo atual do cadastro. */
   custoEstimado: boolean;
   /** A order deste item tem devolução (ml_vendas.tem_devolucao). */
+  /** Fatia do frete perdido em devolução total (ADR-0231). */
+  perdaDevolucao: number;
   temDevolucao: boolean;
   /** order_id do ML de onde veio o item (um pack junta várias). */
   orderId: number;
@@ -87,8 +89,12 @@ export interface Pedido {
    *  Difere de `bruto` quando o pack mistura orders canceladas com pagas, e é 0 no pedido totalmente
    *  cancelado/devolvido — é ele, não `bruto`, que fecha com o líquido e com os KPIs. */
   brutoFaturavel: number;
-  /** Frete do envio (uma vez por pack). null = sem frete. */
+  /** Frete de ida do envio (uma vez por pack), já sem o que o ML cancelou na fatura (ADR-0231). null = sem frete. */
   frete: number | null;
+  /** Tarifa de devolução cobrada pelo ML (ADR-0231). */
+  freteDevolucao: number;
+  /** Frete perdido em envio todo devolvido (ADR-0231): fora do `liquido`, dentro de lucro e markup. */
+  perdaDevolucao: number;
   /** Líquido do pedido (soma do líquido rateado dos membros), já líquido do imposto — mesma base do markup (ADR-0055). Use `retidoDoPedido` para o retido real do ML (sem imposto). */
   liquido: number;
   /** money_release_date — quando o ML libera o recebimento (representativo do grupo). null = MP não informou. */
@@ -141,6 +147,7 @@ export function agruparPorPedido(
   // markup do pedido/item ficava absurdamente negativo em vez de "—".
   const liquidoMembro = (v: Venda) => (ehFaturavel(v.status) ? rateio.get(v.id)?.liquido ?? v.liquido ?? 0 : 0);
 
+  const perdas = perdasDeDevolucao(vendas);
   const grupos = new Map<string, Venda[]>();
   for (const v of vendas) {
     const chave = String(v.pack_id ?? v.order_id);
@@ -156,8 +163,9 @@ export function agruparPorPedido(
       membros.reduce((s, v) => s + (ehFaturavel(v.status) ? brutoDaVenda(v) : 0), 0),
     );
     const liquido = round2(membros.reduce((s, v) => s + liquidoMembro(v), 0));
-    const freteMax = Math.max(0, ...membros.map((v) => v.frete_vendedor ?? 0));
-    const frete = freteMax > 0 ? round2(freteMax) : null;
+    const freteEnvio = freteDoEnvio(membros);
+    const frete = freteEnvio.ida > 0 ? freteEnvio.ida : null;
+    const perdaDevolucao = round2(membros.reduce((s, v) => s + (perdas.get(v.id) ?? 0), 0));
     // Só faturáveis: a comissão da order cancelada volta ao vendedor (mesma base de `liquido`/Retido).
     const comissao = round2(membros.reduce((s, v) => s + (ehFaturavel(v.status) ? v.sale_fee_total ?? 0 : 0), 0));
 
@@ -192,6 +200,11 @@ export function agruparPorPedido(
       liqItens[idxMaior] = round2(liqItens[idxMaior] + liquido - liqItens.reduce((s, x) => s + x, 0));
     }
 
+    // Perda de cada venda devolvida, dividida pelos itens dela (Vendas SKU).
+    const perdaItens = membros.flatMap((v) => (perdas.has(v.id)
+      ? ratearPorValor(perdas.get(v.id)!, v.itens.map((it) => valorDoItem(it)))
+      : v.itens.map(() => 0)));
+
     let custoTotal = 0;
     let temCusto = false;
     let impostoTotal = 0;
@@ -215,13 +228,13 @@ export function agruparPorPedido(
         imagem_path: fotoResolver?.(it) ?? null,
         custo, liquido: liqItemComImposto, imposto, aliquotaPct, markup, faturavel, estorno,
         custoEstimado: custo != null && it.custo_congelado == null,
-        temDevolucao, orderId, uf: uf ?? null, dentroDeKit: kitItemId != null,
+        perdaDevolucao: perdaItens[i], temDevolucao, orderId, uf: uf ?? null, dentroDeKit: kitItemId != null,
       };
     });
     const custo = temCusto ? round2(custoTotal) : null;
     const imposto = round2(impostoTotal);
     const liquidoComImposto = round2(liquido - imposto);
-    const markup = custo != null && custo > 0 ? calcularMarkup(liquidoComImposto, custo).markup : null;
+    const markup = custo != null && custo > 0 ? calcularMarkup(round2(liquidoComImposto - perdaDevolucao), custo).markup : null;
 
     const primeiro = membros[0];
     // Saque só olha orders faturáveis: a RPC recusa a cancelada (sem dinheiro a sacar, ADR-0038),
@@ -262,7 +275,7 @@ export function agruparPorPedido(
       sacado_em,
       sacado_por,
       estorno: round2(membros.reduce((s, v) => s + (v.estorno ?? 0), 0)),
-      unidades, unidadesFaturaveis, bruto, brutoFaturavel, frete, liquido: liquidoComImposto, custo, imposto, markup, comissao,
+      unidades, unidadesFaturaveis, bruto, brutoFaturavel, frete, freteDevolucao: freteEnvio.devolucao, perdaDevolucao, liquido: liquidoComImposto, custo, imposto, markup, comissao,
       rastreio: primeiro.tracking_number,
       uf: primeiro.uf ?? null,
       cidade: primeiro.cidade ?? null,
@@ -324,6 +337,7 @@ export function totaisFinanceiro(pedidos: Pedido[]): TotaisFinanceiro {
     bruto += p.brutoFaturavel;
     retido += retidoDoPedido(p);
     liquido += p.liquido + p.imposto;
+    liqMk -= p.perdaDevolucao;
     if (p.custo != null && p.custo > 0) { liqMk += p.liquido; cstMk += p.custo; }
   }
   return {
@@ -364,6 +378,7 @@ export function calcularKpisPedidos(pedidos: Pedido[]): KpisPedidos {
   for (const p of pedidos) {
     const st = labelStatusEnvio(p.shipping_status, p.shipping_substatus).label;
     porStatusEnvio[st] = (porStatusEnvio[st] ?? 0) + 1;
+    liqComCusto -= p.perdaDevolucao; // devolução total também custa frete (ADR-0231)
     // `p.faturavel` e não `ehFaturavel(p.status)`: o status é o do membro mais antigo, então um pack
     // com a order mais antiga cancelada e outra paga sumiria dos KPIs junto com a venda boa.
     if (!p.faturavel) continue;
