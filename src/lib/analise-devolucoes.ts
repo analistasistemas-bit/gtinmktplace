@@ -51,18 +51,18 @@ export function grupoDe(d: Devolucao): GrupoDevolucao | null {
 
 export function situacaoDe(d: Devolucao): SituacaoRetorno {
   if (d.recebida_em) return d.retorno_destino === 'outro' ? 'outro_destino' : 'chegou';
-  // Claim de devolução tem retorno por definição: sem `return_id` é leitura pendente, não produto que ficou com o comprador.
-  if (d.return_id == null) return d.type === 'returns' ? 'nao_informado' : 'sem_retorno';
+  // Sem `return_id` só é "não houve retorno" em mediação encerrada e já lida no ML; claim de devolução tem retorno por definição.
+  if (d.return_id == null) return d.type !== 'returns' && d.fechado_em && d.enriquecido_em ? 'sem_retorno' : 'nao_informado';
   if (d.retorno_checado_em) return 'nao_voltou';
   return d.aberto_em && Date.parse(d.aberto_em) >= Date.parse(INICIO_RASTREIO_RETORNO) ? 'a_caminho' : 'nao_informado';
 }
 
 function custoNaoRecuperado(situacao: SituacaoRetorno, v: Venda | undefined, itens: ItemPedido[]): number | null {
   if (situacao === 'chegou' || situacao === 'a_caminho') return 0;
-  if (situacao === 'outro_destino' || situacao === 'nao_informado' || !v) return null;
   // Reembolso parcial: o comprador ficou com o produto e pagou parte dele. Não é produto perdido. O status decide (medido:
   // integral = `cancelled`); fora dele vale o estorno, e sem estorno informado não dá para saber.
-  if (v.status === 'partially_refunded') return 0;
+  if (v?.status === 'partially_refunded') return 0;
+  if (situacao === 'outro_destino' || situacao === 'nao_informado' || !v) return null;
   if (v.status !== 'cancelled') {
     if (v.estorno == null) return null;
     if (v.estorno < v.total_amount - (v.cupom_vendedor ?? 0) - 0.01) return 0;
@@ -71,12 +71,21 @@ function custoNaoRecuperado(situacao: SituacaoRetorno, v: Venda | undefined, ite
   return round2(itens.reduce((s, i) => s + (i.custo ?? 0), 0));
 }
 
+const POSTADO = new Set(['shipped', 'delivered', 'not_delivered']);
+const NAO_POSTADO = new Set(['pending', 'label_generated', 'cancelled', 'expired', 'failed']);
+/** O produto foi postado de volta? É o que gera a tarifa de devolução. null = o ML ainda não disse. */
+export function foiPostado(d: Devolucao): boolean | null {
+  if (d.recebida_em || (d.return_id != null && POSTADO.has(d.return_status ?? ''))) return true;
+  return situacaoDe(d) === 'sem_retorno' || (d.return_id != null && NAO_POSTADO.has(d.return_status ?? '')) ? false : null;
+}
+
 /** venda.id → frete perdido com a devolução; null = não dá para saber (fatura não lida, sem a base do
  *  frete de ida, ou tarifa sem dono conhecido). Envio sem nenhuma venda: a mesma perda que o lucro das
  *  outras telas já desconta. Envio que ainda tem venda: só a tarifa de devolução, porque a ida segue paga por quem ficou.
  *  O valor é do envio: pedidos devolvidos juntos dividem, nunca repetem. Por isso recebe as vendas de TODAS as devoluções, não
- *  só as do período. `comRetorno`: pedidos cujo produto voltou; são eles que geram a tarifa num envio com venda. */
-export function fretePerdidoPorVenda(todas: Venda[], comRetorno: Set<number>): Map<string, number | null> {
+ *  só as do período. `postado` (por order_id): só quem postou o produto de volta paga a tarifa num envio com venda; havendo dúvida
+ *  sobre algum pedido do envio, ninguém recebe palpite. */
+export function fretePerdidoPorVenda(todas: Venda[], postado: Map<number, boolean | null>): Map<string, number | null> {
   // Ordem fixa: o centavo que sobra do rateio cai sempre no mesmo pedido.
   const vendas = [...todas].sort((a, b) => a.order_id - b.order_id);
   const totais = perdasDeDevolucao(vendas);
@@ -89,12 +98,13 @@ export function fretePerdidoPorVenda(todas: Venda[], comRetorno: Set<number>): M
   for (const membros of envios.values()) {
     const f = membros.find((m) => m.frete_fatura)?.frete_fatura;
     if (!f) { membros.forEach((m) => out.set(m.id, null)); continue; }
+    // ponytail: a tarifa conhecida também fica de fora neste caso (nenhum pedido assim em 28/12/2026); separar se aparecer.
     if (!f.com_venda && f.cobrado > f.cancelado && membros.every((m) => m.frete_vendedor == null)) {
       membros.forEach((m) => out.set(m.id, null)); continue;
     }
     if (!f.com_venda) { membros.forEach((m) => out.set(m.id, totais.get(m.id) ?? 0)); continue; }
-    const voltaram = membros.filter((m) => comRetorno.has(m.order_id));
-    if (f.devolucao > 0 && voltaram.length === 0) { membros.forEach((m) => out.set(m.id, null)); continue; }
+    const voltaram = membros.filter((m) => postado.get(m.order_id) === true);
+    if (f.devolucao > 0 && (voltaram.length === 0 || membros.some((m) => postado.get(m.order_id) == null))) { membros.forEach((m) => out.set(m.id, null)); continue; }
     const tarifa = ratearPorValor(f.devolucao, voltaram.map((m) => brutoDaVenda(m)));
     membros.forEach((m) => out.set(m.id, tarifa[voltaram.indexOf(m)] ?? 0));
   }
@@ -120,10 +130,13 @@ export function montarLinhas(
     porPedido.set(chave, { d, grupo, data });
   }
   // O rateio usa todo claim da análise, até o que não tem data para aparecer: ele também divide o frete do envio.
-  const noRateio = devolucoes.flatMap((d) => { const grupo = grupoDe(d); return grupo && d.order_id != null ? [{ id: d.order_id, grupo }] : []; });
-  const devolvidas = [...new Set(noRateio.map((x) => x.id))].flatMap((id) => vendas.get(id) ?? []);
-  const comRetorno = new Set(noRateio.filter((x) => x.grupo !== 'sem_devolucao').map((x) => x.id));
-  const fretes = fretePerdidoPorVenda(devolvidas, comRetorno);
+  const postado = new Map<number, boolean | null>();
+  for (const d of devolucoes) {
+    if (d.order_id == null || !grupoDe(d)) continue;
+    const antes = postado.get(d.order_id), agora = foiPostado(d);
+    postado.set(d.order_id, antes || agora ? true : antes === null || agora === null ? null : false);
+  }
+  const fretes = fretePerdidoPorVenda([...postado.keys()].flatMap((id) => vendas.get(id) ?? []), postado);
   return [...porPedido.values()].map(({ d, grupo, data }) => {
     const orderId = d.order_id;
     const itens = orderId == null ? [] : itensPorOrder.get(orderId) ?? [];

@@ -34,7 +34,7 @@ que o produto também foi devolvido e o dinheiro saiu (55 contra 79), e mediaç�
    funções do ADR-0231: envio sem nenhuma venda perde a ida efetiva e a tarifa; envio que ainda tem venda perde só a tarifa.
    O valor é do envio e se divide entre os pedidos devolvidos dele, de qualquer mês: a tela lê todas as devoluções da loja e só
    depois recorta o período, então dois meses nunca contam o mesmo frete. Em envio com venda, a tarifa vai só para os pedidos
-   com retorno. Fatura não lida é "frete não informado", nunca zero; com dado faltando, o cartão vira "Perda conhecida" e diz em
+   que o ML diz terem sido postados de volta; se algum pedido do envio ainda estiver sem essa resposta, ninguém recebe palpite. Fatura não lida é "frete não informado", nunca zero; com dado faltando, o cartão vira "Perda conhecida" e diz em
    quantos pedidos. O mesmo vale quando falta a base do frete de ida ou não se sabe qual pedido gerou a tarifa. Devolução
    ainda sem identificação do retorno tem o destino "Não informado", não é produto perdido. Estorno parcial não entra na perda: já está no valor estornado.
 
@@ -44,6 +44,8 @@ que o produto também foi devolvido e o dinheiro saiu (55 contra 79), e mediaç�
 
 ## Alternativas descartadas
 
+- **Tratar mediação `cancelled` sem estorno registrado como reembolsada.** Medido: todo reembolso integral vira `cancelled`,
+  mas o inverso não vale (4 mediações canceladas sem nenhum estorno). Sem estorno, o pedido fica fora da análise.
 - **Ampliar o Histórico do Pós-venda:** continua escondido e mistura analisar com resolver.
 - **Página no menu lateral:** exige permissão nova e foge do pedido.
 - **Somar as mediações no Dashboard:** mudaria um número já conferido (ADR-0106).
