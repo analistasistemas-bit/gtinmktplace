@@ -781,7 +781,7 @@ describe('Reposição: filtros e views (ADR-0219 F6)', () => {
 describe('Reposição: aba Envio ao Full (ADR-0233)', () => {
   const por = () => userEvent.click(screen.getByRole('button', { name: 'Pôr a falta de Calça Sarja Masculina no rascunho de compra' }));
   const comRascunho = (quantidade: number) => ({
-    ...base(), rascunhos: [{ fornecedor: { id: 'f1', nome: 'Fornecedor A' }, itens: [{ codigo: 'C1', codigoPai: 'CALCA', quantidade }] }],
+    ...base(), rascunhos: [{ fornecedor: { id: 'f1', nome: 'Fornecedor A' }, itens: [{ codigo: 'C1', codigoPai: 'CALCA', quantidade, sugerida: 8 }] }],
   });
 
   it('relê o rascunho antes de gravar a falta: nunca diminui o que outra pessoa pôs', async () => {
@@ -796,7 +796,7 @@ describe('Reposição: aba Envio ao Full (ADR-0233)', () => {
     reler.mockResolvedValueOnce({ data: comRascunho(10), isError: false });
     await por();
     expect(acoes.salvarRascunho).toHaveBeenCalledWith({
-      fornecedorNome: 'Fornecedor A', itens: [{ codigo: 'C1', codigoPai: 'CALCA', quantidade: 60, sugerida: 60 }],
+      fornecedorNome: 'Fornecedor A', itens: [{ codigo: 'C1', codigoPai: 'CALCA', quantidade: 60, sugerida: 8 }],
     });
   });
 });

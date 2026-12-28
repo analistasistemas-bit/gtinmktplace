@@ -19,7 +19,7 @@ velocidade de venda por SKU. Boa prática informada: 45 a 60 dias de giro no CD 
 3. **Mínimo de 15 unidades por produto**, não por variação, dividido pelo giro das variações. Variação com estoque leva pelo menos 1.
 4. **Nunca sugere mais do que há em casa.** O que o giro pede além disso vira "Falta" e pode ir ao rascunho de compra. O mínimo não
    gera compra.
-5. **Sem sugestão** para produto já no Full, produto que compõe kit ou logística não lida. A logística é lida ao vivo, não guardada.
+5. **Sem sugestão** para produto já no Full, produto que compõe kit ou logística não lida. A logística é lida ao vivo, não guardada. Conta também a cópia de catálogo (`item_relations`). O saldo `meli_facility` por user product não é lido (seria uma chamada por variação): fica para o espelho casa × CD (ADR-0224).
 6. **Limite do envio digitado** pelo operador: não foi encontrado na API do ML.
 7. **Só análise:** não escreve no ML, não cria envio e não move estoque.
 

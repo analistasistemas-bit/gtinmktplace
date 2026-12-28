@@ -11,7 +11,7 @@ import { diaBrt } from '../_shared/notificacoes/gerencial/janelas.ts';
 import { calcularReposicao } from '../_shared/reposicao/calculo.ts';
 import { lerDados } from '../_shared/reposicao/dados.ts';
 import { lerSituacaoFull } from '../_shared/reposicao/situacao-full.ts';
-import { lerLogisticasML } from '../_shared/ml/logisticas.ts';
+import { lerLogisticasComCatalogo } from '../_shared/reposicao/logistica-catalogo.ts';
 import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
 import { resolverConexaoEstrita } from '../_shared/canais/conexao.ts';
 import type { RespostaReposicao, RespostaSituacaoFull } from '../_shared/reposicao/tipos.ts';
@@ -42,7 +42,7 @@ Deno.serve(async (req) => {
         let token: Promise<string> | undefined;
         const getToken = () => (token ??= conexao ? getValidAccessTokenConexao(conexao) : Promise.reject(new Error('sem conexão ML')));
         const resposta: RespostaSituacaoFull = {
-          produtos: await lerSituacaoFull(admin, ctx.orgId, (ids, apagados) => lerLogisticasML(fetch, getToken, ids, apagados)),
+          produtos: await lerSituacaoFull(admin, ctx.orgId, (ids, apagados) => lerLogisticasComCatalogo(fetch, getToken, ids, apagados)),
         };
         return json(resposta);
       }

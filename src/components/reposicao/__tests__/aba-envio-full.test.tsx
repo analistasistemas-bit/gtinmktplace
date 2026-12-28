@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { FamiliaVisao } from '@/hooks/useReposicao';
 import type { PedidoDTO, SituacaoFull } from '../../../../supabase/functions/_shared/reposicao/tipos';
 
-const sit: { data?: Record<string, SituacaoFull>; isLoading: boolean; refetch: ReturnType<typeof vi.fn> } = { isLoading: false, refetch: vi.fn() };
+const sit: { data?: Record<string, SituacaoFull>; isLoading: boolean; isError?: boolean; refetch: ReturnType<typeof vi.fn> } = { isLoading: false, refetch: vi.fn() };
 vi.mock('@/hooks/useReposicao', async (orig) => ({ ...(await orig<typeof import('@/hooks/useReposicao')>()), useSituacaoFull: () => sit }));
 vi.mock('@/hooks/useOrgEfetivaId', () => ({ useOrgEfetivaId: () => 'org' }));
 vi.mock('@/hooks/useFotosProduto', () => ({ useFotosProduto: () => ({ data: undefined }) }));
@@ -37,7 +37,7 @@ const botao = (n: string | RegExp) => screen.getByRole('button', { name: n });
 
 beforeEach(() => {
   localStorage.clear(); sessionStorage.clear();
-  sit.data = { REG: 'fora', VES: 'fora', CAL: 'full' }; sit.isLoading = false; sit.refetch = vi.fn();
+  sit.data = { REG: 'fora', VES: 'fora', CAL: 'full' }; sit.isLoading = false; sit.isError = false; sit.refetch = vi.fn();
   onRascunho.mockReset(); copiar.mockReset().mockResolvedValue(undefined);
   Object.defineProperty(navigator, 'clipboard', { value: { writeText: copiar }, configurable: true });
 });
@@ -100,6 +100,9 @@ describe('Envio ao Full', () => {
     fireEvent.click(screen.getByLabelText('Marcar Regata'));
     fireEvent.click(botao('Copiar lista'));
     expect(copiar).toHaveBeenCalledWith('SKU\tProduto\tCor\tTamanho\tQuantidade\nR1\tRegata\tPreto\tP\t5\nR2\tRegata\tPreto\tM\t10');
+    fireEvent.change(screen.getByLabelText('Enviar Preto P'), { target: { value: '0' } });
+    fireEvent.change(screen.getByLabelText('Enviar Preto M'), { target: { value: '0' } });
+    expect(screen.getByText('0 produtos · 0 un.')).toBeInTheDocument();
     fireEvent.click(botao('Voltar à sugestão'));
     expect(enviar('Regata')).toBe('70');
   });
@@ -120,5 +123,8 @@ describe('Envio ao Full', () => {
     expect(screen.queryByText('Regata')).toBeNull();
     fireEvent.click(botao('Tentar de novo'));
     expect(sit.refetch).toHaveBeenCalled();
+    // Releitura que falha com dado antigo em cache também não sugere.
+    cleanup(); sit.data = { REG: 'fora' }; sit.isError = true; abrir();
+    expect(screen.queryByText('Regata')).toBeNull();
   });
 });

@@ -220,7 +220,7 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
 
   const { ajustes } = estado;
   // Produto que perdeu a sugestão (entrou no Full num refetch) sai da conta e da cópia, mesmo marcado.
-  const marcados = produtos.filter((p) => p.envio && estado.marcados.includes(p.familia.codigoPai));
+  const marcados = produtos.filter((p) => p.envio && estado.marcados.includes(p.familia.codigoPai) && totalDe(p, ajustes) > 0);
   const total = marcados.reduce((a, p) => a + totalDe(p, ajustes), 0);
   const marcaveis = lista.filter((p) => p.envio && totalDe(p, ajustes) > 0).map((p) => p.familia.codigoPai);
   const todos = marcaveis.length > 0 && marcaveis.every((c) => estado.marcados.includes(c));
@@ -253,7 +253,8 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
       </div>
     );
   }
-  if (!situacao.data) {
+  // Releitura que falhou também para aqui: a situação antiga pode dizer "pode enviar" para o que já foi ao Full.
+  if (!situacao.data || situacao.isError) {
     return (
       <EmptyState title="Não foi possível ver quais produtos já estão no Full."
         description="Sem isso a sugestão poderia mandar estoque em dobro."
@@ -281,7 +282,6 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
       );
     },
   };
-  const naoLidos = produtos.some((p) => p.situacao === 'nao_lida');
 
   return (
     <div className="flex flex-col gap-4">
@@ -309,7 +309,7 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
             contagens={contar(buscados.filter(casaForn), (p) => p.situacao)} onChange={setFSituacao} />
           <FiltroFacetado titulo="Fornecedor" opcoes={[...new Set(produtos.map(fornecedorDe))].sort((a, b) => a.localeCompare(b, 'pt-BR')).map((v) => ({ valor: v, rotulo: v }))}
             filtro={fFornecedor} contagens={contar(buscados.filter(casaSit), fornecedorDe)} onChange={setFFornecedor} />
-          {naoLidos && <Button variant="outline" size="sm" className="h-11 md:h-8" disabled={situacao.isFetching} onClick={() => void situacao.refetch()}>Ler o Mercado Livre de novo</Button>}
+          <Button variant="outline" size="sm" className="h-11 md:h-8" disabled={situacao.isFetching} onClick={() => void situacao.refetch()}>Ler o Mercado Livre de novo</Button>
         </div>
         <div className="flex items-center gap-2 md:ml-auto">
           <span className="text-caption">Ordenado por giro</span>
