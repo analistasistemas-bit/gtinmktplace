@@ -27,7 +27,9 @@ export function selecionarEstoqueAcabando(
   itens: ResultadoItem[], dataPorOrder: Map<number, string>, catalogo: Map<string, CatalogoEstoque>, fimJanela: string,
 ): ItemEstoque[] {
   const porCodigo = new Map<string, Acc>();
+  const perdas = new Map<string, number>();   // frete de devolução total (ADR-0231), em itens não faturáveis
   for (const it of itens) {
+    if (it.codigo && it.perda) perdas.set(it.codigo, (perdas.get(it.codigo) ?? 0) + it.perda);
     if (!it.faturavel || !it.codigo) continue;
     const data = dataPorOrder.get(it.orderId);
     if (!data) continue;
@@ -45,7 +47,7 @@ export function selecionarEstoqueAcabando(
   for (const [codigo, a] of porCodigo) {
     const cat = catalogo.get(codigo);
     if (!cat || cat.ehKit || cat.estoque == null || a.lucro == null || a.dias.size < MIN_DIAS_VENDA) continue;
-    campeoes.push({ codigo, cat: cat as CatalogoEstoque & { estoque: number }, a, lucro30: a.lucro });
+    campeoes.push({ codigo, cat: cat as CatalogoEstoque & { estoque: number }, a, lucro30: a.lucro - (perdas.get(codigo) ?? 0) });
   }
   campeoes.sort((x, y) => y.lucro30 - x.lucro30 || (x.codigo < y.codigo ? -1 : 1));
 

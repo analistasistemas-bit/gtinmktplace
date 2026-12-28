@@ -2129,6 +2129,13 @@ Ambas têm RLS ligada, **nenhuma policy**, e `revoke all` de `anon` e `authentic
 ### `telas_views`
 Generaliza `publicados_views` (ADR-0218, apagada em 06/12) para todas as telas com lista filtrável: mesmas colunas, regras, RLS e grants, mais `tela` (texto `^[a-z0-9-]{1,40}$`, sem lista fechada; ex.: `publicados`). Nome único e favorita única por **usuário + org + tela**. Grants por coluna: insert `org_id, tela, nome, config`; update `nome, config, favorita` (`tela` não muda). RPC `telas_view_favoritar(p_org, p_tela, p_id)`: valida o formato de `p_tela`, advisory lock por usuário+org+tela, trava a linha alvo da mesma tela. Criada em 06/12 copiando `publicados_views` com `tela = 'publicados'` (mesmos ids); `publicados_views` e a RPC `publicados_view_favoritar` saíram na migration-portão `20261206093251` (trava as tabelas e aborta se divergirem; teste `supabase/tests/drop_publicados_views.sql`). Teste: `supabase/tests/telas_views.sql`.
 
+## Frete de devolução lido na fatura (ADR-0231)
+
+### `ml_envio_fatura`
+Migration `20261228135945`. Uma linha por envio com devolução; PK `(org_id, envio)`, em que `envio` = `coalesce(shipping_id, pack_id, order_id)` de `ml_vendas`. `cobrado` (frete de ida), `cancelado` (cancelamento dele) e `devolucao` (tarifa de devolução) em reais, nulos até a primeira leitura completa; `com_venda`, `order_ids`, `pendente`, `tentada_em` e `proxima_em` controlam a fila. Escrita só pela edge `ler-frete-fatura` (service role); leitura por membro da org (RLS).
+
+As telas não leem a tabela: usam o campo calculado `ml_vendas.frete_fatura` (`{cobrado, cancelado, devolucao, com_venda}` ou nulo = fatura não lida). Funções só de `service_role`: `frete_fatura_pendentes`, `frete_fatura_gravar`, `frete_fatura_revisar`. Teste: `supabase/tests/frete_devolucao_fatura.sql`.
+
 ## Envios: prazo de despacho e reputação (ADR-0217)
 
 Escrita só pela edge `envios-despacho` (service role); leitura por membro da org (RLS `org_id = current_org_id()`).

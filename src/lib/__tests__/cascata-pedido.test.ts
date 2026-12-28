@@ -7,7 +7,7 @@ function item(o: Partial<ItemPedido> = {}): ItemPedido {
     id: 'i1', ml_item_id: null, titulo: 'Produto', codigo: null, cor: null, ean: null,
     quantity: 1, unit_price: 39.9, cupom_vendedor: 0, imagem_path: null, custo: 11.55, liquido: 21.78,
     imposto: 6.38, aliquotaPct: 16, markup: 0.886, faturavel: true, estorno: 0,
-    custoEstimado: false, temDevolucao: false, orderId: 1, uf: null, dentroDeKit: false, ...o,
+    custoEstimado: false, perdaDevolucao: 0, temDevolucao: false, orderId: 1, uf: null, dentroDeKit: false, ...o,
   };
 }
 
@@ -17,7 +17,7 @@ function pedido(o: Partial<Pedido> = {}): Pedido {
     comprador_id: null, comprador_nick: null, comprador_nome: null, status: 'paid', faturavel: true,
     statusDetail: null, shipping_status: null, shipping_substatus: null, shipping_logistic: null,
     uf: null, cidade: null, unidades: 1, unidadesFaturaveis: 1, bruto: 39.9, brutoFaturavel: 39.9,
-    frete: 7.15, liquido: 21.78, money_release_date: null, temMembrosSemDataLiberacao: false,
+    frete: 7.15, freteDevolucao: 0, perdaDevolucao: 0, liquido: 21.78, money_release_date: null, temMembrosSemDataLiberacao: false,
     sacado_em: null, sacado_por: null, estorno: 0, custo: 11.55, imposto: 6.38, markup: 0.886,
     comissao: 4.59, rastreio: null, is_publiai: false, tem_devolucao: false, ehKit: false,
     itens: [item()], ...o,

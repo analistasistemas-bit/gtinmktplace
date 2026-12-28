@@ -29,7 +29,7 @@ function pedido(chave: string, faturavel = true): Pedido {
     unidadesFaturaveis: 1,
     bruto: 10,
     brutoFaturavel: faturavel ? 10 : 0,
-    frete: null,
+    frete: null, freteDevolucao: 0, perdaDevolucao: 0,
     estorno: faturavel ? 0 : 10,
     liquido: faturavel ? 8 : 0,
     imposto: faturavel ? 1 : 0,

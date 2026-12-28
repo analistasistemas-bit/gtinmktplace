@@ -3146,6 +3146,7 @@ export type Database = {
           date_closed: string | null
           date_created: string | null
           estorno: number | null
+          frete_fatura: Json | null
           frete_vendedor: number | null
           id: string
           is_publiai: boolean

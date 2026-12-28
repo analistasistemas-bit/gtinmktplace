@@ -108,7 +108,7 @@ function ThSort({ k, label, sort, onSort, align = 'left' }: {
   );
 }
 
-function SecaoTabela({ titulo, sub, secao, mostrarMargem = false, linkavel = false, busca = '' }: {
+export function SecaoTabela({ titulo, sub, secao, mostrarMargem = false, linkavel = false, busca = '' }: {
   titulo: string; sub?: string; secao: SecaoVendas; mostrarMargem?: boolean;
   /** Linka o título ao anúncio no ML (só seção PubliAI, cujo LinhaVenda.id é o ml_item_id). */
   linkavel?: boolean;
@@ -173,7 +173,7 @@ function SecaoTabela({ titulo, sub, secao, mostrarMargem = false, linkavel = fal
     return {
       unidades, valor, pctTotal,
       taxas: { total: comissao + frete + imposto, comissao, frete, imposto },
-      custo, lucro,
+      custo, lucro, perda: 0,
       markup: custo > 0 ? lucro / custo : null,
     };
   }, [linhas, secao, busca]);
@@ -258,7 +258,7 @@ function SecaoTabela({ titulo, sub, secao, mostrarMargem = false, linkavel = fal
               ))
             )}
           </TableBody>
-          {linhas.length > 0 && (
+          {(linhas.length > 0 || totais.perda > 0) && (
             <TableFooter>
               <TableRow className="border-t font-medium">
                 <TableCell colSpan={colSpanSubtotal} className="text-sm">Subtotal</TableCell>
@@ -280,10 +280,17 @@ function SecaoTabela({ titulo, sub, secao, mostrarMargem = false, linkavel = fal
                 )}
                 {mostrarMargem && (
                   <TableCell className={cn('text-right text-sm tabular-nums', corValor(totais.lucro))}>
-                    {totais.markup != null ? fmtBRL(totais.lucro) : '—'}
+                    {totais.markup != null || totais.perda > 0 ? fmtBRL(totais.lucro) : '—'}
                   </TableCell>
                 )}
               </TableRow>
+              {totais.perda > 0 && !mostrarMargem && (
+                // Esta seção não tem coluna de lucro: a perda vai em linha própria.
+                <TableRow>
+                  <TableCell colSpan={colSpanVazio - 1} className="text-sm text-muted-foreground">Frete de devoluções totais</TableCell>
+                  <TableCell className="text-right text-sm tabular-nums text-destructive">−{fmtBRL(totais.perda)}</TableCell>
+                </TableRow>
+              )}
             </TableFooter>
           )}
         </Table>

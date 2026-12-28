@@ -106,6 +106,7 @@
 | reconciliar-faturamento | false | QStash schedule (legado) **ou** QStash fan-out por org atrás de `FANOUT_RECONCILIAR` (ADR-0173, ativo em produção desde 28/09) | sim (upsert; posse + CAS do cursor no modo fan-out) |
 | **Monitoramento / alertas** ||||
 | monitorar-moderados | false | HTTP (JWT manual) ou QStash | sim |
+| ler-frete-fatura | false | QStash schedule de hora em hora (sem body): lê na fatura do ML o frete dos envios com devolução, até 4 chamadas por rodada, uma loja por chamada (ADR-0231) | sim (regrava a linha do envio) |
 | notificar-liberacao | false | QStash schedule | sim (1×/dia BRT) |
 | **Notificação gerencial e bot (ADR-0190)** ||||
 | notificar-carrinho | false | QStash worker (job `{orgId, chave}`) + schedule `*/5` com `{"varrer":true}` | sim (linha `notificacao_carrinho` + reserva por chave/chat; no máximo 1 mensagem por carrinho) |
@@ -219,6 +220,7 @@ referência para auditar e recriar. Mantê-la atualizada ao mexer em qualquer cr
 | `backfill-faturamento` | `30 6 * * *` | `{"dias":7}` | 3 |
 | `monitorar-moderados` | `0 */6 * * *` | *(sem body)* | 3 |
 | `reconciliar-faturamento` | `0 * * * *` | *(sem body)* | 3 |
+| `ler-frete-fatura` (ADR-0231) | `23 * * * *` | *(sem body)* | 0 — scheduleId: `ler-frete-fatura` (`scripts/qstash-agendar-frete-fatura.ts`) |
 | `notificar-liberacao` | `0 11 * * *` | *(sem body)* | 3 |
 | `resumo-diario` (ADR-0190) | `0 11 * * *` | *(sem body)* | 1 — scheduleId: `scd_5BZmTcwbjRDRUsmaiUL28CDs27dg` |
 | `envios-despacho` (ADR-0217) | `0 10 * * *` | `{"tipo":"agenda"}` | 3 — scheduleId: pendente (criar no deploy) |

@@ -17,7 +17,7 @@ import type {
   AdsKpis, AfterAdsUnavailableReason, Cents, DailyPoint, FamilyRow, Month, PeriodKpis, ProfitExclusions,
   SeriesPoint, TopFamilies, TrafficKpis,
 } from './types.ts';
-import { lucroDoPeriodo, resultadoPorItem, type ResultadoItem } from '../notificacoes/gerencial/resultado.ts';
+import { lucroDoPeriodo, resultadoPorItem, somaPerda, type ResultadoItem } from '../notificacoes/gerencial/resultado.ts';
 import { diaBrt } from '../notificacoes/gerencial/janelas.ts';
 
 const DIA_MS = 86_400_000;
@@ -44,6 +44,7 @@ export type ComponentesSerie = {
 };
 export type ComponentesMes = ComponentesSerie & {
   ticket_cents: Cents; seller_coupon_cents: Cents; cancelled_orders: number; exclusions: ProfitExclusions;
+  return_loss_cents: Cents;
 };
 
 /** Volume (calcularResumo) + lucro por item calculável. `resumo`/`itens` voltam para quem precisa do
@@ -56,8 +57,9 @@ export function calcularMes(vendas: Venda[], ctx: ContextoCalculo, agora: Date) 
   const itens = resultadoPorItem(vendas, ctx);
   const lp = lucroDoPeriodo(itens, ctx.configOk);
   // Catálogo ilegível: o custo não é conhecido — nada de lucro com só o custo congelado.
-  const temLucro = ctx.custosOk && lp.lucro != null && lp.itensComLucro > 0;
   const faturaveis = vendas.filter((v) => ehFaturavel(v.status));
+  // Mês só com devoluções: a perda de frete é conhecida, sem depender de custo (ADR-0231).
+  const temLucro = ctx.custosOk && lp.lucro != null && (lp.itensComLucro > 0 || (faturaveis.length === 0 && somaPerda(itens) > 0));
   const componentes: ComponentesMes = {
     gross_cents: cents(resumo.bruto), orders: resumo.pedidos, units: resumo.unidades,
     ticket_cents: cents(resumo.ticket), net_cents: cents(resumo.liquido),
@@ -69,6 +71,7 @@ export function calcularMes(vendas: Venda[], ctx: ContextoCalculo, agora: Date) 
     covered_gross_cents: temLucro ? cents(lp.vendaComLucro) : 0,
     item_gross_cents: cents(lp.vendaFaturavel),
     excluded_items: temLucro ? lp.itensSemLucro : itens.filter((it) => it.faturavel).length,
+    return_loss_cents: temLucro ? cents(somaPerda(itens)) : 0,
     exclusions: {
       sem_custo: cents(lp.vendaSemCusto), aliquota_nao_confirmada: cents(lp.vendaSemImposto),
       frete_nao_lido: cents(lp.vendaFreteNaoLido),
@@ -120,6 +123,7 @@ export function kpisDoPeriodo(c: ComponentesMes, refundsCents: Cents | null, ads
     unit_price_cents: c.units > 0 ? Math.round(c.gross_cents / c.units) : null,
     cancelled_orders: c.cancelled_orders, refunds_cents: refundsCents, seller_coupon_cents: c.seller_coupon_cents,
     net_cents: c.net_cents, tax_cents: c.tax_cents, cost_cents: c.cost_cents, profit_cents: c.profit_cents,
+    return_loss_cents: c.return_loss_cents,
     covered_gross_cents: c.covered_gross_cents,
     excluded_items: c.excluded_items, exclusions: c.exclusions,
     // Saldos prontos da cascata (a UI e o PDF só formatam): comissão + frete do ML, líquido após imposto e
@@ -255,8 +259,13 @@ const TOP = 5;
 export function topFamilias(itens: ResultadoItem[], catalogo: Map<string, FamiliaDoCodigo>): TopFamilies {
   type Acc = { key: string; name: string | null; units: number; venda: number; lucro: number; coberto: number; custo: number; calc: number; fora: number };
   const grupos = new Map<string, Acc>();
+  const perdas = new Map<string, number>();   // frete de devolução total (ADR-0231): reduz o lucro de família com venda
   let semCodigo = 0, desconhecida = 0, total = 0;
   for (const it of itens) {
+    if (it.perda) {
+      const key = catalogo.get(it.codigo?.trim() ?? '')?.codigoPai?.trim();
+      if (key) perdas.set(key, (perdas.get(key) ?? 0) + it.perda);
+    }
     if (!it.faturavel) continue;
     total += it.venda;
     const codigo = it.codigo?.trim() || null;
@@ -278,7 +287,7 @@ export function topFamilias(itens: ResultadoItem[], catalogo: Map<string, Famili
   const rows = ordenadas.map(({ g, gross }): FamilyRow => {
     const antes = universo > 0 ? acum / universo : 0;
     acum += gross;
-    const profit = g.calc > 0 ? cents(g.lucro) : null;
+    const profit = g.calc > 0 ? cents(g.lucro - (perdas.get(g.key) ?? 0)) : null;
     const custo = cents(g.custo), coberto = cents(g.coberto);
     return {
       key: g.key, name: g.name, units: g.units, gross_cents: gross,
@@ -328,15 +337,16 @@ export function diario(
   })();
   const diasAnterior = new Set(diasDoMes(mesAnterior));
   const fat = itens.filter((it) => it.faturavel);
-  const comAposAds = adsCompletos != null && fat.length > 0 && fat.every((it) => it.lucro != null);
+  const comAposAds = adsCompletos != null && (fat.length > 0 || somaPerda(itens) > 0) && fat.every((it) => it.lucro != null);
   const lucroPorDia = new Map<string, number>();
   if (comAposAds) {
     const diaDaOrder = new Map(vendas.map((v) => [v.order_id, dataDaVenda(v)]));
-    for (const it of fat) {
+    for (const it of itens) {
+      if (!it.faturavel && !it.perda) continue;
       const data = diaDaOrder.get(it.orderId);
       if (!data) continue;
       const d = diaBrt(new Date(Date.parse(data)));
-      lucroPorDia.set(d, (lucroPorDia.get(d) ?? 0) + it.lucro!);
+      lucroPorDia.set(d, (lucroPorDia.get(d) ?? 0) + (it.lucro ?? 0) - (it.perda ?? 0));
     }
   }
   const adsPorDia = new Map((adsCompletos ?? []).map((a) => [a.dia, Number(a.cost)]));
@@ -353,10 +363,13 @@ export function diario(
 
 export type PontoMes = { month: Month; componentes: ComponentesSerie | null; unavailable_reason: 'volume' | 'leitura' | null };
 
+/** Mês com venda ou com perda de devolução conhecida (ADR-0231). */
+export const temMovimento = (c: Pick<ComponentesSerie, 'orders' | 'profit_cents'>) => c.orders > 0 || c.profit_cents != null;
+
 /** Até 12 meses ascendentes terminando na competência, a partir do 1º mês com venda (ou indisponível:
  *  "não sei" não é "sem venda"). */
 export function serieMensal(pontos: PontoMes[], adsPorMes: Map<Month, Pick<AdsKpis, 'coverage' | 'cost_cents'> | null>): SeriesPoint[] {
-  const inicio = pontos.findIndex((p) => p.componentes == null || p.componentes.orders > 0);
+  const inicio = pontos.findIndex((p) => p.componentes == null || temMovimento(p.componentes));
   if (inicio < 0) return [];
   return pontos.slice(inicio).map((p) => {
     const c = p.componentes;
