@@ -340,20 +340,13 @@ function pesoDaVenda(v: Venda, resolver?: PesoResolver): number {
  */
 export interface RateioPedido { liquido: number; frete: number }
 
-type FreteLido = Pick<Venda, 'frete_vendedor' | 'frete_fatura_cobrado' | 'frete_fatura_cancelado' | 'frete_devolucao'>;
-
 /** Frete de UM envio (ADR-0231), contado uma vez: os valores vêm repetidos em cada pedido. O cancelamento entra como
  *  proporção do cobrado, porque a fatura pode trazer valor diferente do `frete_vendedor`. */
-export function freteDoEnvio(membros: FreteLido[]): { ida: number; devolucao: number; lida: boolean; cobrado: boolean } {
-  const maior = (f: (m: FreteLido) => number | null | undefined) => Math.max(0, ...membros.map((m) => Number(f(m) ?? 0)));
-  const cobrado = maior((m) => m.frete_fatura_cobrado);
-  const cancelado = cobrado > 0 ? Math.min(1, maior((m) => m.frete_fatura_cancelado) / cobrado) : 0;
-  return {
-    ida: round2(maior((m) => m.frete_vendedor) * (1 - cancelado)),
-    devolucao: round2(maior((m) => m.frete_devolucao)),
-    lida: membros.some((m) => m.frete_fatura_cobrado != null),
-    cobrado: cobrado > 0,
-  };
+export function freteDoEnvio(membros: Pick<Venda, 'frete_vendedor' | 'frete_fatura'>[]): { ida: number; devolucao: number; lida: boolean; cobrado: boolean } {
+  const f = membros.find((m) => m.frete_fatura)?.frete_fatura;
+  const frete = Math.max(0, ...membros.map((m) => m.frete_vendedor ?? 0));
+  const cancelado = f && f.cobrado > 0 ? Math.min(1, f.cancelado / f.cobrado) : 0;
+  return { ida: round2(frete * (1 - cancelado)), devolucao: f?.devolucao ?? 0, lida: f != null, cobrado: (f?.cobrado ?? 0) > 0 };
 }
 
 /** venda.id → frete perdido em envio TODO cancelado/devolvido (ADR-0231). Sem cobrança na fatura, o `frete_vendedor` é só
@@ -367,9 +360,9 @@ export function perdasDeDevolucao(vendas: Venda[]): Map<string, number> {
   }
   const out = new Map<string, number>();
   for (const membros of envios.values()) {
-    // Parcial: o rateio já cobra dos pedidos que ficaram. O pago pode estar fora do recorte (origem, data); basta um membro
-    // dizer que não há venda no envio, porque a marca dos outros pode ser anterior ao último cancelamento.
-    if (membros.some((m) => ehFaturavel(m.status)) || membros.every((m) => m.envio_com_venda)) continue;
+    // Parcial: o rateio já cobra dos pedidos que ficaram. O pago pode estar fora do recorte (origem, data): só é perda com o
+    // banco dizendo que não há venda no envio.
+    if (membros.some((m) => ehFaturavel(m.status)) || !membros.some((m) => m.frete_fatura?.com_venda === false)) continue;
     const f = freteDoEnvio(membros);
     const perda = round2((f.cobrado ? f.ida : 0) + f.devolucao);
     if (perda <= 0) continue;
@@ -397,16 +390,18 @@ export function ratearLiquidoPorFrete(
 ): Map<string, RateioPedido> {
   const grupos = new Map<number, Venda[]>();
   for (const v of vendas) {
-    if (!ehFaturavel(v.status)) continue;
-    const sid = v.shipping_id ?? v.pack_id ?? (v.frete_fatura_cobrado != null ? v.order_id : null);
+    const sid = v.shipping_id ?? v.pack_id ?? (v.frete_fatura ? v.order_id : null);
     if (sid == null) continue;
     const g = grupos.get(sid);
     if (g) g.push(v); else grupos.set(sid, [v]);
   }
 
   const out = new Map<string, RateioPedido>();
-  for (const membros of grupos.values()) {
-    const { ida, devolucao, lida } = freteDoEnvio(membros);
+  for (const envio of grupos.values()) {
+    const membros = envio.filter((v) => ehFaturavel(v.status));
+    if (membros.length === 0) continue;
+    // A fatura é do envio: vale mesmo que só a irmã cancelada a traga (cache de tela).
+    const { ida, devolucao, lida } = freteDoEnvio(envio.some((v) => v.frete_fatura) ? envio : membros);
     if (membros.length < 2 && !lida) continue;
     // Frete do envio: o mesmo valor repetido em cada pedido do pack → conta uma vez.
     const freteEnvio = round2(ida + devolucao);
@@ -423,7 +418,7 @@ export function ratearLiquidoPorFrete(
     for (let i = 1; i < base.length; i++) if (base[i] > base[idxMax]) idxMax = i;
 
     // Frete do envio rateado (peso, senão valor); comissão = sale_fee_total real de cada pedido.
-    const fretes = ratearProporcional(freteEnvio, base, idxMax);
+    const fretes = lida ? ratearPorValor(freteEnvio, base) : ratearProporcional(freteEnvio, base, idxMax);
     membros.forEach((m, i) => {
       const liquido = round2(brutoDaVenda(m) - (m.sale_fee_total ?? 0) - fretes[i]);
       out.set(m.id, { liquido, frete: fretes[i] });

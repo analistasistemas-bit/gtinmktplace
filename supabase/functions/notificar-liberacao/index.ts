@@ -116,7 +116,7 @@ Deno.serve(async (req) => {
   return json({ notificados, usuarios });
 });
 
-const COLUNAS_RATEIO = 'status, shipping_id, pack_id, frete_vendedor, frete_fatura_cobrado, frete_fatura_cancelado, frete_devolucao, sale_fee_total, total_amount, cupom_vendedor, liquido';
+const COLUNAS_RATEIO = 'order_id, status, shipping_id, pack_id, frete_vendedor, frete_fatura, sale_fee_total, total_amount, cupom_vendedor, liquido';
 
 /** Orders da org que compartilham envio ou pack com as liberadas. null = erro. Em lotes de 80
  *  liberadas: cada lote traz poucas centenas de linhas, longe do corte silencioso de 1000 do PostgREST. */

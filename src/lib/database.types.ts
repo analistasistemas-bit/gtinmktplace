@@ -3146,12 +3146,7 @@ export type Database = {
           date_closed: string | null
           date_created: string | null
           estorno: number | null
-          envio_com_venda: boolean | null
-          frete_devolucao: number | null
-          frete_fatura_cancelado: number | null
-          frete_fatura_cobrado: number | null
-          frete_fatura_lida_em: string | null
-          frete_fatura_tentada_em: string | null
+          frete_fatura: Json | null
           frete_vendedor: number | null
           id: string
           is_publiai: boolean
@@ -3192,11 +3187,6 @@ export type Database = {
           date_closed?: string | null
           date_created?: string | null
           estorno?: number | null
-          frete_devolucao?: number | null
-          frete_fatura_cancelado?: number | null
-          frete_fatura_cobrado?: number | null
-          frete_fatura_lida_em?: string | null
-          frete_fatura_tentada_em?: string | null
           frete_vendedor?: number | null
           id?: string
           is_publiai?: boolean
@@ -3237,11 +3227,6 @@ export type Database = {
           date_closed?: string | null
           date_created?: string | null
           estorno?: number | null
-          frete_devolucao?: number | null
-          frete_fatura_cancelado?: number | null
-          frete_fatura_cobrado?: number | null
-          frete_fatura_lida_em?: string | null
-          frete_fatura_tentada_em?: string | null
           frete_vendedor?: number | null
           id?: string
           is_publiai?: boolean

@@ -258,7 +258,7 @@ function SecaoTabela({ titulo, sub, secao, mostrarMargem = false, linkavel = fal
               ))
             )}
           </TableBody>
-          {linhas.length > 0 && (
+          {(linhas.length > 0 || totais.lucro !== 0) && (
             <TableFooter>
               <TableRow className="border-t font-medium">
                 <TableCell colSpan={colSpanSubtotal} className="text-sm">Subtotal</TableCell>
@@ -280,7 +280,7 @@ function SecaoTabela({ titulo, sub, secao, mostrarMargem = false, linkavel = fal
                 )}
                 {mostrarMargem && (
                   <TableCell className={cn('text-right text-sm tabular-nums', corValor(totais.lucro))}>
-                    {totais.markup != null ? fmtBRL(totais.lucro) : '—'}
+                    {totais.markup != null || totais.lucro !== 0 ? fmtBRL(totais.lucro) : '—'}
                   </TableCell>
                 )}
               </TableRow>

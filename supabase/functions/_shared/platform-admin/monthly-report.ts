@@ -334,7 +334,7 @@ export function diario(
   })();
   const diasAnterior = new Set(diasDoMes(mesAnterior));
   const fat = itens.filter((it) => it.faturavel);
-  const comAposAds = adsCompletos != null && fat.length > 0 && fat.every((it) => it.lucro != null);
+  const comAposAds = adsCompletos != null && (fat.length > 0 || somaPerda(itens) > 0) && fat.every((it) => it.lucro != null);
   const lucroPorDia = new Map<string, number>();
   if (comAposAds) {
     const diaDaOrder = new Map(vendas.map((v) => [v.order_id, dataDaVenda(v)]));
@@ -363,7 +363,7 @@ export type PontoMes = { month: Month; componentes: ComponentesSerie | null; una
 /** Até 12 meses ascendentes terminando na competência, a partir do 1º mês com venda (ou indisponível:
  *  "não sei" não é "sem venda"). */
 export function serieMensal(pontos: PontoMes[], adsPorMes: Map<Month, Pick<AdsKpis, 'coverage' | 'cost_cents'> | null>): SeriesPoint[] {
-  const inicio = pontos.findIndex((p) => p.componentes == null || p.componentes.orders > 0);
+  const inicio = pontos.findIndex((p) => p.componentes == null || p.componentes.orders > 0 || p.componentes.profit_cents != null);
   if (inicio < 0) return [];
   return pontos.slice(inicio).map((p) => {
     const c = p.componentes;

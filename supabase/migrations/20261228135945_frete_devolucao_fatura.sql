@@ -1,126 +1,150 @@
--- ADR-0231: frete de venda devolvida confirmado na fatura do ML. Valores repetidos em cada pedido do envio, como já é
--- `frete_vendedor`. Nulo = fatura não lida (vale a conta antiga). Teste: supabase/tests/frete_devolucao_fatura.sql.
-set local lock_timeout = '3s';   -- tabela quente: falha rápido em vez de enfileirar atrás de gravação longa
+-- ADR-0231: frete de venda devolvida confirmado na fatura do ML. Uma linha por ENVIO (é dele que a fatura fala); os pedidos leem
+-- pelo campo calculado `frete_fatura`, então nunca há cópia velha em pedido irmão. Teste: supabase/tests/frete_devolucao_fatura.sql.
 
-alter table public.ml_vendas
-  add column frete_fatura_cobrado    numeric,
-  add column frete_fatura_cancelado  numeric,
-  add column frete_devolucao         numeric,
-  add column frete_fatura_lida_em    timestamptz,   -- última leitura completa
-  add column frete_fatura_tentada_em timestamptz;   -- última tentativa, com ou sem resposta aproveitável
+create table public.ml_envio_fatura (
+  org_id     uuid not null references public.organizations(id) on delete cascade,
+  envio      bigint not null,            -- coalesce(shipping_id, pack_id, order_id) de ml_vendas
+  cobrado    numeric,                    -- frete de ida (CXDE); nulo = ainda sem leitura completa
+  cancelado  numeric,                    -- cancelamento dele (BXDE)
+  devolucao  numeric,                    -- tarifa de devolução (CXDED − BXDED)
+  com_venda  boolean not null,           -- tinha pedido faturável na última conferência (só para `frete_fatura_revisar`)
+  pedidos    integer not null,           -- quantos pedidos o envio tinha na tentativa
+  pendente   boolean not null,           -- a última tentativa não trouxe a leitura completa
+  tentada_em timestamptz not null default now(),
+  proxima_em timestamptz not null,       -- antes disto a fila não volta a este envio
+  primary key (org_id, envio)
+);
+alter table public.ml_envio_fatura enable row level security;
+revoke insert, update, delete, truncate on public.ml_envio_fatura from anon, authenticated;
+create policy "ml_envio_fatura: select org" on public.ml_envio_fatura
+  for select to authenticated using (org_id = (select public.current_org_id()));
 
--- A fatura é do ENVIO: se o pedido troca de envio, os valores do antigo não valem para o novo (nem a data da leitura).
-create function public.ml_vendas_zera_frete_fatura()
-returns trigger language plpgsql set search_path = '' as $$
-begin
-  new.frete_fatura_cobrado := null;
-  new.frete_fatura_cancelado := null;
-  new.frete_devolucao := null;
-  new.frete_fatura_lida_em := null;
-  new.frete_fatura_tentada_em := null;
-  return new;
-end;
-$$;
-create trigger ml_vendas_zera_frete_fatura
-  before update of shipping_id on public.ml_vendas
-  for each row
-  when (old.shipping_id is distinct from new.shipping_id and old.frete_fatura_tentada_em is not null)
-  execute function public.ml_vendas_zera_frete_fatura();
-
--- O envio (ou o pack sem envio) ainda tem pedido faturável?
-create function public.frete_envio_tem_venda(p_org uuid, p_shipping bigint, p_pack bigint)
-returns boolean language sql stable security invoker set search_path = '' as $$
-  select case when p_shipping is not null
-    then exists (select 1 from public.ml_vendas m where m.org_id = p_org and m.shipping_id = p_shipping
-                    and m.status in ('paid', 'partially_refunded', 'refunded'))
-    else exists (select 1 from public.ml_vendas m where m.org_id = p_org and m.pack_id = p_pack and m.shipping_id is null
-                    and m.status in ('paid', 'partially_refunded', 'refunded')) end;
+-- Pedidos de um envio. Três consultas indexadas; um `coalesce(...) = envio` varreria a tabela.
+create function public.ml_envio_pedidos(p_org uuid, p_envio bigint)
+returns table (id uuid, order_id bigint, faturavel boolean, date_created timestamptz)
+language sql stable security invoker set search_path = '' as $$
+  select v.id, v.order_id, v.status in ('paid', 'partially_refunded', 'refunded'), v.date_created
+    from public.ml_vendas v where v.org_id = p_org and v.shipping_id = p_envio and v.canal = 'mercado_livre'
+  union all
+  select v.id, v.order_id, v.status in ('paid', 'partially_refunded', 'refunded'), v.date_created
+    from public.ml_vendas v where v.org_id = p_org and v.pack_id = p_envio and v.shipping_id is null and v.canal = 'mercado_livre'
+  union all
+  select v.id, v.order_id, v.status in ('paid', 'partially_refunded', 'refunded'), v.date_created
+    from public.ml_vendas v where v.org_id = p_org and v.order_id = p_envio and v.shipping_id is null and v.pack_id is null and v.canal = 'mercado_livre';
 $$;
 
--- Campo calculado do PostgREST (`select=envio_com_venda`). As telas leem recortes (origem, data) que podem trazer só o pedido
--- cancelado; sem isto a devolução parcial pareceria total. Nulo = fatura não lida.
+create function public.ml_envio_fatura_json(p_org uuid, p_envio bigint)
+returns jsonb language sql stable security invoker set search_path = '' as $$
+  select jsonb_build_object('cobrado', f.cobrado, 'cancelado', f.cancelado, 'devolucao', f.devolucao,
+           'com_venda', exists (select 1 from public.ml_envio_pedidos(p_org, p_envio) p where p.faturavel))
+    from public.ml_envio_fatura f
+   where f.org_id = p_org and f.envio = p_envio and f.cobrado is not null;
+$$;
+
+-- Campo calculado do PostgREST (`select=frete_fatura`). `com_venda` é ao vivo: as telas leem recortes (origem, data) que podem
+-- trazer só o pedido cancelado; sem ele a devolução parcial pareceria total. Nulo = fatura não lida.
 -- SEM `set search_path` de propósito: com ele o Postgres não expande a função na consulta e monta a linha inteira, `raw` junto
 -- (medido: 5,7 s contra milissegundos). Os nomes são todos qualificados.
-create function public.envio_com_venda(v public.ml_vendas)
-returns boolean language sql stable security invoker as $$
-  select case when v.frete_fatura_cobrado is null then null
-              when v.status in ('paid', 'partially_refunded', 'refunded') then true
-              else public.frete_envio_tem_venda(v.org_id, v.shipping_id, v.pack_id) end;
+create function public.frete_fatura(v public.ml_vendas)
+returns jsonb language sql stable security invoker as $$
+  select public.ml_envio_fatura_json(v.org_id, coalesce(v.shipping_id, v.pack_id, v.order_id));
 $$;
 
--- Envios com devolução a ler, de UMA org por chamada (a mais prioritária fora de p_excluir): nunca tentados primeiro, depois
--- os tentados há mais tempo. Relê no máximo 1×/dia enquanto a devolução é recente; leitura incompleta antiga, 1×/semana.
+-- Envios a ler, de UMA org por chamada: a tentada há mais tempo fora de p_excluir (rodízio: org com falha vai para o fim da
+-- fila). Entram os com devolução nunca tentados e, vencido o prazo, os incompletos, os que mudaram de pedidos e os recentes.
 create function public.frete_fatura_pendentes(p_excluir uuid[], p_limite integer)
 returns table (org_id uuid, envio bigint, order_ids bigint[])
 language sql stable security invoker set search_path = '' as $$
-  with chaves as (   -- uma linha por envio, para a junção abaixo não multiplicar pedidos
-    select distinct v.org_id, v.shipping_id,
-           case when v.shipping_id is null then v.pack_id end as pack_id,
-           case when v.shipping_id is null and v.pack_id is null then v.order_id end as order_id
+  with envios as (
+    select distinct v.org_id, coalesce(v.shipping_id, v.pack_id, v.order_id) as envio
       from public.ml_vendas v
      where v.tem_devolucao and v.org_id is not null and v.canal = 'mercado_livre'
-       and v.org_id <> all (coalesce(p_excluir, '{}'))
-  ), membros as (
-    select k.org_id, k.shipping_id as envio, v.order_id, v.date_created, v.frete_fatura_lida_em, v.frete_fatura_tentada_em
-      from chaves k join public.ml_vendas v on v.org_id = k.org_id and v.shipping_id = k.shipping_id and v.canal = 'mercado_livre'
-    union all
-    select k.org_id, k.pack_id, v.order_id, v.date_created, v.frete_fatura_lida_em, v.frete_fatura_tentada_em
-      from chaves k join public.ml_vendas v on v.org_id = k.org_id and v.pack_id = k.pack_id and v.shipping_id is null and v.canal = 'mercado_livre'
-    union all
-    select k.org_id, k.order_id, v.order_id, v.date_created, v.frete_fatura_lida_em, v.frete_fatura_tentada_em
-      from chaves k join public.ml_vendas v on v.org_id = k.org_id and v.order_id = k.order_id and v.canal = 'mercado_livre'
-  ), envios as (
-    select m.org_id, m.envio, array_agg(m.order_id order by m.order_id) as order_ids, max(m.date_created) as criada,
-           bool_or(m.frete_fatura_tentada_em is null) as nunca, bool_or(m.frete_fatura_lida_em is null) as incompleta,
-           min(m.frete_fatura_tentada_em) as tentada
-      from membros m group by m.org_id, m.envio
+    union
+    select f.org_id, f.envio from public.ml_envio_fatura f   -- segue mesmo se o pedido com devolução saiu deste envio
   ), fila as (
-    select e.* from envios e
-     where e.nunca
-        or (e.incompleta and e.tentada < now() - interval '7 days')
-        or (e.tentada < now() - interval '24 hours' and exists (
+    select e.org_id, e.envio, p.order_ids, p.criada, f.tentada_em
+      from envios e
+      left join public.ml_envio_fatura f on f.org_id = e.org_id and f.envio = e.envio
+      cross join lateral (
+        select array_agg(m.order_id order by m.order_id) as order_ids, max(m.date_created) as criada
+          from public.ml_envio_pedidos(e.org_id, e.envio) m
+      ) p
+     where e.org_id <> all (coalesce(p_excluir, '{}'))
+       and (f.envio is null or f.proxima_em <= now())
+       and p.order_ids is not null
+       and (f.envio is null or f.pendente or f.pedidos <> cardinality(p.order_ids) or exists (
              select 1 from public.ml_devolucoes d
-              where d.org_id = e.org_id and d.order_id = any (e.order_ids)
+              where d.org_id = e.org_id and d.order_id = any (p.order_ids)
                 and case when d.fechado_em is null then d.aberto_em > now() - interval '120 days'
                          else greatest(d.fechado_em, d.recebida_em) > now() - interval '45 days' end))
   ), alvo as (
-    select f.org_id from fila f order by f.nunca desc, f.tentada, f.criada desc, f.envio limit 1
+    select x.org_id from (select distinct q.org_id from fila q) x
+     order by (select max(f.tentada_em) from public.ml_envio_fatura f where f.org_id = x.org_id) nulls first, x.org_id
+     limit 1
   )
-  select f.org_id, f.envio, f.order_ids from fila f join alvo a on a.org_id = f.org_id
-   order by f.nunca desc, f.tentada, f.criada desc, f.envio
+  select q.org_id, q.envio, q.order_ids from fila q join alvo a on a.org_id = q.org_id
+   order by q.tentada_em nulls first, q.criada desc, q.envio
    limit p_limite;
 $$;
 
--- p_linhas: [{ envio, order_ids: [..], cobrado, cancelado, devolucao }]. Valor nulo = a fatura não trouxe o envio: mantém o
--- gravado e marca só a tentativa. Só grava se o pedido ainda for do envio consultado.
--- `atualizado_em` só anda quando um valor muda: invalida o cache mensal (ADR-0159) e avisa o poll das telas.
-create function public.frete_fatura_gravar(p_org uuid, p_linhas jsonb)
-returns void language sql security invoker set search_path = '' as $$
-  with novo as (
-    select l.envio, (o.id)::bigint as order_id, l.cobrado, l.cancelado, l.devolucao
-      from jsonb_to_recordset(p_linhas) as l(envio bigint, order_ids jsonb, cobrado numeric, cancelado numeric, devolucao numeric)
-      cross join lateral jsonb_array_elements_text(l.order_ids) as o(id)
-  )
-  update public.ml_vendas v
-     set frete_fatura_cobrado    = coalesce(n.cobrado, v.frete_fatura_cobrado),
-         frete_fatura_cancelado  = coalesce(n.cancelado, v.frete_fatura_cancelado),
-         frete_devolucao         = coalesce(n.devolucao, v.frete_devolucao),
-         frete_fatura_lida_em    = case when n.cobrado is null then v.frete_fatura_lida_em else now() end,
-         frete_fatura_tentada_em = now(),
-         atualizado_em = case
-           when (coalesce(n.cobrado, v.frete_fatura_cobrado), coalesce(n.cancelado, v.frete_fatura_cancelado), coalesce(n.devolucao, v.frete_devolucao))
-                is distinct from (v.frete_fatura_cobrado, v.frete_fatura_cancelado, v.frete_devolucao)
-           then now() else v.atualizado_em end
-    from novo n
-   where v.org_id = p_org and v.order_id = n.order_id and v.canal = 'mercado_livre'
-     and coalesce(v.shipping_id, v.pack_id, v.order_id) = n.envio;
+-- p_linhas: [{ envio, order_ids: [..], cobrado, cancelado, devolucao }]. Valor nulo = leitura incompleta: mantém o gravado.
+-- Próxima tentativa: 24 h se completa, 7 dias se incompleta, 6 h se a chamada falhou (p_falha).
+-- `atualizado_em` dos pedidos só anda quando um valor muda: invalida o cache mensal (ADR-0159) e avisa o poll das telas.
+create function public.frete_fatura_gravar(p_org uuid, p_linhas jsonb, p_falha boolean)
+returns void language plpgsql security invoker set search_path = '' as $$
+declare
+  l record;
+  v_antes public.ml_envio_fatura;
+  v_com_venda boolean;
+begin
+  for l in select * from jsonb_to_recordset(p_linhas) as x(envio bigint, order_ids jsonb, cobrado numeric, cancelado numeric, devolucao numeric)
+  loop
+    select * into v_antes from public.ml_envio_fatura f where f.org_id = p_org and f.envio = l.envio;
+    select coalesce(bool_or(p.faturavel), false) into v_com_venda from public.ml_envio_pedidos(p_org, l.envio) p;
+    insert into public.ml_envio_fatura as f (org_id, envio, cobrado, cancelado, devolucao, com_venda, pedidos, pendente, tentada_em, proxima_em)
+    values (p_org, l.envio, l.cobrado, l.cancelado, l.devolucao, v_com_venda, jsonb_array_length(l.order_ids), l.cobrado is null, now(),
+            now() + case when p_falha then interval '6 hours' when l.cobrado is null then interval '7 days' else interval '24 hours' end)
+    on conflict (org_id, envio) do update
+      set cobrado = coalesce(excluded.cobrado, f.cobrado), cancelado = coalesce(excluded.cancelado, f.cancelado),
+          devolucao = coalesce(excluded.devolucao, f.devolucao), com_venda = excluded.com_venda, pedidos = excluded.pedidos,
+          pendente = excluded.pendente, tentada_em = excluded.tentada_em, proxima_em = excluded.proxima_em;
+    if l.cobrado is not null and (l.cobrado, l.cancelado, l.devolucao, v_com_venda)
+         is distinct from (v_antes.cobrado, v_antes.cancelado, v_antes.devolucao, v_antes.com_venda) then
+      update public.ml_vendas v set atualizado_em = now()
+       where v.id in (select p.id from public.ml_envio_pedidos(p_org, l.envio) p);
+    end if;
+  end loop;
+end;
 $$;
 
-revoke all on function public.envio_com_venda(public.ml_vendas) from public, anon;
-grant execute on function public.envio_com_venda(public.ml_vendas) to authenticated, service_role;
-revoke all on function public.frete_envio_tem_venda(uuid, bigint, bigint) from public, anon;
-grant execute on function public.frete_envio_tem_venda(uuid, bigint, bigint) to authenticated, service_role;
+-- Envio que ganhou ou perdeu a última venda desde a conferência: quem lê ao vivo já vê certo, mas o cache mensal e a tela aberta
+-- guardam o pedido irmão. Marca os pedidos como alterados. No worker, e não em trigger, para dois syncs não se travarem.
+create function public.frete_fatura_revisar()
+returns void language plpgsql security invoker set search_path = '' as $$
+declare
+  e record;
+begin
+  for e in
+    select f.org_id, f.envio, x.agora from public.ml_envio_fatura f
+      cross join lateral (select coalesce(bool_or(p.faturavel), false) as agora from public.ml_envio_pedidos(f.org_id, f.envio) p) x
+     where f.cobrado is not null and f.com_venda <> x.agora
+  loop
+    update public.ml_envio_fatura f set com_venda = e.agora where f.org_id = e.org_id and f.envio = e.envio;
+    update public.ml_vendas v set atualizado_em = now()
+     where v.id in (select p.id from public.ml_envio_pedidos(e.org_id, e.envio) p);
+  end loop;
+end;
+$$;
+
+revoke all on function public.frete_fatura(public.ml_vendas) from public, anon;
+revoke all on function public.ml_envio_fatura_json(uuid, bigint) from public, anon;
+revoke all on function public.ml_envio_pedidos(uuid, bigint) from public, anon;
+grant execute on function public.frete_fatura(public.ml_vendas) to authenticated, service_role;
+grant execute on function public.ml_envio_fatura_json(uuid, bigint) to authenticated, service_role;
+grant execute on function public.ml_envio_pedidos(uuid, bigint) to authenticated, service_role;
 revoke all on function public.frete_fatura_pendentes(uuid[], integer) from public, anon, authenticated;
-revoke all on function public.frete_fatura_gravar(uuid, jsonb) from public, anon, authenticated;
+revoke all on function public.frete_fatura_gravar(uuid, jsonb, boolean) from public, anon, authenticated;
+revoke all on function public.frete_fatura_revisar() from public, anon, authenticated;
 grant execute on function public.frete_fatura_pendentes(uuid[], integer) to service_role;
-grant execute on function public.frete_fatura_gravar(uuid, jsonb) to service_role;
+grant execute on function public.frete_fatura_gravar(uuid, jsonb, boolean) to service_role;
+grant execute on function public.frete_fatura_revisar() to service_role;

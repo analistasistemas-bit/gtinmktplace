@@ -36,12 +36,9 @@ export interface Venda {
   cupom_vendedor?: number | null;
   sale_fee_total: number | null;
   frete_vendedor: number | null;
-  /** ADR-0231 — fatura do ML, repetida em cada pedido do envio. null/ausente = não lida. Use `freteDoEnvio`. */
-  frete_fatura_cobrado?: number | null;
-  frete_fatura_cancelado?: number | null;
-  frete_devolucao?: number | null;
-  /** Calculado no banco: o envio ainda tem pedido faturável, mesmo que ele esteja fora do recorte lido. null = fatura não lida. */
-  envio_com_venda?: boolean | null;
+  /** ADR-0231 — fatura do ML do ENVIO inteiro, igual em todos os pedidos dele (campo calculado no banco). null/ausente = não
+   *  lida. `com_venda`: o envio ainda tem pedido faturável, mesmo fora do recorte lido. Use `freteDoEnvio`. */
+  frete_fatura?: { cobrado: number; cancelado: number; devolucao: number; com_venda: boolean } | null;
   estorno: number | null;
   money_release_date: string | null;
   sacado_em: string | null;

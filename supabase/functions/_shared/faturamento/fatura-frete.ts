@@ -8,11 +8,12 @@ export interface EnvioPendente { org_id: string; envio: number; order_ids: numbe
 export interface FreteFatura { envio: number; order_ids: number[]; cobrado: number | null; cancelado: number | null; devolucao: number | null }
 
 export interface DepsFatura {
-  /** Envios a ler de UMA loja (a mais prioritária fora de `excluir`). */
+  /** Envios a ler de UMA loja: a que foi tentada há mais tempo, fora de `excluir` (rodízio). */
   pendentes(excluir: string[]): Promise<EnvioPendente[]>;
   token(orgId: string): Promise<string | null>;
   fatura(token: string, orderIds: number[]): Promise<{ status: number; body: unknown }>;
-  gravar(orgId: string, linhas: FreteFatura[]): Promise<void>;
+  /** `falha`: a chamada nem chegou a responder (rede, 5xx, 401/403); volta em 6 h em vez de 7 dias. */
+  gravar(orgId: string, linhas: FreteFatura[], falha: boolean): Promise<void>;
 }
 
 const MAX_CHAMADAS = 4;
@@ -68,10 +69,15 @@ export async function lerFaturas(deps: DepsFatura): Promise<{ chamadas: number; 
       pedidos += e.order_ids.length;
     }
     // Envio com mais de 20 pedidos: várias páginas, somadas antes de gravar. Sem espaço na rodada, espera a próxima.
-    // ponytail: envio com mais de 80 pedidos passaria do limite por minuto do ML; o carrinho não chega lá.
+    // ponytail: envio com mais de 80 pedidos (sem caso real) é registrado e adiado, não lido; retomar entre rodadas se aparecer.
     const ids = lote.flatMap((e) => e.order_ids);
     const paginas = Array.from({ length: Math.ceil(ids.length / MAX_PEDIDOS) }, (_, i) => ids.slice(i * MAX_PEDIDOS, (i + 1) * MAX_PEDIDOS));
-    if (chamadas > 0 && chamadas + paginas.length > MAX_CHAMADAS) break;
+    if (paginas.length > MAX_CHAMADAS) {
+      console.error(`fatura do ML (org ${orgId}): envio com ${ids.length} pedidos não cabe em uma rodada`);
+      await deps.gravar(orgId, resumirFatura(lote, null), false);
+      continue;
+    }
+    if (chamadas + paginas.length > MAX_CHAMADAS) break;
 
     const results: PedidoFatura[] = [];
     let recusado = false, falha: string | null = null;
@@ -86,11 +92,12 @@ export async function lerFaturas(deps: DepsFatura): Promise<{ chamadas: number; 
     }
     if (falha) {
       console.error(`fatura do ML (org ${orgId}): ${falha}`);
+      await deps.gravar(orgId, resumirFatura(lote, null), true);
       puladas.push(orgId);
       continue;
     }
     if (recusado) console.error(`fatura do ML recusou o lote (org ${orgId})`);
-    await deps.gravar(orgId, resumirFatura(lote, recusado ? null : { results }));
+    await deps.gravar(orgId, resumirFatura(lote, recusado ? null : { results }), false);
     envios += lote.length;
   }
   return { chamadas, envios, limite: false };

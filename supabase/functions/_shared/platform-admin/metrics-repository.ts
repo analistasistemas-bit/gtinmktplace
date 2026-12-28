@@ -51,14 +51,14 @@ const CACHE_VERSION = 2;
  *  resultado vai para `summary.vendas`, que este arquivo descarta). `org_id` do item: sem ele o filtro
  *  de itens de outra loja em `normalizeSales` nunca dispara; idem `org_id`/`venda_id` do custo (Emenda 7 da ADR-0210). */
 const SALES_COLUMNS = 'id, org_id, order_id, pack_id, status, date_closed, date_created, uf, total_amount, '
-  + 'sale_fee_total, frete_vendedor, frete_fatura_cobrado, frete_fatura_cancelado, frete_devolucao, envio_com_venda, liquido, cupom_vendedor, estorno, atualizado_em, shipping_id, '
+  + 'sale_fee_total, frete_vendedor, frete_fatura, liquido, cupom_vendedor, estorno, atualizado_em, shipping_id, '
   + 'itens:ml_vendas_itens(ml_item_id, variation_id, codigo, ean, quantity, unit_price, cupom_vendedor, org_id), '
   + 'custos:venda_item_custo(ml_item_id, variation_id, custo_unitario, org_id, venda_id)';
 /** ADR-0190: `SALES_COLUMNS` + `titulo` do item — a notificação gerencial nomeia o produto (prejuízo,
  *  sem custo, top). Lista separada para não engordar a leitura da carteira, que não usa o título.
  *  `kit_item_id`: o relatório mensal (ADR-0193 D-5) conta o pedido de kit no MLB do kit. */
 const COLUNAS_VENDAS_GERENCIAL = 'id, org_id, order_id, pack_id, status, date_closed, date_created, uf, total_amount, '
-  + 'sale_fee_total, frete_vendedor, frete_fatura_cobrado, frete_fatura_cancelado, frete_devolucao, envio_com_venda, liquido, cupom_vendedor, estorno, atualizado_em, shipping_id, kit_item_id, '
+  + 'sale_fee_total, frete_vendedor, frete_fatura, liquido, cupom_vendedor, estorno, atualizado_em, shipping_id, kit_item_id, '
   + 'itens:ml_vendas_itens(ml_item_id, variation_id, titulo, codigo, ean, quantity, unit_price, cupom_vendedor, org_id), '
   + 'custos:venda_item_custo(ml_item_id, variation_id, custo_unitario, org_id, venda_id)';
 

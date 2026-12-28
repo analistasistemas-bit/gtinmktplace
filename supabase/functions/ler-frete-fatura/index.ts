@@ -18,6 +18,9 @@ Deno.serve(async (req) => {
 
   const admin = adminClient();
   try {
+    // Venda cancelada ou reaberta desde a última rodada: avisa caches e telas pelos pedidos irmãos.
+    const { error: errRevisar } = await admin.rpc('frete_fatura_revisar');
+    if (errRevisar) throw new Error(`frete_fatura_revisar: ${errRevisar.message}`);
     const r = await lerFaturas({
       async pendentes(excluir) {
         const { data, error } = await admin.rpc('frete_fatura_pendentes', { p_excluir: excluir, p_limite: 20 });
@@ -39,8 +42,8 @@ Deno.serve(async (req) => {
         );
         return { status: resp.status, body: await resp.json().catch(() => null) };
       },
-      async gravar(orgId, linhas) {
-        const { error } = await admin.rpc('frete_fatura_gravar', { p_org: orgId, p_linhas: linhas });
+      async gravar(orgId, linhas, falha) {
+        const { error } = await admin.rpc('frete_fatura_gravar', { p_org: orgId, p_linhas: linhas, p_falha: falha });
         if (error) throw new Error(`frete_fatura_gravar: ${error.message}`);
       },
     });

@@ -30,7 +30,7 @@ describe('resumirFatura', () => {
 
 /** Fila em memória: o que é gravado sai da fila, como no banco. */
 function montar(fila: EnvioPendente[], resposta: DepsFatura['fatura'], token: DepsFatura['token'] = async () => 't') {
-  const gravados: unknown[] = [];
+  const gravados: unknown[] = [], falhas: number[] = [];
   const deps: DepsFatura = {
     async pendentes(excluir) {
       const org = fila.find((e) => !excluir.includes(e.org_id))?.org_id;
@@ -38,13 +38,13 @@ function montar(fila: EnvioPendente[], resposta: DepsFatura['fatura'], token: De
     },
     token,
     fatura: vi.fn(resposta),
-    async gravar(org, linhas) {
-      gravados.push(...linhas.map((l) => ({ org, ...l })));
+    async gravar(org, linhas, falha) {
+      if (falha) falhas.push(...linhas.map((l) => l.envio)); else gravados.push(...linhas.map((l) => ({ org, ...l })));
       const ids = new Set(linhas.flatMap((l) => l.order_ids));
       fila = fila.filter((e) => !e.order_ids.some((id) => ids.has(id)));
     },
   };
-  return { deps, gravados };
+  return { deps, gravados, falhas };
 }
 const vazia = async (_t: string, ids: number[]) => ({ status: 200, body: { results: ids.map((id) => pedido(id)) } });
 
@@ -73,9 +73,10 @@ describe('lerFaturas', () => {
   });
   it('403 ou 500: pula a loja sem marcar como lida', async () => {
     for (const status of [401, 403, 500]) {
-      const { deps, gravados } = montar([envio('a', 1), envio('b', 2)], async (_t, ids) => (ids[0] === 1 ? { status, body: null } : vazia('', ids)));
+      const { deps, gravados, falhas } = montar([envio('a', 1), envio('b', 2)], async (_t, ids) => (ids[0] === 1 ? { status, body: null } : vazia('', ids)));
       await lerFaturas(deps);
       expect(gravados).toHaveLength(1);
+      expect(falhas).toEqual([10]); // adiada no banco: não gasta a chamada da próxima rodada
     }
   });
   it('pedido sem `details` não é zero confirmado', () => {
@@ -91,6 +92,11 @@ describe('lerFaturas', () => {
     const { deps, gravados } = montar([envio('a', ...ids)], async (_t, l) => ({ status: 200, body: { results: l.map((id) => (id === 1 ? pedido(1, lanc(1, 'CXDE', 10)) : id === 21 ? pedido(21, lanc(2, 'BXDE', 4)) : pedido(id))) } }));
     expect(await lerFaturas(deps)).toEqual({ chamadas: 2, envios: 1, limite: false });
     expect(gravados).toEqual([{ org: 'a', envio: 10, order_ids: ids, cobrado: 10, cancelado: 4, devolucao: 0 }]);
+  });
+  it('envio com mais de 80 pedidos: registra, adia e a fila anda', async () => {
+    const { deps, gravados } = montar([envio('a', ...Array.from({ length: 81 }, (_, i) => i + 100)), envio('a', 1)], vazia);
+    expect(await lerFaturas(deps)).toEqual({ chamadas: 1, envios: 1, limite: false });
+    expect(gravados).toHaveLength(2);
   });
   it('envio grande que não cabe no resto da rodada fica para a próxima', async () => {
     const lote = (base: number, n: number) => Array.from({ length: n }, (_, i) => base + i);
