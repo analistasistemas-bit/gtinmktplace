@@ -10,7 +10,7 @@ import { comCustoCongelado, type CustoCongeladoRow, type OrigemVenda, type Venda
 export { comCustoCongelado, type CustoCongeladoRow, type OrigemVenda, type Venda, type VendaItem } from '../../supabase/functions/_shared/platform-admin/sales-types';
 
 /** Mesmo `select` da aba Vendas (`buscarVendas`) — reusado por `buscarVendasPorIds` (dossiê do SKU). */
-export const SELECT_VENDAS = 'id, order_id, pack_id, status, status_detail, date_closed, date_created, comprador_nick, comprador_nome, comprador_id, uf, cidade, total_amount, paid_amount, sale_fee_total, frete_vendedor, liquido, cupom_vendedor, estorno, money_release_date, sacado_em, sacado_por, atualizado_em, currency, shipping_id, shipping_status, shipping_substatus, shipping_logistic, tracking_number, is_publiai, tem_devolucao, kit_item_id, itens:ml_vendas_itens(id, ml_item_id, variation_id, titulo, codigo, cor, ean, quantity, unit_price, sale_fee, is_publiai, cupom_vendedor), custos:venda_item_custo(ml_item_id, variation_id, custo_unitario)';
+export const SELECT_VENDAS = 'id, order_id, pack_id, status, status_detail, date_closed, date_created, comprador_nick, comprador_nome, comprador_id, uf, cidade, total_amount, paid_amount, sale_fee_total, frete_vendedor, frete_fatura, liquido, cupom_vendedor, estorno, money_release_date, sacado_em, sacado_por, atualizado_em, currency, shipping_id, shipping_status, shipping_substatus, shipping_logistic, tracking_number, is_publiai, tem_devolucao, kit_item_id, itens:ml_vendas_itens(id, ml_item_id, variation_id, titulo, codigo, cor, ean, quantity, unit_price, sale_fee, is_publiai, cupom_vendedor), custos:venda_item_custo(ml_item_id, variation_id, custo_unitario)';
 
 /** Lê as vendas do período direto da tabela (RLS por user). Inclui os itens.
  *  Pagina (`.range`) para não truncar em ~1000 linhas (teto padrão do PostgREST).
@@ -24,7 +24,7 @@ export async function buscarVendas(janela: Janela, origem: OrigemVenda = 'todos'
       .select(SELECT_VENDAS)
       .gte('date_closed', janela.desde)
       .lte('date_closed', janela.ate)
-      .order('date_closed', { ascending: false })
+      .order('date_closed', { ascending: false }).order('id')
       .range(de, ate);
     if (origem === 'publiai') q = q.eq('is_publiai', true);
     if (origem === 'fora') q = q.eq('is_publiai', false);
@@ -65,15 +65,20 @@ const LOTES_EM_VOO = 4;
  *  sem filtro de janela (o dossiê já recebeu os ids prontos via `vendas_sku_dossie_ids`). Lotes de
  *  80 ids: `select` + 150 uuids por `.in` já perto de 8 KB de URL. Até {@link LOTES_EM_VOO} lotes
  *  em paralelo; qualquer lote com erro rejeita tudo (nunca dado parcial). */
-export async function buscarVendasPorIds(ids: string[]): Promise<Venda[]> {
-  const lotes: string[][] = [];
+export const buscarVendasPorIds = (ids: string[]): Promise<Venda[]> => buscarVendasPor('id', ids);
+
+/** Como {@link buscarVendasPorIds}, por order_id do ML (aba Devoluções: a venda pode ser de qualquer data). */
+export const buscarVendasPorPedidos = (orderIds: number[]): Promise<Venda[]> => buscarVendasPor('order_id', orderIds);
+
+async function buscarVendasPor(coluna: 'id' | 'order_id', ids: string[] | number[]): Promise<Venda[]> {
+  const lotes: (string[] | number[])[] = [];
   for (let inicio = 0; inicio < ids.length; inicio += LOTE_IDS_DOSSIE) lotes.push(ids.slice(inicio, inicio + LOTE_IDS_DOSSIE));
   const porLote: Venda[][] = [];
   let proximo = 0;
   const trabalhador = async () => {
     while (proximo < lotes.length) {
       const i = proximo++;
-      const { data, error } = await supabase.from('ml_vendas').select(SELECT_VENDAS).in('id', lotes[i]);
+      const { data, error } = await supabase.from('ml_vendas').select(SELECT_VENDAS).in(coluna, lotes[i] as string[]);
       if (error) throw new Error(error.message);
       porLote[i] = (data ?? []) as unknown as Venda[];
     }

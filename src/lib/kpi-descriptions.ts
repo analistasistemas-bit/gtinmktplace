@@ -79,6 +79,16 @@ export const KPI_DESCRIPTIONS: Record<string, string> = {
   Markup:
     '(Líquido recebido − imposto − custo) ÷ custo, onde o líquido já vem descontado de comissão do Mercado Livre e frete pago pelo vendedor. Calculado sobre o total do período: soma dos líquidos (já sem imposto) menos soma dos custos, dividido pela soma dos custos. Só entram pedidos com custo cadastrado.',
 
+  // ── Faturamento / aba Devoluções (ADR-0232) ───────────────────────────
+  'Valor estornado::devolucoes':
+    'Dinheiro devolvido ao comprador, contado no dia em que o estorno saiu. Soma devoluções, mediações com devolução e reembolsos sem devolução. Cancelamentos antes da entrega ficam fora. O card do Dashboard mostra só o grupo "Devolução".',
+  'Pedidos estornados::devolucoes':
+    'Quantos pedidos tiveram estorno no período. Pedido com mais de uma reclamação conta uma vez.',
+  'Taxa de devolução::devolucoes':
+    'Dos pedidos vendidos no período, quantos já tiveram o produto devolvido com reembolso, em qualquer data. Reembolso sem devolução não entra. Em período recente a taxa ainda sobe, porque parte das devoluções não aconteceu.',
+  'Perda::devolucoes':
+    'O que saiu do seu bolso: custo do produto reembolsado por inteiro que não voltou, mais o frete de ida que sobrou para você depois dos cancelamentos da fatura do Mercado Livre e a tarifa de devolução. Produto a caminho de volta ainda não conta. Se o envio ainda tem venda, entra só a tarifa de devolução. Com dado faltando, o cartão mostra "Perda conhecida": a perda real pode ser maior.',
+
   // ── Faturamento / aba Geografia ───────────────────────────────────────
   'Estados atingidos':
     'Número de estados (UF) diferentes com pelo menos 1 pedido no período.',

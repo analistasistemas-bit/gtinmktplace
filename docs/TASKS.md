@@ -8,6 +8,23 @@
 - [ ] Merge na main e deploy da edge `reposicao`.
 - [ ] Operador: aceite no 1º envio.
 
+## Faturamento: aba Devoluções (ADR-0232) — 2026-12-28
+
+- [x] Aba de análise em Faturamento: valor estornado, pedidos, taxa, perda (produto + frete da fatura), evolução, motivos, produtos que mais voltam e tabela com filtros, visões e exportação.
+- [x] Leitura de devoluções paginada, sem claim repetido (vale também para o Dashboard).
+- [x] Revisões: Codex gpt-6.2-sol high (1 rodada na tela, 3 na perda), Grok 4.7 xhigh e Fable 5.2 high; achados reais corrigidos.
+- [ ] Merge depois do ADR-0231 no ar (migration, worker e agendamento). Sem migration nem edge próprias.
+- [ ] Aceite do operador com dados reais; até a fatura ser lida, a perda aparece como "Perda conhecida".
+
+## Faturamento: frete de venda devolvida lido na fatura (ADR-0231) — 2026-12-28
+
+- [x] Em devolução, o ML pode cancelar o frete de ida e cobrar uma tarifa de devolução, e isso só aparece na fatura. O app seguia descontando o frete de ida. Agora lê a fatura por envio e corrige líquido, lucro e markup.
+- [x] Devolução total: o frete que ficou com a loja reduz o lucro, sem mexer em bruto, líquido, a liberar nem a sacar.
+- [x] Lista de vendas ordenada também por `id`: com datas iguais, a paginação podia repetir ou pular venda.
+- [x] Revisões: Codex gpt-6.2-sol high (3 rodadas) e Fable 5.2 (4ª, aprovado).
+- [ ] Merge, migration, deploy das 10 edges (`ler-frete-fatura`, `agentes`, `fechar-mes-plataforma`, `materializar-metricas`, `notificar-carrinho`, `notificar-liberacao`, `platform-admin`, `resumo-diario`, `sync-venda`, `telegram-bot`) e agendamento `ler-frete-fatura`.
+- [ ] Conferir em produção uma devolução parcial e uma total contra a fatura.
+
 ## Financeiro: saldo a sacar sem corte por período (ADR-0230) — 2026-12-22
 
 - [x] "Liberado a sacar" e "A liberar" cortavam pela data da venda (padrão 30 dias): o que liberava e não era marcado antes disso sumia da tela com o dinheiro ainda no Mercado Pago. Agora somam toda venda não sacada, e o card abre a mesma lista no Detalhe do líquido.

@@ -226,6 +226,9 @@ verify_jwt = false
 # ADR-0217: agenda de despacho (07:00 BRT) e varredura horária de envios — QStash.
 [functions.envios-despacho]
 verify_jwt = false
+# ADR-0231: frete de venda devolvida lido na fatura do ML, de hora em hora — QStash.
+[functions.ler-frete-fatura]
+verify_jwt = false
 # ADR-0207: foto diária e resumo de reposição às 08:30 BRT — QStash.
 [functions.reposicao-diaria]
 verify_jwt = false

@@ -1,4 +1,4 @@
-import { Boxes, Receipt, LifeBuoy, MessageCircleQuestion, MapPin, PackageOpen, Truck } from 'lucide-react';
+import { Boxes, Receipt, LifeBuoy, MessageCircleQuestion, MapPin, PackageOpen, RotateCcw, Truck } from 'lucide-react';
 import { useRef } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { PageHeader } from '@/components/ui/page-header';
@@ -13,16 +13,18 @@ import { AbaVendas } from '@/components/faturamento/aba-vendas';
 import { AbaVendasSku } from '@/components/faturamento/aba-vendas-sku';
 import { AbaPerguntas } from '@/components/faturamento/aba-perguntas';
 import { AbaPosvenda, SUB_ABAS, type SubAba } from '@/components/faturamento/posvenda/aba-posvenda';
+import { AbaAnaliseDevolucoes } from '@/components/faturamento/devolucoes/aba-analise-devolucoes';
 import { AbaGeografia } from '@/components/faturamento/aba-geografia';
 import { usePerguntasNaoRespondidas } from '@/hooks/usePerguntas';
 import { usePosvendaBadge } from '@/hooks/usePosvenda';
 import { AbaEnvios } from '@/components/faturamento/envios/aba-envios';
 import { useEnviosBadge } from '@/hooks/useEnvios';
 
-const ABAS = ['vendas', 'sku', 'posvenda', 'envios', 'perguntas', 'geografia'] as const;
+const ABAS = ['vendas', 'sku', 'analise-devolucoes', 'posvenda', 'envios', 'perguntas', 'geografia'] as const;
 type Aba = (typeof ABAS)[number];
 
-/** Links antigos (?aba=devolucoes / ?aba=mensagens: Dashboard, cockpit, sino) caem no Pós-venda. */
+/** Links antigos (?aba=devolucoes / ?aba=mensagens: Dashboard, cockpit, sino) caem no Pós-venda. Por isso a aba de
+ *  análise se chama `analise-devolucoes` na URL (ADR-0232). */
 const legadoDe = (sp: URLSearchParams) => {
   const a = sp.get('aba');
   return a === 'devolucoes' || a === 'mensagens' ? a : null;
@@ -50,6 +52,7 @@ export default function Faturamento() {
   // abre na volta do dossiê (marca capturada aqui, na montagem: uma escrita da URL depois perde o `state`).
   const skuMontagemDecidida = useRef(false);
   const vendasMontagemDecidida = useRef(false);
+  const devolucoesMontagemDecidida = useRef(false);
   const location = useLocation();
   const voltouDoDossie = useRef((location.state as { voltou?: unknown } | null)?.voltou === true);
   const legado = legadoDe(searchParams);
@@ -70,7 +73,7 @@ export default function Faturamento() {
     <div className="p-4 sm:p-6">
       <PageHeader
         title="Faturamento"
-        subtitle="Vendas pedido a pedido, pós-venda, perguntas — num lugar só."
+        subtitle="Vendas pedido a pedido, devoluções, pós-venda, perguntas — num lugar só."
       />
       <CanalTabs canal={canalAtivo} onCanal={setCanal} habilitados={habilitados} className="mb-4" />
       {canalSemDados ? (
@@ -85,6 +88,7 @@ export default function Faturamento() {
           <TabsList>
             <TabsTrigger value="vendas"><Receipt className="h-4 w-4" />Vendas</TabsTrigger>
             <TabsTrigger value="sku"><Boxes className="h-4 w-4" />Vendas SKU</TabsTrigger>
+            <TabsTrigger value="analise-devolucoes"><RotateCcw className="h-4 w-4" />Devoluções</TabsTrigger>
             <TabsTrigger value="posvenda">
               <LifeBuoy className="h-4 w-4" />Pós-venda
               {badgePosvenda > 0 && (
@@ -122,6 +126,10 @@ export default function Faturamento() {
           <TabsContent value="sku" className="mt-4">
             <AbaVendasSku url={{ ...url, searchParams }} montagemDecidida={skuMontagemDecidida}
               bloqueiaFavorita={() => voltouDoDossie.current} onIrParaVendas={() => setAba('vendas')} />
+          </TabsContent>
+          <TabsContent value="analise-devolucoes" className="mt-4">
+            <AbaAnaliseDevolucoes url={{ ...url, searchParams }} montagemDecidida={devolucoesMontagemDecidida}
+              podeEscrever={() => abaDe(url.urlViva.current) === 'analise-devolucoes'} />
           </TabsContent>
           <TabsContent value="posvenda" className="mt-4"><AbaPosvenda sub={sub} onSub={setSub} /></TabsContent>
           <TabsContent value="envios" className="mt-4"><AbaEnvios /></TabsContent>

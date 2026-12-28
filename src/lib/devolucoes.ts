@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { buscarTodasPaginas } from './paginacao-supabase';
 
 export interface AcaoPendente { action: string; due_date: string | null; mandatory: boolean }
 
@@ -38,40 +39,45 @@ export interface Devolucao {
   pedidos_devolucao?: number[] | null;
   enriquecido_em?: string | null;
   lido_em?: string | null;
+  /** Retorno do produto (etapa `retornos` do reconciliar; só claims abertos a partir de 01/10/2026). */
+  recebida_em?: string | null;
+  retorno_destino?: 'vendedor' | 'outro' | null;
+  /** Envio de retorno encerrado sem entrega. */
+  retorno_checado_em?: string | null;
 }
 
 /** Colunas lidas de `ml_devolucoes` (histórico e fila do pós-venda). */
 // string larga (não literal): os tipos gerados do banco ainda não têm as colunas do ADR-0192.
-export const COLUNAS_DEVOLUCAO: string = 'id, claim_id, order_id, stage, status, type, reason_id, reason_texto, valor_em_jogo, return_status, return_status_money, acoes_pendentes, aberto_em, fechado_em, return_id, detalhe, prazo, vez_de, revisao_pendente, revisao_status, afeta_reputacao, rastreio, pedidos_devolucao, enriquecido_em, lido_em';
+export const COLUNAS_DEVOLUCAO: string = 'id, claim_id, order_id, stage, status, type, reason_id, reason_texto, valor_em_jogo, return_status, return_status_money, acoes_pendentes, aberto_em, fechado_em, return_id, detalhe, prazo, vez_de, revisao_pendente, revisao_status, afeta_reputacao, rastreio, pedidos_devolucao, enriquecido_em, lido_em, recebida_em, retorno_destino, retorno_checado_em';
 
-/** Lê as devoluções/claims (mais recentes primeiro). RLS por user. */
+const LOTE_PEDIDOS = 200;
+
+/** Lê todas as devoluções/claims da org (mais recentes primeiro), paginado: o PostgREST corta em 1.000 linhas. */
 export async function buscarDevolucoes(): Promise<Devolucao[]> {
-  const { data, error } = await supabase
+  const lidas = await buscarTodasPaginas<Devolucao>((de, ate) => supabase
     .from('ml_devolucoes')
     .select(COLUNAS_DEVOLUCAO)
-    .order('aberto_em', { ascending: false });
-  if (error) throw new Error(error.message);
+    .order('aberto_em', { ascending: false })
+    .order('claim_id', { ascending: false })
+    .range(de, ate) as unknown as PromiseLike<{ data: Devolucao[] | null; error: { message: string } | null }>);
 
-  const devolucoes = (data ?? []) as unknown as Devolucao[];
-  const orderIds = devolucoes.map(d => d.order_id).filter((id): id is number => id != null);
+  // Claim novo no meio da leitura empurra o último de uma página para a seguinte: sem isto ele somaria duas vezes.
+  const devolucoes = [...new Map(lidas.map((d) => [d.claim_id, d])).values()];
 
-  if (orderIds.length > 0) {
-    const { data: vendasData, error: vendasError } = await supabase
-      .from('ml_vendas')
-      .select('order_id, pack_id, estorno')
-      .in('order_id', orderIds);
-    if (vendasError) throw new Error(vendasError.message);
-
-    if (vendasData) {
-      const packMap = new Map(vendasData.map(v => [v.order_id, v.pack_id]));
-      const estornoMap = new Map(vendasData.map(v => [v.order_id, v.estorno]));
-      devolucoes.forEach(d => {
-        if (d.order_id != null) {
-          d.pack_id = packMap.get(d.order_id) ?? null;
-          d.valor_estornado = estornoMap.get(d.order_id) ?? null;
-        }
-      });
-    }
+  // Em lotes: todos os ids num `.in` só estouram o tamanho da URL em org com muito histórico.
+  const orderIds = [...new Set(devolucoes.map((d) => d.order_id).filter((id): id is number => id != null))];
+  const lotes: number[][] = [];
+  for (let i = 0; i < orderIds.length; i += LOTE_PEDIDOS) lotes.push(orderIds.slice(i, i + LOTE_PEDIDOS));
+  const respostas = await Promise.all(lotes.map((ids) =>
+    supabase.from('ml_vendas').select('order_id, pack_id, estorno').in('order_id', ids)));
+  const vendas = new Map<number, { pack_id: number | null; estorno: number | null }>();
+  for (const { data, error } of respostas) {
+    if (error) throw new Error(error.message);
+    for (const v of data ?? []) vendas.set(v.order_id, v);
+  }
+  for (const d of devolucoes) {
+    const v = d.order_id != null ? vendas.get(d.order_id) : undefined;
+    if (v) { d.pack_id = v.pack_id; d.valor_estornado = v.estorno; }
   }
 
   return devolucoes;

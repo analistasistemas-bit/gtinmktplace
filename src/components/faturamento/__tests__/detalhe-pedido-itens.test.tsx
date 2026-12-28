@@ -30,7 +30,7 @@ function item(overrides: Partial<ItemPedido>): ItemPedido {
     id: 'i1', ml_item_id: null, titulo: 'Produto', codigo: null, cor: null, ean: null,
     quantity: 1, unit_price: 50, cupom_vendedor: 0, imagem_path: null, custo: null, liquido: 40,
     imposto: 0, aliquotaPct: null, markup: null, faturavel: true, estorno: 0,
-    custoEstimado: false, temDevolucao: false, orderId: 1, uf: null, dentroDeKit: false,
+    custoEstimado: false, perdaDevolucao: 0, temDevolucao: false, orderId: 1, uf: null, dentroDeKit: false,
     ...overrides,
   };
 }
@@ -42,7 +42,7 @@ function pedido(overrides: Partial<Pedido>): Pedido {
     faturavel: true,
     statusDetail: null, shipping_status: null, shipping_substatus: null, shipping_logistic: null,
     uf: null, cidade: null,
-    unidades: 1, unidadesFaturaveis: 1, bruto: 50, brutoFaturavel: 50, frete: null, liquido: 40, money_release_date: null,
+    unidades: 1, unidadesFaturaveis: 1, bruto: 50, brutoFaturavel: 50, frete: null, freteDevolucao: 0, perdaDevolucao: 0, liquido: 40, money_release_date: null,
     temMembrosSemDataLiberacao: false, sacado_em: null, sacado_por: null, estorno: 0,
     custo: null, imposto: 0, markup: null, comissao: 5, rastreio: null, is_publiai: false,
     tem_devolucao: false, ehKit: false, itens: [],
@@ -222,6 +222,22 @@ describe('DetalhePedidoItens — cascata de dinheiro', () => {
     const dinheiro = screen.getByRole('region', { name: 'Dinheiro' });
     expect(within(dinheiro).queryByText('R$ 7,15')).not.toBeInTheDocument();
     expect(within(dinheiro).queryByText('−R$ 7,15')).not.toBeInTheDocument();
+  });
+
+  it('pedido todo devolvido: mostra o frete que ficou com a loja e o prejuízo (ADR-0231)', () => {
+    renderDetalhe(pedido({
+      faturavel: false, bruto: 50, brutoFaturavel: 0, frete: 9.15, freteDevolucao: 13.07, perdaDevolucao: 22.22, comissao: 0, liquido: 0,
+      custo: null, itens: [item({ faturavel: false, liquido: 0, perdaDevolucao: 22.22 })],
+    }));
+    const dinheiro = screen.getByRole('region', { name: 'Dinheiro' });
+    expect(within(dinheiro).getByText('Frete da devolução total')).toBeInTheDocument();
+    expect(within(dinheiro).getByText('R$ 22,22')).toBeInTheDocument();
+    expect(within(dinheiro).getByText('−R$ 22,22')).toBeInTheDocument();
+  });
+
+  it('sem tarifa de devolução, a linha não aparece', () => {
+    renderDetalhe(pedidoCompleto());
+    expect(screen.queryByText('Frete de devolução')).not.toBeInTheDocument();
   });
 
   it('liberação: a liberar, liberado e sacado', () => {

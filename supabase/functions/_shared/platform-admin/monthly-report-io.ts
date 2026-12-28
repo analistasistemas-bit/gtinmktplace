@@ -7,7 +7,7 @@ import {
   carregarContexto, lerPaginas, lerVendasJanela, LIMITE_VENDAS_POR_EXECUCAO, readMonthSeries, type MetricsDb,
 } from './metrics-repository.ts';
 import {
-  calcularMes, diario, diasDoMes, estornosNoPeriodo, estornosSemValor, kpisAds, kpisDoPeriodo, serieMensal, topFamilias, trafego,
+  calcularMes, diario, diasDoMes, estornosNoPeriodo, estornosSemValor, kpisAds, kpisDoPeriodo, serieMensal, temMovimento, topFamilias, trafego,
   type AdsDiaRow, type ComponentesSerie, type EstornoDevolucao, type VisitaDiaRow,
 } from './monthly-report.ts';
 import type { BillingStatement, MetricsWarning, Month, MonthlyReport } from './types.ts';
@@ -145,7 +145,7 @@ export async function montarRelatorioMensal(
       : { status: 'open' },
     summary: {
       current,
-      previous: anterior.componentes.orders > 0
+      previous: temMovimento(anterior.componentes)
         ? kpisDoPeriodo(anterior.componentes, devs ? estornosNoPeriodo(devs, jP) : null, corrente ? null : adsDoMes(prev, anterior.componentes.gross_cents))
         : null,
     },
