@@ -19,6 +19,9 @@ revoke insert, update, delete, truncate on public.ml_envio_fatura from anon, aut
 create policy "ml_envio_fatura: select org" on public.ml_envio_fatura
   for select to authenticated using (org_id = (select public.current_org_id()));
 
+-- Venda sem envio nem pack; os outros dois casos já têm índice (ml_vendas_org_shipping_idx e ml_vendas_org_pack_idx).
+create index ml_vendas_org_order_idx on public.ml_vendas (org_id, order_id) where shipping_id is null and pack_id is null;
+
 -- Pedidos de um envio. Três consultas indexadas; um `coalesce(...) = envio` varreria a tabela.
 create function public.ml_envio_pedidos(p_org uuid, p_envio bigint)
 returns table (id uuid, order_id bigint, faturavel boolean, date_created timestamptz)
@@ -51,7 +54,7 @@ returns jsonb language sql stable security invoker as $$
 $$;
 
 -- Envios a ler, de UMA org por chamada: a tentada há mais tempo fora de p_excluir (rodízio: org com falha vai para o fim da
--- fila). Entram os com devolução nunca tentados e, vencido o prazo, os incompletos, os que mudaram de pedidos e os recentes.
+-- fila). Entram os com devolução nunca tentados, os que mudaram de pedidos e, vencido o prazo, os incompletos e os recentes.
 create function public.frete_fatura_pendentes(p_excluir uuid[], p_limite integer)
 returns table (org_id uuid, envio bigint, order_ids bigint[])
 language sql stable security invoker set search_path = '' as $$
@@ -70,7 +73,7 @@ language sql stable security invoker set search_path = '' as $$
           from public.ml_envio_pedidos(e.org_id, e.envio) m
       ) p
      where e.org_id <> all (coalesce(p_excluir, '{}'))
-       and (f.envio is null or f.proxima_em <= now())
+       and (f.envio is null or f.proxima_em <= now() or f.order_ids <> p.order_ids)
        and p.order_ids is not null
        and (f.envio is null or f.pendente or f.order_ids <> p.order_ids or exists (
              select 1 from public.ml_devolucoes d

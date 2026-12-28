@@ -1,5 +1,14 @@
 # PubliAI — Tasks
 
+## Faturamento: frete de venda devolvida lido na fatura (ADR-0231) — 2026-12-28
+
+- [x] Em devolução, o ML pode cancelar o frete de ida e cobrar uma tarifa de devolução, e isso só aparece na fatura. O app seguia descontando o frete de ida. Agora lê a fatura por envio e corrige líquido, lucro e markup.
+- [x] Devolução total: o frete que ficou com a loja reduz o lucro, sem mexer em bruto, líquido, a liberar nem a sacar.
+- [x] Lista de vendas ordenada também por `id`: com datas iguais, a paginação podia repetir ou pular venda.
+- [x] Revisões: Codex gpt-6.2-sol high (3 rodadas) e Fable 5.2 (4ª, aprovado).
+- [ ] Merge, migration, deploy das 10 edges (`ler-frete-fatura`, `agentes`, `fechar-mes-plataforma`, `materializar-metricas`, `notificar-carrinho`, `notificar-liberacao`, `platform-admin`, `resumo-diario`, `sync-venda`, `telegram-bot`) e agendamento `ler-frete-fatura`.
+- [ ] Conferir em produção uma devolução parcial e uma total contra a fatura.
+
 ## Financeiro: saldo a sacar sem corte por período (ADR-0230) — 2026-12-22
 
 - [x] "Liberado a sacar" e "A liberar" cortavam pela data da venda (padrão 30 dias): o que liberava e não era marcado antes disso sumia da tela com o dinheiro ainda no Mercado Pago. Agora somam toda venda não sacada, e o card abre a mesma lista no Detalhe do líquido.

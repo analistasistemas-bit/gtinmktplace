@@ -87,6 +87,7 @@ begin
   if exists (select 1 from public.frete_fatura_pendentes(v_outras, 5000) where envio = 99000) then raise exception 'composição igual não deveria voltar'; end if;
   update public.ml_vendas set shipping_id = 99001 where org_id = v_org and order_id = 992;
   update public.ml_vendas set shipping_id = 99000 where org_id = v_org and order_id = 994;
+  update public.ml_envio_fatura set proxima_em = now() + interval '7 days' where org_id = v_org and envio = 99000;  -- sem esperar o prazo
   if not exists (select 1 from public.frete_fatura_pendentes(v_outras, 5000) where envio = 99000) then raise exception 'troca 1 por 1 não voltou'; end if;
   -- leitura incompleta não engole o aviso de que a última venda saiu
   perform public.frete_fatura_gravar(v_org, '[{"envio":99000,"order_ids":[994],"cobrado":41.41,"cancelado":41.41,"devolucao":0}]', false);
@@ -114,6 +115,10 @@ begin
   v_t := clock_timestamp();
   select count(public.frete_fatura(v)), count(*) into v_n, v_card from public.ml_vendas v;
   if clock_timestamp() - v_t > interval '3 seconds' then raise exception 'campo lento: % para % de % vendas', clock_timestamp() - v_t, v_n, v_card; end if;
+
+  v_t := clock_timestamp();
+  perform public.frete_fatura_revisar();
+  if clock_timestamp() - v_t > interval '1 second' then raise exception 'revisão lenta: %', clock_timestamp() - v_t; end if;
 
   -- grants e RLS: usuário só lê, e só a própria org
   if has_function_privilege('authenticated', 'public.frete_fatura_gravar(uuid, jsonb, boolean)', 'execute')
