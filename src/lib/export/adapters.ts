@@ -452,6 +452,7 @@ const COLS_ANALISE_DEVOLUCOES: Coluna[] = [
   { chave: 'valor', titulo: 'Estornado', alinhamento: DIR },
   { chave: 'retorno', titulo: 'Retorno do produto' },
   { chave: 'custo', titulo: 'Custo não recuperado', alinhamento: DIR },
+  { chave: 'frete', titulo: 'Frete perdido', alinhamento: DIR },
 ];
 
 export function buildAnaliseDevolucoesReport({ linhas, resumo, taxa, periodo, filtros: f, busca, config }: {
@@ -473,6 +474,9 @@ export function buildAnaliseDevolucoesReport({ linhas, resumo, taxa, periodo, fi
       { label: 'Pedidos estornados', valor: fmtInt(resumo.pedidos) },
       { label: 'Taxa de devolução (período inteiro)', valor: taxa == null ? '—' : `${(taxa * 100).toFixed(1).replace('.', ',')}%` },
       { label: 'Custo não recuperado', valor: fmtBRL(resumo.custo) },
+      { label: 'Frete perdido', valor: fmtBRL(resumo.frete) },
+      { label: 'Perda', valor: fmtBRL(resumo.perda) },
+      { label: 'Pedidos com dado de perda faltando', valor: fmtInt(resumo.incompletos) },
     ] : undefined,
     colunas: COLS_ANALISE_DEVOLUCOES,
     linhas: linhas.map((l) => ({
@@ -481,6 +485,7 @@ export function buildAnaliseDevolucoesReport({ linhas, resumo, taxa, periodo, fi
         produto: [l.titulo, l.cor].filter(Boolean).join(' · ') || '—', grupo: ROTULO_GRUPO[l.grupo], motivo: l.motivo,
         valor: l.valor == null ? 'Não informado' : fmtBRL(l.valor), retorno: ROTULO_SITUACAO[l.situacao],
         custo: l.custoNaoRecuperado == null ? 'Não informado' : fmtBRL(l.custoNaoRecuperado),
+        frete: l.fretePerdido == null ? 'Não informado' : fmtBRL(l.fretePerdido),
       },
     })),
   };

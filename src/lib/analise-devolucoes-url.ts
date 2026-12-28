@@ -5,13 +5,13 @@ import { normalizarParaBusca } from '@/lib/texto';
 import type { ConfigView } from '@/lib/views';
 import { GRUPOS, SITUACOES, type LinhaAnalise } from '@/lib/analise-devolucoes';
 
-export type ColunaDev = 'grupo' | 'motivo' | 'valor' | 'retorno' | 'dias' | 'custo' | 'reputacao';
+export type ColunaDev = 'grupo' | 'motivo' | 'valor' | 'retorno' | 'dias' | 'perda' | 'reputacao';
 export const REGISTRO_DEV = criarRegistroColunas<ColunaDev, DefColuna<ColunaDev>>([
   { id: 'grupo', rotulo: 'Grupo' },
   { id: 'motivo', rotulo: 'Motivo' },
   { id: 'valor', rotulo: 'Estornado' },
   { id: 'retorno', rotulo: 'Retorno do produto' },
-  { id: 'custo', rotulo: 'Custo não recuperado' },
+  { id: 'perda', rotulo: 'Perda' },
   { id: 'dias', rotulo: 'Dias até chegar' },
   { id: 'reputacao', rotulo: 'Reputação' },
 ], ['dias', 'reputacao']);

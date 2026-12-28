@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { devolucoesConcluidasNoPeriodo, type Devolucao } from '@/lib/devolucoes';
 import {
-  grupoDe, linhasDaJanela, montarLinhas, ranking, resumir, serieDevolucoes, situacaoDe, taxaDevolucao,
+  fretePerdidoPorVenda, grupoDe, linhasDaJanela, montarLinhas, ranking, resumir, serieDevolucoes, situacaoDe, taxaDevolucao,
 } from '@/lib/analise-devolucoes';
 import {
   casaLinhaDev, chaveConfigDev, contagensDev, escreverEstadoDev, lerEstadoDev, normalizarConfigDev,
@@ -14,7 +14,7 @@ const dev = (o: Partial<Devolucao>): Devolucao => ({
   valor_em_jogo: null, return_status: null, return_status_money: 'refunded', acoes_pendentes: null, return_id: 5,
   aberto_em: '2026-11-01T12:00:00Z', fechado_em: '2026-11-10T12:00:00Z', valor_estornado: 100, ...o,
 });
-const venda = (o: Partial<Venda>) => ({ order_id: 10, status: 'refunded', total_amount: 100, cupom_vendedor: 0, estorno: 100, date_closed: '2026-11-02T12:00:00Z', ...o }) as Venda;
+const venda = (o: Partial<Venda>) => ({ id: String(o.order_id ?? 10), itens: [], order_id: 10, status: 'refunded', total_amount: 100, cupom_vendedor: 0, estorno: 100, date_closed: '2026-11-02T12:00:00Z', ...o }) as Venda;
 const item = (o: Partial<ItemPedido> = {}) => ({ codigo: 'A1', titulo: 'Tapete', cor: 'Azul', quantity: 2, custo: 30, imagem_path: null, ...o }) as ItemPedido;
 const montar = (ds: Devolucao[], v: Venda[] = [venda({})], its: ItemPedido[] = [item()]) =>
   montarLinhas(ds, new Map(v.map((x) => [x.order_id, x])), new Map(v.map((x) => [x.order_id, its])));
@@ -80,6 +80,27 @@ describe('retorno e custo não recuperado', () => {
     expect(custo({ return_id: null }, {}, [])).toBeNull();
     expect(custo({ aberto_em: '2026-09-01T00:00:00Z' })).toBeNull();
     expect(montarLinhas([dev({ return_id: null })], new Map(), new Map())[0].custoNaoRecuperado).toBeNull();
+  });
+});
+
+describe('frete perdido (fatura do ML, ADR-0231)', () => {
+  const fat = (o = {}) => ({ cobrado: 20, cancelado: 0, devolucao: 12, com_venda: false, ...o });
+  const v = (id: string, o: Partial<Venda>) => venda({ id, order_id: Number(id), status: 'cancelled', shipping_id: 1, frete_vendedor: 20, itens: [], ...o });
+  it('envio todo devolvido: ida efetiva mais tarifa, dividida uma vez entre os pedidos', () => {
+    const m = fretePerdidoPorVenda([v('1', { frete_fatura: fat() }), v('2', { frete_fatura: fat() })]);
+    expect((m.get('1') ?? 0) + (m.get('2') ?? 0)).toBe(32);
+    expect(fretePerdidoPorVenda([v('1', { frete_fatura: fat({ cancelado: 20 }) })]).get('1')).toBe(12);
+  });
+  it('envio que ainda tem venda: só a tarifa; cancelado sem cobrança: zero; fatura não lida: null', () => {
+    expect(fretePerdidoPorVenda([v('1', { frete_fatura: fat({ com_venda: true }) })]).get('1')).toBe(12);
+    expect(fretePerdidoPorVenda([v('1', { status: 'partially_refunded', frete_fatura: fat({ com_venda: true, devolucao: 0 }) })]).get('1')).toBe(0);
+    expect(fretePerdidoPorVenda([v('1', { frete_fatura: fat({ cobrado: 0, devolucao: 0 }) })]).get('1')).toBe(0);
+    expect(fretePerdidoPorVenda([v('1', { frete_fatura: null })]).get('1')).toBeNull();
+  });
+  it('a perda soma produto e frete e conta o que falta', () => {
+    const ls = montar([dev({ return_id: null, type: 'mediations' }), dev({ claim_id: 2, order_id: 11 })],
+      [venda({ id: 'a', status: 'cancelled', frete_vendedor: 20, frete_fatura: fat(), itens: [] }), venda({ id: 'b', order_id: 11, status: 'cancelled', itens: [] })]);
+    expect(resumir(ls)).toMatchObject({ custo: 30, frete: 32, perda: 62, incompletos: 1 });
   });
 });
 

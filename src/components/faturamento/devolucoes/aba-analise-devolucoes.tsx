@@ -21,7 +21,7 @@ import { useTextoBusca } from '@/hooks/useTextoBusca';
 import { useUrlViva, type UrlViva } from '@/hooks/useUrlViva';
 import { useViewsDaTela } from '@/hooks/useViewsDaTela';
 import {
-  GRUPOS, ROTULO_GRUPO, ROTULO_SITUACAO, SITUACOES, ranking, resumir, serieDevolucoes, type LinhaAnalise, type SituacaoRetorno,
+  GRUPOS, ROTULO_GRUPO, ROTULO_SITUACAO, SITUACOES, perdaDaLinha, ranking, resumir, serieDevolucoes, type LinhaAnalise, type SituacaoRetorno,
 } from '@/lib/analise-devolucoes';
 import {
   CHAVE_EXIBICAO_DEV, CONFIG_PADRAO_DEV, PARAM_BUSCA_DEV, PARAM_VIEW_DEV, PARAMS_DE_ESTADO_DEV, REGISTRO_DEV, REPUTACOES, TELA_DEV,
@@ -65,8 +65,18 @@ function colunaDe(id: ColunaDev): Column<LinhaAnalise> {
     case 'retorno': return { key: id, header, sortValue: (l) => ROTULO_SITUACAO[l.situacao],
       cell: (l) => <StatusPill tone={TOM_SITUACAO[l.situacao]}>{ROTULO_SITUACAO[l.situacao]}</StatusPill> };
     case 'dias': return { key: id, header, className: num, sortValue: (l) => l.diasRetorno, cell: (l) => (l.diasRetorno == null ? NADA : fmtInt(l.diasRetorno)) };
-    case 'custo': return { key: id, header, className: num, sortValue: (l) => l.custoNaoRecuperado,
-      cell: (l) => (l.custoNaoRecuperado == null ? <NaoInformado /> : l.custoNaoRecuperado === 0 ? NADA : fmtBRL(l.custoNaoRecuperado)) };
+    case 'perda': return { key: id, header, className: num, sortValue: perdaDaLinha, cell: (l) => {
+      const total = perdaDaLinha(l);
+      if (total == null) return <NaoInformado />;
+      const partes = [l.custoNaoRecuperado == null ? 'produto não informado' : l.custoNaoRecuperado > 0 && `produto ${fmtBRL(l.custoNaoRecuperado)}`,
+        l.fretePerdido == null ? 'frete não lido' : l.fretePerdido > 0 && `frete ${fmtBRL(l.fretePerdido)}`].filter(Boolean);
+      return (
+        <>
+          <span className="block">{total === 0 ? NADA : fmtBRL(total)}</span>
+          {partes.map((p) => <span key={String(p)} className="block text-xs text-muted-foreground">{p}</span>)}
+        </>
+      );
+    } };
     case 'reputacao': return { key: id, header, sortValue: (l) => ROTULO_REPUTACAO[reputacaoDe(l)],
       cell: (l) => (l.afetaReputacao ? <StatusPill tone="danger">Afeta</StatusPill> : <span className="text-muted-foreground">{ROTULO_REPUTACAO[reputacaoDe(l)]}</span>) };
   }
@@ -203,7 +213,7 @@ export function AbaAnaliseDevolucoes({ url: urlPagina, montagemDecidida, podeEsc
 
       {custosErro && (
         <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
-          <p className="min-w-0 flex-1">Falha ao ler os custos dos produtos. O custo não recuperado fica incompleto até a leitura voltar.</p>
+          <p className="min-w-0 flex-1">Falha ao ler os custos dos produtos. A perda fica incompleta até a leitura voltar.</p>
           <Button variant="outline" size="sm" onClick={() => { void refetch(); }}>Tentar de novo</Button>
         </div>
       )}
@@ -227,8 +237,8 @@ export function AbaAnaliseDevolucoes({ url: urlPagina, montagemDecidida, podeEsc
         <KpiCard size="compact" icon={Percent} label="Taxa de devolução" infoKey="Taxa de devolução::devolucoes" tom="info" value={pct(dados.taxa.taxa)}
           hint={filtrosAtivos ? 'do período inteiro, sem os filtros' : comDelta(deltaPp(dados.taxa.taxa, dados.taxaAnterior.taxa), rot).hint
             ?? `${fmtInt(dados.taxa.devolvidos)} de ${nPedidos(dados.taxa.base)}`} />
-        <KpiCard size="compact" icon={PackageX} label="Custo não recuperado" infoKey="Custo não recuperado::devolucoes" tom="warning" value={fmtBRL(resumo.custo)}
-          hint={resumo.semCusto > 0 ? `${nPedidos(resumo.semCusto)} sem informação` : 'produto que não voltou'} />
+        <KpiCard size="compact" icon={PackageX} label="Perda" infoKey="Perda::devolucoes" tom="warning" value={fmtBRL(resumo.perda)}
+          hint={`${fmtBRL(resumo.custo)} produto, ${fmtBRL(resumo.frete)} frete${resumo.incompletos > 0 ? `. ${nPedidos(resumo.incompletos)} com dado faltando` : ''}`} />
       </div>
 
       <EvolucaoDevolucoes serie={r.serie} passo={r.passo}>

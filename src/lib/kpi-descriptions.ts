@@ -86,8 +86,8 @@ export const KPI_DESCRIPTIONS: Record<string, string> = {
     'Quantos pedidos tiveram estorno no período. Pedido com mais de uma reclamação conta uma vez.',
   'Taxa de devolução::devolucoes':
     'Dos pedidos vendidos no período, quantos já tiveram o produto devolvido com reembolso, em qualquer data. Reembolso sem devolução não entra. Em período recente a taxa ainda sobe, porque parte das devoluções não aconteceu.',
-  'Custo não recuperado::devolucoes':
-    'Custo dos produtos reembolsados por inteiro que não voltaram para você. Não inclui frete, tarifa de devolução nem comissão. Pedido sem custo cadastrado ou sem informação do retorno fica fora da soma e é avisado no cartão.',
+  'Perda::devolucoes':
+    'O que saiu do seu bolso: custo do produto reembolsado por inteiro que não voltou, mais o frete de ida e a tarifa de devolução cobrados na fatura do Mercado Livre. Se o envio ainda tem venda, entra só a tarifa de devolução. Dado que falta fica fora da soma e é avisado no cartão, então a perda real pode ser maior.',
 
   // ── Faturamento / aba Geografia ───────────────────────────────────────
   'Estados atingidos':

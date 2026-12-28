@@ -7,12 +7,12 @@ import type { LinhaAnalise } from '@/lib/analise-devolucoes';
 
 const linha = (o: Partial<LinhaAnalise>): LinhaAnalise => ({
   orderId: 10, packId: null, claimId: 1, tipoClaim: 'returns', grupo: 'devolucao', motivo: 'Defeito', data: '2026-11-10T12:00:00Z', valor: 100,
-  situacao: 'chegou', diasRetorno: 5, afetaReputacao: false, codigo: 'A1', titulo: 'Tapete', cor: 'Azul', imagemPath: null, unidades: 1, custoNaoRecuperado: 0, ...o,
+  situacao: 'chegou', diasRetorno: 5, afetaReputacao: false, codigo: 'A1', titulo: 'Tapete', cor: 'Azul', imagemPath: null, unidades: 1, custoNaoRecuperado: 0, fretePerdido: 0, ...o,
 });
 const linhas = [
   linha({}),
-  linha({ orderId: 11, claimId: 2, grupo: 'sem_devolucao', motivo: 'Não serviu', valor: 40, situacao: 'sem_retorno', codigo: 'B2', titulo: 'Cortina', cor: null, custoNaoRecuperado: 15 }),
-  linha({ orderId: null, claimId: 3, valor: null, codigo: null, titulo: null, cor: null, custoNaoRecuperado: null }),
+  linha({ orderId: 11, claimId: 2, grupo: 'sem_devolucao', motivo: 'Não serviu', valor: 40, situacao: 'sem_retorno', codigo: 'B2', titulo: 'Cortina', cor: null, custoNaoRecuperado: 15, fretePerdido: 5 }),
+  linha({ orderId: null, claimId: 3, valor: null, codigo: null, titulo: null, cor: null, custoNaoRecuperado: null, fretePerdido: null }),
 ];
 const hook = vi.hoisted(() => ({ dados: null as unknown, custosErro: false, isError: false, refetch: vi.fn() }));
 vi.mock('@/hooks/useAnaliseDevolucoes', () => ({ useAnaliseDevolucoes: () => ({ ...hook, isFetching: false }) }));
@@ -31,7 +31,7 @@ describe('AbaAnaliseDevolucoes', () => {
   it('soma o período e mostra dado que falta como "Não informado", nunca zero', () => {
     renderAba();
     expect(screen.getAllByText('R$ 140,00').length).toBeGreaterThan(0);
-    expect(screen.getByText('1 pedido sem informação')).toBeInTheDocument();
+    expect(screen.getByText(/15,00 produto, .*5,00 frete\. 1 pedido com dado faltando/)).toBeInTheDocument();
     expect(linhasDaTabela()).toBe(3);
     expect(screen.getAllByText('Não informado').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText('Sem pedido')).toBeInTheDocument();

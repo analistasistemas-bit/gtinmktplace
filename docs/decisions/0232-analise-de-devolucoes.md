@@ -30,6 +30,17 @@ que o produto também foi devolvido e o dinheiro saiu (55 contra 79), e mediaç�
 6. `resolution.applied_coverage` **não** é usado como "o ML pagou": nos dados ele acompanha o reembolso ao comprador,
    inclusive em arrependimento com estorno na conta do vendedor.
 
+7. **Perda = custo não recuperado + frete perdido** (fase 2). O frete vem da fatura do ML, pela mesma regra e pelas mesmas
+   funções do ADR-0231: envio sem nenhuma venda perde a ida efetiva e a tarifa; envio que ainda tem venda perde só a tarifa.
+   O valor é do envio e se divide entre os pedidos devolvidos dele. Fatura não lida é "frete não lido", nunca zero, e o cartão
+   diz quantos pedidos estão com dado faltando. Estorno parcial não entra na perda: já está no valor estornado.
+
+## Consequências
+
+- Depende do ADR-0231 em produção **antes** (migration, worker e agendamento): `frete_fatura` faz parte do `select` das vendas.
+- Limite herdado do ADR-0231: devolvidos do mesmo envio com estornos em períodos que a tela não lê juntos contam, cada um, o
+  frete inteiro do envio.
+
 ## Alternativas descartadas
 
 - **Ampliar o Histórico do Pós-venda:** continua escondido e mistura analisar com resolver.

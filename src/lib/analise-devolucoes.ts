@@ -6,7 +6,7 @@ import { round2 } from './formato';
 import type { Janela } from './metricas';
 import type { ItemPedido } from './pedidos-faturamento';
 import type { Venda } from './faturamento';
-import { ehFaturavel } from './resumo-vendas';
+import { brutoDaVenda, ehFaturavel, perdasDeDevolucao, ratearPorValor } from './resumo-vendas';
 import { dentroDaJanela } from './vendas-sku';
 
 export const GRUPOS = ['devolucao', 'mediacao', 'sem_devolucao'] as const;
@@ -34,6 +34,8 @@ export interface LinhaAnalise {
   codigo: string | null; titulo: string | null; cor: string | null; imagemPath: string | null; unidades: number;
   /** Custo do produto que não voltou: 0 = não se aplica (voltou, a caminho, reembolso parcial); null = não dá para saber. */
   custoNaoRecuperado: number | null;
+  /** Frete de ida e tarifa de devolução que ficaram com a loja, da fatura do ML (ADR-0231). null = fatura não lida. */
+  fretePerdido: number | null;
 }
 
 const ORDEM: Record<GrupoDevolucao, number> = { devolucao: 0, mediacao: 1, sem_devolucao: 2 };
@@ -63,6 +65,25 @@ function custoNaoRecuperado(situacao: SituacaoRetorno, v: Venda | undefined, ite
   return round2(itens.reduce((s, i) => s + (i.custo ?? 0), 0));
 }
 
+/** venda.id → frete perdido com a devolução; null = fatura não lida. Envio sem nenhuma venda: a mesma perda que o lucro das
+ *  outras telas já desconta. Envio que ainda tem venda: só a tarifa de devolução, porque a ida segue paga por quem ficou.
+ *  O valor é do envio: pedidos devolvidos juntos dividem, nunca repetem. */
+export function fretePerdidoPorVenda(vendas: Venda[]): Map<string, number | null> {
+  const totais = perdasDeDevolucao(vendas);
+  const envios = new Map<number, Venda[]>();
+  for (const v of vendas) {
+    const k = v.shipping_id ?? v.pack_id ?? v.order_id;
+    envios.set(k, [...(envios.get(k) ?? []), v]);
+  }
+  const out = new Map<string, number | null>();
+  for (const membros of envios.values()) {
+    const f = membros.find((m) => m.frete_fatura)?.frete_fatura;
+    const tarifa = f?.com_venda ? ratearPorValor(f.devolucao, membros.map((m) => brutoDaVenda(m))) : null;
+    membros.forEach((m, i) => out.set(m.id, !f ? null : tarifa ? tarifa[i] : totais.get(m.id) ?? 0));
+  }
+  return out;
+}
+
 /** Uma linha por pedido. Dois claims no mesmo pedido: vale o grupo de maior prioridade e, no empate, o mais recente. */
 export function montarLinhas(
   devolucoes: Devolucao[], vendas: Map<number, Venda>, itensPorOrder: Map<number, ItemPedido[]>,
@@ -81,10 +102,13 @@ export function montarLinhas(
     }
     porPedido.set(chave, { d, grupo, data });
   }
+  const devolvidas = [...porPedido.values()].flatMap(({ d }) => vendas.get(d.order_id ?? NaN) ?? []);
+  const fretes = fretePerdidoPorVenda(devolvidas);
   return [...porPedido.values()].map(({ d, grupo, data }) => {
     const orderId = d.order_id;
     const itens = orderId == null ? [] : itensPorOrder.get(orderId) ?? [];
     const situacao = situacaoDe(d);
+    const venda = orderId == null ? undefined : vendas.get(orderId);
     const i = itens[0];
     return {
       orderId, packId: d.pack_id ?? null, claimId: d.claim_id, tipoClaim: d.type, grupo, data,
@@ -94,20 +118,33 @@ export function montarLinhas(
       afetaReputacao: d.afeta_reputacao === 'affected' ? true : d.afeta_reputacao === 'not_affected' ? false : null,
       codigo: i?.codigo?.trim() || null, titulo: i?.titulo ?? null, cor: i?.cor ?? null, imagemPath: i?.imagem_path ?? null,
       unidades: itens.reduce((s, x) => s + x.quantity, 0),
-      custoNaoRecuperado: custoNaoRecuperado(situacao, orderId == null ? undefined : vendas.get(orderId), itens),
+      custoNaoRecuperado: custoNaoRecuperado(situacao, venda, itens),
+      fretePerdido: venda ? fretes.get(venda.id) ?? null : null,
     };
   }).sort((a, b) => Date.parse(b.data) - Date.parse(a.data) || b.claimId - a.claimId);
 }
 
 export const linhasDaJanela = (ls: LinhaAnalise[], j: Janela) => ls.filter((l) => dentroDaJanela(l.data, j));
 
-export interface ResumoAnalise { valor: number; pedidos: number; semValor: number; custo: number; semCusto: number }
+export const perdaIncompleta = (l: LinhaAnalise) => l.custoNaoRecuperado == null || l.fretePerdido == null;
+/** O que se sabe da perda do pedido; null = nada se sabe. */
+export const perdaDaLinha = (l: LinhaAnalise): number | null =>
+  (l.custoNaoRecuperado == null && l.fretePerdido == null ? null : round2((l.custoNaoRecuperado ?? 0) + (l.fretePerdido ?? 0)));
+
+export interface ResumoAnalise {
+  valor: number; pedidos: number; semValor: number;
+  /** Perda = custo do produto que não voltou + frete e tarifa que ficaram com a loja. */
+  custo: number; frete: number; perda: number;
+  /** Pedidos em que falta o custo ou a fatura: a perda real é maior ou igual à mostrada. */
+  incompletos: number;
+}
 export function resumir(ls: LinhaAnalise[]): ResumoAnalise {
+  const custo = round2(ls.reduce((s, l) => s + (l.custoNaoRecuperado ?? 0), 0));
+  const frete = round2(ls.reduce((s, l) => s + (l.fretePerdido ?? 0), 0));
   return {
     valor: round2(ls.reduce((s, l) => s + (l.valor ?? 0), 0)), pedidos: ls.length,
     semValor: ls.filter((l) => l.valor == null).length,
-    custo: round2(ls.reduce((s, l) => s + (l.custoNaoRecuperado ?? 0), 0)),
-    semCusto: ls.filter((l) => l.custoNaoRecuperado == null).length,
+    custo, frete, perda: round2(custo + frete), incompletos: ls.filter(perdaIncompleta).length,
   };
 }
 
