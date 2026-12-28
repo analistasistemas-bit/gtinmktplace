@@ -18,7 +18,8 @@ que o produto também foi devolvido e o dinheiro saiu (55 contra 79), e mediaç�
 1. **Aba própria** em Faturamento, só de análise (`?aba=analise-devolucoes`). Pós-venda segue como a fila de ação, e
    `?aba=devolucoes` continua levando a ela.
 2. **Três grupos, sem mudar o Dashboard:** *Devolução* (o critério do ADR-0106), *Mediação com devolução* (`mediations`
-   com `return_id` e dinheiro devolvido) e *Reembolso sem devolução* (`mediations` sem `return_id` e com estorno).
+   com retorno e dinheiro devolvido) e *Reembolso sem devolução* (`mediations` com estorno e sem retorno, ou com retorno que
+   nunca foi postado: etiqueta só gerada, cancelada ou expirada, e dinheiro retido no claim).
    Cancelamentos ficam fora.
 3. **Uma linha por pedido.** O estorno é da venda (`ml_vendas.estorno`); pedido com dois claims soma uma vez, no grupo de
    maior prioridade (a ordem acima). Claim que o ML manda sem pedido conta na lista, com valor "Não informado". O período segue a data do estorno.
