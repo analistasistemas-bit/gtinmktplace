@@ -1,5 +1,13 @@
 # PubliAI — Tasks
 
+## Faturamento: aba Devoluções (ADR-0232) — 2026-12-28
+
+- [x] Aba de análise em Faturamento: valor estornado, pedidos, taxa, perda (produto + frete da fatura), evolução, motivos, produtos que mais voltam e tabela com filtros, visões e exportação.
+- [x] Leitura de devoluções paginada, sem claim repetido (vale também para o Dashboard).
+- [x] Revisões: Codex gpt-6.2-sol high (1 rodada na tela, 3 na perda), Grok 4.7 xhigh e Fable 5.2 high; achados reais corrigidos.
+- [ ] Merge depois do ADR-0231 no ar (migration, worker e agendamento). Sem migration nem edge próprias.
+- [ ] Aceite do operador com dados reais; até a fatura ser lida, a perda aparece como "Perda conhecida".
+
 ## Faturamento: frete de venda devolvida lido na fatura (ADR-0231) — 2026-12-28
 
 - [x] Em devolução, o ML pode cancelar o frete de ida e cobrar uma tarifa de devolução, e isso só aparece na fatura. O app seguia descontando o frete de ida. Agora lê a fatura por envio e corrige líquido, lucro e markup.
