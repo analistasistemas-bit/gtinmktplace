@@ -196,7 +196,8 @@ export function AbaAnaliseDevolucoes({ url: urlPagina, montagemDecidida, podeEsc
         {seletor}
         <AbasViews {...viewsTela.props} />
         <EmptyState icon={RotateCcw} title="Nenhuma devolução neste período"
-          description="Nenhum pedido teve estorno por devolução ou mediação no recorte escolhido."
+          description={`Nenhum pedido teve estorno por devolução ou mediação no recorte escolhido.${dados.taxa.devolvidos > 0
+            ? ` Dos pedidos vendidos nele, ${nPedidos(dados.taxa.devolvidos)} com devolução em outra data (${pct(dados.taxa.taxa)}).` : ''}`}
           action={ja90 ? undefined : <Button variant="outline" size="sm" onClick={() => setPeriodo({ tipo: 'preset', dias: 90 })}>Ver últimos 90 dias</Button>} />
       </div>
     );
@@ -211,6 +212,12 @@ export function AbaAnaliseDevolucoes({ url: urlPagina, montagemDecidida, podeEsc
         <BotaoExportar temKpis montarReport={(config) => buildAnaliseDevolucoesReport({ linhas: r.linhas, resumo, taxa: dados.taxa.taxa, periodo, filtros: estado.filtros, busca: textoBusca, config })} />
       </div>
 
+      {isError && (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+          <p className="min-w-0 flex-1">Falha ao atualizar. Os números são da última leitura que deu certo.</p>
+          <Button variant="outline" size="sm" onClick={() => { void refetch(); }}>Tentar de novo</Button>
+        </div>
+      )}
       {custosErro && (
         <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
           <p className="min-w-0 flex-1">Falha ao ler os custos dos produtos. A perda fica incompleta até a leitura voltar.</p>

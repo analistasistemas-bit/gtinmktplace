@@ -40,12 +40,27 @@ export interface LinhaAnalise {
 
 const ORDEM: Record<GrupoDevolucao, number> = { devolucao: 0, mediacao: 1, sem_devolucao: 2 };
 
+const POSTADO = new Set(['shipped', 'delivered', 'not_delivered']);
+const ETIQUETA = new Set(['pending', 'label_generated']);
+const DESISTIU = new Set(['cancelled', 'expired', 'failed']);
+/** O produto foi postado de volta? É o que gera a tarifa de devolução. null = o ML ainda não disse. */
+export function foiPostado(d: Devolucao): boolean | null {
+  if (d.recebida_em || (d.return_id != null && POSTADO.has(d.return_status ?? ''))) return true;
+  if (d.return_id != null) return ETIQUETA.has(d.return_status ?? '') || DESISTIU.has(d.return_status ?? '') ? false : null;
+  return situacaoDe(d) === 'sem_retorno' ? false : null;
+}
+
 /** Grupo de um claim. "Devolução" é o critério do Dashboard (ADR-0106). null = fora da análise. */
 export function grupoDe(d: Devolucao): GrupoDevolucao | null {
   const estornado = (d.valor_estornado ?? 0) > 0;
   if (d.type === 'returns') return d.return_status_money === 'refunded' ? 'devolucao' : null;
   if (d.type !== 'mediations') return null;
-  if (d.return_id != null) return d.return_status_money === 'refunded' || estornado ? 'mediacao' : null;
+  // O estorno é do pedido, não do claim: retorno que nunca foi postado não faz dele uma mediação COM devolução.
+  if (d.return_id != null) {
+    if (d.return_status_money === 'refunded') return 'mediacao';
+    if (estornado) return foiPostado(d) === false ? 'sem_devolucao' : 'mediacao';
+    return null;
+  }
   return estornado ? 'sem_devolucao' : null;
 }
 
@@ -53,7 +68,8 @@ export function situacaoDe(d: Devolucao): SituacaoRetorno {
   if (d.recebida_em) return d.retorno_destino === 'outro' ? 'outro_destino' : 'chegou';
   // Sem `return_id` só é "não houve retorno" em mediação encerrada e já lida no ML; claim de devolução tem retorno por definição.
   if (d.return_id == null) return d.type !== 'returns' && d.fechado_em && d.enriquecido_em ? 'sem_retorno' : 'nao_informado';
-  if (d.retorno_checado_em) return 'nao_voltou';
+  if (d.retorno_checado_em || DESISTIU.has(d.return_status ?? '')) return 'nao_voltou';
+  if (ETIQUETA.has(d.return_status ?? '')) return 'nao_informado';
   return d.aberto_em && Date.parse(d.aberto_em) >= Date.parse(INICIO_RASTREIO_RETORNO) ? 'a_caminho' : 'nao_informado';
 }
 
@@ -69,14 +85,6 @@ function custoNaoRecuperado(situacao: SituacaoRetorno, v: Venda | undefined, ite
   }
   if (itens.length === 0 || itens.some((i) => i.custo == null)) return null;
   return round2(itens.reduce((s, i) => s + (i.custo ?? 0), 0));
-}
-
-const POSTADO = new Set(['shipped', 'delivered', 'not_delivered']);
-const NAO_POSTADO = new Set(['pending', 'label_generated', 'cancelled', 'expired', 'failed']);
-/** O produto foi postado de volta? É o que gera a tarifa de devolução. null = o ML ainda não disse. */
-export function foiPostado(d: Devolucao): boolean | null {
-  if (d.recebida_em || (d.return_id != null && POSTADO.has(d.return_status ?? ''))) return true;
-  return situacaoDe(d) === 'sem_retorno' || (d.return_id != null && NAO_POSTADO.has(d.return_status ?? '')) ? false : null;
 }
 
 /** venda.id → frete perdido com a devolução; null = não dá para saber (fatura não lida, sem a base do

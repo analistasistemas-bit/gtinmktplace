@@ -54,12 +54,15 @@ const LOTE_PEDIDOS = 200;
 
 /** Lê todas as devoluções/claims da org (mais recentes primeiro), paginado: o PostgREST corta em 1.000 linhas. */
 export async function buscarDevolucoes(): Promise<Devolucao[]> {
-  const devolucoes = await buscarTodasPaginas<Devolucao>((de, ate) => supabase
+  const lidas = await buscarTodasPaginas<Devolucao>((de, ate) => supabase
     .from('ml_devolucoes')
     .select(COLUNAS_DEVOLUCAO)
     .order('aberto_em', { ascending: false })
     .order('claim_id', { ascending: false })
     .range(de, ate) as unknown as PromiseLike<{ data: Devolucao[] | null; error: { message: string } | null }>);
+
+  // Claim novo no meio da leitura empurra o último de uma página para a seguinte: sem isto ele somaria duas vezes.
+  const devolucoes = [...new Map(lidas.map((d) => [d.claim_id, d])).values()];
 
   // Em lotes: todos os ids num `.in` só estouram o tamanho da URL em org com muito histórico.
   const orderIds = [...new Set(devolucoes.map((d) => d.order_id).filter((id): id is number => id != null))];

@@ -25,6 +25,8 @@ describe('grupos', () => {
     expect(grupoDe(dev({}))).toBe('devolucao');
     expect(grupoDe(dev({ return_status_money: 'retained' }))).toBeNull();
     expect(grupoDe(dev({ type: 'mediations' }))).toBe('mediacao');
+    expect(grupoDe(dev({ type: 'mediations', return_status_money: 'retained', return_status: 'shipped' }))).toBe('mediacao');
+    expect(grupoDe(dev({ type: 'mediations', return_status_money: 'retained', return_status: 'cancelled' }))).toBe('sem_devolucao');
     expect(grupoDe(dev({ type: 'mediations', return_status_money: 'retained', valor_estornado: 0 }))).toBeNull();
     expect(grupoDe(dev({ type: 'mediations', return_id: null, return_status_money: null }))).toBe('sem_devolucao');
     expect(grupoDe(dev({ type: 'mediations', return_id: null, valor_estornado: null }))).toBeNull();
@@ -67,6 +69,8 @@ describe('retorno e custo não recuperado', () => {
     expect(situacaoDe(dev({ return_id: null }))).toBe('nao_informado');
     expect(situacaoDe(dev({ retorno_checado_em: '2026-11-09T00:00:00Z' }))).toBe('nao_voltou');
     expect(situacaoDe(dev({}))).toBe('a_caminho');
+    expect(situacaoDe(dev({ return_status: 'expired' }))).toBe('nao_voltou');
+    expect(situacaoDe(dev({ return_status: 'label_generated' }))).toBe('nao_informado');
     expect(situacaoDe(dev({ aberto_em: '2026-09-01T00:00:00Z' }))).toBe('nao_informado');
   });
 

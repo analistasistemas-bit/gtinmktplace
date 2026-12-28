@@ -80,5 +80,13 @@ describe('AbaAnaliseDevolucoes', () => {
     hook.isError = false; hook.dados = comLinhas([]);
     renderAba();
     expect(screen.getByRole('button', { name: 'Ver últimos 90 dias' })).toBeInTheDocument();
+    expect(screen.getByText(/Dos pedidos vendidos nele, 1 pedido com devolução em outra data/)).toBeInTheDocument();
+  });
+
+  it('releitura que falha mantém os números e avisa que são antigos', () => {
+    hook.isError = true;
+    renderAba();
+    expect(screen.getByRole('alert')).toHaveTextContent('Falha ao atualizar');
+    expect(linhasDaTabela()).toBe(3);
   });
 });
