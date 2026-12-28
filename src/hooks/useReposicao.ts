@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FunctionRegion } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import type { Urgencia } from '../../supabase/functions/_shared/reposicao/calculo';
-import type { RespostaReposicao } from '../../supabase/functions/_shared/reposicao/tipos';
+import type { RespostaReposicao, RespostaSituacaoFull } from '../../supabase/functions/_shared/reposicao/tipos';
 import type { FamiliaVisao } from '../../supabase/functions/_shared/reposicao/visao';
 
 export const QK_REPOSICAO = ['reposicao'] as const;
@@ -31,6 +31,20 @@ async function chamar<T>(body?: Record<string, unknown>): Promise<T> {
     : { method: 'GET', region: FunctionRegion.UsEast1 });
   if (error) throw await lerErro(error);
   return data as T;
+}
+
+/** ADR-0231: situação de cada produto no ML (Full, kit), lida ao vivo. Só com a aba "Envio ao Full" aberta. */
+export function useSituacaoFull() {
+  return useQuery({
+    // Fora de QK_REPOSICAO: salvar rascunho não muda a situação no ML, e cada leitura varre os anúncios da loja.
+    queryKey: ['reposicao-situacao-full'] as const,
+    queryFn: async () => {
+      const { data, error } = await supabase.functions.invoke<RespostaSituacaoFull>('reposicao?visao=full', { method: 'GET', region: FunctionRegion.UsEast1 });
+      if (error) throw await lerErro(error);
+      return data!.produtos;
+    },
+    staleTime: 5 * 60_000,
+  });
 }
 
 export interface ItemRascunho { codigo: string; codigoPai: string; quantidade: number; sugerida?: number | null }

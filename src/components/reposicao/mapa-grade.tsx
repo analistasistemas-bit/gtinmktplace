@@ -32,7 +32,7 @@ const FUNDO = {
   em_dia: '',
 } as const;
 
-function eixosDaGrade(skus: SkuVisao[]) {
+export function eixosDaGrade(skus: SkuVisao[]) {
   const e = ordenarEixos(new Set(skus.map((s) => s.tela.cor ?? '')), new Set(skus.map((s) => s.tela.tamanho ?? '')), { cores: [], tamanhos: TAMANHOS_CANONICOS });
   const celulas = new Map(skus.map((s) => [chaveGrade(s.tela.cor ?? '', s.tela.tamanho ?? ''), s]));
   const hex = new Map(skus.map((s) => [s.tela.cor ?? '', s.tela.corHex]));

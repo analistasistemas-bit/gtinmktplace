@@ -37,6 +37,7 @@ import { ConfigInicial } from '@/components/reposicao/config-inicial';
 import { ListaFamilias, type AcoesLista } from '@/components/reposicao/lista-familias';
 import { BarraRascunho } from '@/components/reposicao/barra-rascunho';
 import { SheetPedido } from '@/components/reposicao/sheet-pedido';
+import { AbaEnvioFull, type EstadoEnvio } from '@/components/reposicao/aba-envio-full';
 import { AbaPedidos, type AcoesPedidos } from '@/components/reposicao/aba-pedidos';
 
 const OPCOES_URGENCIA = URGENCIAS.map((u) => ({ valor: u, rotulo: ROTULO_URGENCIA[u] }));
@@ -105,6 +106,7 @@ export default function Reposicao() {
   });
   const [aba, setAba] = useState('sugestoes');
   const [expandidos, setExpandidos] = useState<Set<string>>(() => new Set(produto ? [produto] : []));
+  const [envioFull, setEnvioFull] = useState<EstadoEnvio>({ marcados: [], ajustes: {} });
   const [ajustando, setAjustando] = useState(false);
   const [pedidoAberto, setPedidoAberto] = useState<string | null>(null);
   const hoje = diaBRT(Date.now());
@@ -195,10 +197,19 @@ export default function Reposicao() {
         <TabsList className="group-data-horizontal/tabs:h-auto md:group-data-horizontal/tabs:h-8">
           <TabsTrigger value="sugestoes" className="min-h-11 md:min-h-0">Sugestões</TabsTrigger>
           <TabsTrigger value="pedidos" className="min-h-11 md:min-h-0">Pedidos</TabsTrigger>
+          <TabsTrigger value="full" className="min-h-11 md:min-h-0">Envio ao Full</TabsTrigger>
         </TabsList>
         {aba === 'pedidos' ? (
           <AbaPedidos pedidos={[...r.data.rascunhos, ...r.data.pedidos]} skus={r.data.skus} familias={r.data.familias} hoje={hoje}
             acoes={acoesPedidos} pendente={r.pendente} />
+        ) : aba === 'full' ? (
+          <AbaEnvioFull familias={visao.familias} rascunhos={r.data.rascunhos} pendente={r.pendente} estado={envioFull} onEstado={setEnvioFull}
+            onRascunho={async (f, itens) => {
+              try {
+                await r.salvarRascunho({ fornecedorNome: f.fornecedor.nome, itens });
+                toast.success(`Falta adicionada ao rascunho de ${f.fornecedor.nome}.`);
+              } catch (e) { falhou(e); }
+            }} />
         ) : visao.semVendas ? (
           <EmptyState icon={PackageCheck} title="Nenhuma venda nos últimos 60 dias. Assim que vender, a reposição aparece aqui." />
         ) : (

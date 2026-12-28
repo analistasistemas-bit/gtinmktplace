@@ -4,7 +4,7 @@
 **Data:** 2026-12-28
 **Decisor:** Diego
 **Relacionado:** [ADR-0207](0207-reposicao-de-estoque-e-pedido-de-compra.md) (velocidade por SKU; "separação de estoque Full" estava fora da v1),
-[ADR-0218](0218-padrao-unico-de-tabelas-filtraveis.md) (tabelas), [ADR-0223](0223-protecao-do-estoque-full.md) (proteção do Full), [ADR-0224](0224-espelho-estoque-casa-cd-full.md) (espelho casa × CD)
+[ADR-0218](0218-views-salvas-e-filtros-facetados-publicados.md) (tabelas), [ADR-0223](0223-protecao-do-estoque-full.md) (proteção do Full), [ADR-0224](0224-espelho-estoque-casa-cd-full.md) (espelho casa × CD)
 **Desenho:** [`2026-12-28-envio-full-analise-design.md`](../superpowers/specs/2026-12-28-envio-full-analise-design.md)
 
 ## Contexto

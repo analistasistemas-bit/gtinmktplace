@@ -28,7 +28,7 @@ export interface AcoesLista {
 }
 
 /** Rascunho do fornecedor da família: pelo id do cadastro; sem id, pelo nome normalizado (como a edge). */
-function rascunhoDaFamilia(f: Pick<FamiliaVisao, 'fornecedor'>, rascunhos: PedidoDTO[]): PedidoDTO | undefined {
+export function rascunhoDaFamilia(f: Pick<FamiliaVisao, 'fornecedor'>, rascunhos: PedidoDTO[]): PedidoDTO | undefined {
   return rascunhos.find((r) => (f.fornecedor.id
     ? r.fornecedor.id === f.fornecedor.id
     : normalizarNome(r.fornecedor.nome) === normalizarNome(f.fornecedor.nome)));
@@ -69,7 +69,7 @@ type Metrica = 'tendencia' | 'dias' | 'a_caminho' | 'sugestao';
 const METRICAS_VAZIAS: Record<Metrica, true> = { tendencia: true, dias: true, a_caminho: true, sugestao: true };
 const CEL = 'md:order-[var(--o)]';
 
-function Foto({ codigo }: { codigo: string }) {
+export function Foto({ codigo }: { codigo: string }) {
   const { data: fotos } = useFotosProduto();
   // ponytail: o resolver só usa `codigo` aqui (sem anúncio/GTIN na tela de reposição).
   const path = useMemo(() => montarFotoResolver(fotos)({ codigo } as VendaItem), [fotos, codigo]);
