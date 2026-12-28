@@ -5,7 +5,7 @@ atualizado: 2026-12-28
 
 # Changelog
 
-## 2026-12-28 — Reposição: aba "Envio ao Full" (ADR-0233) — branch, deploy pendente
+## 2026-12-28 — Reposição: aba "Envio ao Full" (ADR-0233) — main `b1d937c99`
 - Sugere quanto mandar ao Full por produto, cor e tamanho, pelo giro; limite do envio, lista para planilha e falta no rascunho de compra. Só leitura no ML.
 
 ## 2026-12-22 — Saldo a sacar sem corte por período (ADR-0230) — main `341f553ba`

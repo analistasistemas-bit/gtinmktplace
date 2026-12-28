@@ -5,7 +5,7 @@
 - [x] Sugestão de quanto mandar ao Full por produto, cor e tamanho: giro de 30, 60 (padrão) ou 90 dias, ou personalizado até 120; mínimo de 15 por produto, dividido pelo giro de cada variação e limitado ao estoque da casa.
 - [x] Limite do envio digitado, ajuste na grade, cópia da lista para planilha e falta enviada ao rascunho de compra. Nada é escrito no ML.
 - [x] Conferido com dados reais da org piloto (22 produtos com sugestão, 2 em kit) e revisões Grok 4.7 medium e Fable 5.2.
-- [ ] Merge na main e deploy da edge `reposicao`.
+- [x] No ar em 28/12: main `b1d937c99`, edge `reposicao` v7.
 - [ ] Operador: aceite no 1º envio.
 
 ## Faturamento: aba Devoluções (ADR-0232) — 2026-12-28

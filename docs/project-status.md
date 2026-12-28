@@ -4,11 +4,11 @@
 
 **Ultima atualizacao:** 2026-12-28
 
-## Reposição: aba "Envio ao Full" (ADR-0233): pronta na branch, deploy pendente
+## Reposição: aba "Envio ao Full" (ADR-0233): no ar desde 2026-12-28, aceite real pendente
 
 - **Regra:** ideal por produto = maior entre 15 e giro × dias (30, 60, 90 ou até 120), dividido pelo giro da variação; enviar nunca passa da casa. Produto já no Full, em kit ou não lido no ML fica sem sugestão.
 - **Fora desta versão:** saldo dentro do Full (ADR-0224) e a sugestão de reposição do próprio ML.
-- **Deploy:** só a edge `reposicao`; sem migration.
+- **Deploy:** main `b1d937c99`, edge `reposicao` v7; sem migration.
 
 ## Financeiro: saldo a sacar sem corte por período (ADR-0230): no ar desde 2026-12-22, aceite real pendente
 
