@@ -87,7 +87,7 @@ export const KPI_DESCRIPTIONS: Record<string, string> = {
   'Taxa de devolução::devolucoes':
     'Dos pedidos vendidos no período, quantos já tiveram o produto devolvido com reembolso, em qualquer data. Reembolso sem devolução não entra. Em período recente a taxa ainda sobe, porque parte das devoluções não aconteceu.',
   'Perda::devolucoes':
-    'O que saiu do seu bolso: custo do produto reembolsado por inteiro que não voltou, mais o frete de ida e a tarifa de devolução cobrados na fatura do Mercado Livre. Se o envio ainda tem venda, entra só a tarifa de devolução. Dado que falta fica fora da soma e é avisado no cartão, então a perda real pode ser maior.',
+    'O que saiu do seu bolso: custo do produto reembolsado por inteiro que não voltou, mais o frete de ida que sobrou para você depois dos cancelamentos da fatura do Mercado Livre e a tarifa de devolução. Se o envio ainda tem venda, entra só a tarifa de devolução. Com dado faltando, o cartão mostra "Perda conhecida": a perda real pode ser maior.',
 
   // ── Faturamento / aba Geografia ───────────────────────────────────────
   'Estados atingidos':

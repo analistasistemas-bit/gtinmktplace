@@ -237,8 +237,9 @@ export function AbaAnaliseDevolucoes({ url: urlPagina, montagemDecidida, podeEsc
         <KpiCard size="compact" icon={Percent} label="Taxa de devolução" infoKey="Taxa de devolução::devolucoes" tom="info" value={pct(dados.taxa.taxa)}
           hint={filtrosAtivos ? 'do período inteiro, sem os filtros' : comDelta(deltaPp(dados.taxa.taxa, dados.taxaAnterior.taxa), rot).hint
             ?? `${fmtInt(dados.taxa.devolvidos)} de ${nPedidos(dados.taxa.base)}`} />
-        <KpiCard size="compact" icon={PackageX} label="Perda" infoKey="Perda::devolucoes" tom="warning" value={fmtBRL(resumo.perda)}
-          hint={`${fmtBRL(resumo.custo)} produto, ${fmtBRL(resumo.frete)} frete${resumo.incompletos > 0 ? `. ${nPedidos(resumo.incompletos)} com dado faltando` : ''}`} />
+        <KpiCard size="compact" icon={PackageX} label={resumo.incompletos > 0 ? 'Perda conhecida' : 'Perda'} infoKey="Perda::devolucoes" tom="warning"
+          value={resumo.perda == null ? 'Não informada' : fmtBRL(resumo.perda)}
+          hint={`${resumo.custo == null ? 'Produto não informado' : `${fmtBRL(resumo.custo)} produto`}, ${resumo.frete == null ? 'frete não lido' : `${fmtBRL(resumo.frete)} frete`}${resumo.incompletos > 0 ? `. ${nPedidos(resumo.incompletos)} com dado faltando` : ''}`} />
       </div>
 
       <EvolucaoDevolucoes serie={r.serie} passo={r.passo}>

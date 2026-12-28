@@ -9,8 +9,7 @@ import { useAnuncioCanonico } from '@/hooks/useAnuncioCanonico';
 import { useDevolucoes } from '@/hooks/useDevolucoes';
 import { useOrgEfetivaId } from '@/hooks/useOrgEfetivaId';
 import { janelaAnterior, type Periodo } from '@/lib/metricas';
-import { janelaEstendida, dentroDaJanela } from '@/lib/vendas-sku';
-import { dataNoPeriodo } from '@/lib/devolucoes';
+import { janelaEstendida } from '@/lib/vendas-sku';
 import { buscarVendasPorPedidos } from '@/lib/faturamento';
 import { agruparPorPedido, type ItemPedido } from '@/lib/pedidos-faturamento';
 import { montarCustoResolver, montarPesoResolver } from '@/lib/custos';
@@ -19,7 +18,7 @@ import { montarCorResolver } from '@/lib/cor-produto';
 import { grupoDe, linhasDaJanela, montarLinhas, taxaDevolucao } from '@/lib/analise-devolucoes';
 
 /** Dados da aba Devoluções (ADR-0232). A devolução entra pela data do estorno, então a venda dela pode ser de
- *  qualquer data: as vendas devolvidas são lidas por order_id; as do período só servem de base da taxa. */
+ *  qualquer data: as devolvidas são lidas por order_id; as vendas do período só servem de base da taxa. */
 export function useAnaliseDevolucoes(periodo: Periodo) {
   const orgId = useOrgEfetivaId();
   const { janela } = useJanela(periodo);
@@ -32,9 +31,11 @@ export function useAnaliseDevolucoes(periodo: Periodo) {
   const { data: cores } = useCoresProduto();
   const { data: canonico } = useAnuncioCanonico();
 
-  const orderIds = useMemo(() => [...new Set((devQ.data ?? [])
-    .filter((d) => grupoDe(d) && dentroDaJanela(dataNoPeriodo(d), estendida))
-    .flatMap((d) => (d.order_id != null ? [d.order_id] : [])))].sort((a, b) => a - b), [devQ.data, estendida]);
+  // Todas as devoluções, não só as do período: o frete é do envio e se divide entre os pedidos dele, que podem ter sido
+  // estornados em meses diferentes. Recortar antes contaria o frete inteiro em cada mês.
+  // ponytail: cresce com o histórico (centenas hoje, lotes de 80); passando de alguns milhares, buscar só os irmãos de envio.
+  const orderIds = useMemo(() => [...new Set((devQ.data ?? []).filter(grupoDe)
+    .flatMap((d) => (d.order_id != null ? [d.order_id] : [])))].sort((a, b) => a - b), [devQ.data]);
   const devolvidasQ = useQuery({
     // Prefixo próprio: o delta de vendas (ADR-0082) mexe no que começa por 'vendas'.
     queryKey: ['devolucoes-vendas', orderIds, orgId],

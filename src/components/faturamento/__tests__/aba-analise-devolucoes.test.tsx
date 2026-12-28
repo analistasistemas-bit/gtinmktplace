@@ -32,6 +32,7 @@ describe('AbaAnaliseDevolucoes', () => {
     renderAba();
     expect(screen.getAllByText('R$ 140,00').length).toBeGreaterThan(0);
     expect(screen.getByText(/15,00 produto, .*5,00 frete\. 1 pedido com dado faltando/)).toBeInTheDocument();
+    expect(screen.getByText('Perda conhecida')).toBeInTheDocument();
     expect(linhasDaTabela()).toBe(3);
     expect(screen.getAllByText('Não informado').length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText('Sem pedido')).toBeInTheDocument();
@@ -57,6 +58,12 @@ describe('AbaAnaliseDevolucoes', () => {
     hook.custosErro = false;
     fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Tentar de novo' }));
     expect(hook.refetch).toHaveBeenCalled();
+  });
+
+  it('sem nenhuma fatura lida, o cartão diz "frete não lido", nunca R$ 0,00 de frete', () => {
+    hook.dados = comLinhas([linha({ custoNaoRecuperado: 0, fretePerdido: null })]);
+    renderAba();
+    expect(screen.getByText(/produto, frete não lido\. 1 pedido com dado faltando/)).toBeInTheDocument();
   });
 
   it('lê o filtro da URL', () => {

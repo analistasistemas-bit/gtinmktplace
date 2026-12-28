@@ -76,6 +76,9 @@ describe('retorno e custo não recuperado', () => {
     expect(custo({ return_id: null })).toBe(30);
     expect(custo({ return_id: null }, { estorno: 20 })).toBe(0);
     expect(custo({ return_id: null }, { estorno: 90, cupom_vendedor: 10 })).toBe(30);
+    expect(custo({ return_id: null }, { status: 'cancelled', estorno: null })).toBe(30);
+    expect(custo({ return_id: null }, { status: 'partially_refunded' })).toBe(0);
+    expect(custo({ return_id: null }, { estorno: null })).toBeNull();
     expect(custo({ return_id: null }, {}, [item({ custo: null })])).toBeNull();
     expect(custo({ return_id: null }, {}, [])).toBeNull();
     expect(custo({ aberto_em: '2026-09-01T00:00:00Z' })).toBeNull();
@@ -83,19 +86,38 @@ describe('retorno e custo não recuperado', () => {
   });
 });
 
+const chegouEm = { recebida_em: '2026-11-08T12:00:00Z', retorno_destino: 'vendedor' as const };
 describe('frete perdido (fatura do ML, ADR-0231)', () => {
   const fat = (o = {}) => ({ cobrado: 20, cancelado: 0, devolucao: 12, com_venda: false, ...o });
   const v = (id: string, o: Partial<Venda>) => venda({ id, order_id: Number(id), status: 'cancelled', shipping_id: 1, frete_vendedor: 20, itens: [], ...o });
+  const SEM = new Set<number>();
   it('envio todo devolvido: ida efetiva mais tarifa, dividida uma vez entre os pedidos', () => {
-    const m = fretePerdidoPorVenda([v('1', { frete_fatura: fat() }), v('2', { frete_fatura: fat() })]);
+    const m = fretePerdidoPorVenda([v('1', { frete_fatura: fat() }), v('2', { frete_fatura: fat() })], SEM);
     expect((m.get('1') ?? 0) + (m.get('2') ?? 0)).toBe(32);
-    expect(fretePerdidoPorVenda([v('1', { frete_fatura: fat({ cancelado: 20 }) })]).get('1')).toBe(12);
+    expect(fretePerdidoPorVenda([v('1', { frete_fatura: fat({ cancelado: 20 }) })], SEM).get('1')).toBe(12);
   });
   it('envio que ainda tem venda: só a tarifa; cancelado sem cobrança: zero; fatura não lida: null', () => {
-    expect(fretePerdidoPorVenda([v('1', { frete_fatura: fat({ com_venda: true }) })]).get('1')).toBe(12);
-    expect(fretePerdidoPorVenda([v('1', { status: 'partially_refunded', frete_fatura: fat({ com_venda: true, devolucao: 0 }) })]).get('1')).toBe(0);
-    expect(fretePerdidoPorVenda([v('1', { frete_fatura: fat({ cobrado: 0, devolucao: 0 }) })]).get('1')).toBe(0);
-    expect(fretePerdidoPorVenda([v('1', { frete_fatura: null })]).get('1')).toBeNull();
+    expect(fretePerdidoPorVenda([v('1', { frete_fatura: fat({ com_venda: true }) })], SEM).get('1')).toBe(12);
+    expect(fretePerdidoPorVenda([v('1', { status: 'partially_refunded', frete_fatura: fat({ com_venda: true, devolucao: 0 }) })], SEM).get('1')).toBe(0);
+    expect(fretePerdidoPorVenda([v('1', { frete_fatura: fat({ cobrado: 0, devolucao: 0 }) })], SEM).get('1')).toBe(0);
+    expect(fretePerdidoPorVenda([v('1', { frete_fatura: null })], SEM).get('1')).toBeNull();
+  });
+  it('envio com venda: a tarifa vai só para quem devolveu, não para o reembolso sem retorno', () => {
+    const f = { frete_fatura: fat({ com_venda: true }) };
+    const m = fretePerdidoPorVenda([v('1', f), v('2', { ...f, status: 'partially_refunded' })], new Set([1]));
+    expect([m.get('1'), m.get('2')]).toEqual([12, 0]);
+  });
+  it('estornos do mesmo envio em meses diferentes: cada mês leva a sua parte, em qualquer ordem de leitura', () => {
+    const ds = [dev({}), dev({ claim_id: 2, order_id: 11, fechado_em: '2026-07-10T12:00:00Z' })];
+    const vs = [v('10', { frete_fatura: fat({ devolucao: 12.01 }) }), v('11', { frete_fatura: fat({ devolucao: 12.01 }) })];
+    const nov = (xs: Venda[]) => resumir(linhasDaJanela(montar(ds, xs), NOV)).frete;
+    expect(nov(vs)).toBe(16.01);
+    expect(nov([...vs].reverse())).toBe(16.01);
+    expect(resumir(montar(ds, vs)).frete).toBe(32.01);
+  });
+  it('nenhuma fatura lida: frete null, não zero; sem devolução: zero', () => {
+    expect(resumir(montar([dev(chegouEm)]))).toMatchObject({ custo: 0, frete: null, perda: 0, incompletos: 1 });
+    expect(resumir([])).toMatchObject({ custo: 0, frete: 0, perda: 0, incompletos: 0 });
   });
   it('a perda soma produto e frete e conta o que falta', () => {
     const ls = montar([dev({ return_id: null, type: 'mediations' }), dev({ claim_id: 2, order_id: 11 })],
