@@ -4,6 +4,11 @@
 
 **Ultima atualizacao:** 2026-12-28
 
+## Estampa escrita no nome preenche a variação (ADR-0004, adendo 2026-12-28): no ar desde 2026-12-28, aceite real pendente
+
+- **Regra:** `Est. Carnaval-2` → `Carnaval-2`; `Est.22` → `Estampa 22`. Vem antes da busca por cor e da leitura da foto; vale para lote novo e variação sem cor.
+- **Deploy:** 6 edges (`process-familia`, `regenerar-copy-familia`, `update-familia-ml`, `gerar-texto-kit`, `preview-kit-virtual`, `reconciliar-convergencia-up`); sem migration.
+
 ## Faturamento: aba Devoluções e frete da fatura (ADR-0231 e ADR-0232): no ar desde 2026-12-28, aceite real pendente
 
 - **Aba Devoluções:** valor estornado, pedidos, taxa e perda (produto que não voltou + frete e tarifa), por data do estorno, em três grupos. É análise; a fila de ação segue no Pós-venda.
