@@ -235,4 +235,9 @@ voltarem a esgotar as tentativas, ou a rodada se aproximar de 30 min, o próximo
    que cancela o envio se os dados mudarem com a confirmação aberta.
 3. Convite da Relâmpago para outro horário aparece sem preço nem lucro: a projeção gravada é da oferta atual.
 
+4. O ML mantém convite de anúncio pausado. A aba oculta o convite de anúncio inativo (status da coleta diária,
+   `ml_trafego_item`, a mesma fonte das Sugestões) e diz quantos ocultou; participação de inativo fica, com selo, para
+   poder sair.
+5. Preço e lucro abrem o mesmo cálculo por cor do detalhe da campanha.
+
 **Descartado.** Convites na busca de "Em promoção" (agrupada por campanha, espalharia o produto) e consulta ao vivo ao ML.

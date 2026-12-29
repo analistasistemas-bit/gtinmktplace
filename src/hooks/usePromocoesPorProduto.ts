@@ -2,7 +2,7 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { usePaisPorItem, usePromocoes } from '@/hooks/usePromocoes';
-import { fetchConvites, fetchParticipacoes } from '@/lib/promocoes';
+import { fetchAnunciosInativos, fetchConvites, fetchParticipacoes } from '@/lib/promocoes';
 import { campanhasVivas, indexarCampanhas } from '@/lib/promocoes-por-produto';
 
 export function usePromocoesPorProduto() {
@@ -16,12 +16,15 @@ export function usePromocoesPorProduto() {
   const itens = useQuery({
     queryKey: ['promocoes', 'por-produto', marcas], staleTime: 60_000, enabled: !!promocoes.data,
     placeholderData: (anterior) => anterior,
-    queryFn: async () => (await Promise.all([fetchParticipacoes(), fetchConvites(ids)])).flat(),
+    queryFn: async () => {
+      const [participacoes, convites, inativos] = await Promise.all([fetchParticipacoes(), fetchConvites(ids), fetchAnunciosInativos()]);
+      return { itens: [...participacoes, ...convites], inativos };
+    },
   });
   // Sem o mapa de produtos a tela ainda responde: cada anúncio vira um bloco, com aviso.
   const semMapa = pais.isError && !pais.data;
   const linhas = useMemo(() => (promocoes.data && itens.data && (pais.data || semMapa)
-    ? indexarCampanhas({ itens: itens.data, promocoes: promocoes.data, pais: pais.data ?? new Map(), agoraMs: Date.now() })
+    ? indexarCampanhas({ ...itens.data, promocoes: promocoes.data, pais: pais.data ?? new Map(), agoraMs: Date.now() })
     : undefined), [promocoes.data, itens.data, pais.data, semMapa]);
 
   return {

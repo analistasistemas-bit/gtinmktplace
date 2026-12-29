@@ -5,6 +5,7 @@
 - [x] Busca por nome, MLB, SKU ou código; um bloco por produto com Participando e Convidado. Só leitura; Aderir e Sair abrem o detalhe filtrado.
 - [x] Design revisado pelo Codex gpt-6.2-sol high (5 ajustes); código revisado pelo Grok 4.7 medium (1 achado corrigido).
 - [x] No ar em 29/12, só frontend; sem edge e sem migration.
+- [x] Ajustes do primeiro uso: preço e lucro abrem o cálculo por cor; convite de anúncio inativo no ML fica oculto, com aviso.
 - [ ] Aceite real do Diego com produtos da loja.
 
 ## Promoções: leitura presa em "Lendo anúncios…" (ADR-0170, emenda) — 2026-12-29
