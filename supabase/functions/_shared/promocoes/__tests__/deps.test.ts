@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Só a fiação de cache de criarTarifaEm: Redis e ML mockados (o client real lê Deno.env).
 const m = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn(), lp: vi.fn(), frete: vi.fn() }));
@@ -11,8 +11,9 @@ vi.mock('../../ml/listing-prices.ts', () => ({
   comissaoDeComProveniencia: (c: unknown) => ({ valor: c, proveniencia: 'official' }),
 }));
 vi.mock('../../ml/frete.ts', () => ({ buscarFreteVendedorComProveniencia: () => m.frete() }));
-vi.mock('../../queue.ts', () => ({ qstashClient: vi.fn() }));
-import { criarTarifaEm } from '../deps.ts';
+const publishJSON = vi.hoisted(() => vi.fn());
+vi.mock('../../queue.ts', () => ({ qstashClient: () => ({ publishJSON }) }));
+import { criarTarifaEm, depsDescoberta, depsLista, falharLeitura } from '../deps.ts';
 
 const cx = { orgId: 'o', mlUserId: 'u', token: 't' };
 const q = { preco: 100, categoria: 'MLB1', listingType: 'gold_special', dim: null } as never;
@@ -51,6 +52,34 @@ describe('criarTarifaEm', () => {
     m.get.mockResolvedValue(null);
     await criarTarifaEm(cx, { semRetentativa: true })(q);
     expect(m.lp.mock.calls).toEqual([[[]]]);
+  });
+});
+
+describe('fila da leitura (546 na Anittaço, 29/12/2026)', () => {
+  const leitura = { etapa: 'promocao' as const, org_id: 'o', promocao_id: 'P-1', tipo: 'DEAL', rodada: '2026-12-29T14:10:59.191Z', cursor: null };
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.stubGlobal('Deno', { env: { get: () => 'https://x' } });
+  });
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('leituras em fila única, com aviso quando esgota; a descoberta fica fora (o scroll_id vence em 5 min)', async () => {
+    await depsLista({} as never, cx).enfileirar(leitura);
+    await depsDescoberta({} as never, cx).continuar({ etapa: 'descoberta', org_id: 'o2', rodada: leitura.rodada, scroll_id: null, listadas: [], achadas: [], falhas: 0 });
+    const [a, b] = publishJSON.mock.calls.map(([x]) => x);
+    expect(a.flowControl).toEqual({ key: 'sincronizar-promocoes', parallelism: 1 });
+    expect(b.flowControl).toBeUndefined();
+    expect(a.failureCallback).toBe('https://x/functions/v1/sincronizar-promocoes');
+    expect(b.failureCallback).toBeUndefined();
+  });
+
+  it('falharLeitura só solta a reserva da própria rodada', async () => {
+    const eqs: unknown[][] = [];
+    let gravado: unknown;
+    const q = { eq: (...a: unknown[]) => { eqs.push(a); return q; }, then: (r: (v: unknown) => void) => r({ error: null }) };
+    await falharLeitura({ from: () => ({ update: (v: unknown) => { gravado = v; return q; } }) } as never, leitura, 'x');
+    expect(gravado).toEqual({ erro: 'x', rodada_em_curso: null });
+    expect(eqs).toEqual([['org_id', 'o'], ['promocao_id', 'P-1'], ['rodada_em_curso', leitura.rodada]]);
   });
 });
 

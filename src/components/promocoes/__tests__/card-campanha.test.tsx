@@ -46,6 +46,16 @@ describe('CardCampanha', () => {
     expect(screen.getByText('Não foi possível ler os anúncios').closest('[title]')?.getAttribute('title')).toBe(erro);
   });
 
+  it('lendo de novo: esconde o erro da rodada anterior, com e sem contagem', () => {
+    const lendo = { ...base, erro: 'interrompida', rodada_em_curso: new Date(agora - 60_000).toISOString() };
+    const { unmount } = renderCard(lendo);
+    expect(screen.getByText('Lendo anúncios…')).toBeTruthy();
+    expect(screen.queryByText('Não foi possível ler os anúncios')).toBeNull();
+    unmount();
+    renderCard({ ...lendo, contagem: null });
+    expect(screen.queryByText('Não foi possível ler os anúncios')).toBeNull();
+  });
+
   it('sem contagem e sem erro: ainda não lidos', () => {
     renderCard({ ...base, contagem: null });
     expect(screen.getByText('Anúncios ainda não lidos')).toBeTruthy();

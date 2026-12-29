@@ -4,6 +4,7 @@
 //  - QStash { etapa: 'promocao', ... }: leitura de uma promoção (lotes + continuação).
 //  - QStash { etapa: 'descoberta', ... }: varre os anúncios ativos na visão por anúncio e acha campanhas que a
 //    lista da conta omite (convite aberto); encadeada após a 'lista', uma página de anúncios por mensagem.
+//  - QStash { sourceBody, ... } (failureCallback): a leitura esgotou as tentativas; grava a falha e solta a reserva.
 //  - Usuário logado ("Atualizar agora"): etapa de lista da própria org, com throttle de 2 min.
 // No ML só GET de promoção/item/tarifa/frete; o único POST é o refresh OAuth de token.ts.
 import { corsHeaders, handleOptions } from '../_shared/cors.ts';
@@ -13,11 +14,12 @@ import { qstashClient, verificarAssinatura } from '../_shared/queue.ts';
 import { exigirModulo } from '../_shared/produto/modulo.ts';
 import { resolverConexao } from '../_shared/canais/conexao.ts';
 import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
-import { descobrirPromocoes, sincronizarLista, sincronizarPromocao, type MsgDescoberta, type MsgLeitura } from '../_shared/promocoes/sincronizar.ts';
-import { depsDescoberta, depsLeitura, depsLista } from '../_shared/promocoes/deps.ts';
+import { descobrirPromocoes, leituraEsgotada, sincronizarLista, sincronizarPromocao, type MsgDescoberta, type MsgLeitura } from '../_shared/promocoes/sincronizar.ts';
+import { depsDescoberta, depsLeitura, depsLista, falharLeitura, MSG_INTERROMPIDA } from '../_shared/promocoes/deps.ts';
 
-// maxItens: a 11.11 da Avil caiu por CPU (546) com ~220 anúncios numa mensagem (04/10/2026).
-const LEITURA = { limiteMs: 90_000, lote: 20, concorrencia: 6, maxItens: 100 };
+// maxItens: a 11.11 da Avil caiu por CPU (546) com ~220 anúncios numa mensagem (04/10/2026);
+// 100 → 60 em 29/12/2026 (cada mensagem ainda carrega o cadastro inteiro da org).
+const LEITURA = { limiteMs: 90_000, lote: 20, concorrencia: 6, maxItens: 60 };
 // Relâmpago (ADR-0173): +1 GET por convidado (visão por item) e a faixa preenchida ativa o "até quanto descer"
 // (até ~8 tarifas por variação). Teto menor por mensagem; a continuação pelo cursor cobre o resto. Medir na Task 7.
 const MAX_ITENS_RELAMPAGO = 40;
@@ -72,9 +74,15 @@ Deno.serve(async (req) => {
   try {
     if (req.headers.get('upstash-signature')) {
       if (!(await verificarAssinatura(req, body))) return new Response('Invalid signature', { status: 401, headers: corsHeaders });
-      let payload: Partial<MsgLeitura> & { etapa?: string; org_id?: string } = {};
+      let payload: Partial<MsgLeitura> & { etapa?: string; org_id?: string; sourceBody?: string } = {};
       try { payload = body ? JSON.parse(body) : {}; } catch { /* body vazio */ }
 
+      // Antes do fan-out: o aviso não tem org_id e dispararia uma rodada de todas as orgs.
+      if (payload.sourceBody !== undefined) {
+        const m = leituraEsgotada(payload);
+        if (m) await falharLeitura(admin, m, MSG_INTERROMPIDA);
+        return json({ ok: true, esgotada: m?.promocao_id ?? null });
+      }
       if (!payload.org_id) {
         const { data: orgs, error } = await admin.from('organizations').select('id').contains('modulos_habilitados', ['promocoes']).is('arquivada_em', null);
         if (error) throw new Error(`orgs com módulo: ${error.message}`);
@@ -85,7 +93,10 @@ Deno.serve(async (req) => {
       if (!(await exigirModulo(admin, payload.org_id, 'promocoes'))) return json({ ok: false, erro: 'Módulo desabilitado.' }, 403);
       if (payload.etapa === 'promocao') {
         const cx = await conexaoDaOrg(admin, payload.org_id);
-        if (!cx) return json({ ok: false, erro: 'sem conexão' });
+        if (!cx) {
+          await falharLeitura(admin, payload as MsgLeitura, 'Organização sem conexão com o Mercado Livre.');
+          return json({ ok: false, erro: 'sem conexão' });
+        }
         const r = await sincronizarPromocao(depsLeitura(admin, cx, payload as MsgLeitura), payload as MsgLeitura,
           payload.tipo === 'LIGHTNING' ? { ...LEITURA, maxItens: MAX_ITENS_RELAMPAGO } : LEITURA);
         return json({ ok: true, ...r });

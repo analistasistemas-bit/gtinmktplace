@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  ateDaLinha, comConviteRelampago, comOfertaRelampago, descobrirPromocoes, MSG_ALIQUOTA, umaOfertaPorAnuncio, mesmaRodada, projetarItem, sincronizarLista, sincronizarPromocao,
+  ateDaLinha, comConviteRelampago, comOfertaRelampago, descobrirPromocoes, leituraEsgotada, MSG_ALIQUOTA, umaOfertaPorAnuncio, mesmaRodada, projetarItem, sincronizarLista, sincronizarPromocao,
   type DepsDescoberta, type DepsLeitura, type DepsLista, type MsgDescoberta, type MsgLeitura,
 } from '../sincronizar.ts';
 import { montarCadastro, type LinhaVariacao } from '../cadastro.ts';
@@ -22,6 +22,17 @@ const itemMl = (o: Partial<ItemML> = {}): ItemML => ({
   id: 'MLB1', titulo: 'Toalha', thumbnail: null, permalink: 'https://p', listing_type_id: 'gold_special', criado_em: null,
   categoria: 'MLB123', sku: null, gtin: null, unidades: null, formato_kit: false, variacoes: [],
   catalogo: false, relacionados: [], ...o,
+});
+
+describe('leituraEsgotada', () => {
+  const msg = { etapa: 'promocao', org_id: 'o', promocao_id: 'P-1', tipo: 'DEAL', rodada: '2026-12-29T14:10:59.191Z', cursor: null };
+  it('lê a mensagem original do aviso de falha do QStash', () => {
+    expect(leituraEsgotada({ status: 546, sourceBody: btoa(JSON.stringify(msg)) })).toEqual(msg);
+  });
+  it('outra etapa ou corpo ilegível → null', () => {
+    expect(leituraEsgotada({ sourceBody: btoa(JSON.stringify({ ...msg, etapa: 'lista' })) })).toBeNull();
+    expect(leituraEsgotada({ sourceBody: '%%%' })).toBeNull();
+  });
 });
 
 describe('projetarItem', () => {

@@ -198,3 +198,24 @@ falha, dado velho é melhor que esconder convite válido.
 
 **Descartado — varrer só os anúncios já em promoção.** Perderia convites de quem está fora de todas as campanhas,
 justamente o caso a descobrir.
+
+## Emenda 2026-12-29 — leituras em fila única (CPU 546)
+
+**Motivo.** Numa org com ~22 mil variações, uma campanha de ~670 anúncios falhou em três rodadas seguidas (28 e 29/12)
+com `CPU Time exceeded`. As leituras saíam todas juntas; as simultâneas caem no mesmo isolate e somam nos mesmos 2 s de
+CPU, e cada uma carrega o cadastro inteiro da org. O teto de 100 anúncios por mensagem (emenda 2026-10-04) não protege
+contra isso. Depois da 2ª queda a mensagem ia para a DLQ e a tela seguia em "Lendo anúncios…" até a reserva vencer (30 min).
+
+**Decisão.**
+1. As leituras passam por um `flowControl` único (`sincronizar-promocoes`, `parallelism: 1`), todas as orgs. Por
+   org não basta: no agendamento, orgs diferentes também dividiram o isolate e caíram juntas. A descoberta fica fora: o `scroll_id` do ML vence em 5 min
+   e ela não carrega o cadastro.
+2. `maxItens` 100 → 60 e `retries` 1 → 2 (a escrita é idempotente e o cursor não anda sem gravar).
+3. `failureCallback` na leitura: esgotadas as tentativas, o QStash avisa o próprio worker, que grava o erro e solta a
+   reserva, só se a rodada ainda for a mesma. Org que perdeu a conexão no meio também solta a reserva. O card não mostra o erro da rodada anterior enquanto lê de novo.
+
+**Consequência.** A rodada demora mais: as 94 mensagens de 29/12 somaram ~15 min de execução (com disputa entre elas).
+Limite conhecido: se a rodada se aproximar dos 30 min da reserva, dividir a chave da fila por org.
+
+**Adiado — carregar só o cadastro dos anúncios do lote.** Reduziria a CPU por mensagem, mas muda a resolução do custo
+(GTIN, código, kits). Só se a fila não bastar.

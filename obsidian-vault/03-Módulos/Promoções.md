@@ -40,7 +40,7 @@ Edge nova, `verify_jwt=false` (valida assinatura QStash **ou** JWT do usuário).
   com o módulo ativo. Etapa **`lista`**: trava de 5 min, lista as promoções, encerra as que
   sumiram, roda os alertas lendo o banco, reserva + enfileira 1 leitura por promoção
   `pending`/`started` não-cupom. Etapa **`promocao`**: uma oferta por anúncio, lotes de 20 itens,
-  **teto de 100 itens por mensagem** (90 s de relógio só de reserva), continuação pelo último `ml_item_id`, posse da rodada conferida antes de cada lote e na
+  **teto de 60 itens por mensagem** (100 até 29/12/2026), fila única para todas as orgs (uma mensagem por vez) (90 s de relógio só de reserva), continuação pelo último `ml_item_id`, posse da rodada conferida antes de cada lote e na
   conclusão, `deduplicationId`. Etapa **`descoberta`** (emenda 2026-11-22, `main` `d8904de2`): a lista
   da conta omite campanhas com convite aberto, então depois da lista o worker varre todos os anúncios
   ativos (scan do ML, 100 por mensagem), lê a visão por anúncio e manda para a leitura normal as
@@ -177,6 +177,9 @@ acesso/sem promoções/erro (dados injetados); 4 defeitos visuais achados e corr
 - **Leitura caindo por CPU** (`0e9ea515`): a 11.11 da Black (Avil, 475 anúncios) caía com
   `546 CPU Time exceeded` sempre após 220 anúncios e travava o botão em "Atualizando…" por 30 min;
   o retry recomeçava do zero. Teto de 100 itens por mensagem (ADR-0173 §4) → 475/475 sem erro.
+- **Leitura caindo por CPU com campanhas simultâneas** (emenda ADR-0170 2026-12-29): as leituras de uma rodada dividiam os
+  mesmos 2 s de CPU e uma campanha de ~670 anúncios falhou em três rodadas. Agora é fila única (`flowControl`), e a falha
+  que esgota as tentativas aparece no card na hora (`failureCallback`), sem 30 min de "Lendo anúncios…".
 
 ## Pendências conhecidas
 
