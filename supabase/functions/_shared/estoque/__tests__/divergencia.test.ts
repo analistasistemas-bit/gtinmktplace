@@ -48,9 +48,15 @@ describe('compararAnuncio (ADR-0234)', () => {
       .toEqual(comparado(linha('A', 60000, 49999, true), linha('B', 60000, 49999, true)));
   });
 
-  it('o teto considera também o SKU ausente no ML', () => {
+  it('SKU ausente no ML fica fora do teto', () => {
     const a = anuncio(['A', '11', 60000], ['B', '99', 60000]);
-    expect(compararAnuncio(a, lido({ porVariacao: { 11: 49999 } }))).toEqual(comparado(linha('A', 60000, 49999, true)));
+    expect(compararAnuncio(a, lido({ porVariacao: { 11: 60000 } }))).toEqual(comparado(linha('A', 60000, 60000, true)));
+  });
+
+  it('dois SKUs na mesma variação são vínculo ambíguo: ficam fora da comparação e do teto', () => {
+    const a = anuncio(['A', '11', 60000], ['B', '11', 5], ['C', '12', 60000]);
+    expect(compararAnuncio(a, lido({ porVariacao: { 11: 60000, 12: 60000 } })))
+      .toEqual(comparado(linha('C', 60000, 60000, true)));
   });
 
   it('full, moderado, encerrado e inativo ficam fora', () => {

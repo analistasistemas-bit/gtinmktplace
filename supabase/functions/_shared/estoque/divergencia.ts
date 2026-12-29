@@ -26,22 +26,24 @@ export function compararAnuncio(
   if (lido.full || ['moderado', 'encerrado', 'inativo'].includes(lido.status)) return { tipo: 'fora' };
   if (lido.status === 'indisponivel') return { tipo: 'inconclusivo' };
 
-  // O teto de 99.999 é da soma do anúncio: capa sobre todos os SKUs, como o envio faz.
-  const enviado = caparEstoque(a.skus.map((s) => ({ sku: s.codigo, estoque: s.saldo })));
   const plano = Object.keys(lido.porVariacao).length === 0;
   // Item plano só tem o total: exige 1 SKU sem id de variação próprio (sentinela = id do item, ADR-0084).
   const semVariacao = (id: string | null) => id === null || id === a.itemId;
   if (plano && (a.skus.length !== 1 || !semVariacao(a.skus[0].variacaoId))) return { tipo: 'inconclusivo' };
 
-  const skus: Comparacao[] = [];
-  for (const s of a.skus) {
+  // Dois SKUs no mesmo id de variação é vínculo ambíguo: um deles sairia como diferença falsa.
+  const ids = a.skus.map((s) => s.variacaoId);
+  const casados = a.skus.flatMap((s) => {
+    if (s.variacaoId !== null && ids.indexOf(s.variacaoId) !== ids.lastIndexOf(s.variacaoId)) return [];
     const saldoMl = plano ? lido.total : lido.porVariacao[s.variacaoId ?? ''];
-    if (saldoMl === undefined) continue; // variação que o anúncio não tem nunca vira "ML: 0"
-    skus.push({
-      itemId: a.itemId, codigoPai: a.codigoPai, codigo: s.codigo,
-      saldoLocal: s.saldo, saldoMl, igual: saldoMl === enviado.get(s.codigo),
-    });
-  }
+    return saldoMl === undefined ? [] : [{ ...s, saldoMl }]; // variação que o anúncio não tem nunca vira "ML: 0"
+  });
+  // O teto de 99.999 é da soma do anúncio; como o envio, capa só o que casou com variação viva.
+  const enviado = caparEstoque(casados.map((s) => ({ sku: s.codigo, estoque: s.saldo })));
+  const skus: Comparacao[] = casados.map((s) => ({
+    itemId: a.itemId, codigoPai: a.codigoPai, codigo: s.codigo,
+    saldoLocal: s.saldo, saldoMl: s.saldoMl, igual: s.saldoMl === enviado.get(s.codigo),
+  }));
   return { tipo: 'comparado', skus };
 }
 
@@ -59,7 +61,10 @@ export type Passo = 'abrir' | 'recomecar' | 'manter' | 'avisar' | 'fechar' | 'na
 /** Maior intervalo entre duas leituras para a segunda confirmar a primeira: tolera uma rodada com erro. */
 export const JANELA_CONFIRMACAO_MS = 13 * 60 * 60 * 1000;
 
-/** `recomecar` pede gravar primeira e última leitura na rodada atual. Datas por instante, não por texto. */
+/**
+ * `recomecar` pede gravar primeira e última leitura na rodada atual. Datas por instante, não por texto.
+ * `manter` também sai para rodada mais antiga que `ultimaRodada`: quem grava nunca pode retroceder a data.
+ */
 export function decidir(caso: Caso | null, igual: boolean, rodada: string): Passo {
   if (!caso) return igual ? 'nada' : 'abrir';
   const atual = Date.parse(rodada);
