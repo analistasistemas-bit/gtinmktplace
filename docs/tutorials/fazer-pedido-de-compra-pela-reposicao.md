@@ -41,9 +41,14 @@ Se chegou menos, o pedido fica **Parcial** e o sistema pergunta se o restante ai
 2. Digite o **Limite do envio** que aparece no painel do Mercado Livre em "Você pode enviar até".
 3. Marque os produtos. Clique no título de uma coluna para ordenar; clique de novo para inverter. Abra um produto para ajustar cor e tamanho.
 4. Se passar do limite, a tela diz quantas unidades cortar.
-5. Clique em **Copiar busca** no produto e cole na busca do painel do Mercado Livre: aparecem as variações dele, às vezes com um produto de título parecido.
-6. Digite as quantidades. Para achar uma variação só, clique no **#número** embaixo da quantidade e cole na busca.
+5. Clique em **Salvar plano**. O produto passa a mostrar **No plano nº X** e não é sugerido de novo.
+6. No plano, confira as quantidades e clique em **Reservar**. Depois disso elas só diminuem.
+7. Separe e conte as peças. Marque **Separei** em cada linha. Contou menos? Diminua a quantidade.
+8. Crie o envio no painel do Mercado Livre e digite o número dele no plano. Para achar o produto, use **Copiar busca**; para uma variação só, copie o **#número**.
+9. Compare cada linha com o painel e marque **Confere**.
 
-Para guardar ou imprimir a lista inteira, use **Copiar lista** e cole numa planilha.
+**Não despache ainda:** o anúncio continua vendendo as peças reservadas. O despacho será liberado numa próxima versão.
 
-A tela só analisa: não cria o envio nem baixa o estoque. Para ver também o que falta comprar, ligue **Mostrar o que falta comprar**: **Pôr no rascunho** leva ao pedido de compra o que falta em casa.
+**Baixar relatório** gera o Excel do plano, com número do anúncio, quantidade e o que já foi separado e conferido. **Copiar lista** copia a seleção antes de salvar.
+
+A tela não cria o envio no Mercado Livre nem baixa o estoque da casa. Para ver também o que falta comprar, ligue **Mostrar o que falta comprar**: **Pôr no rascunho** leva ao pedido de compra o que falta em casa.

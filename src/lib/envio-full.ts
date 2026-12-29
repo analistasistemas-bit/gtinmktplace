@@ -37,9 +37,11 @@ export const REGISTRO_ENVIO = criarRegistroColunas<ColunaEnvio, DefColuna<Coluna
 ], ['fornecedor']);
 export const CHAVE_EXIBICAO_ENVIO = 'reposicao.envio-full.exibicao';
 
+/** `plano`: já está num plano de envio aberto (ADR-0235), então não é sugerido de novo. */
+export type SituacaoEnvio = SituacaoFull | 'plano';
 export interface ProdutoEnvio {
-  familia: FamiliaVisao; situacao: SituacaoFull; vendeu: number; casa: number; giroDia: number;
-  /** null = sem sugestão (já no Full, compõe kit ou logística não lida). */
+  familia: FamiliaVisao; situacao: SituacaoEnvio; vendeu: number; casa: number; giroDia: number;
+  /** null = sem sugestão (já num plano, já no Full, compõe kit ou logística não lida). */
   envio: EnvioProduto | null;
   linhaPor: Map<string, LinhaEnvio>;
   /** Algum SKU que vende ainda é estimado pelas outras cores e tamanhos. */
@@ -47,9 +49,9 @@ export interface ProdutoEnvio {
 }
 
 /** Produtos publicados e em linha, do que mais gira ao que menos gira. Sem nada a enviar nem a comprar, some. */
-export function montarProdutosEnvio(familias: FamiliaVisao[], situacoes: Record<string, SituacaoFull>, giro: number): ProdutoEnvio[] {
+export function montarProdutosEnvio(familias: FamiliaVisao[], situacoes: Record<string, SituacaoFull>, giro: number, emPlano: ReadonlySet<string> = new Set()): ProdutoEnvio[] {
   return familias.flatMap((familia): ProdutoEnvio[] => {
-    const situacao = situacoes[familia.codigoPai];
+    const situacao = emPlano.has(familia.codigoPai) ? 'plano' : situacoes[familia.codigoPai];
     if (!situacao || familiaForaDeLinha(familia)) return [];
     const envio = situacao !== 'fora' ? null : calcularEnvio(familia.skus.map((s) => ({
       codigo: s.tela.codigo, v: s.sug.v, casa: s.sug.estoqueHoje, aCaminho: s.sug.aCaminho, naoRepor: !!s.tela.naoReporId,
@@ -109,10 +111,10 @@ export const totalDe = (p: ProdutoEnvio, ajustes: Readonly<Record<string, number
   p.familia.skus.reduce((a, s) => a + quantidadeDe(p, s.tela.codigo, ajustes), 0);
 
 /** Lista para colar em planilha: uma linha por SKU com quantidade, separada por tabulação. */
-export function textoListaEnvio(produtos: ProdutoEnvio[], ajustes: Readonly<Record<string, number>>): string {
+export function textoListaEnvio(produtos: ProdutoEnvio[], ajustes: Readonly<Record<string, number>>, busca: Readonly<Record<string, BuscaMl>> = {}): string {
   const limpo = (s: string | null) => (s ?? '').replace(/[\t\r\n]+/g, ' ').trim();
   const linhas = produtos.flatMap((p) => p.familia.skus
     .map((s) => ({ s, n: quantidadeDe(p, s.tela.codigo, ajustes) })).filter((x) => x.n > 0)
-    .map(({ s, n }) => [s.tela.codigo, p.familia.nome, s.tela.cor, s.tela.tamanho, String(n)].map(limpo).join('\t')));
-  return ['SKU\tProduto\tCor\tTamanho\tQuantidade', ...linhas].join('\n');
+    .map(({ s, n }) => [s.tela.codigo, p.familia.nome, s.tela.cor, s.tela.tamanho, busca[p.familia.codigoPai]?.numeroPor[s.tela.codigo] ?? null, String(n)].map(limpo).join('\t')));
+  return ['SKU\tProduto\tCor\tTamanho\tNº do anúncio\tQuantidade', ...linhas].join('\n');
 }

@@ -1,0 +1,49 @@
+// ADR-0235 — plano de envio ao Full: leitura, situação de cada etapa e linhas do relatório. Puro.
+import type { Database } from '@/lib/database.types';
+
+export type ItemPlano = Pick<Database['public']['Tables']['envios_full_itens']['Row'],
+  'codigo' | 'codigo_pai' | 'produto' | 'cor' | 'tamanho' | 'item_externo_id' | 'quantidade' | 'separado_em' | 'conferido_em'>;
+export type PlanoFull = Pick<Database['public']['Tables']['envios_full']['Row'], 'id' | 'numero' | 'versao' | 'remessa_ml' | 'criado_em' | 'reservado_em'>
+  & { status: 'rascunho' | 'reservado'; itens: ItemPlano[] };
+
+export type EtapaPlano = 'rascunho' | 'separar' | 'criar' | 'conferir' | 'conferido';
+export const ROTULO_ETAPA: Record<EtapaPlano, string> = {
+  rascunho: 'Rascunho', separar: 'Separando', criar: 'Separado', conferir: 'Conferindo', conferido: 'Conferido',
+};
+export const AGORA: Record<EtapaPlano, string> = {
+  rascunho: 'Confira as quantidades e clique em Reservar. Só depois separe as peças.',
+  separar: 'Separe e conte as peças. Marque "Separei" em cada linha que bateu.',
+  criar: 'Crie o envio no painel do Mercado Livre e digite aqui o número dele.',
+  conferir: 'Compare cada linha com o envio no painel do Mercado Livre e marque "Confere".',
+  conferido: 'Tudo conferido.',
+};
+
+export const numeroAnuncio = (item: Pick<ItemPlano, 'item_externo_id'>) => item.item_externo_id.replace(/^MLB/, '');
+export const variacaoDe = (i: Pick<ItemPlano, 'cor' | 'tamanho'>) => [i.cor, i.tamanho].filter(Boolean).join(' · ') || 'Único';
+export const totalPlano = (p: PlanoFull) => p.itens.reduce((a, i) => a + i.quantidade, 0);
+
+export function etapaDe(p: PlanoFull): EtapaPlano {
+  if (p.status === 'rascunho') return 'rascunho';
+  if (p.itens.some((i) => !i.separado_em)) return 'separar';
+  if (!p.remessa_ml) return 'criar';
+  return p.itens.some((i) => !i.conferido_em) ? 'conferir' : 'conferido';
+}
+
+/** Itens que pedem mais do que há em casa agora (venda, contagem). SKU que sumiu do cadastro conta como zero. */
+export const itensEmFalta = (p: PlanoFull, estoque: ReadonlyMap<string, number>) => p.itens.filter((i) => i.quantidade > (estoque.get(i.codigo) ?? 0));
+
+export function ordenarItens(itens: ItemPlano[]): ItemPlano[] {
+  const c = (a: string | null, b: string | null) => (a ?? '').localeCompare(b ?? '', 'pt-BR', { numeric: true });
+  return [...itens].sort((a, b) => c(a.produto, b.produto) || c(a.codigo_pai, b.codigo_pai) || c(a.cor, b.cor) || c(a.tamanho, b.tamanho) || c(a.codigo, b.codigo));
+}
+
+export const CABECALHO_RELATORIO = ['Plano', 'Nº do envio no ML', 'Produto', 'SKU', 'Cor', 'Tamanho', 'Nº do anúncio', 'Quantidade', 'Separado', 'Conferido no ML'];
+/** Identificadores como texto: zeros à esquerda e números longos não podem mudar no Excel. */
+export function linhasRelatorio(p: PlanoFull): (string | number)[][] {
+  return [
+    CABECALHO_RELATORIO,
+    ...ordenarItens(p.itens).map((i) => [String(p.numero), p.remessa_ml ?? '', i.produto, i.codigo, i.cor ?? '', i.tamanho ?? '', numeroAnuncio(i), i.quantidade,
+      i.separado_em ? 'Sim' : '', i.conferido_em ? 'Sim' : '']),
+    ['', '', 'Total de peças', '', '', '', '', totalPlano(p), '', ''],
+  ];
+}

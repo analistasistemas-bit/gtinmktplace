@@ -50,7 +50,7 @@ describe('produtos e lista', () => {
     ])], { A: 'fora' }, 30);
     const ajustes = { '001': 500, '002': 0 };
     expect([quantidadeDe(p, '001', ajustes), totalDe(p, ajustes), totalDe(p, {})]).toEqual([100, 100, 60]);
-    expect(textoListaEnvio([p], ajustes)).toBe('SKU\tProduto\tCor\tTamanho\tQuantidade\n001\tProduto A\tAzul claro\tP\t100');
+    expect(textoListaEnvio([p], ajustes, { A: { titulo: null, numeroPor: { '001': '987' } } })).toBe('SKU\tProduto\tCor\tTamanho\tNº do anúncio\tQuantidade\n001\tProduto A\tAzul claro\tP\t987\t100');
   });
 });
 

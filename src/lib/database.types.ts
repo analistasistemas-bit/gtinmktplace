@@ -641,6 +641,110 @@ export type Database = {
           },
         ]
       }
+      envios_full: {
+        Row: {
+          cancelado_em: string | null
+          cancelado_por: string | null
+          criado_em: string
+          criado_por: string | null
+          id: string
+          numero: number
+          org_id: string
+          remessa_ml: string | null
+          reservado_em: string | null
+          reservado_por: string | null
+          status: string
+          versao: number
+        }
+        Insert: {
+          cancelado_em?: string | null
+          cancelado_por?: string | null
+          criado_em?: string
+          criado_por?: string | null
+          id?: string
+          numero: number
+          org_id: string
+          remessa_ml?: string | null
+          reservado_em?: string | null
+          reservado_por?: string | null
+          status?: string
+          versao?: number
+        }
+        Update: {
+          cancelado_em?: string | null
+          cancelado_por?: string | null
+          criado_em?: string
+          criado_por?: string | null
+          id?: string
+          numero?: number
+          org_id?: string
+          remessa_ml?: string | null
+          reservado_em?: string | null
+          reservado_por?: string | null
+          status?: string
+          versao?: number
+        }
+        Relationships: []
+      }
+      envios_full_itens: {
+        Row: {
+          aberto: boolean
+          codigo: string
+          codigo_pai: string
+          conferido_em: string | null
+          conferido_por: string | null
+          cor: string | null
+          envio_id: string
+          item_externo_id: string
+          org_id: string
+          produto: string
+          quantidade: number
+          separado_em: string | null
+          separado_por: string | null
+          tamanho: string | null
+        }
+        Insert: {
+          aberto?: boolean
+          codigo: string
+          codigo_pai: string
+          conferido_em?: string | null
+          conferido_por?: string | null
+          cor?: string | null
+          envio_id: string
+          item_externo_id: string
+          org_id: string
+          produto: string
+          quantidade: number
+          separado_em?: string | null
+          separado_por?: string | null
+          tamanho?: string | null
+        }
+        Update: {
+          aberto?: boolean
+          codigo?: string
+          codigo_pai?: string
+          conferido_em?: string | null
+          conferido_por?: string | null
+          cor?: string | null
+          envio_id?: string
+          item_externo_id?: string
+          org_id?: string
+          produto?: string
+          quantidade?: number
+          separado_em?: string | null
+          separado_por?: string | null
+          tamanho?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "envios_full_itens_envio_id_org_id_fkey"
+            columns: ["envio_id", "org_id"]
+            isOneToOne: false
+            referencedRelation: "envios_full"
+            referencedColumns: ["id", "org_id"]
+          },
+        ]
+      }
       estoque_divergencias: {
         Row: {
           avisada_em: string | null

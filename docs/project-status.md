@@ -37,6 +37,10 @@
 - **Leitura:** uma rodada por hora, para todas as lojas, até o limite do ML. Sem a fatura, a tela mostra "Perda conhecida".
 - **Deploy:** main `4c0b7fe98` e `19908a295`, migration `frete_devolucao_fatura`, 11 edges (lista em `docs/TASKS.md`).
 
+## Reposição: plano de envio ao Full (ADR-0235): entrega 1 em branch, falta publicar
+
+Plano salvo, aviso "já tem plano", separação, conferência e relatório. Falta a entrega 2 (peça reservada fora da venda), que libera o despacho.
+
 ## Reposição: aba "Envio ao Full" (ADR-0233): no ar desde 2026-12-28, aceite real pendente
 
 - **Regra:** ideal por produto = maior entre 15 e giro × dias (30, 60, 90 ou até 120), dividido pelo giro da variação; enviar nunca passa da casa. Produto já no Full, em kit ou não lido no ML fica sem sugestão.

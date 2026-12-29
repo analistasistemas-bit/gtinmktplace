@@ -2080,6 +2080,12 @@ responde apenas sobre `seller_id` que o chamador já descobriu pela ponte do cat
 - `pulse_vendedores` mantém `org_id` e RLS; nenhuma policy foi alterada.
 - Índice `pulse_vendedores_seller_dia_idx (seller_id, dia)` acompanha a função.
 
+## Plano de envio ao Full (ADR-0235)
+
+- **`envios_full`** — um plano por linha: `numero` sequencial por org, `status` (`rascunho`, `reservado`, `cancelado`), `versao` (sobe quando muda o que vai), `remessa_ml`. Um rascunho por org; `remessa_ml` única entre os não cancelados.
+- **`envios_full_itens`** — PK (`envio_id`, `codigo`); cópia de produto, cor, tamanho e `item_externo_id`; `separado_em`, `conferido_em`. Índice único (`org_id`, `codigo`) enquanto `aberto`: a mesma variação nunca está em dois planos.
+- Leitura por RLS da org; escrita só pelas RPCs `envio_full_salvar` e `envio_full_acao` (`service_role`, trava por org). Não mexe em `variacoes.estoque`.
+
 ## Reposição e pedido de compra (ADR-0207)
 
 > Migrations `20261116231928_reposicao.sql`, `20261117004919_reposicao_acoes.sql`, `20261117020908_reposicao_entrada_lote.sql`. Aplicada em 2026-11-22.

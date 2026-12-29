@@ -1,0 +1,216 @@
+// ADR-0235: planos de envio ao Full. Lista os abertos e, no painel lateral, leva do rascunho à conferência.
+import { useMemo, useState } from 'react';
+import { ClipboardCheck, Download } from 'lucide-react';
+import { toast } from 'sonner';
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
+  AlertDialogHeader, AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { BotaoCopiar } from '@/components/ui/botao-copiar';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { StatusPill } from '@/components/ui/status-pill';
+import type { usePlanosFull } from '@/hooks/usePlanosFull';
+import { fmtInt } from '@/lib/formato';
+import { salvarArquivo } from '@/lib/pacote-contador/montar';
+import {
+  AGORA, ROTULO_ETAPA, etapaDe, itensEmFalta, numeroAnuncio, ordenarItens, totalPlano, variacaoDe, type EtapaPlano, type ItemPlano, type PlanoFull,
+} from '@/lib/planos-full';
+import { cn } from '@/lib/utils';
+import type { SituacaoFull } from '../../../supabase/functions/_shared/reposicao/tipos';
+
+const TOM: Record<EtapaPlano, 'neutral' | 'info' | 'success'> = { rascunho: 'neutral', separar: 'info', criar: 'info', conferir: 'info', conferido: 'success' };
+const TIPO_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const msg = (e: unknown) => (e instanceof Error ? e.message : 'Não foi possível salvar agora.');
+type Acao = ReturnType<typeof usePlanosFull>['acao'];
+
+function CampoQtd({ item, rotulo, bloqueado, onMudar }: { item: ItemPlano; rotulo: string; bloqueado: boolean; onMudar: (n: number) => void }) {
+  const [texto, setTexto] = useState<string | null>(null);
+  const gravar = () => {
+    const n = texto !== null && /^\d{1,6}$/.test(texto) ? Number(texto) : null;
+    setTexto(null);
+    if (n !== null && n !== item.quantidade) onMudar(n);
+  };
+  return (
+    <Input inputMode="numeric" value={texto ?? String(item.quantidade)} disabled={bloqueado} aria-label={`Quantidade de ${rotulo}`}
+      className="h-11 w-16 text-center tabular-nums md:h-8" onChange={(e) => setTexto(e.target.value.trim())} onBlur={gravar}
+      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setTexto(null); }} />
+  );
+}
+
+function Corpo({ plano, estoque, situacoes, acao, pendente, onFechar }: {
+  plano: PlanoFull; estoque: ReadonlyMap<string, number>; situacoes: Record<string, SituacaoFull>; acao: Acao; pendente: boolean; onFechar: () => void;
+}) {
+  const [erro, setErro] = useState<string | null>(null);
+  const [confirmar, setConfirmar] = useState<null | 'reservar' | 'cancelar'>(null);
+  const [remessa, setRemessa] = useState(plano.remessa_ml ?? '');
+  const etapa = etapaDe(plano);
+  const reservado = plano.status === 'reservado';
+  const falta = new Set(itensEmFalta(plano, estoque).map((i) => i.codigo));
+  const produtos = useMemo(() => {
+    const m = new Map<string, ItemPlano[]>();
+    for (const i of ordenarItens(plano.itens)) m.set(i.codigo_pai, [...(m.get(i.codigo_pai) ?? []), i]);
+    return [...m];
+  }, [plano.itens]);
+  const mudaram = produtos.filter(([pai]) => situacoes[pai] !== 'fora').map(([, itens]) => itens[0].produto);
+  const zeraVenda = produtos.filter(([, itens]) => itens.some((i) => i.quantidade >= (estoque.get(i.codigo) ?? 0))).length;
+
+  const rodar = async (f: () => Promise<unknown>, ok?: string) => {
+    setErro(null);
+    try { await f(); if (ok) toast.success(ok); return true; } catch (e) { setErro(msg(e)); return false; }
+  };
+  const marcar = (qual: 'separar' | 'conferir', itens: ItemPlano[], valor: boolean) =>
+    rodar(() => acao(plano.id, qual, { itens: itens.map((i) => ({ codigo: i.codigo, quantidade: i.quantidade })), valor }));
+  const exportar = () => rodar(async () => {
+    const { gerarPlanoXlsx } = await import('@/lib/planos-full-xlsx');
+    salvarArquivo(`plano-full-${plano.numero}.xlsx`, gerarPlanoXlsx(plano), TIPO_XLSX);
+  });
+  const caixa = (qual: 'separar' | 'conferir', itens: ItemPlano[], nome: string) => {
+    const feito = (i: ItemPlano) => !!(qual === 'separar' ? i.separado_em : i.conferido_em);
+    const todos = itens.every(feito);
+    const pode = reservado && (todos || (qual === 'separar' ? itens.every((i) => !falta.has(i.codigo))
+      : !!plano.remessa_ml && itens.every((i) => i.separado_em && !falta.has(i.codigo))));
+    return <Checkbox className="after:-inset-3.5" aria-label={`${qual === 'separar' ? 'Separei' : 'Confere'} ${nome}`} checked={todos} disabled={!pode || pendente}
+      onCheckedChange={(v) => void marcar(qual, itens, v === true)} />;
+  };
+
+  return (
+    <>
+      <SheetHeader className="gap-1.5 border-b border-border pr-12">
+        <SheetTitle className="text-lg">Plano nº {plano.numero}</SheetTitle>
+        <SheetDescription asChild>
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusPill tone={TOM[etapa]}>{ROTULO_ETAPA[etapa]}</StatusPill>
+            <span className="tabular-nums">{fmtInt(produtos.length)} {produtos.length === 1 ? 'produto' : 'produtos'} · {fmtInt(totalPlano(plano))} un.</span>
+          </div>
+        </SheetDescription>
+      </SheetHeader>
+
+      <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
+        <p className="rounded-md bg-info/10 px-3 py-2 text-sm"><span className="font-medium">Agora:</span> {AGORA[etapa]}</p>
+        {reservado && (
+          <p className="rounded-md bg-warning/10 px-3 py-2 text-sm">
+            <span className="font-medium">Não despache ainda.</span> O anúncio continua vendendo estas peças. O despacho será liberado quando o PubliAI tirar da venda o que está reservado.
+          </p>
+        )}
+        {falta.size > 0 && (
+          <p role="alert" className="rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">
+            {falta.size === 1 ? '1 item pede' : `${falta.size} itens pedem`} mais do que há em casa. Pode ter vendido. Diminua a quantidade aqui{plano.remessa_ml ? ' e no painel do Mercado Livre' : ''}.
+          </p>
+        )}
+        {mudaram.length > 0 && (
+          <p role="alert" className="rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">
+            Mudou no Mercado Livre depois do plano, ou não pôde ser lido: {mudaram.join(', ')}. Confira se já está no Full ou em um kit.
+          </p>
+        )}
+        {reservado && (
+          <form className="flex flex-col gap-1.5" onSubmit={(e) => { e.preventDefault(); void rodar(() => acao(plano.id, 'remessa', { numero: remessa.trim() }), 'Número do envio salvo.'); }}>
+            <label htmlFor="remessa-ml" className="text-sm font-medium">Número do envio no Mercado Livre</label>
+            <div className="flex gap-2">
+              <Input id="remessa-ml" inputMode="numeric" value={remessa} onChange={(e) => setRemessa(e.target.value)} className="h-11 w-48 tabular-nums md:h-9" />
+              <Button type="submit" variant="outline" className="h-11 md:h-9" disabled={pendente || !/^\d{1,20}$/.test(remessa.trim()) || remessa.trim() === plano.remessa_ml}>Salvar</Button>
+            </div>
+            {plano.remessa_ml && <p className="text-caption">Trocar o número desfaz a conferência.</p>}
+          </form>
+        )}
+        <table className="w-full text-sm">
+          <thead><tr className="border-b border-border text-xs text-muted-foreground">
+            <th scope="col" className="py-2 text-left font-medium">Cor · Tamanho</th>
+            <th scope="col" className="py-2 text-center font-medium">Quantidade</th>
+            {reservado && <><th scope="col" className="w-16 py-2 text-center font-medium">Separei</th><th scope="col" className="w-16 py-2 text-center font-medium">Confere</th></>}
+          </tr></thead>
+          {produtos.map(([pai, itens]) => (
+            <tbody key={pai} className="divide-y divide-border">
+              <tr>
+                <th scope="rowgroup" className="pt-4 pb-2 text-left font-semibold">{itens[0].produto}</th>
+                <td className="pt-4 pb-2 text-center text-caption tabular-nums">{fmtInt(itens.reduce((a, i) => a + i.quantidade, 0))} un.</td>
+                {reservado && (['separar', 'conferir'] as const).map((q) => <td key={q} className="pt-4 pb-2 text-center">{caixa(q, itens, `tudo de ${itens[0].produto}`)}</td>)}
+              </tr>
+              {itens.map((i) => {
+                const rotulo = `${i.produto} ${variacaoDe(i)}`;
+                return (
+                  <tr key={i.codigo}>
+                    <td className="py-2 pr-2">
+                      <span className="block">{variacaoDe(i)}</span>
+                      <span className="flex items-center gap-1 text-caption tabular-nums">#{numeroAnuncio(i)}<BotaoCopiar texto={numeroAnuncio(i)} rotulo={`Copiar o número do anúncio de ${rotulo}`} className="size-11 md:size-5" /></span>
+                      {falta.has(i.codigo) && <span className="block text-xs text-danger">Só {fmtInt(estoque.get(i.codigo) ?? 0)} em casa</span>}
+                    </td>
+                    <td className="py-2"><span className="flex justify-center"><CampoQtd item={i} rotulo={rotulo} bloqueado={pendente}
+                      onMudar={(n) => void rodar(() => acao(plano.id, 'quantidade', { codigo: i.codigo, de: i.quantidade, para: n }), n === 0 ? 'Item tirado do plano.' : 'Quantidade alterada.')} /></span></td>
+                    {reservado && (['separar', 'conferir'] as const).map((q) => <td key={q} className="py-2 text-center">{caixa(q, [i], rotulo)}</td>)}
+                  </tr>
+                );
+              })}
+            </tbody>
+          ))}
+        </table>
+        <p className="text-caption">{reservado ? 'Contou menos? Diminua a quantidade: a linha volta para separar e conferir.' : 'Coloque 0 para tirar um item do plano.'}</p>
+      </div>
+
+      <SheetFooter className="gap-3 border-t border-border">
+        {erro && <p role="alert" className="rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">{erro}</p>}
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
+          <Button variant="ghost" className="h-11 text-danger md:h-9 sm:mr-auto" disabled={pendente} onClick={() => setConfirmar('cancelar')}>Cancelar plano</Button>
+          <Button variant="outline" className="h-11 md:h-9" onClick={() => void exportar()}><Download className="h-4 w-4" aria-hidden />Baixar relatório</Button>
+          {!reservado && <Button className="h-11 md:h-9" disabled={pendente || falta.size > 0} onClick={() => setConfirmar('reservar')}>Reservar</Button>}
+        </div>
+      </SheetFooter>
+
+      <AlertDialog open={confirmar !== null} onOpenChange={(o) => { if (!o) setConfirmar(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{confirmar === 'reservar' ? `Reservar ${fmtInt(totalPlano(plano))} un.?` : `Cancelar o plano nº ${plano.numero}?`}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmar === 'reservar'
+                ? `Depois de reservar, as quantidades só diminuem.${zeraVenda ? ` Em ${zeraVenda} ${zeraVenda === 1 ? 'produto, alguma cor ou tamanho vai inteira' : 'produtos, alguma cor ou tamanho vai inteira'} para o Full.` : ''}`
+                : `${reservado ? 'Confirme que as peças voltaram para o lugar. ' : ''}${plano.remessa_ml ? 'Cancele também o envio no painel do Mercado Livre. ' : ''}Os produtos ficam livres para outro plano.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="h-11 md:h-9">Voltar</AlertDialogCancel>
+            <AlertDialogAction className="h-11 md:h-9" onClick={() => {
+              if (confirmar === 'reservar') void rodar(() => acao(plano.id, 'reservar', { versao: plano.versao }), 'Plano reservado. Pode separar as peças.');
+              else void rodar(() => acao(plano.id, 'cancelar'), 'Plano cancelado.').then((ok) => { if (ok) onFechar(); });
+            }}>{confirmar === 'reservar' ? 'Reservar' : 'Cancelar plano'}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
+  );
+}
+
+export function PlanosFull({ planos, aberto, onAbrir, estoque, situacoes, acao, pendente }: {
+  planos: PlanoFull[]; aberto: string | null; onAbrir: (id: string | null) => void; estoque: ReadonlyMap<string, number>;
+  situacoes: Record<string, SituacaoFull>; acao: Acao; pendente: boolean;
+}) {
+  const plano = planos.find((p) => p.id === aberto);
+  return (
+    <>
+      {planos.length > 0 && (
+        <section aria-label="Planos de envio abertos" className="flex flex-wrap gap-2">
+          {planos.map((p) => {
+            const etapa = etapaDe(p);
+            const falta = itensEmFalta(p, estoque).length;
+            return (
+              <button key={p.id} type="button" onClick={() => onAbrir(p.id)}
+                className={cn('flex min-h-11 items-center gap-3 rounded-xl bg-card px-4 py-2 text-left text-sm shadow-sm ring-1 ring-foreground/5 outline-none transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring', falta > 0 && 'ring-danger')}>
+                <ClipboardCheck className="h-4 w-4 text-muted-foreground" aria-hidden />
+                <span className="font-medium">Plano nº {p.numero}</span>
+                <StatusPill tone={TOM[etapa]}>{ROTULO_ETAPA[etapa]}</StatusPill>
+                <span className="tabular-nums text-muted-foreground">{fmtInt(totalPlano(p))} un.</span>
+                {falta > 0 && <span className="text-danger">falta em {fmtInt(falta)} {falta === 1 ? 'item' : 'itens'}</span>}
+              </button>
+            );
+          })}
+        </section>
+      )}
+      <Sheet open={!!plano} onOpenChange={(o) => { if (!o) onAbrir(null); }}>
+        <SheetContent onOpenAutoFocus={(e) => e.preventDefault()} className="w-full gap-0 sm:max-w-xl">
+          {plano && <Corpo key={`${plano.id}|${plano.remessa_ml}`} plano={plano} estoque={estoque} situacoes={situacoes} acao={acao} pendente={pendente} onFechar={() => onAbrir(null)} />}
+        </SheetContent>
+      </Sheet>
+    </>
+  );
+}
