@@ -299,6 +299,22 @@ export async function fetchAnunciosNoAr(): Promise<Map<string, boolean>> {
   return new Map(linhas.map((l) => [l.ml_item_id, l.status === 'active']));
 }
 
+/** Par de catálogo: a operação é no catálogo; o normal só responde quando não se sabe do catálogo (como nas Sugestões). */
+export function anuncioInativo(i: Pick<ItemPromocao, 'ml_item_id' | 'anuncio_normal_id'>, noAr: ReadonlyMap<string, boolean>): boolean {
+  return (noAr.get(i.ml_item_id) ?? (i.anuncio_normal_id ? noAr.get(i.anuncio_normal_id) : undefined)) === false;
+}
+
+/** Tira o convite de anúncio inativo: o convidado sai da lista; quem participa fica, sem o convite de outro horário. */
+export function semConvitesInativos(itens: ItemPromocao[], noAr: ReadonlyMap<string, boolean>): { itens: ItemPromocao[]; ocultos: number } {
+  let ocultos = 0;
+  const visiveis = itens.flatMap((i) => {
+    if (!naVisao(i, 'convidados') || convidadoAbaixoDoPiso(i) || !anuncioInativo(i, noAr)) return [i];
+    ocultos++;
+    return naVisao(i, 'participando') ? [{ ...i, convite_aberto: false }] : [];
+  });
+  return { itens: visiveis, ocultos };
+}
+
 export async function fetchEstadoSyncPromocoes(): Promise<EstadoSyncPromo | null> {
   const { data, error } = await supabase.from('ml_promocoes_sync')
     .select('estado, iniciado_em, ultimo_ok_em, ultimo_erro_em, erro').maybeSingle();

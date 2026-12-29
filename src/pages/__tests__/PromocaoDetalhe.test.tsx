@@ -2,9 +2,9 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import PromocaoDetalhe from '../PromocaoDetalhe';
-import { useItensPromocao, usePaisPorItem, usePromocoes } from '@/hooks/usePromocoes';
+import { useAnunciosNoAr, useItensPromocao, usePaisPorItem, usePromocoes } from '@/hooks/usePromocoes';
 import type { ItemPromocao, Promocao } from '@/lib/promocoes';
 
 // supabase.functions é getter (cliente novo a cada acesso): spy não pega — troca só o invoke, mantém o resto.
@@ -19,6 +19,7 @@ vi.mock('@/lib/supabase', async (orig) => {
 
 vi.mock('@/hooks/usePromocoes', () => ({
   usePromocoes: vi.fn(), useItensPromocao: vi.fn(), usePaisPorItem: vi.fn(() => ({ data: undefined })),
+  useAnunciosNoAr: vi.fn(() => ({ data: new Map(), isLoading: false, isError: false })),
 }));
 
 const promo = {
@@ -50,6 +51,48 @@ function renderDetalhe() {
 }
 
 describe('PromocaoDetalhe', () => {
+  describe('anúncio inativo no ML (ADR-0170, emenda 2026-12-29 (3))', () => {
+    const ativo = { ...item, titulo: 'Convidado ativo' } as ItemPromocao;
+    const pausado = { ...item, ml_item_id: 'MLB2', titulo: 'Convidado pausado' } as ItemPromocao;
+    const dentro = { ...item, ml_item_id: 'MLB3', titulo: 'Participante pausado', status: 'started' } as ItemPromocao;
+    const montar = (itens: ItemPromocao[], noAr: object, p = promo) => {
+      vi.mocked(usePromocoes).mockReturnValue({ data: [p], isLoading: false } as never);
+      vi.mocked(useItensPromocao).mockReturnValue({ data: itens, isLoading: false } as never);
+      vi.mocked(useAnunciosNoAr).mockReturnValue({ data: undefined, isLoading: false, isError: false, ...noAr } as never);
+      renderDetalhe();
+    };
+    afterEach(() => { cleanup(); vi.mocked(useAnunciosNoAr).mockReturnValue({ data: new Map(), isLoading: false, isError: false } as never); });
+
+    it('convite some da lista, da contagem e do "Selecionar todos", com aviso; participante fica com selo', async () => {
+      montar([ativo, pausado, dentro], { data: new Map([['MLB1', true], ['MLB2', false], ['MLB3', false]]) });
+      expect(screen.queryByText('Convidado pausado')).toBeNull();
+      expect(screen.getByText(/1 convite oculto: anúncio inativo/)).toBeInTheDocument();
+      expect(screen.getAllByText('Participante pausado').length).toBeGreaterThan(0);
+      expect(screen.getAllByText('Anúncio inativo').length).toBeGreaterThan(0);
+      expect(screen.getAllByRole('button', { name: /^Vale a pena: 2/ }).length).toBeGreaterThan(0);
+      await userEvent.click(screen.getAllByRole('checkbox', { name: 'Selecionar todos' })[0]);
+      expect(screen.getByRole('button', { name: /^Aderir.*1$/ })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^Sair.*1$/ })).toBeInTheDocument();
+    });
+
+    it('Relâmpago inativa com convite de outro horário só aparece como participante', async () => {
+      montar([{ ...dentro, convite_aberto: true } as ItemPromocao], { data: new Map([['MLB3', false]]) }, { ...promo, tipo: 'LIGHTNING' });
+      expect(screen.getAllByText('Participante pausado').length).toBeGreaterThan(0);
+      expect(screen.getByText(/1 convite oculto/)).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('tab', { name: 'Convidados' }));
+      expect(screen.queryByText('Participante pausado')).toBeNull();
+    });
+
+    it('espera o status antes de listar; se a leitura falha, mostra tudo e avisa', () => {
+      montar([ativo, pausado], { isLoading: true });
+      expect(screen.queryByText('Convidado ativo')).toBeNull();
+      cleanup();
+      montar([ativo, pausado], { isError: true });
+      expect(screen.getAllByText('Convidado pausado').length).toBeGreaterThan(0);
+      expect(screen.getByText(/Não foi possível conferir quais anúncios estão inativos/)).toBeInTheDocument();
+    });
+  });
+
   it('faceta Produto conta só o que o chip de semáforo ativo mostra (ADR-0219 F4)', async () => {
     const vermelho = { ...item, ml_item_id: 'MLB2', titulo: 'Outro', pior_semaforo: 'vermelho' } as ItemPromocao;
     vi.mocked(usePromocoes).mockReturnValue({ data: [promo], isLoading: false } as never);

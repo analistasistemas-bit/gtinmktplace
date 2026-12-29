@@ -1,6 +1,6 @@
 // ADR-0170, emenda 2026-12-29 (2) — aba "Por produto": em quais campanhas um produto está e para quais foi convidado.
 import {
-  abaDa, convidadoAbaixoDoPiso, ehCupom, mlbExibido, naVisao, PRECO_MIN_PROMOCAO, type PaiDoItem, type Participacao, type Promocao,
+  abaDa, anuncioInativo, convidadoAbaixoDoPiso, ehCupom, mlbExibido, naVisao, PRECO_MIN_PROMOCAO, type PaiDoItem, type Participacao, type Promocao,
 } from '@/lib/promocoes';
 import { paiDoItem, palavrasBusca, textoDeBusca } from '@/lib/promocao-simulacao';
 import { formatarNomeProduto } from '@/lib/texto';
@@ -34,8 +34,7 @@ export function indexarCampanhas({ itens, promocoes, pais, agoraMs, noAr }: {
     const promocao = vivas.get(item.promocao_id);
     if (!promocao) return [];
     const pai = paiDoItem(item, pais);
-    // Par de catálogo: a operação é no catálogo; o normal só responde quando não se sabe do catálogo (como nas Sugestões).
-    const inativo = (noAr.get(item.ml_item_id) ?? (item.anuncio_normal_id ? noAr.get(item.anuncio_normal_id) : undefined)) === false;
+    const inativo = anuncioInativo(item, noAr);
     const base = {
       promocao, item, inativo, chave: pai?.codigo_pai ?? mlbExibido(item), codigoPai: pai?.codigo_pai ?? null,
       nome: pai?.nome ?? (formatarNomeProduto(item.titulo) || mlbExibido(item)),

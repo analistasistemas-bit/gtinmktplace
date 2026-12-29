@@ -12,20 +12,21 @@ import { PageHeader } from '@/components/ui/page-header';
 import { Breadcrumbs } from '@/components/ui/breadcrumbs';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { StatusPill } from '@/components/ui/status-pill';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { DataTable, type Column } from '@/components/ui/data-table';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { EmptyState } from '@/components/ui/empty-state';
 import { CarregandoMarca } from '@/components/ui/carregando-marca';
-import { useItensPromocao, usePaisPorItem, usePromocoes } from '@/hooks/usePromocoes';
+import { useAnunciosNoAr, useItensPromocao, usePaisPorItem, usePromocoes } from '@/hooks/usePromocoes';
 import { calcularMarkup } from '@/lib/markup';
 import { cn } from '@/lib/utils';
 import { fmtBRL, fmtMarkup, fmtPct } from '@/lib/formato';
 import { formatarNomeProduto } from '@/lib/texto';
 import { ehTipoOperavel, type AcaoPromocao } from '@/lib/operacoes';
 import {
-  URL_PROMOCOES_ML, aguardandoMl, ehOfertaFixa, ehTipoSoSellerCenter, emPrecoMinimoVenda, ateQuantoDaLinha, convidadoAbaixoDoPiso, corDeReferencia, descontoPct, emLeitura, mlbExibido, rotuloMlb, rotuloSemLiquido, rotuloTipo,
-  marcacaoValida, marcar, seloPreco,
+  URL_PROMOCOES_ML, aguardandoMl, anuncioInativo, ehOfertaFixa, ehTipoSoSellerCenter, emPrecoMinimoVenda, ateQuantoDaLinha, convidadoAbaixoDoPiso, corDeReferencia, descontoPct, emLeitura, mlbExibido, rotuloMlb, rotuloSemLiquido, rotuloTipo,
+  marcacaoValida, marcar, seloPreco, semConvitesInativos,
   type ItemPromocao, type Marcacao, type PaiDoItem, type Promocao, type SemaforoPromo, type VisaoParticipacao,
 } from '@/lib/promocoes';
 import { ChipFiltro, ContagemSemaforo, SEMAFORO_UI, rotuloSemaforo } from '@/components/promocoes/contagem-semaforo';
@@ -132,6 +133,13 @@ export default function PromocaoDetalhe() {
   const promocoes = usePromocoes();
   const promoAtual = promocoes.data?.find((p) => p.promocao_id === promocaoId);
   const itens = useItensPromocao(promocaoId, promoAtual ? emLeitura(promoAtual, Date.now()) : false);
+  // Ponto único (ADR-0170, emenda 2026-12-29 (3)): convite de anúncio inativo sai antes de lista, contagem, seleção,
+  // simulação e confirmação. Status sem leitura não esconde nada; a tela avisa.
+  const noAr = useAnunciosNoAr();
+  const { itens: itensSync, ocultos: convitesOcultos } = useMemo(() => {
+    if (!itens.data || noAr.isLoading) return { itens: undefined, ocultos: 0 };
+    return noAr.data ? semConvitesInativos(itens.data, noAr.data) : { itens: itens.data, ocultos: 0 };
+  }, [itens.data, noAr.data, noAr.isLoading]);
   // ADR-0219 F4: visão, semáforo, PAI e busca na URL (escritor único); views guardam visão, semáforo e Exibição.
   const [searchParams, setSearchParams] = useSearchParams();
   const { urlViva, navegar, atualizarUrl } = useUrlViva(searchParams, setSearchParams);
@@ -197,10 +205,10 @@ export default function PromocaoDetalhe() {
   // Achado Codex (diff): sobre o item ATUAL (refetch traz status/faixa/reserva novos), só preço, projeção e semáforo
   // simulados — e só enquanto o item mantém o status de quando foi simulado (mudou → a simulação não vale mais).
   // Piso sobre o preço do sync, antes da simulação: simular abaixo de R$ 19 avisa, não some com a linha.
-  const itensVisao = useMemo(() => (itens.data ?? []).filter((i) => !convidadoAbaixoDoPiso(i)).map((i) => {
+  const itensVisao = useMemo(() => (itensSync ?? []).filter((i) => !convidadoAbaixoDoPiso(i)).map((i) => {
     const s = simulacao?.itens.get(i.ml_item_id);
     return s && s.status === i.status ? sobreporSimulacao(i, s) : i;
-  }), [itens.data, simulacao]);
+  }), [itensSync, simulacao]);
   const mapaPais = paisPorItem.data ?? SEM_PAIS;
   const palavras = useMemo(() => palavrasBusca(busca), [busca]);
   // PAI ativo sem o mapa de vínculos (carregando/erro): falha fechado — sem linhas, sem seleção em massa.
@@ -232,12 +240,12 @@ export default function PromocaoDetalhe() {
 
   // O sync que muda o status derruba a marcação que perdeu a validade (nunca troca aderir por sair).
   useEffect(() => {
-    const porId = new Map((itens.data ?? []).map((i) => [i.ml_item_id, i]));
+    const porId = new Map((itensSync ?? []).map((i) => [i.ml_item_id, i]));
     setSelecionados((prev) => {
       const validos = [...prev].filter(([id, m]) => { const i = porId.get(id); return i != null && marcacaoValida(i, m); });
       return validos.length === prev.size ? prev : new Map(validos);
     });
-  }, [itens.data]);
+  }, [itensSync]);
   const convidadosSelecionados = useMemo(() => itensVisao.filter((i) => { const m = selecionados.get(i.ml_item_id); return m?.acao === 'aderir' && marcacaoValida(i, m); }), [itensVisao, selecionados]);
   const participandoSelecionados = useMemo(() => itensVisao.filter((i) => { const m = selecionados.get(i.ml_item_id); return m?.acao === 'sair' && marcacaoValida(i, m); }), [itensVisao, selecionados]);
   const todosMarcadosNoFiltro = linhas.length > 0 && linhas.every((r) => selecionados.has(r.ml_item_id));
@@ -251,7 +259,7 @@ export default function PromocaoDetalhe() {
   }, [itensVisao, selecionados, estado, palavras, mapaPais, paiSuspenso]);
   const foraAderir = convidadosSelecionados.filter((i) => foraDoFiltro.has(i.ml_item_id)).length;
   const foraParticipando = participandoSelecionados.filter((i) => foraDoFiltro.has(i.ml_item_id)).length;
-  const baseSync = useMemo(() => new Map((itens.data ?? []).map((i) => [i.ml_item_id, i])), [itens.data]);
+  const baseSync = useMemo(() => new Map((itensSync ?? []).map((i) => [i.ml_item_id, i])), [itensSync]);
   // Preços simulados que valem: só os de item cuja simulação a tabela mostra (mesmo status do sync atual).
   const simuladosValidos = useMemo(() => (simulacao
     ? new Map([...simulacao.precos].filter(([id]) => simulacao.itens.get(id)?.status === baseSync.get(id)?.status))
@@ -280,7 +288,7 @@ export default function PromocaoDetalhe() {
   const valor = parsePreco(valorTexto);
   async function simularSelecionados() {
     if (!promo || valor == null) return;
-    const base = new Map((itens.data ?? []).map((i) => [i.ml_item_id, i]));
+    const base = new Map((itensSync ?? []).map((i) => [i.ml_item_id, i]));
     const pedidos: { ml_item_id: string; preco: number }[] = [];
     const semPreco: { ml_item_id: string; motivo: string }[] = [];
     for (const it of alvoSimulacao) {
@@ -294,7 +302,7 @@ export default function PromocaoDetalhe() {
     try {
       const res = await simularM.mutateAsync({ promocao_id: promo.promocao_id, itens: pedidos });
       if (g !== geracao.current || lerEstadoPromo(urlViva.current).visao !== visao) return;
-      const mesclados = aplicarSimulacao(itens.data ?? [], res);
+      const mesclados = aplicarSimulacao(itensSync ?? [], res);
       setSimulacao({
         itens: mesclados,
         precos: new Map([...mesclados].map(([id, it]) => [id, it.preco_avaliado!])),
@@ -335,6 +343,8 @@ export default function PromocaoDetalhe() {
 
   // Código interno (PAI) ao lado do MLB; anúncio sem vínculo local fica só com o MLB.
   const codigoInterno = (r: ItemPromocao) => { const c = paiDoItem(r, mapaPais)?.codigo_pai; return c ? ` · Cód. ${c}` : ''; };
+
+  const inativo = (r: ItemPromocao) => !!noAr.data && anuncioInativo(r, noAr.data);
 
   const simInfo = (r: ItemPromocao) => {
     const p = simulacao?.precos.get(r.ml_item_id);
@@ -382,6 +392,7 @@ export default function PromocaoDetalhe() {
             <p className="whitespace-normal text-xs text-muted-foreground">{rotuloMlb(r)}{codigoInterno(r)}{r.estoque_min != null ? ` · Estoque mín. ${r.estoque_min}` : ''}</p>
             {visao === 'todos' && <SeloStatus r={r} />}
             {r.convite_aberto && <p className="text-xs text-info">{avisoConvite(visao)}</p>}
+            {inativo(r) && <StatusPill tone="neutral" className="mt-0.5">Anúncio inativo</StatusPill>}
             {promo && aguardandoMl(r, promo) && <p className="text-xs text-warning">Aguardando o ML ativar</p>}
           </div>
         </div>
@@ -554,10 +565,18 @@ export default function PromocaoDetalhe() {
             : `Busque o produto, selecione as variações e aplique o mesmo desconto ou preço (até ${MAX_SIMULAR} por vez).`}
         </p>
       )}
+      {!participando && convitesOcultos > 0 && (
+        <p className="text-sm text-muted-foreground">
+          {convitesOcultos === 1 ? '1 convite oculto' : `${convitesOcultos} convites ocultos`}: anúncio inativo no Mercado Livre (pausado, sem estoque ou encerrado).
+        </p>
+      )}
+      {!noAr.data && !noAr.isLoading && (
+        <p className="text-sm text-warning">Não foi possível conferir quais anúncios estão inativos; eles podem aparecer aqui.</p>
+      )}
       {/* Achado 1 (revisão): quem rola é este bloco, não a página — a BarraSelecao (abaixo, fora
           do scroll) fica sempre visível, presa ao rodapé da área visível. */}
       <div className="flex-1 overflow-y-auto">
-        {itens.isLoading ? (
+        {itens.isLoading || noAr.isLoading ? (
           <CarregandoMarca rotulo="Carregando" mensagem="Lendo os anúncios da campanha…" />
         ) : paiSuspenso ? (
           <p className="py-8 text-center text-sm text-muted-foreground">
@@ -583,7 +602,7 @@ export default function PromocaoDetalhe() {
             </div>
           )}
           <ListaMobile
-            linhas={linhasMobile} onAbrir={setAberto} simInfo={simInfo} codigoInterno={codigoInterno}
+            linhas={linhasMobile} onAbrir={setAberto} simInfo={simInfo} codigoInterno={codigoInterno} inativo={inativo}
             podeSelecionar={podeSelecionar} selecionados={selecionados} onToggle={alternarItem}
             visao={visao} campanha={promo} modoPiso={modoPiso}
           />
@@ -635,9 +654,10 @@ function SeloStatus({ r }: { r: ItemPromocao }) {
 }
 
 /** Cartões abaixo de `md` — a DataTable estoura a largura e some preço/líquido/markup no scroll horizontal. */
-function ListaMobile({ linhas, onAbrir, podeSelecionar, selecionados, onToggle, simInfo, codigoInterno, visao, campanha, modoPiso }: {
+function ListaMobile({ linhas, onAbrir, podeSelecionar, selecionados, onToggle, simInfo, codigoInterno, inativo, visao, campanha, modoPiso }: {
   modoPiso?: PisoPlanilha;
   codigoInterno: (r: ItemPromocao) => string;
+  inativo: (r: ItemPromocao) => boolean;
   visao: VisaoParticipacao; campanha: Pick<Promocao, 'status' | 'tipo'> | null;
   linhas: ItemPromocao[]; onAbrir: (r: ItemPromocao) => void;
   simInfo: (r: ItemPromocao) => { aviso: string | null } | undefined;
@@ -683,6 +703,7 @@ function ListaMobile({ linhas, onAbrir, podeSelecionar, selecionados, onToggle, 
                   <p className="text-xs text-muted-foreground">{rotuloMlb(r)}{codigoInterno(r)}{r.estoque_min != null ? ` · Estoque mín. ${r.estoque_min}` : ''}</p>
             {visao === 'todos' && <SeloStatus r={r} />}
             {r.convite_aberto && <p className="text-xs text-info">{avisoConvite(visao)}</p>}
+            {inativo(r) && <StatusPill tone="neutral" className="mt-0.5">Anúncio inativo</StatusPill>}
             {campanha && aguardandoMl(r, campanha) && <p className="text-xs text-warning">Aguardando o ML ativar</p>}
                 </div>
               </div>

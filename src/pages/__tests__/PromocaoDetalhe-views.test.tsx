@@ -20,7 +20,7 @@ vi.mock('@/hooks/useOperacoes', async (orig) => ({
   ...(await orig<typeof import('@/hooks/useOperacoes')>()),
   usePodeExecutarOperacao: () => true,
 }));
-vi.mock('@/hooks/usePromocoes', () => ({ usePromocoes: vi.fn(), useItensPromocao: vi.fn(), usePaisPorItem: vi.fn() }));
+vi.mock('@/hooks/usePromocoes', () => ({ usePromocoes: vi.fn(), useItensPromocao: vi.fn(), usePaisPorItem: vi.fn(), useAnunciosNoAr: vi.fn(() => ({ data: new Map(), isLoading: false, isError: false })) }));
 const viewsMock = vi.hoisted(() => ({ lista: [] as unknown[] }));
 vi.mock('@/hooks/useViews', () => ({
   useViews: () => ({ data: viewsMock.lista, isSuccess: true }),
