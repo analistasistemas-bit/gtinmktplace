@@ -87,3 +87,4 @@ Veja o [README principal](../README.md#onde-encontrar-o-quê) para a tabela comp
 - [ADR-0231](0231-frete-da-devolucao-lido-na-fatura.md) — frete de venda devolvida (parcial e total) vem da fatura do ML: ida cancelada zera, tarifa de devolução vira custo; fila única de hora em hora (aceito 2026-12-28)
 - [ADR-0232](0232-analise-de-devolucoes.md) — Aba Devoluções no Faturamento: análise por pedido em três grupos, na data do estorno, separada da fila do Pós-venda; custo real da devolução pela fatura do ML na fase 2 (aceito 2026-12-28)
 - [ADR-0233](0233-analise-de-envio-ao-full.md) — Aba "Envio ao Full" na Reposição: quanto enviar por SKU pelo giro (30/60/90 ou até 120 dias), mínimo de 15 por produto, limitado à casa; não escreve no ML
+- [ADR-0234](0234-aviso-de-estoque-divergente.md) — Aviso de estoque diferente do ML: compara a cada 6 h no `monitorar-moderados`, avisa após 2 leituras e o admin decide (zerar ou reenviar); Kits Virtuais entram no monitor (proposto)
