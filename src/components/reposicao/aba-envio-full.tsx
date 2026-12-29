@@ -7,6 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
+import { Switch } from '@/components/ui/switch';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StatusPill } from '@/components/ui/status-pill';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -133,22 +134,28 @@ function CampoQtd({ rotulo, valor, sugerida, casa, onMudar }: {
   );
 }
 
-function Detalhe({ p, ajustes, onAjuste, onDesfazer }: {
-  p: ProdutoEnvio; ajustes: Record<string, number>; onAjuste: (codigo: string, n: number | null) => void; onDesfazer: () => void;
+function Detalhe({ p, compra, ajustes, onAjuste, onDesfazer }: {
+  p: ProdutoEnvio; compra: boolean; ajustes: Record<string, number>; onAjuste: (codigo: string, n: number | null) => void; onDesfazer: () => void;
 }) {
-  const { cores, tamanhos, celulas } = eixosDaGrade(p.familia.skus);
+  // Sem a parte de compra, cor sem nada em casa só atrapalha: some da grade e vira uma linha de aviso.
+  const temCasa = (s: FamiliaVisao['skus'][number]) => s.sug.estoqueHoje > 0;
+  const comEstoque = new Set(p.familia.skus.filter(temCasa).map((s) => s.tela.cor));
+  const skus = compra ? p.familia.skus : p.familia.skus.filter((s) => comEstoque.has(s.tela.cor));
+  const escondidas = new Set(p.familia.skus.map((s) => s.tela.cor)).size - new Set(skus.map((s) => s.tela.cor)).size;
+  const { cores, tamanhos, celulas } = eixosDaGrade(skus);
   const campo = (s: FamiliaVisao['skus'][number]) => {
     const l = p.linhaPor.get(s.tela.codigo)!;
+    if (!compra && !temCasa(s)) return <span className="text-caption">sem estoque</span>;
     return (
       <span className="flex flex-col items-center gap-0.5">
         <CampoQtd rotulo={[s.tela.cor, s.tela.tamanho].filter(Boolean).join(' ') || p.familia.nome} valor={quantidadeDe(p, s.tela.codigo, ajustes)} sugerida={l.enviar}
           casa={Math.max(0, s.sug.estoqueHoje)} onMudar={(n) => onAjuste(s.tela.codigo, n)} />
-        {l.falta > 0 && <span className="text-caption text-warning">faltam {fmtInt(l.falta)}</span>}
+        {compra && l.falta > 0 && <span className="text-caption text-warning">faltam {fmtInt(l.falta)}</span>}
       </span>
     );
   };
   // Dois SKUs na mesma cor e tamanho não cabem na grade: vira lista por SKU, sem esconder nenhum.
-  const emGrade = celulas.size === p.familia.skus.length;
+  const emGrade = celulas.size === skus.length;
   const ajustado = p.familia.skus.some((s) => ajustes[s.tela.codigo] !== undefined);
   return (
     <div className="flex flex-col gap-3 bg-muted/20 p-3 md:pl-12">
@@ -171,7 +178,7 @@ function Detalhe({ p, ajustes, onAjuste, onDesfazer }: {
               ))}</tbody>
             </>
           ) : (
-            <tbody>{p.familia.skus.map((s) => (
+            <tbody>{skus.map((s) => (
               <tr key={s.tela.codigo} className="border-t border-border first:border-t-0">
                 <th scope="row" className="px-3 py-2 text-left font-medium">{[s.tela.codigo, s.tela.cor, s.tela.tamanho].filter(Boolean).join(' · ')}</th>
                 <td className="px-3 py-2">{campo(s)}</td>
@@ -182,6 +189,7 @@ function Detalhe({ p, ajustes, onAjuste, onDesfazer }: {
       </div>
       <div className="flex flex-wrap items-center gap-3 text-caption">
         <span>Quantidade a enviar de cada variação, limitada ao que há em casa.</span>
+        {escondidas > 0 && <span>{escondidas === 1 ? '1 cor sem estoque em casa não aparece.' : `${escondidas} cores sem estoque em casa não aparecem.`}</span>}
         {p.estimado && <span>Poucas vendas: parte da conta é estimada pelas outras cores e tamanhos.</span>}
         {ajustado && <Button variant="outline" size="sm" className="h-11 md:h-7" onClick={onDesfazer}>Voltar à sugestão</Button>}
       </div>
@@ -201,13 +209,18 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
   const [busca, setBusca] = useState('');
   const [fSituacao, setFSituacao] = useState<FiltroValores | null>(null);
   const [fFornecedor, setFFornecedor] = useState<FiltroValores | null>(null);
+  // Desligado: só o que enviar. Ligado: também o que falta comprar.
+  const [compra, setCompra] = useState(false);
   const [abertos, setAbertos] = useState<ReadonlySet<string>>(new Set());
   const { exibicao, editarPeloOperador } = useExibicao<ColunaEnvio>(CHAVE_EXIBICAO_ENVIO, REGISTRO_ENVIO.normalizar);
-  const colunas = REGISTRO_ENVIO.visiveis(exibicao, () => true);
+  const disponivel = (c: ColunaEnvio) => compra || (c !== 'ideal' && c !== 'falta');
+  const colunas = REGISTRO_ENVIO.visiveis(exibicao, disponivel);
 
   const produtos = useMemo(() => montarProdutosEnvio(familias, situacao.data ?? {}, giro), [familias, situacao.data, giro]);
+  const { ajustes } = estado;
   const termo = normalizarNome(busca);
-  const buscados = produtos.filter((p) => !termo || normalizarNome(p.familia.nome).includes(termo)
+  const visiveis = compra ? produtos : produtos.filter((p) => !p.envio || p.envio.enviar > 0 || totalDe(p, ajustes) > 0);
+  const buscados = visiveis.filter((p) => !termo || normalizarNome(p.familia.nome).includes(termo)
     || p.familia.skus.some((s) => s.tela.codigo.toLowerCase().includes(termo)));
   const casaSit = (p: ProdutoEnvio) => casaFaceta(fSituacao, (v) => p.situacao === v);
   const casaForn = (p: ProdutoEnvio) => casaFaceta(fFornecedor, (v) => fornecedorDe(p) === v);
@@ -218,7 +231,6 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
     return m;
   };
 
-  const { ajustes } = estado;
   // Produto que perdeu a sugestão (entrou no Full num refetch) sai da conta e da cópia, mesmo marcado.
   const marcados = produtos.filter((p) => p.envio && estado.marcados.includes(p.familia.codigoPai) && totalDe(p, ajustes) > 0);
   const total = marcados.reduce((a, p) => a + totalDe(p, ajustes), 0);
@@ -296,7 +308,8 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
         </div>
       </div>
       <p className="text-caption">
-        Mínimo de 15 unidades por produto, divididas pelo giro de cada cor e tamanho. O giro só conta os dias em que havia estoque, então o ideal pode passar do que vendeu. O envio é criado no painel do Mercado Livre: aqui nada é enviado nem sai do estoque.
+        A coluna Enviar diz quanto mandar ao Full para {giro} dias de venda, com mínimo de 15 por produto e limite no que há em casa. O envio é criado no painel do Mercado Livre: aqui nada sai do estoque.
+        {compra && ' Falta em casa é o que você precisaria comprar para completar o ideal. O giro só conta os dias em que havia estoque, então o ideal pode passar do que vendeu.'}
       </p>
 
       <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center">
@@ -311,14 +324,18 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
             filtro={fFornecedor} contagens={contar(buscados.filter(casaSit), fornecedorDe)} onChange={setFFornecedor} />
           <Button variant="outline" size="sm" className="h-11 md:h-8" disabled={situacao.isFetching} onClick={() => void situacao.refetch()}>Ler o Mercado Livre de novo</Button>
         </div>
+        <div className="flex min-h-11 items-center gap-2 text-sm md:min-h-9">
+          <Switch id="mostrar-falta" checked={compra} onCheckedChange={setCompra} />
+          <label htmlFor="mostrar-falta">Mostrar o que falta comprar</label>
+        </div>
         <div className="flex items-center gap-2 md:ml-auto">
           <span className="text-caption">Ordenado por giro</span>
-          <ExibicaoColunas registro={REGISTRO_ENVIO} fixasInicio={['Produto']} fixasFim={['Enviar']} exibicao={exibicao} disponivel={() => true} onChange={editarPeloOperador} />
+          <ExibicaoColunas registro={REGISTRO_ENVIO} fixasInicio={['Produto']} fixasFim={['Enviar']} exibicao={exibicao} disponivel={disponivel} onChange={editarPeloOperador} />
         </div>
       </div>
 
       {!lista.length ? (
-        <EmptyState icon={PackageCheck} title={produtos.length ? 'Nenhum produto com esse filtro.' : 'Nenhum produto publicado com estoque ou venda para enviar.'} />
+        <EmptyState icon={PackageCheck} title={visiveis.length ? 'Nenhum produto com esse filtro.' : produtos.length ? 'Nenhum produto com estoque em casa para enviar.' : 'Nenhum produto publicado com estoque ou venda para enviar.'} />
       ) : (
         <div className="overflow-hidden rounded-xl bg-card shadow-sm ring-1 ring-foreground/5">
           <Table>
@@ -368,7 +385,7 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
                 return aberto ? [linha, (
                   <TableRow key={`${pai}-d`} className="hover:bg-transparent">
                     <TableCell colSpan={colunas.length + 3} className="p-0">
-                      <Detalhe p={p} ajustes={ajustes} onAjuste={(c, n) => ajustar([c], n)} onDesfazer={() => ajustar(p.familia.skus.map((s) => s.tela.codigo), null)} />
+                      <Detalhe p={p} compra={compra} ajustes={ajustes} onAjuste={(c, n) => ajustar([c], n)} onDesfazer={() => ajustar(p.familia.skus.map((s) => s.tela.codigo), null)} />
                     </TableCell>
                   </TableRow>
                 )] : [linha];

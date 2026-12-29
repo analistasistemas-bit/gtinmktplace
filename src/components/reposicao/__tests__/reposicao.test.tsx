@@ -788,6 +788,7 @@ describe('Reposição: aba Envio ao Full (ADR-0233)', () => {
     acoes.salvarRascunho.mockReset().mockResolvedValue({});
     renderTela();
     await userEvent.click(screen.getByRole('tab', { name: 'Envio ao Full' }));
+    await userEvent.click(screen.getByRole('switch', { name: 'Mostrar o que falta comprar' }));
     reler.mockResolvedValueOnce({ data: comRascunho(500), isError: false });
     await por();
     reler.mockResolvedValueOnce({ data: undefined, isError: true });

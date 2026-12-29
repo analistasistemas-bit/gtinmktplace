@@ -33,6 +33,7 @@ function Tela({ rascunhos = [] }: { rascunhos?: PedidoDTO[] }) {
 const abrir = (rascunhos?: PedidoDTO[]) => render(<QueryClientProvider client={new QueryClient()}><Tela rascunhos={rascunhos} /></QueryClientProvider>);
 const linha = (nome: string) => screen.getByText(nome).closest('tr')!;
 const enviar = (nome: string) => within(linha(nome)).getAllByRole('cell').at(-1)!.textContent;
+const comprar = () => screen.getByRole('switch', { name: 'Mostrar o que falta comprar' });
 const botao = (n: string | RegExp) => screen.getByRole('button', { name: n });
 
 beforeEach(() => {
@@ -107,12 +108,35 @@ describe('Envio ao Full', () => {
     expect(enviar('Regata')).toBe('70');
   });
 
+  it('começa só com o que enviar; a chave mostra ideal, falta e as cores sem estoque', () => {
+    familias.push(fam('ZER', 'Zerado', [{ codigo: 'Z1', cor: 'Azul', tamanho: 'P', v: 1, casa: 0 }]),
+      fam('MIS', 'Misto', [{ codigo: 'M1', cor: 'Azul', tamanho: 'P', v: 0.1, casa: 20 }, { codigo: 'M2', cor: 'Azul', tamanho: 'M', v: 0.1, casa: 0 }, { codigo: 'M3', cor: 'Verde', tamanho: 'P', v: 0.1, casa: 0 }]));
+    sit.data = { ...sit.data, ZER: 'fora', MIS: 'fora' };
+    try {
+      abrir();
+      expect(screen.queryByText('Falta em casa')).toBeNull();
+      expect(screen.queryByText('Ideal no Full')).toBeNull();
+      expect(screen.queryByText('Zerado')).toBeNull();
+      fireEvent.click(botao('Misto'));
+      expect(screen.getByText('sem estoque')).toBeInTheDocument();
+      expect(screen.queryByText('Verde')).toBeNull();
+      expect(screen.getByText('1 cor sem estoque em casa não aparece.')).toBeInTheDocument();
+      fireEvent.click(comprar());
+      expect(screen.getByText('Falta em casa')).toBeInTheDocument();
+      expect(screen.getByText('Zerado')).toBeInTheDocument();
+      expect(screen.getByText('Verde')).toBeInTheDocument();
+      expect(screen.getAllByText(/^faltam/).length).toBeGreaterThan(0);
+    } finally { familias.splice(-2); }
+  });
+
   it('falta vai ao rascunho; o que já está lá com mais não diminui', () => {
     abrir();
+    fireEvent.click(comprar());
     fireEvent.click(botao('Pôr a falta de Regata no rascunho de compra'));
     expect(onRascunho.mock.calls[0][1]).toEqual([{ codigo: 'R2', codigoPai: 'REG', quantidade: 20, sugerida: 20 }]);
     cleanup();
     abrir([{ fornecedor: { id: 'f1', nome: 'Forn A' }, itens: [{ codigo: 'R2', codigoPai: 'REG', quantidade: 25 }] } as unknown as PedidoDTO]);
+    fireEvent.click(comprar());
     expect(within(linha('Regata')).getByText('Já no rascunho')).toBeInTheDocument();
   });
 
