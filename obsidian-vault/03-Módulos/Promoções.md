@@ -103,6 +103,12 @@ acesso/sem promoções/erro (dados injetados); 4 defeitos visuais achados e corr
 
 - 1ª alteração em massa real (03/11, Zaven): 13 jaquetas a R$ 43,90 em 38 s; quem já estava no preço vira "Já estava" sem PUT.
 
+### Por produto (ADR-0170, emenda 2026-12-29 (2), só front)
+
+- Aba **Por produto**: busca por nome, MLB, SKU ou código e mostra, por produto PAI, onde **Participa** e para o que foi **Convidado**. Só campanhas ativas e futuras.
+- Não envia nada: Aderir e Sair abrem o detalhe da campanha filtrado pelo MLB. Convite da Relâmpago para outro horário sai sem preço nem lucro.
+- Regra pura em `src/lib/promocoes-por-produto.ts`. A chave de cache leva a marca de leitura de cada campanha, porque a rodada grava a mesma data em todas.
+
 ### Sugestões (ADR-0194, 2026-11-04)
 
 - Aba **Sugestões**: produtos com menos de 5 vendas em 30 dias e convite de campanha, sem participar. **Quase vendendo** recebe visitas e vende abaixo da média da conta; **Invisível** tem poucas visitas. Por produto, com plano B por anúncio.

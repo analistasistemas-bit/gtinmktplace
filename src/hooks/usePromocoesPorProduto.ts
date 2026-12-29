@@ -10,10 +10,11 @@ export function usePromocoesPorProduto() {
   const pais = usePaisPorItem();
   const vivas = useMemo(() => campanhasVivas(promocoes.data ?? [], Date.now()), [promocoes.data]);
   const ids = useMemo(() => vivas.map((p) => p.promocao_id).sort(), [vivas]);
-  // A marca do sync entra na chave: campanha relida busca participações e convites de novo, juntos.
-  const marcaSync = vivas.reduce((m, p) => ((p.itens_sincronizados_em ?? '') > m ? p.itens_sincronizados_em! : m), '');
+  // Uma marca por campanha na chave: a rodada grava a mesma data em todas, então a maior data não muda quando a
+  // segunda campanha termina.
+  const marcas = vivas.map((p) => `${p.promocao_id}@${p.itens_sincronizados_em ?? ''}`).sort();
   const itens = useQuery({
-    queryKey: ['promocoes', 'por-produto', ids, marcaSync], staleTime: 60_000, enabled: !!promocoes.data,
+    queryKey: ['promocoes', 'por-produto', marcas], staleTime: 60_000, enabled: !!promocoes.data,
     placeholderData: (anterior) => anterior,
     queryFn: async () => (await Promise.all([fetchParticipacoes(), fetchConvites(ids)])).flat(),
   });

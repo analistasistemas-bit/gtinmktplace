@@ -42,6 +42,16 @@ describe('usePromocoesPorProduto', () => {
     expect(fetchConvites).toHaveBeenCalledTimes(2);
   });
 
+  it('campanhas da mesma rodada (mesma marca) que terminam uma depois da outra releem a cada conclusão', async () => {
+    const nova = '2026-12-29T10:00:00Z';
+    vi.mocked(usePromocoes).mockReturnValue(q([promo({ itens_sincronizados_em: nova }), promo({ promocao_id: 'C2' })]));
+    const { result, rerender } = renderHook(() => usePromocoesPorProduto(), { wrapper });
+    await waitFor(() => expect(result.current.linhas).toBeDefined());
+    vi.mocked(usePromocoes).mockReturnValue(q([promo({ itens_sincronizados_em: nova }), promo({ promocao_id: 'C2', itens_sincronizados_em: nova })]));
+    rerender();
+    await waitFor(() => expect(fetchConvites).toHaveBeenCalledTimes(2));
+  });
+
   it('falha nos convites é erro, não lista vazia', async () => {
     vi.mocked(fetchConvites).mockRejectedValue(new Error('rede'));
     const { result } = renderHook(() => usePromocoesPorProduto(), { wrapper });

@@ -1,5 +1,11 @@
 # PubliAI — Tasks
 
+## Promoções: aba "Por produto" (ADR-0170, emenda 2) — 2026-12-29
+
+- [x] Busca por nome, MLB, SKU ou código; um bloco por produto com Participando e Convidado. Só leitura; Aderir e Sair abrem o detalhe filtrado.
+- [x] Design revisado pelo Codex gpt-6.2-sol high (5 ajustes); código revisado pelo Grok 4.7 medium (1 achado corrigido).
+- [ ] Merge na main (só frontend, sem edge nem migration) e aceite real do Diego.
+
 ## Promoções: leitura presa em "Lendo anúncios…" (ADR-0170, emenda) — 2026-12-29
 
 - [x] Leituras em fila única, lotes de 60 e uma tentativa a mais; falha esgotada aparece no card na hora, sem 30 min de espera.
