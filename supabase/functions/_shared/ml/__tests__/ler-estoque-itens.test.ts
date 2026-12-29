@@ -8,17 +8,18 @@ const resposta = (corpo: unknown, status = 200) => new Response(JSON.stringify(c
 describe('lerEstoqueItens (ADR-0195)', () => {
   it('lê total e variações pelo bulk, casando por variação', async () => {
     const fetchSpy = vi.fn(async (_url: string, _init?: RequestInit) => resposta([
-      { status_code: 200, body: { id: 'MLB1', available_quantity: 5, variations: [{ id: 11, available_quantity: 2 }, { id: 12, available_quantity: 3 }] } },
-      { status_code: 200, body: { id: 'MLB2', available_quantity: 7, variations: [] } },
+      { status_code: 200, body: { id: 'MLB1', status: 'active', available_quantity: 5, variations: [{ id: 11, available_quantity: 2 }, { id: 12, available_quantity: 3 }] } },
+      { status_code: 200, body: { id: 'MLB2', status: 'paused', sub_status: ['waiting_for_patch'], available_quantity: 7, variations: [] } },
     ]));
     vi.stubGlobal('fetch', fetchSpy);
     const r = await lerEstoqueItens('tok', ['MLB1', 'MLB2']);
     expect(r).toEqual({
-      MLB1: { total: 5, porVariacao: { 11: 2, 12: 3 }, full: false },
-      MLB2: { total: 7, porVariacao: {}, full: false },
+      MLB1: { total: 5, porVariacao: { 11: 2, 12: 3 }, full: false, status: 'ativo' },
+      MLB2: { total: 7, porVariacao: {}, full: false, status: 'moderado' },
     });
     expect(fetchSpy.mock.calls[0][0]).toContain('/items/bulk?ids=MLB1,MLB2');
     expect(fetchSpy.mock.calls[0][0]).toContain('body.available_quantity');
+    expect(fetchSpy.mock.calls[0][0]).toContain('body.status,body.sub_status');
     expect(fetchSpy.mock.calls[0][1]?.method).toBeUndefined();
   });
 
@@ -57,7 +58,7 @@ describe('lerEstoqueItens (ADR-0195)', () => {
       { status_code: 404 },
     ])));
     expect(await lerEstoqueItens('tok', ['MLB1', 'MLB2'])).toEqual({
-      MLB1: { total: 1, porVariacao: {}, full: false }, MLB2: 'erro',
+      MLB1: { total: 1, porVariacao: {}, full: false, status: 'indisponivel' }, MLB2: 'erro',
     });
   });
 
