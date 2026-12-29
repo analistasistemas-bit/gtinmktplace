@@ -4,7 +4,7 @@
 
 **Ultima atualizacao:** 2026-12-29
 
-## Promoções: aba "Por produto" (ADR-0170, emenda 2026-12-29 (2)): pronta, aguardando merge
+## Promoções: aba "Por produto" (ADR-0170, emenda 2026-12-29 (2)): no ar desde 2026-12-29, aceite real pendente
 
 - **Regra:** para um produto, mostra as campanhas ativas e futuras em que participa e os convites a partir de R$ 19, da última leitura do ML.
 - **Ações:** a aba não envia nada; Aderir e Sair abrem o detalhe da campanha filtrado pelo anúncio.

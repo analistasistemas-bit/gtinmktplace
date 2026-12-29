@@ -5,6 +5,9 @@ atualizado: 2026-12-29
 
 # Changelog
 
+## 2026-12-29 — Promoções: aba Por produto (ADR-0170, emenda 2)
+- Busca um produto e mostra em quais campanhas ele está e para quais foi convidado. Só leitura; Aderir e Sair abrem o detalhe filtrado. Só frontend.
+
 ## 2026-12-29 — Leitura de promoções em fila única (ADR-0170) — main `aed2fe0fb`
 - Campanha grande não fica mais presa em "Lendo anúncios…": uma leitura por vez, lotes de 60, e a falha aparece no card na hora. 10 edges, sem migration.
 
