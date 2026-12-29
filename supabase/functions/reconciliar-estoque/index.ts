@@ -102,6 +102,7 @@ Deno.serve(async (req) => {
   //    fresco — houve movimento —, então empurrar para todos os canais é seguro.
   //    Pendentes ficam FORA: já foram tratados no passo 1 com a intenção correta.
   //    ADR-0234: produto com diferença de estoque aberta também fica fora; sem ler os casos, não reenvia nada.
+  //    Exceção: caso não avisado e sem leitura nas últimas 13 h não segura o reenvio (ver reenvio.ts).
   const chavesPendentes = new Set(pendentes.map((m) => `${m.org_id}|${m.codigo_pai}`));
   const comCaso = await lerProdutosComCaso(() => paginarTudo<CasoAberto>(
     (de, ate) => admin.from('estoque_divergencias')
@@ -183,7 +184,7 @@ Deno.serve(async (req) => {
     .catch((e) => { console.error('reconciliar_kit_reposicao_falhou', e); return 0; });
 
   return new Response(
-    JSON.stringify({ ok: true, drenados, enfileirados, avaliados: alvos.length, transferencias, triadas, publicacoesParadas, avisosKit, avisosFimKit, reposicoesKit }),
+    JSON.stringify({ ok: true, drenados, enfileirados, avaliados: alvos.length, comCaso: comCaso?.size ?? null, transferencias, triadas, publicacoesParadas, avisosKit, avisosFimKit, reposicoesKit }),
     { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
   );
 });

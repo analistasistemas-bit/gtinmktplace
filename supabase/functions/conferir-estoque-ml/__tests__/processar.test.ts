@@ -245,6 +245,18 @@ describe('conferir-estoque-ml', () => {
     expect((await p.rodar(R1)).abertos).toBe(2);
   });
 
+  it('família canônica em erro continua sendo comparada', async () => {
+    const c = cenario({
+      anuncios_externos: [anuncio('a1', 'MLB1', { S1: '11' })],
+      variacoes: [
+        variacao('S1', 99),
+        variacao('S1', 40, { id: 'nova', status: 'erro', criado_em: '2026-01-02T00:00:00+00:00' }),
+      ],
+    });
+    expect((await c.rodar(R1)).abertos).toBe(1);
+    expect(c.caso('S1')).toMatchObject({ saldo_local: 40, saldo_ml: 0 });
+  });
+
   it('anúncio removido fecha o caso', async () => {
     const c = cenario();
     await c.rodar(R1);
