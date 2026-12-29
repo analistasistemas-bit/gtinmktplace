@@ -6372,6 +6372,7 @@ export type Database = {
         Returns: Json
       }
       desfazer_saque_ml_vendas: { Args: { p_ids: string[] }; Returns: number }
+      envio_full_estoque_atual: { Args: never; Returns: Json }
       envios_badge: { Args: never; Returns: number }
       envios_listar: {
         Args: { p_desde: string }

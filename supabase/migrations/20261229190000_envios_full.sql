@@ -74,12 +74,41 @@ as $$
 $$;
 revoke all on function public.envio_full_saldo(uuid, text) from public, anon, authenticated, service_role;
 
--- Põe itens no rascunho da org (cria se não houver). p_itens: [{codigo, quantidade}].
+-- Número do anúncio vigente desta variação. Nenhum ou mais de um = nulo: não dá para conferir com o painel. Peça interna.
+create or replace function public.envio_full_anuncio(p_org uuid, p_pai text, p_codigo text)
+returns text language sql stable security invoker set search_path = ''
+as $$
+  select case when count(distinct n) = 1 then min(n) end from (
+    select i.item_externo_id as n from public.anuncios_externos_itens i join public.anuncios_externos a on a.id = i.anuncio_externo_id
+     where a.org_id = p_org and a.canal = 'mercado_livre' and a.codigo_pai = p_pai
+       and i.sku = p_codigo and not i.retirado and i.item_externo_id is not null
+    union
+    -- Anúncio com as variações dentro do mesmo número.
+    select a.item_externo_id from public.anuncios_externos a
+     where a.org_id = p_org and a.canal = 'mercado_livre' and a.codigo_pai = p_pai and a.item_externo_id is not null
+       and not exists (select 1 from public.anuncios_externos_itens i where i.anuncio_externo_id = a.id and not i.retirado)
+       and (a.variacoes_externas ? p_codigo)
+  ) t
+$$;
+revoke all on function public.envio_full_anuncio(uuid, text, text) from public, anon, authenticated, service_role;
+
+-- Estoque em casa agora dos itens em plano aberto da org de quem pergunta: {codigo: estoque}. A tela relê enquanto há plano aberto.
+create or replace function public.envio_full_estoque_atual()
+returns jsonb language sql stable security definer set search_path = ''
+as $$
+  select coalesce(jsonb_object_agg(i.codigo, coalesce(s.estoque, 0)), '{}'::jsonb)
+    from public.envios_full_itens i left join lateral public.envio_full_saldo(i.org_id, i.codigo) s on true
+   where i.org_id = (select public.current_org_id()) and i.aberto
+$$;
+revoke all on function public.envio_full_estoque_atual() from public, anon, service_role;
+grant execute on function public.envio_full_estoque_atual() to authenticated;
+
+-- Põe itens no rascunho da org. p_itens: [{codigo, quantidade}]. p_rascunho: o rascunho que a tela mostrava (nulo = nenhum, cria).
 -- Tudo ou nada. Repetir a mesma chamada não duplica.
-create or replace function public.envio_full_salvar(p_org uuid, p_user uuid, p_itens jsonb)
+create or replace function public.envio_full_salvar(p_org uuid, p_user uuid, p_rascunho uuid, p_itens jsonb)
 returns jsonb language plpgsql security definer set search_path = ''
 as $$
-declare v_id uuid; v_numero int; v_it record; v_s record; v_item text; v_n int; v_outro record; v_mudou boolean := false;
+declare v_id uuid; v_numero int; v_it record; v_s record; v_item text; v_outro record; v_mudou boolean := false;
 begin
   if jsonb_typeof(p_itens) is distinct from 'array' or jsonb_array_length(p_itens) = 0 then
     raise exception 'Marque pelo menos um produto.' using errcode = '22023';
@@ -88,6 +117,9 @@ begin
   perform pg_advisory_xact_lock(hashtextextended('envio_full:' || p_org::text, 0));
 
   select id, numero into v_id, v_numero from public.envios_full where org_id = p_org and status = 'rascunho' for update;
+  if v_id is distinct from p_rascunho then
+    raise exception 'O rascunho mudou enquanto você olhava. Confira os planos e salve de novo.' using errcode = '23514';
+  end if;
   if v_id is null then
     select coalesce(max(numero), 0) + 1 into v_numero from public.envios_full where org_id = p_org;
     insert into public.envios_full (org_id, numero, criado_por) values (p_org, v_numero, p_user) returning id into v_id;
@@ -112,19 +144,8 @@ begin
       raise exception 'O SKU % tem % em casa, menos que os % do plano.', v_it.codigo, v_s.estoque, v_it.quantidade using errcode = '23514';
     end if;
 
-    -- Número do anúncio desta variação. Nenhum ou mais de um = não dá para conferir com o painel: recusa.
-    select count(distinct n), min(n) into v_n, v_item from (
-      select i.item_externo_id as n from public.anuncios_externos_itens i join public.anuncios_externos a on a.id = i.anuncio_externo_id
-       where a.org_id = p_org and a.canal = 'mercado_livre' and a.codigo_pai = v_s.codigo_pai
-         and i.sku = v_it.codigo and not i.retirado and i.item_externo_id is not null
-      union
-      -- Anúncio com as variações dentro do mesmo número.
-      select a.item_externo_id from public.anuncios_externos a
-       where a.org_id = p_org and a.canal = 'mercado_livre' and a.codigo_pai = v_s.codigo_pai and a.item_externo_id is not null
-         and not exists (select 1 from public.anuncios_externos_itens i where i.anuncio_externo_id = a.id and not i.retirado)
-         and (a.variacoes_externas ? v_it.codigo)
-    ) t;
-    if v_n <> 1 then
+    v_item := public.envio_full_anuncio(p_org, v_s.codigo_pai, v_it.codigo);
+    if v_item is null then
       raise exception 'O SKU % não tem um número de anúncio único no Mercado Livre. Tire este produto do plano.', v_it.codigo using errcode = '23514';
     end if;
 
@@ -145,10 +166,10 @@ end $$;
 --   reservar   {versao}                      confere o estoque de todos os itens e trava a lista
 --   quantidade {codigo, de, para}            rascunho: até o que há em casa (0 tira); reservado: só diminui
 --   separar    {itens:[{codigo,quantidade}], valor}   só com o plano reservado
---   conferir   {itens:[{codigo,quantidade}], valor}   só separado e com o número do envio do ML
---   remessa    {numero}                      trocar o número desfaz a conferência
---   cancelar   {}                            solta os itens
--- `de` e `quantidade` são o que a tela mostrava: se outra pessoa mudou, recusa em vez de confirmar outra coisa.
+--   conferir   {itens:[{codigo,quantidade}], valor, remessa}   só separado e contra o envio do ML que a tela mostrava
+--   remessa    {numero, remessa}             trocar o número desfaz a conferência
+--   cancelar   {status, versao, remessa}     solta os itens
+-- `versao`, `status`, `remessa`, `de` e `quantidade` são o que a tela mostrava: se outra pessoa mudou, recusa em vez de confirmar outra coisa.
 create or replace function public.envio_full_acao(p_org uuid, p_user uuid, p_envio uuid, p_acao text, p_dados jsonb)
 returns jsonb language plpgsql security definer set search_path = ''
 as $$
@@ -160,6 +181,11 @@ begin
 
   if p_acao = 'cancelar' then
     if v_e.status = 'cancelado' then return jsonb_build_object('status', 'cancelado'); end if;
+    -- Rascunho que virou separação, ou ganhou envio no ML, pede outros cuidados: quem cancela precisa ter visto.
+    if p_dados->>'status' is distinct from v_e.status or (p_dados->>'versao')::int is distinct from v_e.versao
+       or p_dados->>'remessa' is distinct from v_e.remessa_ml then
+      raise exception 'O plano mudou enquanto você olhava. Confira e cancele de novo.' using errcode = '23514';
+    end if;
     update public.envios_full set status = 'cancelado', cancelado_por = p_user, cancelado_em = now() where id = p_envio;
     update public.envios_full_itens set aberto = false where envio_id = p_envio;
     return jsonb_build_object('status', 'cancelado');
@@ -167,9 +193,15 @@ begin
   if v_e.status = 'cancelado' then raise exception 'Este plano foi cancelado.' using errcode = '23514'; end if;
 
   if p_acao = 'reservar' then
-    if v_e.status = 'reservado' then return jsonb_build_object('status', 'reservado'); end if;
     if (p_dados->>'versao')::int is distinct from v_e.versao then
       raise exception 'O plano mudou enquanto você olhava. Confira a lista e reserve de novo.' using errcode = '23514';
+    end if;
+    if v_e.status = 'reservado' then return jsonb_build_object('status', 'reservado'); end if;
+    select string_agg(concat_ws(' ', i.produto, i.cor, i.tamanho), '; ' order by i.produto, i.codigo) into v_faltas
+      from public.envios_full_itens i
+     where i.envio_id = p_envio and i.item_externo_id is distinct from public.envio_full_anuncio(p_org, i.codigo_pai, i.codigo);
+    if v_faltas is not null then
+      raise exception 'O número do anúncio mudou: %. Tire do plano (quantidade 0) e adicione de novo.', left(v_faltas, 600) using errcode = '23514';
     end if;
     select string_agg(format('%s (plano %s, em casa %s)', concat_ws(' ', i.produto, i.cor, i.tamanho), i.quantidade, coalesce(s.estoque, 0)), '; ' order by i.produto, i.codigo)
       into v_faltas
@@ -218,6 +250,9 @@ begin
     v_rem := btrim(coalesce(p_dados->>'numero', ''));
     if v_rem !~ '^[0-9]{1,20}$' then raise exception 'O número do envio tem só números.' using errcode = '22023'; end if;
     if v_rem = v_e.remessa_ml then return jsonb_build_object('status', v_e.status); end if;
+    if p_dados->>'remessa' is distinct from v_e.remessa_ml then
+      raise exception 'Outra pessoa pôs o envio % neste plano. Confira antes de trocar.', v_e.remessa_ml using errcode = '23514';
+    end if;
     if exists (select 1 from public.envios_full where org_id = p_org and remessa_ml = v_rem and status <> 'cancelado' and id <> p_envio) then
       raise exception 'O envio % do Mercado Livre já está em outro plano.', v_rem using errcode = '23514';
     end if;
@@ -231,6 +266,9 @@ begin
     if v_valor is null or jsonb_typeof(p_dados->'itens') is distinct from 'array' then raise exception 'Dados inválidos.' using errcode = '22023'; end if;
     if p_acao = 'conferir' and v_valor and v_e.remessa_ml is null then
       raise exception 'Digite o número do envio do Mercado Livre antes de conferir.' using errcode = '23514';
+    end if;
+    if p_acao = 'conferir' and p_dados->>'remessa' is distinct from v_e.remessa_ml then
+      raise exception 'O número do envio mudou para %. Confira com o envio certo.', v_e.remessa_ml using errcode = '23514';
     end if;
     for v_it in select x.codigo, x.quantidade from jsonb_to_recordset(p_dados->'itens') as x(codigo text, quantidade int) loop
       select * into v_i from public.envios_full_itens where envio_id = p_envio and codigo = v_it.codigo;
@@ -252,6 +290,9 @@ begin
         if v_valor and v_i.separado_em is null then
           raise exception 'Separe % antes de conferir.', concat_ws(' ', v_i.produto, v_i.cor, v_i.tamanho) using errcode = '23514';
         end if;
+        if v_valor and v_i.item_externo_id is distinct from public.envio_full_anuncio(p_org, v_i.codigo_pai, v_i.codigo) then
+          raise exception 'O número do anúncio de % mudou. Tire do plano (quantidade 0) e faça outro plano para ele.', concat_ws(' ', v_i.produto, v_i.cor, v_i.tamanho) using errcode = '23514';
+        end if;
         update public.envios_full_itens set conferido_em = case when v_valor then coalesce(conferido_em, now()) end, conferido_por = case when v_valor then coalesce(conferido_por, p_user) end
          where envio_id = p_envio and codigo = v_i.codigo;
       end if;
@@ -262,7 +303,7 @@ begin
   raise exception 'Ação desconhecida.' using errcode = '22023';
 end $$;
 
-revoke all on function public.envio_full_salvar(uuid, uuid, jsonb) from public, anon, authenticated;
-grant execute on function public.envio_full_salvar(uuid, uuid, jsonb) to service_role;
+revoke all on function public.envio_full_salvar(uuid, uuid, uuid, jsonb) from public, anon, authenticated;
+grant execute on function public.envio_full_salvar(uuid, uuid, uuid, jsonb) to service_role;
 revoke all on function public.envio_full_acao(uuid, uuid, uuid, text, jsonb) from public, anon, authenticated;
 grant execute on function public.envio_full_acao(uuid, uuid, uuid, text, jsonb) to service_role;

@@ -12,8 +12,8 @@ vi.mock('@/hooks/useReposicao', async (orig) => ({ ...(await orig<typeof import(
 vi.mock('@/hooks/useBuscaMl', () => ({ useBuscaMl: () => ({ data: { REG: { titulo: 'Regata Feminina Poliamida', numeroPor: { R1: '111' } }, CAL: { titulo: 'Calça Jeans', numeroPor: {} } } }) }));
 vi.mock('@/hooks/useOrgEfetivaId', () => ({ useOrgEfetivaId: () => 'org' }));
 vi.mock('@/hooks/useFotosProduto', () => ({ useFotosProduto: () => ({ data: undefined }) }));
-const planos: { lista?: PlanoFull[]; salvar: ReturnType<typeof vi.fn>; acao: ReturnType<typeof vi.fn> } = { salvar: vi.fn(), acao: vi.fn() };
-vi.mock('@/hooks/usePlanosFull', () => ({ usePlanosFull: () => ({ planos: planos.lista, carregando: false, falhou: !planos.lista, refetch: vi.fn(), pendente: false, salvar: planos.salvar, acao: planos.acao }) }));
+const planos: { lista?: PlanoFull[]; falhou?: boolean; estoque: Map<string, number>; salvar: ReturnType<typeof vi.fn>; acao: ReturnType<typeof vi.fn> } = { estoque: new Map(), salvar: vi.fn(), acao: vi.fn() };
+vi.mock('@/hooks/usePlanosFull', () => ({ usePlanosFull: () => ({ planos: planos.lista, estoque: planos.estoque, carregando: false, falhou: planos.falhou ?? !planos.lista, refetch: vi.fn(), pendente: false, salvar: planos.salvar, acao: planos.acao }) }));
 import { AbaEnvioFull, type EstadoEnvio } from '../aba-envio-full';
 
 const fam = (codigoPai: string, nome: string, skus: { codigo: string; cor: string; tamanho: string; v: number; casa: number }[]) => ({
@@ -34,7 +34,9 @@ function Tela({ rascunhos = [] }: { rascunhos?: PedidoDTO[] }) {
   const [e, setE] = useState<EstadoEnvio>({ marcados: [], ajustes: {} });
   return <AbaEnvioFull familias={familias} rascunhos={rascunhos} estado={e} onEstado={setE} onRascunho={onRascunho} pendente={false} />;
 }
-const abrir = (rascunhos?: PedidoDTO[]) => render(<QueryClientProvider client={new QueryClient()}><Tela rascunhos={rascunhos} /></QueryClientProvider>);
+const cliente = new QueryClient();
+const casca = (rascunhos?: PedidoDTO[]) => <QueryClientProvider client={cliente}><Tela rascunhos={rascunhos} /></QueryClientProvider>;
+const abrir = (rascunhos?: PedidoDTO[]) => render(casca(rascunhos));
 const linha = (nome: string) => screen.getByText(nome).closest('tr')!;
 const enviar = (nome: string) => within(linha(nome)).getAllByRole('cell').at(-1)!.textContent;
 const comprar = () => screen.getByRole('switch', { name: 'Mostrar o que falta comprar' });
@@ -42,7 +44,7 @@ const botao = (n: string | RegExp) => screen.getByRole('button', { name: n });
 
 beforeEach(() => {
   localStorage.clear(); sessionStorage.clear();
-  planos.lista = []; planos.salvar.mockReset().mockResolvedValue({ id: 'p1', numero: 1 }); planos.acao.mockReset().mockResolvedValue({});
+  planos.lista = []; planos.falhou = undefined; planos.estoque = new Map([['R1', 100], ['R2', 10]]); planos.salvar.mockReset().mockResolvedValue({ id: 'p1', numero: 1 }); planos.acao.mockReset().mockResolvedValue({});
   sit.data = { REG: 'fora', VES: 'fora', CAL: 'full' }; sit.isLoading = false; sit.isError = false; sit.refetch = vi.fn();
   onRascunho.mockReset(); copiar.mockReset().mockResolvedValue(undefined);
   Object.defineProperty(navigator, 'clipboard', { value: { writeText: copiar }, configurable: true });
@@ -201,7 +203,7 @@ describe('planos de envio (ADR-0235)', () => {
     abrir();
     fireEvent.click(screen.getByLabelText('Marcar Regata'));
     fireEvent.click(botao('Salvar plano'));
-    await waitFor(() => expect(planos.salvar).toHaveBeenCalledWith([{ codigo: 'R1', quantidade: 60 }, { codigo: 'R2', quantidade: 10 }]));
+    await waitFor(() => expect(planos.salvar).toHaveBeenCalledWith([{ codigo: 'R1', quantidade: 60 }, { codigo: 'R2', quantidade: 10 }], null));
     await waitFor(() => expect(botao('Salvar plano')).toBeDisabled());
   });
 
@@ -252,7 +254,7 @@ describe('planos de envio (ADR-0235)', () => {
     fireEvent.click(botao(/^Plano nº 1/));
     expect(screen.getByLabelText('Confere Regata Preto · M')).toBeDisabled();
     fireEvent.click(screen.getByLabelText('Confere Regata Preto · P'));
-    expect(planos.acao).toHaveBeenCalledWith('p1', 'conferir', { itens: [{ codigo: 'R1', quantidade: 5 }], valor: true });
+    expect(planos.acao).toHaveBeenCalledWith('p1', 'conferir', { itens: [{ codigo: 'R1', quantidade: 5 }], valor: true, remessa: '99' });
   });
 
   it('mudar a quantidade manda o valor que estava na tela', () => {
@@ -267,5 +269,36 @@ describe('planos de envio (ADR-0235)', () => {
     sit.data = { ...sit.data, REG: 'full' }; planos.lista = [plano()]; abrir();
     fireEvent.click(botao(/^Plano nº 1/));
     expect(screen.getByText(/Mudou no Mercado Livre depois do plano/)).toHaveTextContent('Regata');
+  });
+
+  it('venda no meio, com a tela aberta, vira alerta', () => {
+    planos.lista = [plano({ status: 'reservado' })]; const { rerender } = abrir();
+    expect(botao(/^Plano nº 1/)).not.toHaveTextContent('falta');
+    planos.estoque = new Map([['R1', 4], ['R2', 10]]); rerender(casca());
+    expect(botao(/^Plano nº 1/)).toHaveTextContent('falta em 1 item');
+  });
+
+  it('confirmação vale para o plano visto ao abrir, mesmo que a tela atualize', () => {
+    planos.lista = [plano()]; const { rerender } = abrir();
+    fireEvent.click(botao(/^Plano nº 1/)); fireEvent.click(botao('Cancelar plano'));
+    planos.lista = [plano({ status: 'reservado', versao: 9 })]; rerender(casca());
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancelar plano' }));
+    expect(planos.acao).toHaveBeenCalledWith('p1', 'cancelar', { status: 'rascunho', versao: 3, remessa: null });
+  });
+
+  it('outra pessoa muda a quantidade durante a edição: manda o valor de quando começou', () => {
+    planos.lista = [plano()]; const { rerender } = abrir();
+    fireEvent.click(botao(/^Plano nº 1/));
+    fireEvent.change(screen.getByLabelText('Quantidade de Regata Preto · P'), { target: { value: '4' } });
+    planos.lista = [plano({ itens: [item('R1', { quantidade: 3 }), item('R2')] })]; rerender(casca());
+    fireEvent.blur(screen.getByLabelText('Quantidade de Regata Preto · P'));
+    expect(planos.acao).toHaveBeenCalledWith('p1', 'quantidade', { codigo: 'R1', de: 5, para: 4 });
+  });
+
+  it('releitura que falha avisa e trava o salvar', () => {
+    planos.falhou = true; abrir();
+    fireEvent.click(screen.getByLabelText('Marcar Regata'));
+    expect(screen.getByText(/pode estar velho/)).toBeInTheDocument();
+    expect(botao('Salvar plano')).toBeDisabled();
   });
 });
