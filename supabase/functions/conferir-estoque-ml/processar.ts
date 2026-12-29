@@ -2,7 +2,7 @@
 // repete em duas rodadas. Só lê o ML. Todas as leituras terminam antes da primeira gravação.
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import type { ConexaoCanal } from '../_shared/canais/conexao.ts';
-import { compararAnuncio, decidir, type Comparacao } from '../_shared/estoque/divergencia.ts';
+import { compararAnuncio, decidir, rodadaDe, type Comparacao } from '../_shared/estoque/divergencia.ts';
 import type { EstoqueItem } from '../_shared/ml/ler-estoque-itens.ts';
 import { skusParticipantes } from '../_shared/kit-variacao/politica.ts';
 import { montarMensagemDivergencia } from '../_shared/notificacoes/estoque.ts';
@@ -21,8 +21,13 @@ export interface DepsConferencia {
   ): Promise<number>;
 }
 
-const RODADA_VENCE_MS = 6 * 60 * 60 * 1000; // a rodada seguinte já começou
 const MOVIMENTO_RECENTE_MS = 60 * 60 * 1000;
+
+/** Chave do aviso: o mesmo conjunto de casos não repete; um caso a mais na retentativa sai em nova mensagem. */
+async function resumoDosCasos(ids: string[]): Promise<string> {
+  const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode([...ids].sort().join(',')));
+  return [...new Uint8Array(h).slice(0, 8)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
 
 const falhou = (onde: string, { error }: { error: { message: string } | null }) => {
   if (error) throw new Error(`${onde}: ${error.message}`);
@@ -31,8 +36,8 @@ const falhou = (onde: string, { error }: { error: { message: string } | null }) 
 export async function processarOrg(deps: DepsConferencia, orgId: string, rodada: string) {
   const { admin } = deps;
   const r = { lidos: 0, abertos: 0, avisados: 0, fechados: 0, inconclusivos: 0 };
-  // Mensagem atrasada reabriria caso já fechado.
-  if (deps.agora().getTime() - Date.parse(rodada) >= RODADA_VENCE_MS) return r;
+  // Mensagem de um disparo anterior reabriria caso já fechado.
+  if (Date.parse(rodada) < Date.parse(rodadaDe(deps.agora()))) return r;
   if ((await listarOrgsArquivadas(admin)).has(orgId)) return r;
   if (!(await moduloHabilitadoStrict(admin, orgId, 'estoque'))) {
     r.fechados = (await lerCasosAbertos(admin, orgId)).length;
@@ -46,10 +51,12 @@ export async function processarOrg(deps: DepsConferencia, orgId: string, rodada:
   const conexao = await deps.resolverConexao(admin, orgId, 'mercado_livre');
   if (!conexao?.contaExternaId) return r;
 
-  const anuncios = await lerAnuncios(admin, orgId);
+  const { anuncios, emTransicao } = await lerAnuncios(admin, orgId);
   // Publicado sem SKU vinculado: não há o que comparar, nem motivo para fechar caso.
   const semVinculo = new Set(anuncios.filter((a) => a.skus.length === 0).map((a) => a.itemId));
-  r.inconclusivos = semVinculo.size;
+  const soEmTransicao = [...emTransicao].filter((id) => !anuncios.some((a) => a.itemId === id));
+  const naoLidos = semVinculo.size + soEmTransicao.length;
+  r.inconclusivos = naoLidos;
   const codigos = [...new Set(anuncios.flatMap((a) => a.skus.map((s) => s.codigo)))];
   const saldos = await lerSaldos(admin, orgId, codigos);
   const participantes = await skusParticipantes(
@@ -68,13 +75,14 @@ export async function processarOrg(deps: DepsConferencia, orgId: string, rodada:
   }
   r.lidos = Object.values(lido).filter((v) => v !== 'erro').length;
   // Erro geral do ML (token, fora do ar): nada é alterado.
-  if (aLer.length > 0 && r.lidos === 0) return { ...r, inconclusivos: semVinculo.size + aLer.length };
+  if (aLer.length > 0 && r.lidos === 0) return { ...r, inconclusivos: naoLidos + aLer.length };
 
   const comparacoes: Comparacao[] = [];
   const foraDoML = new Set<string>();
   for (const a of aLer) {
     // Vão todos os SKUs do anúncio: tirar antes faria um vínculo ambíguo parecer único e mudaria o teto.
-    const c = compararAnuncio({ ...a, skus: a.skus.map((s) => ({ ...s, saldo: saldos.get(s.codigo)?.estoque ?? 0 })) }, lido[a.itemId]);
+    const skus = a.skus.map((s) => ({ ...s, saldo: saldos.get(s.codigo)?.estoque ?? null }));
+    const c = compararAnuncio({ ...a, skus }, lido[a.itemId]);
     if (c.tipo === 'fora') foraDoML.add(a.itemId);
     else if (c.tipo === 'inconclusivo') r.inconclusivos++;
     else comparacoes.push(...c.skus.filter((s) => comparavel(s.codigo)));
@@ -97,6 +105,7 @@ export async function processarOrg(deps: DepsConferencia, orgId: string, rodada:
   for (const c of casos) {
     if (semVinculo.has(c.itemId)) continue;
     const vinculado = porItem.get(c.itemId)?.skus.some((s) => s.codigo === c.codigo);
+    if (!vinculado && emTransicao.has(c.itemId)) continue; // a linha segue lá: não saiu
     // `lerSaldos` lança em falha: SKU ausente do mapa não tem mesmo variação local.
     if (!vinculado || !saldos.has(c.codigo) || excluido(c.codigo) || foraDoML.has(c.itemId)) {
       await fechar(c.id, 'fora_de_escopo');
@@ -132,9 +141,9 @@ export async function processarOrg(deps: DepsConferencia, orgId: string, rodada:
   r.abertos = novos.length;
 
   if (avisar.length > 0) {
-    // Envia antes de marcar: se o envio falhar, a retentativa da rodada reaproveita a chave.
+    // Envia antes de marcar: se o envio ou a marcação falhar, a retentativa dos mesmos casos reaproveita a chave.
     await deps.notificarCategoria(admin, orgId, 'estoque', montarMensagemDivergencia(avisar), {
-      chave: `estoque_divergente:${orgId}:${rodada}`,
+      chave: `estoque_divergente:${orgId}:${rodada}:${await resumoDosCasos(avisar.map((a) => a.id))}`,
     });
     // 80 UUIDs por vez: o `.in` vai na URL, e 200 passam do limite (414), o que repetiria a mensagem.
     for (const lote of emLotes(avisar.map((a) => a.id), 80)) {

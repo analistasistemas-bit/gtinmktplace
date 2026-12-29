@@ -106,7 +106,7 @@
 | reconciliar-faturamento | false | QStash schedule (legado) **ou** QStash fan-out por org atrás de `FANOUT_RECONCILIAR` (ADR-0173, ativo em produção desde 28/09) | sim (upsert; posse + CAS do cursor no modo fan-out) |
 | **Monitoramento / alertas** ||||
 | monitorar-moderados | false | HTTP (JWT manual) ou QStash | sim |
-| conferir-estoque-ml | false | QStash schedule a cada 6 h (sem body → uma mensagem por organização): compara o saldo de cada SKU com o anúncio no ML, só leitura, e avisa a diferença que se repete em duas rodadas (ADR-0234) | sim (rodada = hora do disparo) |
+| conferir-estoque-ml | false | QStash schedule a cada 6 h (sem body → uma mensagem por organização): compara o saldo de cada SKU com o anúncio no ML, só leitura, e avisa a diferença que se repete em duas rodadas (ADR-0234) | sim (rodada = slot de 6 h do agendamento) |
 | ler-frete-fatura | false | QStash schedule de hora em hora (sem body): lê na fatura do ML o frete dos envios com devolução, até 4 chamadas por rodada, uma loja por chamada (ADR-0231) | sim (regrava a linha do envio) |
 | notificar-liberacao | false | QStash schedule | sim (1×/dia BRT) |
 | **Notificação gerencial e bot (ADR-0190)** ||||

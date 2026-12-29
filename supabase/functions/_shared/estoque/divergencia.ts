@@ -1,12 +1,13 @@
 // ADR-0234: regra pura do aviso de estoque diferente do Mercado Livre. Compara por SKU e decide o
 // que fazer com o caso; não lê nem grava nada.
 import type { EstoqueItem } from '../ml/ler-estoque-itens.ts';
-import { caparEstoque } from '../split/capar-estoque.ts';
+import { caparEstoque, LIMITE_ESTOQUE_ML } from '../split/capar-estoque.ts';
 
 export interface AnuncioConferivel {
   itemId: string;
   codigoPai: string;
-  skus: { codigo: string; variacaoId: string | null; saldo: number }[];
+  /** `saldo` nulo = sem variação local: conta no vínculo, mas não é comparado nem vai no envio. */
+  skus: { codigo: string; variacaoId: string | null; saldo: number | null }[];
 }
 
 export interface Comparacao {
@@ -34,11 +35,21 @@ export function compararAnuncio(
   // Dois SKUs no mesmo id de variação é vínculo ambíguo: um deles sairia como diferença falsa.
   const ids = a.skus.map((s) => s.variacaoId);
   const casados = a.skus.flatMap((s) => {
+    if (s.saldo === null) return [];
     if (s.variacaoId !== null && ids.indexOf(s.variacaoId) !== ids.lastIndexOf(s.variacaoId)) return [];
     const saldoMl = plano ? lido.total : lido.porVariacao[s.variacaoId ?? ''];
-    return saldoMl === undefined ? [] : [{ ...s, saldoMl }]; // variação que o anúncio não tem nunca vira "ML: 0"
+    // Variação que o anúncio não tem nunca vira "ML: 0".
+    return saldoMl === undefined ? [] : [{ ...s, saldo: s.saldo, saldoMl }];
   });
-  // O teto de 99.999 é da soma do anúncio; como o envio, capa só o que casou com variação viva.
+  // O envio capa sobre TODAS as variações vivas (`mercado-livre.ts`). Se as não casadas podem levar a soma além do
+  // teto, não dá para saber o número que o envio deixaria em cada uma.
+  const idsCasados = new Set(casados.map((s) => s.variacaoId));
+  const soltas = Object.entries(lido.porVariacao).filter(([id]) => !idsCasados.has(id));
+  if (soltas.length > 0
+    && soltas.reduce((n, [, q]) => n + q, casados.reduce((n, s) => n + s.saldo, 0)) > LIMITE_ESTOQUE_ML) {
+    return { tipo: 'inconclusivo' };
+  }
+  // O teto de 99.999 é da soma do anúncio.
   const enviado = caparEstoque(casados.map((s) => ({ sku: s.codigo, estoque: s.saldo })));
   const skus: Comparacao[] = casados.map((s) => ({
     itemId: a.itemId, codigoPai: a.codigoPai, codigo: s.codigo,
@@ -77,9 +88,11 @@ export function decidir(caso: Caso | null, igual: boolean, rodada: string): Pass
   return intervalo <= JANELA_CONFIRMACAO_MS ? 'avisar' : 'recomecar';
 }
 
-/** Id da rodada: início da hora UTC. Reentrega na mesma hora repete a rodada. */
+// Disparos do agendamento (`45 5,11,17,23 * * *` UTC): slot de 6 h ancorado em 05:45.
+const SLOT_MS = 6 * 60 * 60 * 1000;
+const ANCORA_MS = (5 * 60 + 45) * 60 * 1000;
+
+/** Id da rodada: o disparo a que o instante pertence. Retentativa antes do próximo disparo repete a rodada. */
 export function rodadaDe(agora: Date): string {
-  const d = new Date(agora);
-  d.setUTCMinutes(0, 0, 0);
-  return d.toISOString();
+  return new Date(Math.floor((agora.getTime() - ANCORA_MS) / SLOT_MS) * SLOT_MS + ANCORA_MS).toISOString();
 }

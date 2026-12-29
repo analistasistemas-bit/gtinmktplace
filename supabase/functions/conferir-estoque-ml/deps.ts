@@ -21,44 +21,82 @@ export const emLotes = <T>(itens: T[], tamanho = 200): T[][] =>
   Array.from({ length: Math.ceil(itens.length / tamanho) }, (_, i) => itens.slice(i * tamanho, (i + 1) * tamanho));
 
 interface LinhaPai {
-  id: string; codigo_pai: string; item_externo_id: string | null;
+  id: string; status: string; codigo_pai: string; item_externo_id: string | null;
   variacoes_externas: Record<string, { variation_id?: string | number | null }> | null;
 }
-interface LinhaFilho { anuncio_externo_id: string; sku: string; item_externo_id: string | null; retirado: boolean }
+interface LinhaFilho {
+  anuncio_externo_id: string; sku: string; item_externo_id: string | null; retirado: boolean; status: string;
+}
+interface LinhaFamilia {
+  status: string; codigo_pai: string; ml_item_id: string; criado_em: string;
+  variacoes: { codigo: string | null; ml_variation_id: string | null }[] | null;
+}
 
-/** Anúncios publicados do ML. Pai com filhos (User Products) não entra pelo próprio id: cada filho vivo é um item plano. */
-export async function lerAnuncios(admin: SupabaseClient, orgId: string): Promise<Anuncio[]> {
+/** Filho no meio de uma operação: o item pode ou não existir no ML. */
+const FILHO_EM_TRANSICAO = ['remocao_pendente', 'compensacao_pendente', 'criacao_incerta', 'pendente', 'erro'];
+
+/**
+ * Anúncios do ML: `anuncios_externos`, os filhos (User Products: pai com filhos não entra pelo próprio id, cada filho
+ * vivo é um item plano) e o que só existe em `familias` (a tela Publicados mostra).
+ * `emTransicao` = item cuja linha segue lá, mas fora de publicado: não é lido e não fecha caso.
+ */
+export async function lerAnuncios(
+  admin: SupabaseClient, orgId: string,
+): Promise<{ anuncios: Anuncio[]; emTransicao: Set<string> }> {
   const pais = await paginarTudo<LinhaPai>((de, ate) => admin.from('anuncios_externos')
-    .select('id, codigo_pai, item_externo_id, variacoes_externas')
-    .eq('org_id', orgId).eq('canal', 'mercado_livre').eq('status', 'publicado').order('id').range(de, ate));
+    .select('id, status, codigo_pai, item_externo_id, variacoes_externas')
+    .eq('org_id', orgId).eq('canal', 'mercado_livre').order('id').range(de, ate));
   // Retirados vêm junto: pai com todos os filhos retirados não volta a ser tratado como legado.
   const filhos = await paginarTudo<LinhaFilho>((de, ate) => admin.from('anuncios_externos_itens')
-    .select('anuncio_externo_id, sku, item_externo_id, retirado').eq('org_id', orgId).order('id').range(de, ate));
+    .select('anuncio_externo_id, sku, item_externo_id, retirado, status').eq('org_id', orgId).order('id').range(de, ate));
+  const familias = await paginarTudo<LinhaFamilia>((de, ate) => admin.from('familias')
+    .select('status, codigo_pai, ml_item_id, criado_em, variacoes(codigo, ml_variation_id)')
+    .eq('org_id', orgId).not('ml_item_id', 'is', null).order('id').range(de, ate) as never);
 
   const porId = new Map(pais.map((p) => [p.id, p]));
   const comFilhos = new Set<string>();
   const anuncios = new Map<string, Anuncio>(); // um item_externo_id só uma vez
+  const emTransicao = new Set<string>();
+  /** Item já visto em `anuncios_externos(_itens)`, em qualquer estado: `familias` não o repete. */
+  const vistos = new Set<string>();
+
+  const juntar = (itemId: string, codigoPai: string, skus: [string, string | null][]) => {
+    const a = anuncios.get(itemId) ?? { itemId, codigoPai, skus: [] };
+    // Duas origens no mesmo item: une os SKUs (repetido contaria como vínculo ambíguo).
+    for (const [codigo, variacaoId] of skus) {
+      if (!a.skus.some((s) => s.codigo === codigo)) a.skus.push({ codigo, variacaoId, codigoPai });
+    }
+    anuncios.set(itemId, a);
+  };
+
   for (const f of filhos) {
     comFilhos.add(f.anuncio_externo_id);
     const pai = porId.get(f.anuncio_externo_id);
-    if (!pai || f.retirado || !f.item_externo_id || anuncios.has(f.item_externo_id)) continue;
-    anuncios.set(f.item_externo_id, {
-      itemId: f.item_externo_id, codigoPai: pai.codigo_pai,
-      skus: [{ codigo: f.sku, variacaoId: null, codigoPai: pai.codigo_pai }],
-    });
+    if (!f.item_externo_id) continue;
+    vistos.add(f.item_externo_id);
+    if (!pai || f.retirado) continue;
+    if (pai.status !== 'publicado' || FILHO_EM_TRANSICAO.includes(f.status)) emTransicao.add(f.item_externo_id);
+    else if (!anuncios.has(f.item_externo_id)) juntar(f.item_externo_id, pai.codigo_pai, [[f.sku, null]]);
   }
   const dosFilhos = new Set(anuncios.keys());
   for (const p of pais) {
-    if (comFilhos.has(p.id) || !p.item_externo_id || dosFilhos.has(p.item_externo_id)) continue;
-    const a = anuncios.get(p.item_externo_id) ?? { itemId: p.item_externo_id, codigoPai: p.codigo_pai, skus: [] };
-    // Duas raízes no mesmo item: une os SKUs (repetido contaria como vínculo ambíguo).
-    for (const [codigo, v] of Object.entries(p.variacoes_externas ?? {})) {
-      if (a.skus.some((s) => s.codigo === codigo)) continue;
-      a.skus.push({ codigo, variacaoId: v?.variation_id == null ? null : String(v.variation_id), codigoPai: p.codigo_pai });
-    }
-    anuncios.set(a.itemId, a);
+    if (!p.item_externo_id) continue;
+    vistos.add(p.item_externo_id);
+    if (comFilhos.has(p.id) || dosFilhos.has(p.item_externo_id)) continue;
+    if (p.status !== 'publicado') { emTransicao.add(p.item_externo_id); continue; }
+    juntar(p.item_externo_id, p.codigo_pai, Object.entries(p.variacoes_externas ?? {}).map(
+      ([codigo, v]) => [codigo, v?.variation_id == null ? null : String(v.variation_id)],
+    ));
   }
-  return [...anuncios.values()];
+  // Várias famílias por item (ciclos de atualização): a mais recente vem primeiro e ganha.
+  for (const f of familias.sort((a, b) => (a.criado_em < b.criado_em ? 1 : -1))) {
+    if (vistos.has(f.ml_item_id)) continue;
+    if (f.status !== 'publicado') { emTransicao.add(f.ml_item_id); continue; }
+    juntar(f.ml_item_id, f.codigo_pai, (f.variacoes ?? []).flatMap(
+      (v) => (v.codigo && v.ml_variation_id ? [[v.codigo, v.ml_variation_id] as [string, string]] : []),
+    ));
+  }
+  return { anuncios: [...anuncios.values()], emTransicao };
 }
 
 interface LinhaVariacao {

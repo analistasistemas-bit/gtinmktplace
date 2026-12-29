@@ -77,6 +77,7 @@ function cenario(over: Record<string, Linha[]> = {}, opts: Parameters<typeof fak
     variacoes: [variacao('S1', 99), variacao('S2', 5)],
     estoque_movimentos: [],
     estoque_divergencias: [],
+    familias: [],
     ...over,
   };
   const ml: Record<string, any> = { MLB1: item({ '11': 0, '12': 3 }) };
@@ -114,7 +115,7 @@ describe('conferir-estoque-ml', () => {
 
     expect((await c.rodar(R2)).avisados).toBe(2);
     expect(c.mensagens).toHaveLength(1);
-    expect(c.mensagens[0].chave).toBe(`estoque_divergente:${ORG}:${R2}`);
+    expect(c.mensagens[0].chave).toMatch(new RegExp(`^estoque_divergente:${ORG}:${R2}:[0-9a-f]{16}$`));
     expect(c.mensagens[0].texto).toContain('Produto Teste · SKU S1');
     expect(c.mensagens[0].texto).toContain('PubliAI: 99 · Mercado Livre: 0');
     expect(c.mensagens[0].texto).toContain('PubliAI: 5 · Mercado Livre: 3');
@@ -399,7 +400,7 @@ describe('conferir-estoque-ml', () => {
     expect(c.caso('S1').avisada_em).toBe(R2);
   });
 
-  it.each(['variacoes', 'anuncios_externos', 'anuncios_externos_itens', 'estoque_movimentos', 'estoque_divergencias', 'organizations'])(
+  it.each(['variacoes', 'anuncios_externos', 'anuncios_externos_itens', 'familias', 'estoque_movimentos', 'estoque_divergencias', 'organizations'])(
     'falha de leitura em %s lança e não altera nada', async (tabela) => {
       let falhar = false;
       const c = cenario({}, { falha: (t, op) => falhar && t === tabela && op === 'select' });
@@ -410,7 +411,7 @@ describe('conferir-estoque-ml', () => {
       expect(c.casos()).toEqual(antes);
     });
 
-  it('rodada com 6 h ou mais, organização arquivada, sem módulo ou sem conexão: sem trabalho', async () => {
+  it('rodada de um disparo anterior, organização arquivada, sem módulo ou sem conexão: sem trabalho', async () => {
     const velha = cenario();
     await velha.rodar(R1, R2);
     const arquivada = cenario({ organizations: [{ id: ORG, modulos_habilitados: ['estoque'], arquivada_em: R1 }] });
@@ -424,6 +425,98 @@ describe('conferir-estoque-ml', () => {
       expect(c.lidos).toEqual([]);
       expect(c.casos()).toEqual([]);
     }
+  });
+
+  it('retentativa do mesmo disparo às 12:00 é a mesma rodada; depois do próximo disparo é descartada', async () => {
+    const slot = '2026-01-10T11:45:00.000Z';
+    const c = cenario();
+    await c.rodar(slot, '2026-01-10T12:00:00.000Z');
+    expect((await c.rodar(slot, '2026-01-10T17:44:00.000Z')).avisados).toBe(0);
+    expect(c.lidos).toHaveLength(2);
+    await c.rodar(slot, '2026-01-10T17:45:00.000Z');
+    expect(c.lidos).toHaveLength(2);
+  });
+
+  it('retentativa com um SKU a mais manda nova mensagem que o cita', async () => {
+    const c = cenario({
+      anuncios_externos: [anuncio('a1', 'MLB1', { S1: '11', S2: '12' }), anuncio('a2', 'MLB2', { S3: '31' })],
+      variacoes: [variacao('S1', 99), variacao('S2', 5), variacao('S3', 9)],
+    });
+    c.ml.MLB2 = item({ '31': 1 });
+    await c.rodar(R1);
+    c.ml.MLB2 = 'erro';
+    await c.rodar(R2);
+    c.ml.MLB2 = item({ '31': 1 });
+    await c.rodar(R2);
+    expect(c.mensagens).toHaveLength(2);
+    expect(c.mensagens[1].texto).toContain('SKU S3');
+    expect(c.mensagens[1].texto).not.toContain('SKU S1');
+    expect(c.mensagens[1].chave).not.toBe(c.mensagens[0].chave);
+    expect(c.caso('S3').avisada_em).toBe(R2);
+  });
+
+  it.each(['pendente', 'publicando', 'erro'])('raiz em %s: não é lida, não abre nem fecha', async (status) => {
+    const c = cenario();
+    await c.rodar(R1);
+    c.tabelas.anuncios_externos[0].status = status;
+    expect(await c.rodar(R2)).toEqual({ lidos: 0, abertos: 0, avisados: 0, fechados: 0, inconclusivos: 1 });
+    expect(c.lidos).toEqual(['MLB1']);
+    expect(c.casos().every((x) => x.resolvida_em === null && x.ultima_rodada === R1)).toBe(true);
+  });
+
+  const filhoDe = (status: string, extra: Linha = {}) =>
+    ({ id: 'i1', org_id: ORG, anuncio_externo_id: 'a1', sku: 'S1', item_externo_id: 'MLB2', retirado: false, status, ...extra });
+
+  it.each(['remocao_pendente', 'compensacao_pendente', 'criacao_incerta', 'pendente', 'erro'])(
+    'filho em %s: não é lido, não fecha; retirado fecha', async (status) => {
+      const c = cenario({ anuncios_externos_itens: [filhoDe('ativo')] });
+      c.ml.MLB2 = { total: 7, porVariacao: {}, full: false, status: 'ativo' };
+      await c.rodar(R1);
+      c.tabelas.anuncios_externos_itens[0].status = status;
+      expect(await c.rodar(R2)).toEqual({ lidos: 0, abertos: 0, avisados: 0, fechados: 0, inconclusivos: 1 });
+      expect(c.lidos).toEqual(['MLB2']);
+      expect(c.caso('S1')).toMatchObject({ resolvida_em: null, ultima_rodada: R1, avisada_em: null });
+      c.tabelas.anuncios_externos_itens[0].retirado = true;
+      expect((await c.rodar(R3)).fechados).toBe(1);
+      expect(c.caso('S1').resolucao).toBe('fora_de_escopo');
+    });
+
+  const familia = (id: string, itemId: string, vars: [string, string | null][], extra: Linha = {}) => ({
+    id, org_id: ORG, status: 'publicado', codigo_pai: 'PAIF', ml_item_id: itemId, criado_em: '2026-01-01T00:00:00+00:00',
+    variacoes: vars.map(([codigo, ml_variation_id]) => ({ codigo, ml_variation_id })), ...extra,
+  });
+
+  it('anúncio que só existe em familias entra, com a família mais recente e item plano por sentinela', async () => {
+    const c = cenario({
+      anuncios_externos: [],
+      familias: [
+        familia('f1', 'MLB1', [['S1', '99'], ['S2', '12']]),
+        familia('f2', 'MLB1', [['S1', '11'], ['SEM', null]], { criado_em: '2026-01-02T00:00:00+00:00' }),
+        familia('f3', 'MLB5', [['S3', 'MLB5']]),
+      ],
+      variacoes: [variacao('S1', 99), variacao('S2', 5), variacao('S3', 9)],
+    });
+    c.ml.MLB5 = { total: 1, porVariacao: {}, full: false, status: 'ativo' };
+    expect((await c.rodar(R1)).abertos).toBe(3);
+    expect(c.caso('S1')).toMatchObject({ item_externo_id: 'MLB1', codigo_pai: 'PAIF', saldo_ml: 0 });
+    expect(c.caso('S3')).toMatchObject({ item_externo_id: 'MLB5', saldo_ml: 1 });
+
+    // Família deixou de estar publicada: a linha segue lá, então o caso não fecha.
+    for (const f of c.tabelas.familias) f.status = 'publicando';
+    expect(await c.rodar(R2)).toMatchObject({ lidos: 0, fechados: 0, inconclusivos: 2 });
+    c.tabelas.familias.length = 0;
+    expect((await c.rodar(R3)).fechados).toBe(3);
+  });
+
+  it('familias não repete item já visto em raiz em transição nem em filho retirado', async () => {
+    const c = cenario({
+      anuncios_externos: [anuncio('a1', 'MLB1', { S1: '11' }, { status: 'erro' }), anuncio('a2', 'MLB9', { S2: '12' })],
+      anuncios_externos_itens: [filhoDe('ativo', { anuncio_externo_id: 'a2', retirado: true })],
+      familias: [familia('f1', 'MLB1', [['S1', '11']]), familia('f2', 'MLB2', [['S2', 'MLB2']])],
+    });
+    await c.rodar(R1);
+    expect(c.lidos).toEqual([]);
+    expect(c.casos()).toEqual([]);
   });
 
   it('só faz GET no ML', async () => {

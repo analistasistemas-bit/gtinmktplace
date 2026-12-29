@@ -9,10 +9,17 @@ export interface CasoAberto {
   ultima_rodada: string;
 }
 
-/** Caso não avisado e sem leitura na janela não trava: registro parado não pode desligar a rede para sempre. */
+/**
+ * Caso avisado segura o reenvio até 48 h sem leitura: tolera rodadas perdidas ou SKU adiado, sem que uma conferência
+ * parada desligue a rede para sempre.
+ */
+const JANELA_TRAVA_AVISADO_MS = 48 * 60 * 60 * 1000;
+
+/** Caso sem leitura na janela não trava: 48 h se avisado, 13 h (a de confirmação) se não. */
 export function produtosComCaso(casos: CasoAberto[], agora: Date): Set<string> {
   return new Set(casos
-    .filter((c) => c.avisada_em !== null || agora.getTime() - Date.parse(c.ultima_rodada) <= JANELA_CONFIRMACAO_MS)
+    .filter((c) => agora.getTime() - Date.parse(c.ultima_rodada)
+      <= (c.avisada_em !== null ? JANELA_TRAVA_AVISADO_MS : JANELA_CONFIRMACAO_MS))
     .map((c) => `${c.org_id}|${c.codigo_pai}`));
 }
 

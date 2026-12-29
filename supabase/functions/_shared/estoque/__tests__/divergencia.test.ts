@@ -7,7 +7,7 @@ import type { EstoqueItem } from '../../ml/ler-estoque-itens';
 const lido = (p: Partial<EstoqueItem> = {}): EstoqueItem => ({
   total: 0, porVariacao: {}, full: false, status: 'ativo', ...p,
 });
-const anuncio = (...skus: [string, string | null, number][]): AnuncioConferivel => ({
+const anuncio = (...skus: [string, string | null, number | null][]): AnuncioConferivel => ({
   itemId: 'MLB1', codigoPai: 'PAI', skus: skus.map(([codigo, variacaoId, saldo]) => ({ codigo, variacaoId, saldo })),
 });
 const linha = (codigo: string, saldoLocal: number, saldoMl: number, igual: boolean) =>
@@ -55,8 +55,19 @@ describe('compararAnuncio (ADR-0234)', () => {
 
   it('dois SKUs na mesma variação são vínculo ambíguo: ficam fora da comparação e do teto', () => {
     const a = anuncio(['A', '11', 60000], ['B', '11', 5], ['C', '12', 60000]);
-    expect(compararAnuncio(a, lido({ porVariacao: { 11: 60000, 12: 60000 } })))
+    expect(compararAnuncio(a, lido({ porVariacao: { 11: 5, 12: 60000 } })))
       .toEqual(comparado(linha('C', 60000, 60000, true)));
+  });
+
+  it('variação viva sem SKU casado que pode estourar o teto do envio é inconclusiva', () => {
+    const ml = lido({ porVariacao: { 11: 49999, 12: 49999 } });
+    // ausente, ambígua e sem saldo local: o push capa sobre todas as variações vivas.
+    for (const a of [
+      anuncio(['A', '11', 60000]),
+      anuncio(['A', '11', 60000], ['B', '12', 1], ['C', '12', 1]),
+      anuncio(['A', '11', 60000], ['B', '12', null]),
+    ]) expect(compararAnuncio(a, ml)).toEqual({ tipo: 'inconclusivo' });
+    expect(compararAnuncio(anuncio(['A', '11', 50000]), ml)).toEqual(comparado(linha('A', 50000, 49999, false)));
   });
 
   it('full, moderado, encerrado e inativo ficam fora', () => {
@@ -122,9 +133,18 @@ describe('decidir (ADR-0234)', () => {
 });
 
 describe('rodadaDe', () => {
-  it('início da hora UTC, sem mexer na data recebida', () => {
-    const agora = new Date('2026-01-10T11:45:12.345Z');
-    expect(rodadaDe(agora)).toBe('2026-01-10T11:00:00.000Z');
-    expect(agora.toISOString()).toBe('2026-01-10T11:45:12.345Z');
+  it.each([
+    ['2026-01-10T11:45:00.000Z', '2026-01-10T11:45:00.000Z'],
+    ['2026-01-10T11:59:00.000Z', '2026-01-10T11:45:00.000Z'],
+    ['2026-01-10T12:00:00.000Z', '2026-01-10T11:45:00.000Z'],
+    ['2026-01-10T17:44:59.999Z', '2026-01-10T11:45:00.000Z'],
+    ['2026-01-10T17:45:00.000Z', '2026-01-10T17:45:00.000Z'],
+    ['2026-01-10T23:45:00.000Z', '2026-01-10T23:45:00.000Z'],
+    ['2026-01-10T05:44:00.000Z', '2026-01-09T23:45:00.000Z'],
+    ['2026-01-10T05:45:00.000Z', '2026-01-10T05:45:00.000Z'],
+  ])('%s pertence ao disparo %s', (agora, slot) => {
+    const d = new Date(agora);
+    expect(rodadaDe(d)).toBe(slot);
+    expect(d.toISOString()).toBe(agora);
   });
 });
