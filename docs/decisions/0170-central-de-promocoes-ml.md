@@ -219,3 +219,8 @@ Limite conhecido: se a rodada se aproximar dos 30 min da reserva, dividir a chav
 
 **Adiado — carregar só o cadastro dos anúncios do lote.** Reduziria a CPU por mensagem, mas muda a resolução do custo
 (GTIN, código, kits). Só se a fila não bastar.
+
+**Medido em produção (29/12, 11:58–12:15 BRT, v67).** Campanha de 615 anúncios lida inteira, nenhuma reserva presa. 109
+mensagens em ~17 min: 108 com 200 e uma com 546, recuperada pelo retry. A CPU também soma entre mensagens em sequência no
+mesmo isolate, então a fila reduz a queda mas não a elimina; quem fecha a conta é o retry em isolate novo. Se as quedas
+voltarem a esgotar as tentativas, ou a rodada se aproximar de 30 min, o próximo passo é o cadastro só do lote.

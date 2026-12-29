@@ -1,5 +1,12 @@
 # PubliAI — Tasks
 
+## Promoções: leitura presa em "Lendo anúncios…" (ADR-0170, emenda) — 2026-12-29
+
+- [x] Leituras em fila única, lotes de 60 e uma tentativa a mais; falha esgotada aparece no card na hora, sem 30 min de espera.
+- [x] Revisão Codex gpt-6.2-sol high (1 rodada, 2 achados corrigidos); o Grok 4.7 medium travou sem resposta.
+- [x] No ar em 29/12: main `aed2fe0fb` e 10 edges (sincronizar-promocoes v67). Sem migration. Campanha de 615 anúncios lida inteira em produção.
+- [ ] Vigiar: a rodada levou ~17 min e a reserva vale 30; se crescer, carregar só o cadastro do lote.
+
 ## Estampa escrita no nome preenche a variação (ADR-0004, adendo) — 2026-12-28
 
 - [x] `Est. X` / `Estampa X` no nome do produto vira o nome da variação, antes da busca por cor e da foto. Antes saía "Outra" ou a cor predominante da foto.
