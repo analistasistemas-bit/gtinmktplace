@@ -96,17 +96,23 @@ select pg_temp.recusa($q$select pg_temp.acao('reservar', '{"versao":1}')$q$, 'mu
 select pg_temp.recusa($q$select pg_temp.salvar('[{"codigo":"09810001","quantidade":1}]')$q$, 'já está no plano nº 1');
 select pg_temp.recusa($q$select pg_temp.acao('quantidade', pg_temp.visto() || '{"codigo":"09810001","para":6}')$q$, 'só diminui');
 select pg_temp.recusa($q$select pg_temp.acao('quantidade', pg_temp.visto() || '{"codigo":"09810001","para":4,"status":"rascunho"}')$q$, 'enquanto você digitava');
-select pg_temp.recusa($q$select pg_temp.acao('conferir', '{"itens":[{"codigo":"09810001","quantidade":5}],"valor":true}')$q$, 'número do envio');
+select pg_temp.recusa($q$select pg_temp.acao('conferir', '{"itens":[{"codigo":"09810001","quantidade":5,"anuncio":"MLB9801"}],"valor":true}')$q$, 'número do envio');
 select pg_temp.recusa($q$select pg_temp.acao('remessa', '{"numero":"12a"}')$q$, 'só números');
 select pg_temp.acao('remessa', '{"numero":"123"}');
-select pg_temp.recusa($q$select pg_temp.acao('conferir', '{"itens":[{"codigo":"09810001","quantidade":5}],"valor":true,"remessa":"123"}')$q$, 'antes de conferir');
+select pg_temp.recusa($q$select pg_temp.acao('conferir', '{"itens":[{"codigo":"09810001","quantidade":5,"anuncio":"MLB9801"}],"valor":true,"remessa":"123"}')$q$, 'antes de conferir');
 create temp table visto_antes as select pg_temp.visto() as v;
 select pg_temp.acao('separar', '{"itens":[{"codigo":"09810001","quantidade":5}],"valor":true}');
 -- cancelar ou mudar quantidade com a tela de antes da separação é recusa
 select pg_temp.recusa($q$select pg_temp.acao('cancelar', (select v from visto_antes))$q$, 'mudou enquanto');
 select pg_temp.recusa($q$select pg_temp.acao('quantidade', (select v from visto_antes) || '{"codigo":"09810001","para":4}')$q$, 'enquanto você digitava');
-select pg_temp.acao('conferir', '{"itens":[{"codigo":"09810001","quantidade":5}],"valor":true,"remessa":"123"}');
+select pg_temp.acao('conferir', '{"itens":[{"codigo":"09810001","quantidade":5,"anuncio":"MLB9801"}],"valor":true,"remessa":"123"}');
 select pg_temp.afirmar((select conferido_em is not null and conferido_por = '98000000-0000-0000-0000-000000000101' from public.envios_full_itens where codigo = '09810001' and aberto), 'conferido');
+-- anúncio atualizado por outra pessoa: tela velha não confere
+select pg_temp.recusa($q$select pg_temp.acao('conferir', '{"itens":[{"codigo":"09810001","quantidade":5,"anuncio":"MLB9899"}],"valor":true,"remessa":"123"}')$q$, 'foi atualizado');
+-- tirar um item muda o envio no ML: o resto é conferido de novo
+select pg_temp.acao('quantidade', pg_temp.visto() || '{"codigo":"09820001","para":0}');
+select pg_temp.afirmar((select conferido_em is null and separado_em is not null from public.envios_full_itens where codigo = '09810001' and aberto), 'tirar item desfaz a conferência do resto');
+select pg_temp.acao('conferir', '{"itens":[{"codigo":"09810001","quantidade":5,"anuncio":"MLB9801"}],"valor":true,"remessa":"123"}');
 -- venda no meio: separar de novo recusa
 select pg_temp.ajustar(4);
 select pg_temp.recusa($q$select pg_temp.acao('separar', '{"itens":[{"codigo":"09810001","quantidade":5}],"valor":true}')$q$, 'em casa e o plano pede');
@@ -115,11 +121,11 @@ select pg_temp.acao('quantidade', pg_temp.visto() || '{"codigo":"09810001","para
 select pg_temp.afirmar((select separado_em is null and conferido_em is null and quantidade = 4 from public.envios_full_itens where codigo = '09810001' and aberto), 'quantidade nova exige contar de novo');
 -- trocar o número do envio desfaz a conferência
 select pg_temp.acao('separar', '{"itens":[{"codigo":"09810001","quantidade":4}],"valor":true}');
-select pg_temp.acao('conferir', '{"itens":[{"codigo":"09810001","quantidade":4}],"valor":true,"remessa":"123"}');
+select pg_temp.acao('conferir', '{"itens":[{"codigo":"09810001","quantidade":4,"anuncio":"MLB9801"}],"valor":true,"remessa":"123"}');
 select pg_temp.recusa($q$select pg_temp.acao('remessa', '{"numero":"124"}')$q$, 'Outra pessoa pôs o envio 123');
 select pg_temp.acao('remessa', '{"numero":"124","remessa":"123"}');
 -- tela velha não confere contra o envio trocado
-select pg_temp.recusa($q$select pg_temp.acao('conferir', '{"itens":[{"codigo":"09810001","quantidade":4}],"valor":true,"remessa":"123"}')$q$, 'número do envio mudou para 124');
+select pg_temp.recusa($q$select pg_temp.acao('conferir', '{"itens":[{"codigo":"09810001","quantidade":4,"anuncio":"MLB9801"}],"valor":true,"remessa":"123"}')$q$, 'número do envio mudou para 124');
 select pg_temp.afirmar((select conferido_em is null and separado_em is not null from public.envios_full_itens where codigo = '09810001' and aberto), 'número novo exige conferir de novo');
 -- despacho ainda não existe
 select pg_temp.recusa($q$select pg_temp.acao('despachar', '{}')$q$, 'Ação desconhecida');

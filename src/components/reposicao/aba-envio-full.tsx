@@ -262,6 +262,13 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
   const ordem = !campo || campo === 'produto' || campo === 'enviar' || colunas.includes(campo) ? ordemEscolhida : null;
 
   const planoDe = useMemo(() => new Map((planosFull.planos ?? []).flatMap((p) => p.itens.map((i) => [i.codigo_pai, p] as const))), [planosFull.planos]);
+  // Dentro do plano dá para pôr a cor ou o tamanho que ficou de fora; na lista, o produto inteiro segue "No plano".
+  const foraDoPlano = useMemo(() => {
+    const noPlano = new Set((planosFull.planos ?? []).flatMap((p) => p.itens.map((i) => i.codigo)));
+    return new Map(familias.filter((f) => planoDe.has(f.codigoPai)).map((f) => [f.codigoPai, f.skus
+      .filter((s) => !noPlano.has(s.tela.codigo) && s.sug.estoqueHoje > 0)
+      .map((s) => ({ codigo: s.tela.codigo, cor: s.tela.cor, tamanho: s.tela.tamanho, casa: s.sug.estoqueHoje }))] as const));
+  }, [familias, planosFull.planos, planoDe]);
   const rascunhoPlano = planosFull.planos?.find((p) => p.status === 'rascunho');
   const porGiro = useMemo(() => montarProdutosEnvio(familias, situacao.data ?? {}, giro, new Set(planoDe.keys())), [familias, situacao.data, giro, planoDe]);
   const produtos = useMemo(() => ordenarEnvio(porGiro, ordem), [porGiro, ordem]);
@@ -356,7 +363,8 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
 
   return (
     <div className="flex flex-col gap-4">
-      <PlanosFull planos={planosFull.planos} busca={buscaMl} aberto={planoAberto} onAbrir={setPlanoAberto} estoque={planosFull.estoque} anuncio={planosFull.anuncio} situacoes={situacao.data}
+      <PlanosFull planos={planosFull.planos} busca={buscaMl} fora={foraDoPlano}
+        onAdicionar={(codigo, quantidade) => planosFull.salvar([{ codigo, quantidade }], rascunhoPlano?.id ?? null)} aberto={planoAberto} onAbrir={setPlanoAberto} estoque={planosFull.estoque} anuncio={planosFull.anuncio} situacoes={situacao.data}
         acao={planosFull.acao} pendente={planosFull.pendente} falhou={planosFull.falhou} />
       {planosFull.falhou && (
         <p role="alert" className="flex flex-wrap items-center gap-2 rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">
