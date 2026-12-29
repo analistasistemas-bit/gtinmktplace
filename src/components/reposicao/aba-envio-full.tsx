@@ -1,6 +1,6 @@
 // ADR-0233: quanto mandar ao Full de cada cor e tamanho, pelo giro. Só análise: não escreve no ML nem move estoque.
 import { useId, useMemo, useState } from 'react';
-import { ChevronDown, ChevronRight, Copy, PackageCheck, Search } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, ChevronsUpDown, Copy, PackageCheck, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -22,7 +22,7 @@ import { fmtInt } from '@/lib/formato';
 import { cn } from '@/lib/utils';
 import {
   CHAVE_EXIBICAO_ENVIO, GIROS, GIRO_MAX, GIRO_PADRAO, LIMITE_MAX, REGISTRO_ENVIO, gravarGiro, gravarLimite, lerGiro, lerInteiro, lerLimite,
-  montarProdutosEnvio, quantidadeDe, textoListaEnvio, totalDe, type ColunaEnvio, type ProdutoEnvio,
+  montarProdutosEnvio, ordenarEnvio, quantidadeDe, textoListaEnvio, totalDe, type CampoOrdemEnvio, type ColunaEnvio, type OrdemEnvio, type ProdutoEnvio,
 } from '@/lib/envio-full';
 import type { PedidoDTO, SituacaoFull } from '../../../supabase/functions/_shared/reposicao/tipos';
 import { normalizarNome } from '../../../supabase/functions/_shared/reposicao/calculo';
@@ -110,6 +110,24 @@ function CampoLimite({ limite, total, onLimite }: { limite: number | null; total
             : passou ? `Passou do limite: corte ${un(total - limite)}` : `${fmtInt(total)} de ${un(limite)} · sobram ${fmtInt(limite - total)}`}
       </p>
     </div>
+  );
+}
+
+/** Título que ordena: 1º clique, maior primeiro (texto: A a Z); clicar de novo inverte. */
+function Titulo({ rotulo, campo, ordem, onOrdem, className }: {
+  rotulo: string; campo: CampoOrdemEnvio; ordem: OrdemEnvio | null; onOrdem: (o: OrdemEnvio) => void; className?: string;
+}) {
+  const ativa = ordem?.campo === campo;
+  const Icone = !ativa ? ChevronsUpDown : ordem.desc ? ArrowDown : ArrowUp;
+  const texto = campo === 'produto' || campo === 'fornecedor';
+  return (
+    <TableHead scope="col" className={cn(!texto && 'text-right', className)} aria-sort={!ativa ? 'none' : ordem.desc ? 'descending' : 'ascending'}>
+      <button type="button" onClick={() => onOrdem({ campo, desc: ativa ? !ordem.desc : !texto })}
+        className="-mx-1 inline-flex min-h-11 items-center gap-1 rounded px-1 outline-none transition-colors hover:text-primary focus-visible:ring-2 focus-visible:ring-ring md:min-h-8">
+        {rotulo}
+        <Icone aria-hidden className={cn('h-3 w-3 shrink-0', !ativa && 'opacity-50')} />
+      </button>
+    </TableHead>
   );
 }
 
@@ -216,7 +234,13 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
   const disponivel = (c: ColunaEnvio) => compra || (c !== 'ideal' && c !== 'falta');
   const colunas = REGISTRO_ENVIO.visiveis(exibicao, disponivel);
 
-  const produtos = useMemo(() => montarProdutosEnvio(familias, situacao.data ?? {}, giro), [familias, situacao.data, giro]);
+  const [ordemEscolhida, setOrdem] = useState<OrdemEnvio | null>(null);
+  // Coluna escondida não ordena: a lista ficaria numa ordem que a tela não explica.
+  const campo = ordemEscolhida?.campo;
+  const ordem = !campo || campo === 'produto' || campo === 'enviar' || colunas.includes(campo) ? ordemEscolhida : null;
+
+  const porGiro = useMemo(() => montarProdutosEnvio(familias, situacao.data ?? {}, giro), [familias, situacao.data, giro]);
+  const produtos = useMemo(() => ordenarEnvio(porGiro, ordem), [porGiro, ordem]);
   const { ajustes } = estado;
   const termo = normalizarNome(busca);
   const visiveis = compra ? produtos : produtos.filter((p) => !p.envio || p.envio.enviar > 0 || totalDe(p, ajustes) > 0);
@@ -329,7 +353,8 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
           <label htmlFor="mostrar-falta">Mostrar o que falta comprar</label>
         </div>
         <div className="flex items-center gap-2 md:ml-auto">
-          <span className="text-caption">Ordenado por giro</span>
+          {ordem ? <Button variant="ghost" size="sm" className="h-11 md:h-8" onClick={() => setOrdem(null)}>Ordenar por giro</Button>
+            : <span className="text-caption">Ordenado por giro</span>}
           <ExibicaoColunas registro={REGISTRO_ENVIO} fixasInicio={['Produto']} fixasFim={['Enviar']} exibicao={exibicao} disponivel={disponivel} onChange={editarPeloOperador} />
         </div>
       </div>
@@ -337,15 +362,17 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
       {!lista.length ? (
         <EmptyState icon={PackageCheck} title={visiveis.length ? 'Nenhum produto com esse filtro.' : produtos.length ? 'Nenhum produto com estoque em casa para enviar.' : 'Nenhum produto publicado com estoque ou venda para enviar.'} />
       ) : (
-        <div className="overflow-hidden rounded-xl bg-card shadow-sm ring-1 ring-foreground/5">
-          <Table>
-            <TableHeader><TableRow>
+        // Títulos sempre à vista: em tela larga acompanham a rolagem da página (`clip` não cria outra área de rolagem);
+        // abaixo de xl a tabela pode não caber na largura, então rola dentro da própria caixa.
+        <div className="overflow-hidden rounded-xl bg-card shadow-sm ring-1 ring-foreground/5 xl:overflow-clip">
+          <Table containerClassName="max-h-[75dvh] overflow-auto xl:max-h-none xl:overflow-visible" containerProps={{ role: 'region', tabIndex: 0, 'aria-label': 'Produtos para enviar ao Full' }}>
+            <TableHeader className="sticky top-0 z-10 bg-card shadow-[0_1px_0_var(--border)]"><TableRow className="hover:bg-transparent">
               <TableHead className="w-10 pl-4">
                 <Checkbox className="after:-inset-3.5" aria-label="Marcar todos os produtos da lista" disabled={!marcaveis.length} checked={todos} onCheckedChange={(v) => marcar(marcaveis, v === true)} />
               </TableHead>
-              <TableHead>Produto</TableHead>
-              {colunas.map((c) => <TableHead key={c} className={cn(c !== 'fornecedor' && 'text-right')}>{REGISTRO_ENVIO.def(c).rotulo}</TableHead>)}
-              <TableHead className="pr-4 text-right">Enviar</TableHead>
+              <Titulo rotulo="Produto" campo="produto" ordem={ordem} onOrdem={setOrdem} />
+              {colunas.map((c) => <Titulo key={c} rotulo={REGISTRO_ENVIO.def(c).rotulo} campo={c} ordem={ordem} onOrdem={setOrdem} />)}
+              <Titulo rotulo="Enviar" campo="enviar" ordem={ordem} onOrdem={setOrdem} className="pr-4" />
             </TableRow></TableHeader>
             <TableBody>
               {lista.flatMap((p) => {

@@ -119,17 +119,17 @@ describe('Reposição: sugestões', () => {
   it('sem config: só o painel de 2 campos com a frase do exemplo', () => {
     estado.data = { config: null, resultado: null, skus: [], familias: [], naoRepor: [], rascunhos: [], pedidos: [] };
     renderTela();
-    expect(screen.getByLabelText('Prazo de reposição (dias)')).toHaveValue(15);
-    expect(screen.getByLabelText('Cobertura desejada (dias)')).toHaveValue(30);
-    expect(screen.getByText('Com 15 e 30: um produto que vende 1 por dia pede para durar 30 dias depois que a compra chega, mais uma folga.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Quantos dias o fornecedor leva para entregar?')).toHaveValue(15);
+    expect(screen.getByLabelText('Quantos dias o estoque deve durar?')).toHaveValue(30);
+    expect(screen.getByText('Exemplo: vende 1 por dia e tem 20 em casa. Até a compra chegar, em 15 dias, sobram 5. Para durar mais 30 dias, a sugestão é comprar 25, mais uma pequena folga.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Ruptura/ })).toBeNull();
   });
 
   it('salvar a config manda prazo e cobertura', async () => {
     estado.data = { config: null, resultado: null, skus: [], familias: [], naoRepor: [], rascunhos: [], pedidos: [] };
     renderTela();
-    fireEvent.change(screen.getByLabelText('Prazo de reposição (dias)'), { target: { value: '20' } });
-    expect(screen.getByText(/^Com 20 e 30:/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Quantos dias o fornecedor leva para entregar?'), { target: { value: '20' } });
+    expect(screen.getByText(/Até a compra chegar, em 20 dias, sobram 5/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Salvar' }));
     expect(acoes.salvarConfig).toHaveBeenCalledWith({ prazo: 20, cobertura: 30 });
   });
@@ -138,14 +138,14 @@ describe('Reposição: sugestões', () => {
     estado.admin = false;
     estado.data = { config: null, resultado: null, skus: [], familias: [], naoRepor: [], rascunhos: [], pedidos: [] };
     renderTela();
-    expect(screen.getByLabelText('Prazo de reposição (dias)')).toBeDisabled();
+    expect(screen.getByLabelText('Quantos dias o fornecedor leva para entregar?')).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Salvar' })).toBeNull();
-    expect(screen.getByText('Só administrador altera o prazo e a cobertura.')).toBeInTheDocument();
+    expect(screen.getByText('Só administrador altera esses dias.')).toBeInTheDocument();
     cleanup();
     estado.data = base();
     renderTela();
     await userEvent.click(screen.getByRole('button', { name: 'Ajustar' }));
-    expect(await screen.findByLabelText('Cobertura desejada (dias)')).toBeDisabled();
+    expect(await screen.findByLabelText('Quantos dias o estoque deve durar?')).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Salvar' })).toBeNull();
   });
 
@@ -788,6 +788,8 @@ describe('Reposição: aba Envio ao Full (ADR-0233)', () => {
     acoes.salvarRascunho.mockReset().mockResolvedValue({});
     renderTela();
     await userEvent.click(screen.getByRole('tab', { name: 'Envio ao Full' }));
+    // Prazo e duração são da compra: não valem para o Full.
+    expect(screen.queryByRole('button', { name: 'Ajustar' })).toBeNull();
     await userEvent.click(screen.getByRole('switch', { name: 'Mostrar o que falta comprar' }));
     reler.mockResolvedValueOnce({ data: comRascunho(500), isError: false });
     await por();

@@ -63,6 +63,26 @@ export function montarProdutosEnvio(familias: FamiliaVisao[], situacoes: Record<
   }).sort((a, b) => b.giroDia - a.giroDia || a.familia.nome.localeCompare(b.familia.nome, 'pt-BR'));
 }
 
+export type CampoOrdemEnvio = 'produto' | ColunaEnvio | 'enviar';
+export interface OrdemEnvio { campo: CampoOrdemEnvio; desc: boolean }
+
+/** `null` = maior giro primeiro (a ordem em que já vêm). Produto sem sugestão fica no fim nos dois sentidos.
+ *  "Enviar" ordena pela sugestão, não pelo ajuste: a linha não pode pular enquanto o operador digita. */
+export function ordenarEnvio(produtos: ProdutoEnvio[], ordem: OrdemEnvio | null): ProdutoEnvio[] {
+  if (!ordem) return produtos;
+  const valor: Record<CampoOrdemEnvio, (p: ProdutoEnvio) => string | number | null> = {
+    produto: (p) => p.familia.nome, fornecedor: (p) => p.familia.fornecedor.nome.trim() || null, vendeu: (p) => p.vendeu, casa: (p) => p.casa,
+    ideal: (p) => p.envio?.ideal ?? null, falta: (p) => p.envio?.falta ?? null, enviar: (p) => p.envio?.enviar ?? null,
+  };
+  const ler = valor[ordem.campo];
+  return [...produtos].sort((a, b) => {
+    const x = ler(a); const y = ler(b);
+    if (x === null || y === null) return Number(x === null) - Number(y === null);
+    const d = typeof x === 'string' ? x.localeCompare(String(y), 'pt-BR', { numeric: true }) : x - Number(y);
+    return ordem.desc ? -d : d;
+  });
+}
+
 /** Quantidade que vale para o SKU: o ajuste do operador (preso à casa) ou a sugestão. */
 export function quantidadeDe(p: ProdutoEnvio, codigo: string, ajustes: Readonly<Record<string, number>>): number {
   const ajuste = ajustes[codigo];

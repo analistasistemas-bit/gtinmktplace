@@ -108,6 +108,25 @@ describe('Envio ao Full', () => {
     expect(enviar('Regata')).toBe('70');
   });
 
+  it('clicar no título ordena, clicar de novo inverte; sem sugestão fica no fim', () => {
+    abrir();
+    const nomes = () => screen.getAllByRole('row').slice(1).map((r) => /Regata|Vestido|Calça/.exec(r.textContent ?? '')?.[0]);
+    const titulo = (n: string) => screen.getByRole('columnheader', { name: n });
+    expect(nomes()).toEqual(['Calça', 'Regata', 'Vestido']); // giro
+    fireEvent.click(botao('Enviar'));
+    expect(nomes()).toEqual(['Regata', 'Vestido', 'Calça']);
+    expect(titulo('Enviar')).toHaveAttribute('aria-sort', 'descending');
+    fireEvent.click(botao('Enviar'));
+    expect(nomes()).toEqual(['Vestido', 'Regata', 'Calça']);
+    expect(titulo('Enviar')).toHaveAttribute('aria-sort', 'ascending');
+    fireEvent.click(botao('Produto'));
+    expect(nomes()).toEqual(['Calça', 'Regata', 'Vestido']);
+    fireEvent.click(botao('Em casa'));
+    expect(nomes()).toEqual(['Regata', 'Calça', 'Vestido']);
+    fireEvent.click(botao('Ordenar por giro'));
+    expect(nomes()).toEqual(['Calça', 'Regata', 'Vestido']);
+  });
+
   it('começa só com o que enviar; a chave mostra ideal, falta e as cores sem estoque', () => {
     familias.push(fam('ZER', 'Zerado', [{ codigo: 'Z1', cor: 'Azul', tamanho: 'P', v: 1, casa: 0 }]),
       fam('MIS', 'Misto', [{ codigo: 'M1', cor: 'Azul', tamanho: 'P', v: 0.1, casa: 20 }, { codigo: 'M2', cor: 'Azul', tamanho: 'M', v: 0.1, casa: 0 }, { codigo: 'M3', cor: 'Verde', tamanho: 'P', v: 0.1, casa: 0 }]));
