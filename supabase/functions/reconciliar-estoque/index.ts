@@ -17,6 +17,7 @@ import { lerPushPendente, despacharPushPendente } from '../_shared/estoque/baixa
 import {
   alertarPublicacoesParadas, conferirAtivacoesPendentes, retomarTransferenciasParadas, triarParticipantes,
 } from './transferencias.ts';
+import { alvosDoReenvio, lerProdutosComCaso, type CasoAberto } from './reenvio.ts';
 import { resolverConexaoEstrita } from '../_shared/canais/conexao.ts';
 import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
 import { lerOferta } from '../_shared/kit-variacao/ml-oferta.ts';
@@ -100,12 +101,14 @@ Deno.serve(async (req) => {
   //    job foi enfileirado mas o push falhou em definitivo no canal. O saldo aqui é
   //    fresco — houve movimento —, então empurrar para todos os canais é seguro.
   //    Pendentes ficam FORA: já foram tratados no passo 1 com a intenção correta.
+  //    ADR-0234: produto com diferença de estoque aberta também fica fora; sem ler os casos, não reenvia nada.
   const chavesPendentes = new Set(pendentes.map((m) => `${m.org_id}|${m.codigo_pai}`));
-  const alvos = new Set<string>();
-  for (const m of movs) {
-    const chave = `${m.org_id}|${m.codigo_pai}`;
-    if (!chavesPendentes.has(chave)) alvos.add(chave);
-  }
+  const comCaso = await lerProdutosComCaso(() => paginarTudo<CasoAberto>(
+    (de, ate) => admin.from('estoque_divergencias')
+      .select('org_id, codigo_pai, avisada_em, ultima_rodada')
+      .is('resolvida_em', null).order('id').range(de, ate),
+  ), new Date());
+  const alvos = comCaso ? alvosDoReenvio(movs, chavesPendentes, comCaso) : [];
 
   let enfileirados = 0;
   for (const chave of alvos) {
@@ -180,7 +183,7 @@ Deno.serve(async (req) => {
     .catch((e) => { console.error('reconciliar_kit_reposicao_falhou', e); return 0; });
 
   return new Response(
-    JSON.stringify({ ok: true, drenados, enfileirados, avaliados: alvos.size, transferencias, triadas, publicacoesParadas, avisosKit, avisosFimKit, reposicoesKit }),
+    JSON.stringify({ ok: true, drenados, enfileirados, avaliados: alvos.length, transferencias, triadas, publicacoesParadas, avisosKit, avisosFimKit, reposicoesKit }),
     { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
   );
 });
