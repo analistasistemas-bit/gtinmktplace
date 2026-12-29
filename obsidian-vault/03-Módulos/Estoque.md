@@ -42,6 +42,10 @@ Rede de segurança: `reconciliar-estoque` (schedule QStash `30 12 * * *`) re-emp
 com movimento nas últimas 24h. Ela re-empurra com `canal_origem: null`, então **editar estoque
 direto no Mercado Livre é revertido em até 24h** — ver a regra operacional abaixo.
 
+Conferência com o ML (ADR-0234): `conferir-estoque-ml` compara o saldo por SKU a cada 6 h, só leitura. A primeira diferença
+abre um caso em `estoque_divergencias`, que tira o produto do reenvio de 24 h; a segunda avisa (sino e Telegram) e mostra o selo
+"Diferente do ML" em `/estoque`. Fora: Full, kits, anúncio moderado e SKU de lote ainda na Revisão.
+
 > **`DELIVERED 200` no QStash não prova que o canal foi atualizado.** `sincronizar-estoque`
 > devolve 200 mesmo em falha definitiva do push (loga `estoque_push_definitivo` e segue). Para
 > conferir de verdade, ler o estoque vivo (tela Publicados / `lerStatus`).

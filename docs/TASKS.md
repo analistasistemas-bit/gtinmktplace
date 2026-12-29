@@ -1,5 +1,13 @@
 # PubliAI — Tasks
 
+## Aviso de estoque diferente do Mercado Livre (ADR-0234) — 2026-12-29
+
+- [x] Conferência por SKU a cada 6 h, aviso na segunda rodada com diferença, selo e filtro "Diferente do ML" em Estoque.
+- [x] A `reconciliar-estoque` não reenvia produto com diferença aberta.
+- [ ] Merge, migration `estoque_divergencias`, deploy e agendamento no QStash (`scripts/qstash-agendar-conferir-estoque.ts`).
+- [ ] Conferir a 1ª rodada contra uma comparação manual e a 2ª (aviso).
+- [ ] Entrega 2: botão "Reenviar o saldo do PubliAI", com desenho próprio. Depois: Kits Virtuais no monitor de moderação.
+
 ## Promoções: leitura presa em "Lendo anúncios…" (ADR-0170, emenda) — 2026-12-29
 
 - [x] Leituras em fila única, lotes de 60 e uma tentativa a mais; falha esgotada aparece no card na hora, sem 30 min de espera.

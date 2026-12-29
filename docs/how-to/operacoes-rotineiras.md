@@ -206,6 +206,10 @@ para o canal, e o cron `reconciliar-estoque` (09:30 BRT) re-empurra todo produto
 nas últimas 24h — o número que você digitou lá volta ao valor daqui em até um dia. Foi exatamente
 isso que aconteceu com a cor Vermelho do Helanca Light em agosto de 2026.
 
+Se alguém editar lá mesmo assim, o PubliAI confere a cada 6 h e, na segunda leitura com diferença, avisa no sino e no
+Telegram (categoria estoque) e mostra o selo **Diferente do ML** em `/estoque` (ADR-0234). Conte o produto e use **Ajustar**.
+Se o número certo for o do PubliAI, a correção ainda é manual.
+
 O caminho certo é `/estoque` → botão **Ajustar** no produto (visível só para admin):
 
 1. O diálogo lista todas as variações com o saldo atual já preenchido.

@@ -106,6 +106,7 @@
 | reconciliar-faturamento | false | QStash schedule (legado) **ou** QStash fan-out por org atrás de `FANOUT_RECONCILIAR` (ADR-0173, ativo em produção desde 28/09) | sim (upsert; posse + CAS do cursor no modo fan-out) |
 | **Monitoramento / alertas** ||||
 | monitorar-moderados | false | HTTP (JWT manual) ou QStash | sim |
+| conferir-estoque-ml | false | QStash schedule a cada 6 h (sem body → uma mensagem por organização): compara o saldo de cada SKU com o anúncio no ML, só leitura, e avisa a diferença que se repete em duas rodadas (ADR-0234) | sim (rodada = hora do disparo) |
 | ler-frete-fatura | false | QStash schedule de hora em hora (sem body): lê na fatura do ML o frete dos envios com devolução, até 4 chamadas por rodada, uma loja por chamada (ADR-0231) | sim (regrava a linha do envio) |
 | notificar-liberacao | false | QStash schedule | sim (1×/dia BRT) |
 | **Notificação gerencial e bot (ADR-0190)** ||||
@@ -231,6 +232,7 @@ referência para auditar e recriar. Mantê-la atualizada ao mexer em qualquer cr
 | `varrer-anuncios-orfaos` (2026-11-16) | `0 11 * * *` | *(sem body)* | 3 — scheduleId: `scd_5qDkzzyJFMmwxhAunNEdf4Em8MUx` |
 | `varrer-familias-presas` (ADR-0226) | `*/10 * * * *` | `{}` | 3 — scheduleId: `scd_51E1tWKw7TRcDTB8SqJT6ke7oc9H` (criado 2026-12-16; 1ª rodada 200) |
 | `reconciliar-estoque` | `30 12 * * *` | `{}` | 3 |
+| `conferir-estoque-ml` (ADR-0234) | `45 5,11,17,23 * * *` | *(sem body)* | 1 — scheduleId: `conferir-estoque-ml` (`scripts/qstash-agendar-conferir-estoque.ts`; criar no deploy). A rodada das 11:45 vem antes da `reconciliar-estoque` de propósito |
 | `fechar-mes-plataforma` (ADR-0193 D-10/D-11) | `0 9 1 * *` | `{}` | 3 — `scd_6DQnEroeusFMAa8hdA5215nfZgZk` (criado 2026-11-03; dry_run de 2026-10 validado em prod) |
 | `materializar-metricas` | `15 7 * * *` | *(sem body)* | 3 — `scd_6SBjB6m9pTTS9LepwFWhof76U4Wg` (recriado 2026-12-01; depois do `backfill-faturamento` das 06:30) |[^materializar-metricas-sem-schedule]
 | `pulse-coletar` (tier completo) | `0 9 * * *` | `{"tier":"completo"}` | 2 |
@@ -1072,7 +1074,7 @@ mesmo por engano.
   mesmo `despacharPushPendente` do `sync-venda`, ou movimento nas últimas 24h já despachado mas cujo
   push falhou em definitivo no canal). **Nunca** re-empurra produto sem movimento — um webhook de
   venda perdido significa que o saldo local está **alto demais**, e reempurrar restauraria unidades
-  já vendidas. Paginado (`paginarTudo`, teto de 5 páginas × 200 por org por execução). Schedule
+  já vendidas. Produto com caso em `estoque_divergencias` sai do reenvio de 24 h (ADR-0234). Paginado (`paginarTudo`, teto de 5 páginas × 200 por org por execução). Schedule
   criado em produção: **`30 12 * * *`**, 3 retries, body `{}`
   (`scd_5WETvRdUHQr7pzKqgv4Pg4QrFNgA`). O re-push do passo 2 vai **sem** `reativar` de propósito:
   ele alcança produto com movimento recente, e reativar ali traria de volta um anúncio pausado à

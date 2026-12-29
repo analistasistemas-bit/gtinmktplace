@@ -1,6 +1,6 @@
 # ADR-0234 — Aviso de estoque diferente do Mercado Livre
 
-**Status:** Aceito (entrega 1 escolhida em 2026-12-29; ainda sem código)
+**Status:** Aceito (entrega 1 implementada em 2026-12-29; ainda não publicada)
 **Data:** 2026-12-29
 **Decisor:** Diego
 **Relacionado:** [ADR-0094](0094-estoque-unico-cadastro-manual.md) (push absoluto), [ADR-0110](0110-ajuste-de-estoque-so-reduz.md) (ajuste só reduz),
@@ -20,7 +20,9 @@ zerado no ML seguia com 99 no PubliAI, e o ML estava certo. Um deles derrubou tr
 2. **Worker próprio a cada 6 h** (`conferir-estoque-ml`), um job por organização, comparando por SKU com `lerEstoqueItens`.
 3. **Duas rodadas agendadas seguidas** com diferença para avisar; uma vez por caso; fecha quando uma leitura mostra igualdade.
 4. **Produto com diferença registrada sai do reenvio de 24 h** da `reconciliar-estoque`, desde a primeira leitura.
-5. **Fora:** Full, kits, anúncio moderado ou encerrado, vínculo ambíguo.
+   Caso ainda não avisado e sem leitura nas últimas 13 h deixa de segurar o reenvio, para um registro parado não desligar a rede.
+5. **Fora:** Full, kits, anúncio moderado, inativo ou encerrado, vínculo ambíguo. SKU de planilha ainda não publicada (lote na
+   Revisão) é adiado: o saldo novo ainda não foi enviado ao ML, e a ação certa é publicar o lote.
 6. **"Reenviar o saldo do PubliAI" fica para a entrega 2**, com desenho próprio: hoje o envio regrava todas as cores.
 7. **Kits Virtuais entram no monitor de moderação**, com `invalid_kit` traduzido, em entrega separada.
 
@@ -34,5 +36,7 @@ zerado no ML seguia com 99 no PubliAI, e o ML estava certo. Um deles derrubou tr
 ## Consequências
 
 - A diferença pode levar até 12 h para ser avisada, e depende de um admin agir.
+- Lote abandonado na Revisão deixa os SKUs dele sem conferência até ser publicado ou excluído.
+- Falha de envio ao ML com caso aberto não é mais reenviada sozinha: vira aviso.
 - Tabela nova `estoque_divergencias` e edge function nova `conferir-estoque-ml`.
 - Quando o PubliAI está certo e o ML errado, a correção continua manual até a entrega 2.
