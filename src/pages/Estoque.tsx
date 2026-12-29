@@ -42,7 +42,7 @@ import { useUrlViva } from '@/hooks/useUrlViva';
 import { useTextoBusca } from '@/hooks/useTextoBusca';
 import { useExibicao } from '@/hooks/useExibicao';
 import { useViewsDaTela } from '@/hooks/useViewsDaTela';
-import { QK } from '@/lib/queries';
+import { QK, fetchDivergenciasEstoque } from '@/lib/queries';
 import {
   fetchProdutosEstoqueResumo, fetchCanaisPorProduto,
   type ProdutoComSaldo, type ProdutoEstoqueResumo,
@@ -173,11 +173,22 @@ export default function Estoque() {
   });
   const canaisIndisponivel = canaisLoading || canaisErro;
   const mostrarFiscal = !!modulos?.includes('fiscal');
+  // ADR-0234: diferenças avisadas entre o saldo do app e o do ML (selo no card e faceta).
+  const {
+    data: divergenciasData, isLoading: divergenciasLoading, isError: divergenciasErro,
+  } = useQuery({
+    queryKey: QK.divergenciasEstoque,
+    queryFn: fetchDivergenciasEstoque,
+    enabled: !!modulos?.includes('estoque'),
+    staleTime: 120_000,
+  });
+  const divergencias = divergenciasLoading || divergenciasErro ? undefined : divergenciasData;
+  const divergentes = useMemo(() => divergencias && new Set(divergencias.keys()), [divergencias]);
 
-  // Situação indisponível (canais/regime carregando ou em erro) fica na URL e sai do filtro (estoque-url.ts).
+  // Situação indisponível (canais/regime/divergências carregando ou em erro) fica na URL e sai do filtro (estoque-url.ts).
   const ctx = useMemo<CtxEstoque>(() => ({
-    canais: canaisIndisponivel ? undefined : canaisPorProduto, regimeOrg, fiscal: mostrarFiscal,
-  }), [canaisIndisponivel, canaisPorProduto, regimeOrg, mostrarFiscal]);
+    canais: canaisIndisponivel ? undefined : canaisPorProduto, regimeOrg, fiscal: mostrarFiscal, divergentes,
+  }), [canaisIndisponivel, canaisPorProduto, regimeOrg, mostrarFiscal, divergentes]);
   // Busca uma vez por produto (normalizar GTINs/cores é o caro); facetas e contagens em cima disso.
   const porBusca = useMemo(() => {
     const q = normalizarParaBusca(busca);
@@ -341,6 +352,7 @@ export default function Estoque() {
                 colunas={colunas}
                 produto={p}
                 canais={canaisEfetivos(p, canaisPorProduto)}
+                divergencias={divergencias?.get(p.codigoPai)}
                 onDarEntrada={(alvo) => { setAlvoEntrada(alvo); setEntradaAberta(true); }}
                 onAjustar={isAdmin ? setProdutoAjuste : undefined}
                 onExcluir={isAdmin ? setProdutoExcluir : undefined}

@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import Estoque from '../Estoque';
-import { QK } from '@/lib/queries';
+import { QK, type DivergenciaEstoque } from '@/lib/queries';
 import type { ProdutoEstoqueResumo, ResumoEstoqueRpc } from '@/lib/produtos-saldo';
 import type { FamiliaStatusRow } from '@/lib/estoque-update-status';
 
@@ -28,6 +28,12 @@ const resumoMock: ResumoEstoqueRpc = {
 // vi.fn() (não Promise inline): o teste de canais em erro precisa rejeitar só nesse caso,
 // sem afetar os demais testes deste arquivo.
 const fetchCanaisPorProdutoMock = vi.fn(() => Promise.resolve(new Map<string, string[]>()));
+
+const fetchDivergenciasMock = vi.fn(() => Promise.resolve(new Map<string, DivergenciaEstoque[]>()));
+vi.mock('@/lib/queries', async (orig) => ({
+  ...(await orig<typeof import('@/lib/queries')>()),
+  fetchDivergenciasEstoque: () => fetchDivergenciasMock(),
+}));
 
 const modulosMock = vi.fn(() => ({ data: ['estoque'], isLoading: false }));
 vi.mock('@/hooks/useModulosHabilitados', () => ({
@@ -119,6 +125,26 @@ describe('Estoque', () => {
     famRowsMock.mockReset();
     famRowsMock.mockReturnValue([]);
     vi.mocked(toast.success).mockReset();
+  });
+
+  it('divergência aberta vira selo no card e opção "Diferente do ML"', async () => {
+    fetchDivergenciasMock.mockResolvedValueOnce(new Map([['00000004', [
+      { codigo: '00000005', itemId: 'ITEM-1', saldoLocal: 20, saldoMl: 0, conferidaEm: '2026-12-29T12:00:00Z' },
+    ]]]));
+    renderEstoque('/estoque?situacao=diferente-ml');
+    expect(await screen.findByText('PubliAI 20 · ML 0')).toBeInTheDocument();
+    expect(screen.getByText('Protetor Solar')).toBeInTheDocument();
+  });
+
+  it('RPC de divergências falhando (migration fora de produção): lista normal, faceta suspensa, sem toast', async () => {
+    const user = userEvent.setup();
+    vi.mocked(toast.error).mockReset();
+    fetchDivergenciasMock.mockRejectedValueOnce(new Error('função não existe'));
+    renderEstoque('/estoque?situacao=diferente-ml');
+    expect(await screen.findByText('Protetor Solar')).toBeInTheDocument();
+    await abrirFaceta(user, /Situação/);
+    expect(await screen.findByRole('option', { name: /Diferente do ML \(suspenso\)/ })).toBeInTheDocument();
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it('busca por GTIN encontra o produto', async () => {

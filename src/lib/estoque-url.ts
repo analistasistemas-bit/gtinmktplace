@@ -8,7 +8,7 @@ import type { Exibicao } from '@/lib/colunas';
 import type { ConfigView } from '@/lib/views';
 import { REGISTRO_ESTOQUE, type ColunaEstoque } from '@/lib/estoque-colunas';
 
-export type SituacaoEstoque = 'sem-estoque' | 'nao-publicado' | 'fiscal-pendente';
+export type SituacaoEstoque = 'sem-estoque' | 'nao-publicado' | 'fiscal-pendente' | 'diferente-ml';
 export type FacetaEstoque = 'situacao' | 'fornecedor';
 /** Colunas ordenáveis pelo cabeçalho. `campo` = crescente, `-campo` = decrescente. */
 export type CampoOrdemEstoque = 'nome' | 'skus' | 'saldo' | 'canais';
@@ -19,17 +19,20 @@ export interface EstadoEstoque {
   ord: OrdemEstoque;
 }
 
-/** Dados de que a Situação depende. `canais`/`regimeOrg` `undefined` = ainda não carregou ou falhou. */
+/** Dados de que a Situação depende. `canais`/`regimeOrg`/`divergentes` `undefined` = ainda não carregou ou falhou. */
 export interface CtxEstoque {
   canais: Map<string, string[]> | undefined;
   regimeOrg: 'simples' | 'normal' | undefined;
   /** Org com o módulo fiscal. */
   fiscal: boolean;
+  /** `codigo_pai` com estoque diferente do ML (ADR-0234). */
+  divergentes: Set<string> | undefined;
 }
 
-export const SITUACOES: readonly SituacaoEstoque[] = ['sem-estoque', 'nao-publicado', 'fiscal-pendente'];
+export const SITUACOES: readonly SituacaoEstoque[] = ['sem-estoque', 'nao-publicado', 'fiscal-pendente', 'diferente-ml'];
 export const ROTULO_SITUACAO: Record<SituacaoEstoque, string> = {
   'sem-estoque': 'Sem estoque', 'nao-publicado': 'Não publicado', 'fiscal-pendente': 'Fiscal pendente',
+  'diferente-ml': 'Diferente do ML',
 };
 const CAMPOS_ORDEM: readonly CampoOrdemEstoque[] = ['nome', 'skus', 'saldo', 'canais'];
 const ORDENS: readonly OrdemEstoque[] = [...CAMPOS_ORDEM, ...CAMPOS_ORDEM.map((c) => `-${c}` as const), 'recente'];
@@ -58,10 +61,11 @@ export function escreverEstadoEstoque(atual: URLSearchParams, e: EstadoEstoque):
   return p;
 }
 
-/** `nao-publicado` sem canais e `fiscal-pendente` sem módulo/regime não podem ser avaliados agora. */
+/** `nao-publicado` sem canais, `diferente-ml` sem as divergências e `fiscal-pendente` sem módulo/regime não podem ser avaliados agora. */
 export function situacaoDisponivel(v: SituacaoEstoque, ctx: CtxEstoque): boolean {
   if (v === 'nao-publicado') return ctx.canais !== undefined;
   if (v === 'fiscal-pendente') return ctx.fiscal && ctx.regimeOrg !== undefined;
+  if (v === 'diferente-ml') return ctx.divergentes !== undefined;
   return true;
 }
 
@@ -77,6 +81,7 @@ function casaSituacao(p: ProdutoEstoqueResumo, v: SituacaoEstoque, ctx: CtxEstoq
   // <= 0, não === 0: saldo negativo é sintoma de bug de ledger e precisa ser ENCONTRÁVEL.
   if (v === 'sem-estoque') return p.saldoTotal <= 0;
   if (v === 'nao-publicado') return !produtoPublicado(p, ctx.canais);
+  if (v === 'diferente-ml') return !!ctx.divergentes?.has(p.codigoPai);
   return produtoFiscalPendente(p, ctx.regimeOrg);
 }
 

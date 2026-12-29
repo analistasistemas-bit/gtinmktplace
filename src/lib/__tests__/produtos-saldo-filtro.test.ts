@@ -20,7 +20,7 @@ type FiltroEstoque = 'todos' | SituacaoEstoque;
 function filtrarProdutos(lista: ProdutoEstoqueResumo[], o: {
   termo: string; filtro: FiltroEstoque; ordem: OrdemEstoque; canaisPorProduto: Map<string, string[]> | undefined; regimeOrg?: 'simples' | 'normal';
 }) {
-  const ctx = { canais: o.canaisPorProduto, regimeOrg: o.regimeOrg, fiscal: true };
+  const ctx = { canais: o.canaisPorProduto, regimeOrg: o.regimeOrg, fiscal: true, divergentes: undefined };
   const e = { filtros: { situacao: o.filtro === 'todos' ? null : { valores: [o.filtro] } }, ord: o.ordem };
   const q = normalizarParaBusca(o.termo);
   return ordenarProdutos(lista.filter((p) => casaBuscaEstoque(p, q) && casaProdutoEstoque(p, e, ctx)), o.ordem);

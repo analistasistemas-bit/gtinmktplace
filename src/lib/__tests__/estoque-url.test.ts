@@ -20,7 +20,7 @@ const LISTA = [
   produto('B', { fornecedor: 'F2' }),
   produto('C', { saldoTotal: 0, fornecedor: null }),
 ];
-const CTX: CtxEstoque = { canais: new Map(), regimeOrg: 'simples', fiscal: true };
+const CTX: CtxEstoque = { canais: new Map(), regimeOrg: 'simples', fiscal: true, divergentes: new Set() };
 const SEM_CANAIS: CtxEstoque = { ...CTX, canais: undefined };
 const vazio = lerEstadoEstoque(new URLSearchParams());
 const est = (q: string) => lerEstadoEstoque(new URLSearchParams(q));
@@ -47,6 +47,24 @@ describe('estoque-url', () => {
     expect(codigos(est('situacao=nao-publicado'), SEM_CANAIS)).toEqual(['A', 'B', 'C']);
     expect(codigos(est('situacao=nao-publicado&nao=situacao'), SEM_CANAIS)).toEqual(['A', 'B', 'C']);
     expect(codigos(est('situacao=sem-estoque&situacao=nao-publicado'), SEM_CANAIS)).toEqual(['A', 'C']);
+  });
+
+  it('diferente-ml casa só os produtos do conjunto (é e não é), e a contagem acompanha', () => {
+    const ctx: CtxEstoque = { ...CTX, divergentes: new Set(['B']) };
+    expect(codigos(est('situacao=diferente-ml'), ctx)).toEqual(['B']);
+    expect(codigos(est('situacao=diferente-ml&nao=situacao'), ctx)).toEqual(['A', 'C']);
+    expect(contagensEstoque(LISTA, vazio, ctx).situacao.get('diferente-ml')).toBe(1);
+  });
+
+  it('diferente-ml carregando ou com erro fica suspenso: não esvazia a lista nem conta', () => {
+    const ctx: CtxEstoque = { ...CTX, divergentes: undefined };
+    expect(codigos(est('situacao=diferente-ml'), ctx)).toEqual(['A', 'B', 'C']);
+    expect(codigos(est('situacao=diferente-ml&nao=situacao'), ctx)).toEqual(['A', 'B', 'C']);
+    expect(contagensEstoque(LISTA, vazio, ctx).situacao.has('diferente-ml')).toBe(false);
+    // A URL (e portanto a view salva) continua com o valor.
+    const e = est('situacao=diferente-ml');
+    expect(escreverEstadoEstoque(new URLSearchParams(), e).toString()).toBe('situacao=diferente-ml');
+    expect(normalizarConfigEstoque({ q: 'situacao=diferente-ml' }).q).toBe('situacao=diferente-ml');
   });
 
   it('fiscal-pendente: ignorado sem módulo e com regime carregando', () => {

@@ -7,6 +7,7 @@ import { estiloGridProduto } from '@/lib/estoque-colunas';
 import { ProdutoCard, CabecalhoProdutos, GRID_LINHA_PRODUTO, VARIACOES_VIRTUAL_THRESHOLD, VARIACAO_ROW_ESTIMATE_PX } from '../produto-card';
 import { QK } from '@/lib/queries';
 import type { ProdutoEstoqueResumo, VariacaoComSaldo } from '@/lib/produtos-saldo';
+import type { DivergenciaEstoque } from '@/lib/queries';
 import * as produtosSaldo from '@/lib/produtos-saldo';
 
 vi.mock('@/hooks/useImageUrl', () => ({ useImageUrl: () => ({ data: null, isError: false }) }));
@@ -933,5 +934,54 @@ describe('ProdutoCard — fora de linha (ADR-0207, emenda 23–24)', () => {
     await userEvent.click(screen.getByRole('button', { name: /Mais ações/ }));
     await userEvent.click(await screen.findByRole('menuitem', { name: /Fora de linha…/ }));
     expect(await screen.findByRole('dialog', { name: /Fora de linha · / })).toBeInTheDocument();
+  });
+});
+
+describe('ProdutoCard — estoque diferente do ML (ADR-0234)', () => {
+  const produto: ProdutoEstoqueResumo = {
+    codigoPai: '00000900', nomePai: 'Produto Teste', descricaoPai: null, capaStoragePath: null, capaMlPictureId: null,
+    fornecedor: null, unidade: 'UN', origem: 'nacional', mlItemId: null, criadoEm: '2026-08-01T10:00:00Z',
+    saldoTotal: 99, qtdSkus: 1, skuUnico: '00000901', gtins: [], codigos: ['00000901'], cores: [], nomes: [], temTamanho: false,
+  };
+  // 02:05Z de 30/12 ainda é 29/12 em Brasília.
+  const caso = (o: Partial<DivergenciaEstoque> = {}): DivergenciaEstoque => ({
+    codigo: '00000901', itemId: 'ITEM-1', saldoLocal: 99, saldoMl: 0, conferidaEm: '2026-12-30T02:05:00Z', ...o,
+  });
+  const render1 = (divergencias?: DivergenciaEstoque[]) => render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter>
+        <ProdutoCard produto={produto} canais={[]} onDarEntrada={vi.fn()} divergencias={divergencias} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+  it('um SKU: selo, saldos e horário da conferência em Brasília no título', () => {
+    render1([caso()]);
+    expect(screen.getByText('Diferente do ML')).toBeInTheDocument();
+    const saldos = screen.getByText('PubliAI 99 · ML 0');
+    expect(saldos.closest('[title]')?.getAttribute('title')).toContain('Conferido em 29/12 às 23:05');
+  });
+
+  it('mais de um SKU: conta SKUs e detalha cada um no título', () => {
+    render1([caso(), caso({ codigo: '00000902', itemId: 'ITEM-2', saldoLocal: 3, saldoMl: 7 })]);
+    const selo = screen.getByText('2 SKUs diferentes');
+    const titulo = selo.closest('[title]')?.getAttribute('title');
+    expect(titulo).toContain('00000901: PubliAI 99 · ML 0');
+    expect(titulo).toContain('00000902: PubliAI 3 · ML 7');
+    expect(screen.queryByText('Diferente do ML')).not.toBeInTheDocument();
+  });
+
+  it('um SKU em dois anúncios conta 1 e mostra os saldos do ML distintos', () => {
+    render1([caso(), caso({ itemId: 'ITEM-2', saldoMl: 5 })]);
+    expect(screen.getByText('Diferente do ML')).toBeInTheDocument();
+    const saldos = screen.getByText('PubliAI 99 · ML 0 e 5');
+    const titulo = saldos.closest('[title]')?.getAttribute('title');
+    expect(titulo).toContain('ITEM-1');
+    expect(titulo).toContain('ITEM-2');
+  });
+
+  it('sem casos, nada aparece', () => {
+    render1(undefined);
+    expect(screen.queryByText(/Diferente do ML|SKUs diferentes|PubliAI \d/)).not.toBeInTheDocument();
   });
 });

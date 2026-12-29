@@ -54,6 +54,8 @@ export const QK = {
   marcaProduto: (orgId: string | null, codigoPai: string) => ['marca-produto', orgId, codigoPai] as const,
   tiposProdutoHabilitados: ['tipos-produto-habilitados'] as const,
   produtosEstoqueResumo: ['produtos-estoque-resumo'] as const,
+  // ADR-0234: filha do resumo de propósito — toda escrita de saldo já a invalida.
+  divergenciasEstoque: ['produtos-estoque-resumo', 'divergencias'] as const,
   // ADR-0129 D-11/D-8: status de atualização por produto (badge no card + pré-check "em voo").
   familiasNaoPublicadas: ['familias-nao-publicadas'] as const,
   canaisPorProduto: ['canais-por-produto'] as const,
@@ -1630,4 +1632,27 @@ export async function fetchConexoes(): Promise<Conexao[]> {
     .select('canal, conta_label');
   if (error) throw error;
   return (data ?? []).map((r) => ({ canal: r.canal, contaLabel: r.conta_label }));
+}
+
+export interface DivergenciaEstoque {
+  codigo: string;
+  itemId: string;
+  saldoLocal: number;
+  saldoMl: number;
+  conferidaEm: string;
+}
+
+/** ADR-0234: diferenças de estoque já avisadas e abertas, por `codigo_pai`. */
+export async function fetchDivergenciasEstoque(): Promise<Map<string, DivergenciaEstoque[]>> {
+  const linhas = await buscarTodasPaginas((de, ate) => supabase.rpc('estoque_divergencias_abertas').range(de, ate));
+  const mapa = new Map<string, DivergenciaEstoque[]>();
+  for (const l of linhas) {
+    const lista = mapa.get(l.codigo_pai) ?? [];
+    lista.push({
+      codigo: l.codigo, itemId: l.item_externo_id,
+      saldoLocal: l.saldo_local, saldoMl: l.saldo_ml, conferidaEm: l.conferida_em,
+    });
+    mapa.set(l.codigo_pai, lista);
+  }
+  return mapa;
 }

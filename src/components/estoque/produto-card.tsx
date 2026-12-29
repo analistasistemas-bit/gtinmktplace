@@ -37,7 +37,8 @@ import { urlAnuncioML } from '@/lib/ml-status';
 import { cn } from '@/lib/utils';
 import { REGISTRO_ESTOQUE, estiloGridProduto, type ColunaEstoque } from '@/lib/estoque-colunas';
 import { campoDaOrdem, type CampoOrdemEstoque, type OrdemEstoque } from '@/lib/estoque-url';
-import { QK } from '@/lib/queries';
+import { QK, type DivergenciaEstoque } from '@/lib/queries';
+import { diaMesHoraBRT } from '@/components/sku-dossie/formato-dossie';
 import {
   fetchVariacoesProduto, itemParaVerAnuncio, mergeProdutoComVariacoes,
   urlFotoMl, type ProdutoComSaldo, type ProdutoEstoqueResumo, type VariacaoComSaldo,
@@ -195,9 +196,25 @@ function CelulaSaldo({ saldo }: { saldo: number }) {
   );
 }
 
+/** Conta SKUs, não anúncios: o mesmo SKU em dois anúncios é um só, com os saldos do ML distintos. */
+function resumirDivergencias(casos: DivergenciaEstoque[]) {
+  const skus = new Set(casos.map((c) => c.codigo)).size;
+  const conferida = casos.map((c) => c.conferidaEm).sort().at(-1)!;
+  return {
+    selo: skus === 1 ? 'Diferente do ML' : `${skus} SKUs diferentes`,
+    saldos: skus === 1
+      ? `PubliAI ${casos[0]!.saldoLocal} · ML ${[...new Set(casos.map((c) => c.saldoMl))].join(' e ')}`
+      : null,
+    titulo: [
+      ...casos.map((c) => `${c.codigo}: PubliAI ${c.saldoLocal} · ML ${c.saldoMl} (${c.itemId})`),
+      `Conferido em ${diaMesHoraBRT(conferida).replace(', ', ' às ')}`,
+    ].join('\n'),
+  };
+}
+
 export function ProdutoCard({
   produto, canais, onDarEntrada, onAjustar, onExcluir, onAdicionarVariacao, statusUpdate,
-  loteRevisaoId, coresSemVinculo, onPreencherFiscal, fiscalPendente, urgencia, foraDeLinha, colunas = PADRAO,
+  loteRevisaoId, coresSemVinculo, onPreencherFiscal, fiscalPendente, urgencia, foraDeLinha, divergencias, colunas = PADRAO,
 }: {
   /** ADR-0219 F2: colunas visíveis na ordem da Exibição (mesma lista do cabeçalho). */
   colunas?: readonly ColunaEstoque[];
@@ -230,6 +247,8 @@ export function ProdutoCard({
   urgencia?: Urgencia | null;
   /** Emenda 23–24 do ADR-0207: marcas "fora de linha" do produto. A página só passa com o módulo `reposicao`. */
   foraDeLinha?: ReturnType<typeof foraDeLinhaDoProduto>;
+  /** ADR-0234: diferenças abertas com o ML (uma por SKU e anúncio). */
+  divergencias?: DivergenciaEstoque[];
 }) {
   const qc = useQueryClient();
   const [aberto, setAberto] = useState(false);
@@ -380,6 +399,8 @@ export function ProdutoCard({
   const coresFora = foraDeLinha?.cores.filter((c) => c.marcaId).length ?? 0;
   const rotuloFora = foraDeLinha?.familiaId ? 'Fora de linha' : coresFora ? `${coresFora} ${coresFora === 1 ? 'cor fora de linha' : 'cores fora de linha'}` : null;
 
+  const diferenca = divergencias?.length ? resumirDivergencias(divergencias) : null;
+
   const seloUrgencia = (onde: string) => urgencia && urgencia !== 'em_dia' && (
     <Link
       to={`/reposicao?produto=${encodeURIComponent(produto.codigoPai)}`}
@@ -449,6 +470,12 @@ export function ProdutoCard({
               <div className="truncate font-mono text-xs leading-tight text-muted-foreground">{produto.codigoPai}</div>
               {/* Linha própria: ao lado da pílula de urgência o selo fazia o nome truncar. */}
               {rotuloFora && <div className="pt-0.5"><StatusPill tone="neutral">{rotuloFora}</StatusPill></div>}
+              {diferenca && (
+                <div className="flex flex-wrap items-center gap-x-2 pt-0.5" title={diferenca.titulo}>
+                  <StatusPill tone="warning">{diferenca.selo}</StatusPill>
+                  {diferenca.saldos && <span className="text-xs tabular-nums text-muted-foreground">{diferenca.saldos}</span>}
+                </div>
+              )}
               {/* ADR-0129 D-11: sinaliza o lote de "Adicionar variação" desta tela mesmo antes de
                   expandir o card — pareado com o sino de notificação no fim do processamento. */}
               {statusUpdate && (
