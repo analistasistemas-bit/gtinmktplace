@@ -7,11 +7,15 @@ import type { Caso } from '../_shared/estoque/divergencia.ts';
 export interface Anuncio {
   itemId: string;
   codigoPai: string;
-  skus: { codigo: string; variacaoId: string | null }[];
+  /** `codigoPai` por SKU: o mesmo item pode vir de duas raízes. */
+  skus: { codigo: string; variacaoId: string | null; codigoPai: string }[];
 }
 
 /** Saldo, nome e kit vinculado da família canônica do SKU (mesma âncora de `ajustar_estoque`). */
-export interface SaldoLocal { estoque: number; produto: string | null; kitVinculado: boolean }
+export interface SaldoLocal { estoque: number; produto: string | null; kitVinculado: boolean; emRevisao: boolean }
+
+/** Planilha ainda não publicada: a família nova já é a canônica, mas o saldo dela não foi ao ML. */
+const EM_REVISAO = ['pendente', 'processando', 'pronto', 'publicando'];
 
 export const emLotes = <T>(itens: T[], tamanho = 200): T[][] =>
   Array.from({ length: Math.ceil(itens.length / tamanho) }, (_, i) => itens.slice(i * tamanho, (i + 1) * tamanho));
@@ -39,25 +43,27 @@ export async function lerAnuncios(admin: SupabaseClient, orgId: string): Promise
     const pai = porId.get(f.anuncio_externo_id);
     if (!pai || f.retirado || !f.item_externo_id || anuncios.has(f.item_externo_id)) continue;
     anuncios.set(f.item_externo_id, {
-      itemId: f.item_externo_id, codigoPai: pai.codigo_pai, skus: [{ codigo: f.sku, variacaoId: null }],
+      itemId: f.item_externo_id, codigoPai: pai.codigo_pai,
+      skus: [{ codigo: f.sku, variacaoId: null, codigoPai: pai.codigo_pai }],
     });
   }
+  const dosFilhos = new Set(anuncios.keys());
   for (const p of pais) {
-    if (comFilhos.has(p.id) || !p.item_externo_id || anuncios.has(p.item_externo_id)) continue;
-    anuncios.set(p.item_externo_id, {
-      itemId: p.item_externo_id,
-      codigoPai: p.codigo_pai,
-      skus: Object.entries(p.variacoes_externas ?? {}).map(([codigo, v]) => ({
-        codigo, variacaoId: v?.variation_id == null ? null : String(v.variation_id),
-      })),
-    });
+    if (comFilhos.has(p.id) || !p.item_externo_id || dosFilhos.has(p.item_externo_id)) continue;
+    const a = anuncios.get(p.item_externo_id) ?? { itemId: p.item_externo_id, codigoPai: p.codigo_pai, skus: [] };
+    // Duas raízes no mesmo item: une os SKUs (repetido contaria como vínculo ambíguo).
+    for (const [codigo, v] of Object.entries(p.variacoes_externas ?? {})) {
+      if (a.skus.some((s) => s.codigo === codigo)) continue;
+      a.skus.push({ codigo, variacaoId: v?.variation_id == null ? null : String(v.variation_id), codigoPai: p.codigo_pai });
+    }
+    anuncios.set(a.itemId, a);
   }
   return [...anuncios.values()];
 }
 
 interface LinhaVariacao {
   codigo: string; estoque: number;
-  familias: { id: string; criado_em: string; nome_pai: string | null; kit_multiplicador: number | null };
+  familias: { id: string; criado_em: string; status: string; nome_pai: string | null; kit_multiplicador: number | null };
 }
 
 /** SKU sem variação local não aparece no mapa. */
@@ -65,7 +71,7 @@ export async function lerSaldos(admin: SupabaseClient, orgId: string, codigos: s
   const canonica = new Map<string, LinhaVariacao>();
   for (const lote of emLotes(codigos)) {
     const linhas = await paginarTudo<LinhaVariacao>((de, ate) => admin.from('variacoes')
-      .select('codigo, estoque, familias!inner(id, criado_em, nome_pai, kit_multiplicador)')
+      .select('codigo, estoque, familias!inner(id, criado_em, status, nome_pai, kit_multiplicador)')
       .eq('org_id', orgId).in('codigo', lote).order('id').range(de, ate) as never);
     for (const l of linhas) {
       const atual = canonica.get(l.codigo)?.familias;
@@ -78,6 +84,7 @@ export async function lerSaldos(admin: SupabaseClient, orgId: string, codigos: s
   }
   return new Map([...canonica].map(([codigo, l]) => [codigo, {
     estoque: l.estoque, produto: l.familias.nome_pai, kitVinculado: l.familias.kit_multiplicador != null,
+    emRevisao: EM_REVISAO.includes(l.familias.status),
   }]));
 }
 

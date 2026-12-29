@@ -10,7 +10,7 @@ const R2 = '2026-01-10T06:00:00.000Z';
 const R3 = '2026-01-10T12:00:00.000Z';
 
 /** PostgREST em memória: filtros usados pelo worker e o teto de 1.000 linhas por leitura. */
-function fakeAdmin(tabelas: Record<string, Linha[]>, opts: { falha?: (tabela: string, op: string, patch?: Linha) => boolean } = {}) {
+function fakeAdmin(tabelas: Record<string, Linha[]>, opts: { falha?: (tabela: string, op: string, patch?: Linha) => boolean; lotesDeId?: number[] } = {}) {
   let seq = 0;
   const from = (tabela: string) => {
     const filtros: ((l: Linha) => boolean)[] = [];
@@ -38,7 +38,7 @@ function fakeAdmin(tabelas: Record<string, Linha[]>, opts: { falha?: (tabela: st
       neq: (c: string, v: unknown) => { filtros.push((l) => l[c] !== v); return q; },
       is: (c: string, v: unknown) => { filtros.push((l) => (l[c] ?? null) === v); return q; },
       not: (c: string) => { filtros.push((l) => l[c] != null); return q; },
-      in: (c: string, vs: unknown[]) => { filtros.push((l) => vs.includes(l[c])); return q; },
+      in: (c: string, vs: unknown[]) => { if (c === 'id') opts.lotesDeId?.push(vs.length); filtros.push((l) => vs.includes(l[c])); return q; },
       gte: (c: string, v: string) => { filtros.push((l) => Date.parse(l[c]) >= Date.parse(v)); return q; },
       lte: (c: string, v: string) => { filtros.push((l) => Date.parse(l[c]) <= Date.parse(v)); return q; },
       order: (c: string) => { ordens.push(c); return q; },
@@ -50,14 +50,15 @@ function fakeAdmin(tabelas: Record<string, Linha[]>, opts: { falha?: (tabela: st
   };
   return {
     from,
-    rpc: (_fn: string, a: { p_codigos: string[] }) =>
-      Promise.resolve({ data: a.p_codigos.filter((c) => (tabelas.kit_skus ?? []).some((k) => k.codigo === c)), error: null }),
+    rpc: (fn: string, a: { p_codigos: string[] }) => Promise.resolve(opts.falha?.(fn, 'rpc')
+      ? { data: null, error: { message: `falha em ${fn}` } }
+      : { data: a.p_codigos.filter((c) => (tabelas.kit_skus ?? []).some((k) => k.codigo === c)), error: null }),
   } as any;
 }
 
 const variacao = (codigo: string, estoque: number, familia: Linha = {}) => ({
   id: `v-${codigo}-${familia.id ?? 'f'}`, org_id: ORG, codigo, estoque,
-  familias: { id: 'f', criado_em: '2026-01-01T00:00:00+00:00', codigo_pai: 'PAI1', nome_pai: 'Produto Teste', kit_multiplicador: null, ...familia },
+  familias: { id: 'f', status: 'publicado', criado_em: '2026-01-01T00:00:00+00:00', codigo_pai: 'PAI1', nome_pai: 'Produto Teste', kit_multiplicador: null, ...familia },
 });
 const anuncio = (id: string, itemId: string, mapa: Record<string, string>, extra: Linha = {}) => ({
   id, org_id: ORG, canal: 'mercado_livre', status: 'publicado', codigo_pai: 'PAI1', item_externo_id: itemId,
@@ -149,12 +150,35 @@ describe('conferir-estoque-ml', () => {
     expect(d.caso('S1')).toMatchObject({ primeira_rodada: '2026-01-11T00:00:00.000Z', ultima_rodada: '2026-01-11T00:00:00.000Z' });
   });
 
-  it('leitura com erro não altera caso, nem o de anúncio removido quando tudo falha', async () => {
-    const c = cenario();
+  const doisAnuncios = () => {
+    const c = cenario({
+      anuncios_externos: [anuncio('a1', 'MLB1', { S1: '11', S2: '12' }), anuncio('a2', 'MLB2', { S3: '31' }), anuncio('a3', 'MLB3', { S4: '41' })],
+      variacoes: [variacao('S1', 99), variacao('S2', 5), variacao('S3', 9), variacao('S4', 8)],
+    });
+    c.ml.MLB2 = item({ '31': 1 });
+    c.ml.MLB3 = item({ '41': 1 });
+    return c;
+  };
+
+  it('anúncio com erro fica intocado enquanto o lido avança e o removido (linha ausente) fecha', async () => {
+    const c = doisAnuncios();
+    await c.rodar(R1);
+    c.ml.MLB1 = 'erro';
+    c.tabelas.anuncios_externos.pop();
+    expect(await c.rodar(R2)).toEqual({ lidos: 1, abertos: 0, avisados: 1, fechados: 1, inconclusivos: 1 });
+    expect(c.caso('S1')).toMatchObject({ ultima_rodada: R1, resolvida_em: null, avisada_em: null });
+    expect(c.caso('S3').avisada_em).toBe(R2);
+    expect(c.caso('S4').resolucao).toBe('fora_de_escopo');
+  });
+
+  it('todas as leituras com erro: nada muda, nem o caso do anúncio removido', async () => {
+    const c = doisAnuncios();
     await c.rodar(R1);
     const antes = structuredClone(c.casos());
     c.ml.MLB1 = 'erro';
-    expect(await c.rodar(R2)).toEqual({ lidos: 0, abertos: 0, avisados: 0, fechados: 0, inconclusivos: 1 });
+    c.ml.MLB2 = 'erro';
+    c.tabelas.anuncios_externos.pop();
+    expect(await c.rodar(R2)).toEqual({ lidos: 0, abertos: 0, avisados: 0, fechados: 0, inconclusivos: 2 });
     expect(c.casos()).toEqual(antes);
   });
 
@@ -224,7 +248,7 @@ describe('conferir-estoque-ml', () => {
   it('anúncio removido fecha o caso', async () => {
     const c = cenario();
     await c.rodar(R1);
-    c.tabelas.anuncios_externos[0].status = 'removido';
+    c.tabelas.anuncios_externos.splice(0, 1);
     expect((await c.rodar(R2)).fechados).toBe(2);
     expect(c.caso('S1').resolucao).toBe('fora_de_escopo');
   });
@@ -249,6 +273,82 @@ describe('conferir-estoque-ml', () => {
     ] });
     await c.rodar(R1);
     expect(c.casos()).toEqual([]);
+  });
+
+  it.each(['pendente', 'processando', 'pronto', 'publicando'])(
+    'canônica em %s (planilha ainda não publicada) adia o SKU sem tocar no caso', async (status) => {
+      const c = cenario();
+      await c.rodar(R1);
+      c.tabelas.variacoes.push(variacao('S1', 500, { id: 'f2', status, criado_em: '2026-01-09T00:00:00+00:00' }));
+      await c.rodar(R2);
+      expect(c.caso('S1')).toMatchObject({ saldo_local: 99, ultima_rodada: R1, resolvida_em: null, avisada_em: null });
+      expect(c.caso('S2').avisada_em).toBe(R2);
+    });
+
+  it('SKU que perdeu a variação local fecha como fora_de_escopo', async () => {
+    const c = cenario();
+    await c.rodar(R1);
+    c.tabelas.variacoes.splice(0, 1);
+    await c.rodar(R2);
+    expect(c.caso('S1')).toMatchObject({ resolucao: 'fora_de_escopo', resolvida_em: R2 });
+    expect(c.caso('S2').avisada_em).toBe(R2);
+  });
+
+  it('sem o módulo estoque fecha os casos abertos; arquivada não mexe', async () => {
+    const c = cenario();
+    await c.rodar(R1);
+    c.tabelas.organizations[0].modulos_habilitados = [];
+    expect(await c.rodar(R2)).toMatchObject({ fechados: 2, lidos: 0 });
+    expect(c.casos().every((x) => x.resolucao === 'fora_de_escopo' && x.resolvida_em === R2)).toBe(true);
+
+    const a = cenario();
+    await a.rodar(R1);
+    Object.assign(a.tabelas.organizations[0], { modulos_habilitados: [], arquivada_em: R1 });
+    await a.rodar(R2);
+    expect(a.casos().every((x) => x.resolvida_em === null)).toBe(true);
+  });
+
+  it('variacoes_externas vazio e sem filhos: inconclusivo, não abre nem fecha', async () => {
+    const c = cenario();
+    await c.rodar(R1);
+    c.tabelas.anuncios_externos[0].variacoes_externas = {};
+    expect(await c.rodar(R2)).toEqual({ lidos: 0, abertos: 0, avisados: 0, fechados: 0, inconclusivos: 1 });
+    expect(c.casos()).toHaveLength(2);
+    expect(c.casos().every((x) => x.resolvida_em === null && x.ultima_rodada === R1)).toBe(true);
+  });
+
+  it('mesmo item em duas raízes: une os SKUs, cada um com o seu codigo_pai', async () => {
+    const c = cenario({ anuncios_externos: [
+      anuncio('a1', 'MLB1', { S1: '11' }),
+      anuncio('a2', 'MLB1', { S1: '11', S2: '12' }, { codigo_pai: 'PAI2' }),
+    ] });
+    expect((await c.rodar(R1)).abertos).toBe(2);
+    expect(c.lidos).toEqual(['MLB1']);
+    expect(c.caso('S1').codigo_pai).toBe('PAI1');
+    expect(c.caso('S2').codigo_pai).toBe('PAI2');
+  });
+
+  it('falha da RPC de participantes lança e não altera caso', async () => {
+    let falhar = false;
+    const c = cenario({}, { falha: (t, op) => falhar && t === 'kit_skus_participantes' && op === 'rpc' });
+    await c.rodar(R1);
+    const antes = structuredClone(c.casos());
+    falhar = true;
+    await expect(c.rodar(R2)).rejects.toThrow('skusParticipantes');
+    expect(c.casos()).toEqual(antes);
+  });
+
+  it('marca avisada_em em lotes de até 80 ids (URL curta)', async () => {
+    const lotesDeId: number[] = [];
+    const n = Array.from({ length: 170 }, (_, i) => String(i).padStart(3, '0'));
+    const c = cenario({
+      anuncios_externos: n.map((k) => anuncio(`a${k}`, `MLB${k}`, { [`S${k}`]: `MLB${k}` })),
+      variacoes: n.map((k) => variacao(`S${k}`, 2)),
+    }, { lotesDeId });
+    for (const k of n) c.ml[`MLB${k}`] = { total: 1, porVariacao: {}, full: false, status: 'ativo' };
+    await c.rodar(R1);
+    await c.rodar(R2);
+    expect(lotesDeId).toEqual([80, 80, 10]);
   });
 
   it('lê 1.001 SKUs por inteiro', async () => {

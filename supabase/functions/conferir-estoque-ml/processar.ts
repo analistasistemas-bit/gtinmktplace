@@ -34,11 +34,22 @@ export async function processarOrg(deps: DepsConferencia, orgId: string, rodada:
   // Mensagem atrasada reabriria caso já fechado.
   if (deps.agora().getTime() - Date.parse(rodada) >= RODADA_VENCE_MS) return r;
   if ((await listarOrgsArquivadas(admin)).has(orgId)) return r;
-  if (!(await moduloHabilitadoStrict(admin, orgId, 'estoque'))) return r;
+  if (!(await moduloHabilitadoStrict(admin, orgId, 'estoque'))) {
+    r.fechados = (await lerCasosAbertos(admin, orgId)).length;
+    if (r.fechados > 0) {
+      falhou('fechar casos sem módulo', await admin.from('estoque_divergencias')
+        .update({ resolvida_em: deps.agora().toISOString(), resolucao: 'fora_de_escopo' })
+        .eq('org_id', orgId).is('resolvida_em', null));
+    }
+    return r;
+  }
   const conexao = await deps.resolverConexao(admin, orgId, 'mercado_livre');
   if (!conexao?.contaExternaId) return r;
 
   const anuncios = await lerAnuncios(admin, orgId);
+  // Publicado sem SKU vinculado: não há o que comparar, nem motivo para fechar caso.
+  const semVinculo = new Set(anuncios.filter((a) => a.skus.length === 0).map((a) => a.itemId));
+  r.inconclusivos = semVinculo.size;
   const codigos = [...new Set(anuncios.flatMap((a) => a.skus.map((s) => s.codigo)))];
   const saldos = await lerSaldos(admin, orgId, codigos);
   const participantes = await skusParticipantes(
@@ -57,7 +68,7 @@ export async function processarOrg(deps: DepsConferencia, orgId: string, rodada:
   }
   r.lidos = Object.values(lido).filter((v) => v !== 'erro').length;
   // Erro geral do ML (token, fora do ar): nada é alterado.
-  if (aLer.length > 0 && r.lidos === 0) return { ...r, inconclusivos: aLer.length };
+  if (aLer.length > 0 && r.lidos === 0) return { ...r, inconclusivos: semVinculo.size + aLer.length };
 
   const comparacoes: Comparacao[] = [];
   const foraDoML = new Set<string>();
@@ -84,20 +95,25 @@ export async function processarOrg(deps: DepsConferencia, orgId: string, rodada:
   // Fora de escopo não espera adiamento: é sobre o vínculo, não sobre o saldo.
   const abertos = new Map<string, (typeof casos)[number]>();
   for (const c of casos) {
+    if (semVinculo.has(c.itemId)) continue;
     const vinculado = porItem.get(c.itemId)?.skus.some((s) => s.codigo === c.codigo);
-    if (!vinculado || excluido(c.codigo) || foraDoML.has(c.itemId)) await fechar(c.id, 'fora_de_escopo');
+    // `lerSaldos` lança em falha: SKU ausente do mapa não tem mesmo variação local.
+    if (!vinculado || !saldos.has(c.codigo) || excluido(c.codigo) || foraDoML.has(c.itemId)) {
+      await fechar(c.id, 'fora_de_escopo');
+    }
     else abertos.set(chave(c.itemId, c.codigo), c);
   }
 
   const novos: Record<string, unknown>[] = [];
   const avisar: { id: string; produto: string | null; codigo: string; saldoLocal: number; saldoMl: number }[] = [];
   for (const s of comparacoes) {
-    if (adiados.skus.has(s.codigo) || adiados.produtos.has(s.codigoPai)) continue;
+    const codigoPai = porItem.get(s.itemId)!.skus.find((k) => k.codigo === s.codigo)!.codigoPai;
+    if (saldos.get(s.codigo)!.emRevisao || adiados.skus.has(s.codigo) || adiados.produtos.has(codigoPai)) continue;
     const caso = abertos.get(chave(s.itemId, s.codigo)) ?? null;
     const passo = decidir(caso, s.igual, rodada);
     const leitura = { saldo_local: s.saldoLocal, saldo_ml: s.saldoMl, ultima_rodada: rodada };
     if (passo === 'abrir') {
-      novos.push({ org_id: orgId, codigo_pai: s.codigoPai, codigo: s.codigo, item_externo_id: s.itemId, primeira_rodada: rodada, ...leitura });
+      novos.push({ org_id: orgId, codigo_pai: codigoPai, codigo: s.codigo, item_externo_id: s.itemId, primeira_rodada: rodada, ...leitura });
     }
     if (!caso || Date.parse(rodada) < Date.parse(caso.ultimaRodada)) continue; // nunca retrocede
     if (passo === 'fechar') { await fechar(caso.id, 'igualou'); continue; }
@@ -120,7 +136,8 @@ export async function processarOrg(deps: DepsConferencia, orgId: string, rodada:
     await deps.notificarCategoria(admin, orgId, 'estoque', montarMensagemDivergencia(avisar), {
       chave: `estoque_divergente:${orgId}:${rodada}`,
     });
-    for (const lote of emLotes(avisar.map((a) => a.id))) {
+    // 80 UUIDs por vez: o `.in` vai na URL, e 200 passam do limite (414), o que repetiria a mensagem.
+    for (const lote of emLotes(avisar.map((a) => a.id), 80)) {
       falhou('marcar aviso', await admin.from('estoque_divergencias')
         .update({ avisada_em: deps.agora().toISOString() }).in('id', lote).is('resolvida_em', null));
     }
