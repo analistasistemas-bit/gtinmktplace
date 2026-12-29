@@ -84,6 +84,10 @@ interface Simulacao {
   visao: VisaoParticipacao;
 }
 
+/** A simulação só vale enquanto o item segue igual: mesmo status e, na Relâmpago, o mesmo convite de outro horário. */
+const simulacaoVale = (s: ItemPromocao | undefined, i: ItemPromocao | undefined) =>
+  !!s && !!i && s.status === i.status && !!s.convite_aberto === !!i.convite_aberto;
+
 function liquidoCel(r: ItemPromocao) {
   const c = corDeReferencia(r);
   if (!c || c.custo == null) return <span className="text-muted-foreground">{rotuloSemLiquido(r)}</span>;
@@ -207,7 +211,7 @@ export default function PromocaoDetalhe() {
   // Piso sobre o preço do sync, antes da simulação: simular abaixo de R$ 19 avisa, não some com a linha.
   const itensVisao = useMemo(() => (itensSync ?? []).filter((i) => !convidadoAbaixoDoPiso(i)).map((i) => {
     const s = simulacao?.itens.get(i.ml_item_id);
-    return s && s.status === i.status ? sobreporSimulacao(i, s) : i;
+    return s && simulacaoVale(s, i) ? sobreporSimulacao(i, s) : i;
   }), [itensSync, simulacao]);
   const mapaPais = paisPorItem.data ?? SEM_PAIS;
   const palavras = useMemo(() => palavrasBusca(busca), [busca]);
@@ -262,7 +266,7 @@ export default function PromocaoDetalhe() {
   const baseSync = useMemo(() => new Map((itensSync ?? []).map((i) => [i.ml_item_id, i])), [itensSync]);
   // Preços simulados que valem: só os de item cuja simulação a tabela mostra (mesmo status do sync atual).
   const simuladosValidos = useMemo(() => (simulacao
-    ? new Map([...simulacao.precos].filter(([id]) => simulacao.itens.get(id)?.status === baseSync.get(id)?.status))
+    ? new Map([...simulacao.precos].filter(([id]) => simulacaoVale(simulacao.itens.get(id), baseSync.get(id))))
     : undefined), [simulacao, baseSync]);
   // URL do render (de onde vêm `alvo` e `foraDoFiltro`), não a efetiva: clique antes de o render alcançar uma troca
   // de filtro abre com a URL velha e a validação contra a efetiva fecha o painel.
@@ -347,7 +351,7 @@ export default function PromocaoDetalhe() {
   const inativo = (r: ItemPromocao) => !!noAr.data && anuncioInativo(r, noAr.data);
 
   const simInfo = (r: ItemPromocao) => {
-    const p = simulacao?.precos.get(r.ml_item_id);
+    const p = simuladosValidos?.get(r.ml_item_id);
     return p == null ? undefined : { aviso: foraDaFaixa(r, p) };
   };
 
@@ -646,7 +650,7 @@ const avisoConvite = (visao: VisaoParticipacao) =>
 function SeloStatus({ r }: { r: ItemPromocao }) {
   const participa = r.status === 'started' || r.status === 'pending';
   return (
-    <span className={cn('mt-0.5 inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide',
+    <span className={cn('mr-1 mt-0.5 inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide',
       participa ? 'bg-success/15 text-success' : 'bg-info/15 text-info')}>
       {participa ? 'Participando' : 'Convidado'}
     </span>

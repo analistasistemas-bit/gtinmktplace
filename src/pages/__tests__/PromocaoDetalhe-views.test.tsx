@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate, type NavigateFunction } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import PromocaoDetalhe from '../PromocaoDetalhe';
-import { useItensPromocao, usePaisPorItem, usePromocoes } from '@/hooks/usePromocoes';
+import { useAnunciosNoAr, useItensPromocao, usePaisPorItem, usePromocoes } from '@/hooks/usePromocoes';
 import type { ItemPromocao, Promocao } from '@/lib/promocoes';
 
 const fns = vi.hoisted(() => ({ invoke: vi.fn() }));
@@ -74,6 +74,7 @@ beforeEach(() => {
   vi.mocked(usePromocoes).mockReturnValue({ data: [promo], isLoading: false } as never);
   vi.mocked(useItensPromocao).mockReturnValue({ data: ITENS, isLoading: false } as never);
   vi.mocked(usePaisPorItem).mockReturnValue({ data: PAIS } as never);
+  vi.mocked(useAnunciosNoAr).mockReturnValue({ data: new Map(), isLoading: false, isError: false } as never);
   fns.invoke.mockImplementation(async (_f: string, o: { body: { etapa?: string; itens?: { ml_item_id: string; preco: number }[] } }) => (
     o.body.etapa === 'simular'
       ? { data: { itens: (o.body.itens ?? []).map((i) => ({ ml_item_id: i.ml_item_id, status: 'simulado', preco: i.preco, projecao: base.projecao, pior_semaforo: 'verde' })) }, error: null }
@@ -217,6 +218,49 @@ describe('confirmação: IDs enviados (crítico)', () => {
     );
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(criacoes()).toHaveLength(0);
+  });
+
+  it('anúncio vira inativo com a confirmação de adesão aberta: fecha sem enviar e a marcação cai', async () => {
+    const user = userEvent.setup();
+    const { rerender } = montar();
+    await user.click(tabela().getByLabelText('Selecionar MLB1'));
+    await user.click(screen.getByRole('button', { name: 'Aderir 1' }));
+    await screen.findByRole('dialog');
+    vi.mocked(useAnunciosNoAr).mockReturnValue({ data: new Map([['MLB1', false]]), isLoading: false, isError: false } as never);
+    rerender(
+      <MemoryRouter initialEntries={['/promocoes/P1']}>
+        <QueryClientProvider client={new QueryClient()}>
+          <Routes><Route path="/promocoes/:promocaoId" element={<><PromocaoDetalhe /><Sonda /></>} /></Routes>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByRole('button', { name: /^Aderir/ })).toBeNull();
+    expect(criacoes()).toHaveLength(0);
+  });
+
+  it('Relâmpago vira inativa com o convite de outro horário simulado: a participação não herda o preço simulado', async () => {
+    const user = userEvent.setup();
+    vi.mocked(usePromocoes).mockReturnValue({ data: [{ ...promo, tipo: 'LIGHTNING' }], isLoading: false } as never);
+    vi.mocked(useItensPromocao).mockReturnValue({ data: [{ ...ITENS[1], convite_aberto: true }], isLoading: false } as never);
+    const { rerender } = montar();
+    await user.click(screen.getByRole('tab', { name: 'Convidados' }));
+    await user.click(tabela().getByLabelText('Selecionar MLB2'));
+    await user.click(screen.getByRole('tab', { name: 'Todos' }));
+    await user.type(screen.getByRole('textbox', { name: 'Preço em reais' }), '75');
+    await user.click(screen.getByRole('button', { name: /^Simular/ }));
+    await waitFor(() => expect(screen.getAllByText('simulado').length).toBeGreaterThan(0));
+    vi.mocked(useAnunciosNoAr).mockReturnValue({ data: new Map([['MLB2', false]]), isLoading: false, isError: false } as never);
+    rerender(
+      <MemoryRouter initialEntries={['/promocoes/P1']}>
+        <QueryClientProvider client={new QueryClient()}>
+          <Routes><Route path="/promocoes/:promocaoId" element={<><PromocaoDetalhe /><Sonda /></>} /></Routes>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+    expect(tabela().getByText('Bermuda preta')).toBeInTheDocument();
+    expect(screen.queryByText('simulado')).toBeNull();
+    expect(tabela().queryByText(/75,00/)).toBeNull();
   });
 
   it('mesma URL, mas o alvo sai do filtro com o preview aberto (título no refetch): fecha sem enviar', async () => {
