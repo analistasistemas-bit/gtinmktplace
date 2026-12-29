@@ -26,16 +26,18 @@ export function campanhasVivas(promocoes: Promocao[], agoraMs: number): Promocao
 }
 
 /** Linhas prontas para a busca, uma vez por carga: o texto normalizado não é refeito a cada tecla. */
-export function indexarCampanhas({ itens, promocoes, pais, agoraMs, inativos }: {
-  itens: Participacao[]; promocoes: Promocao[]; pais: Map<string, PaiDoItem>; agoraMs: number; inativos: ReadonlySet<string>;
+export function indexarCampanhas({ itens, promocoes, pais, agoraMs, noAr }: {
+  itens: Participacao[]; promocoes: Promocao[]; pais: Map<string, PaiDoItem>; agoraMs: number; noAr: ReadonlyMap<string, boolean>;
 }): LinhaCampanha[] {
   const vivas = new Map(campanhasVivas(promocoes, agoraMs).map((p) => [p.promocao_id, p]));
   return itens.flatMap((item) => {
     const promocao = vivas.get(item.promocao_id);
     if (!promocao) return [];
     const pai = paiDoItem(item, pais);
+    // Par de catálogo: a operação é no catálogo; o normal só responde quando não se sabe do catálogo (como nas Sugestões).
+    const inativo = (noAr.get(item.ml_item_id) ?? (item.anuncio_normal_id ? noAr.get(item.anuncio_normal_id) : undefined)) === false;
     const base = {
-      promocao, item, inativo: inativos.has(item.ml_item_id), chave: pai?.codigo_pai ?? mlbExibido(item), codigoPai: pai?.codigo_pai ?? null,
+      promocao, item, inativo, chave: pai?.codigo_pai ?? mlbExibido(item), codigoPai: pai?.codigo_pai ?? null,
       nome: pai?.nome ?? (formatarNomeProduto(item.titulo) || mlbExibido(item)),
       texto: textoDeBusca(item, pai ? [pai.nome, pai.codigo_pai] : []),
     };

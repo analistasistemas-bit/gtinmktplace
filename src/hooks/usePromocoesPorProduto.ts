@@ -2,7 +2,7 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { usePaisPorItem, usePromocoes } from '@/hooks/usePromocoes';
-import { fetchAnunciosInativos, fetchConvites, fetchParticipacoes } from '@/lib/promocoes';
+import { fetchAnunciosNoAr, fetchConvites, fetchParticipacoes } from '@/lib/promocoes';
 import { campanhasVivas, indexarCampanhas } from '@/lib/promocoes-por-produto';
 
 export function usePromocoesPorProduto() {
@@ -17,8 +17,8 @@ export function usePromocoesPorProduto() {
     queryKey: ['promocoes', 'por-produto', marcas], staleTime: 60_000, enabled: !!promocoes.data,
     placeholderData: (anterior) => anterior,
     queryFn: async () => {
-      const [participacoes, convites, inativos] = await Promise.all([fetchParticipacoes(), fetchConvites(ids), fetchAnunciosInativos()]);
-      return { itens: [...participacoes, ...convites], inativos };
+      const [participacoes, convites, noAr] = await Promise.all([fetchParticipacoes(), fetchConvites(ids), fetchAnunciosNoAr()]);
+      return { itens: [...participacoes, ...convites], noAr };
     },
   });
   // Sem o mapa de produtos a tela ainda responde: cada anúncio vira um bloco, com aviso.

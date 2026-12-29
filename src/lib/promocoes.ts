@@ -290,13 +290,13 @@ export async function fetchConvites(promocaoIds: string[]): Promise<(ItemPromoca
       .order('promocao_id').order('ml_item_id').range(de, ate) as never);
 }
 
-/** MLBs fora do ar (pausado, encerrado, em revisão) na coleta diária de tráfego. O ML mantém o convite de anúncio
- *  pausado e o sync de promoções não lê o status. Sem linha ou `desconhecido` = não se sabe, conta como no ar. */
-export async function fetchAnunciosInativos(): Promise<Set<string>> {
-  const linhas = await buscarTodasPaginas<{ ml_item_id: string }>((de, ate) =>
-    supabase.from('ml_trafego_item').select('ml_item_id').not('status', 'in', '(active,desconhecido)')
+/** `MLB -> está no ar` na coleta diária de tráfego. O ML mantém o convite de anúncio pausado e o sync de promoções
+ *  não lê o status. Sem linha ou `desconhecido` fica fora do mapa: não se sabe. */
+export async function fetchAnunciosNoAr(): Promise<Map<string, boolean>> {
+  const linhas = await buscarTodasPaginas<{ ml_item_id: string; status: string }>((de, ate) =>
+    supabase.from('ml_trafego_item').select('ml_item_id, status').neq('status', 'desconhecido')
       .order('ml_item_id').range(de, ate) as never);
-  return new Set(linhas.map((l) => l.ml_item_id));
+  return new Map(linhas.map((l) => [l.ml_item_id, l.status === 'active']));
 }
 
 export async function fetchEstadoSyncPromocoes(): Promise<EstadoSyncPromo | null> {

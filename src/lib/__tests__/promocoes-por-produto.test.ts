@@ -19,7 +19,7 @@ const PAIS = new Map<string, PaiDoItem>([
   ['MLB1', { codigo_pai: '900', nome: 'Lantejoula' }], ['MLB2', { codigo_pai: '900', nome: 'Lantejoula' }],
 ]);
 const rodar = (itens: Participacao[], termo: string, promocoes = [promo({})], pais = PAIS) =>
-  buscarProdutos(indexarCampanhas({ itens, promocoes, pais, agoraMs: AGORA, inativos: new Set() }), termo);
+  buscarProdutos(indexarCampanhas({ itens, promocoes, pais, agoraMs: AGORA, noAr: new Map() }), termo);
 
 describe('promoções por produto', () => {
   it('cores com MLB próprio ficam no mesmo produto, separadas em participando e convidado', () => {
@@ -54,13 +54,22 @@ describe('promoções por produto', () => {
 
   it('anúncio inativo no ML: convite some e é contado; participação fica marcada, para poder sair', () => {
     const linhas = indexarCampanhas({
-      itens: [item({}), item({ ml_item_id: 'MLB2', status: 'started' })], promocoes: [promo({})], pais: PAIS, agoraMs: AGORA, inativos: new Set(['MLB1', 'MLB2']),
+      itens: [item({}), item({ ml_item_id: 'MLB2', status: 'started' })], promocoes: [promo({})], pais: PAIS, agoraMs: AGORA, noAr: new Map([['MLB1', false], ['MLB2', false]]),
     });
     const [p] = buscarProdutos(linhas, 'lantejoula');
     expect(p.convidado).toEqual([]);
     expect(p.participando[0].inativo).toBe(true);
     expect(convitesInativos(linhas, 'lantejoula')).toBe(1);
     expect(convitesInativos(linhas, 'glitter')).toBe(0);
+  });
+
+  it('par de catálogo: vale o status do catálogo; sem ele, o do anúncio normal', () => {
+    const inativo = (noAr: Map<string, boolean>) => indexarCampanhas({
+      itens: [item({ anuncio_normal_id: 'MLB77' })], promocoes: [promo({})], pais: PAIS, agoraMs: AGORA, noAr,
+    })[0].inativo;
+    expect(inativo(new Map([['MLB77', false]]))).toBe(true);
+    expect(inativo(new Map([['MLB1', true], ['MLB77', false]]))).toBe(false);
+    expect(inativo(new Map())).toBe(false);
   });
 
   it('acha por SKU, MLB normal do par e código do produto; sem acento e com menos de 2 letras não busca', () => {
