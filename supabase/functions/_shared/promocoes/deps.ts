@@ -22,7 +22,7 @@ import type { Aliquotas, LinhaItem, Tarifa } from './tipos.ts';
 
 const TTL_S = 8 * 60 * 60; // > período do schedule (6 h): o run agendado seguinte ainda acha o cache quente
 const RESERVA_MIN = 30; // medir a duração da cadeia da 10.10 na Task 0 e ajustar (UI usa o mesmo valor em emLeitura)
-const MSG_INTERROMPIDA = 'A leitura anterior dos anúncios foi interrompida; os números podem estar incompletos.';
+export const MSG_INTERROMPIDA = 'A leitura anterior dos anúncios foi interrompida; os números podem estar incompletos.';
 
 /** Comissão ou frete que o ML não informou: nunca vira zero, nunca entra no cache. */
 export class TarifaEstimada extends Error {}
@@ -36,8 +36,18 @@ const dedupId = (m: MsgLeitura) =>
 
 const dedupIdDescoberta = (m: MsgDescoberta) =>
   `${m.org_id}:descoberta:${m.rodada}:${m.scroll_id ?? ''}`.replace(/[^A-Za-z0-9_-]/g, '_');
+// Leituras: uma por vez, em todas as orgs. As simultâneas caem no mesmo isolate e somam nos mesmos 2 s de CPU (546 na
+// Anittaço, 29/12/2026). ponytail: fila global; se a rodada passar de RESERVA_MIN, dividir a chave por org.
 const publicar = (body: MsgLeitura | MsgDescoberta, deduplicationId: string) =>
-  qstashClient().publishJSON({ url: urlWorker(), body, retries: 1, deduplicationId });
+  qstashClient().publishJSON({
+    url: urlWorker(), body, deduplicationId,
+    // A descoberta fica fora da fila: o scroll_id do ML vence em 5 min e ela não carrega o cadastro.
+    ...(body.etapa === 'promocao' ? {
+      retries: 2, flowControl: { key: 'sincronizar-promocoes', parallelism: 1 },
+      // Quem cai por CPU não chega ao `falhar`: o aviso do QStash solta a reserva (leituraEsgotada).
+      failureCallback: urlWorker(),
+    } : { retries: 1 }),
+  });
 const listaIds = (ids: string[]) => `(${ids.map((v) => `"${v.replaceAll('"', '')}"`).join(',')})`;
 
 export async function lerAliquotas(admin: SupabaseClient, orgId: string): Promise<Aliquotas | null> {
@@ -251,6 +261,13 @@ export function depsDescoberta(admin: SupabaseClient, cx: Cx): DepsDescoberta {
   };
 }
 
+/** Só com a posse da rodada: erro = msg, rodada_em_curso = null. */
+export async function falharLeitura(admin: SupabaseClient, m: MsgLeitura, erro: string): Promise<void> {
+  const { error } = await admin.from('ml_promocoes').update({ erro, rodada_em_curso: null })
+    .eq('org_id', m.org_id).eq('promocao_id', m.promocao_id).eq('rodada_em_curso', m.rodada);
+  falhou('falhar', error);
+}
+
 export function depsLeitura(admin: SupabaseClient, cx: Cx, msg: MsgLeitura): DepsLeitura {
   const get = criarGetJson(cx.token);
   const { orgId } = cx;
@@ -313,10 +330,6 @@ export function depsLeitura(admin: SupabaseClient, cx: Cx, msg: MsgLeitura): Dep
       return (upd.data ?? []).length === 1;
     },
 
-    async falhar(erro) {
-      const { error } = await admin.from('ml_promocoes').update({ erro, rodada_em_curso: null })
-        .eq('org_id', orgId).eq('promocao_id', msg.promocao_id).eq('rodada_em_curso', msg.rodada);
-      falhou('falhar', error);
-    },
+    falhar: (erro) => falharLeitura(admin, msg, erro),
   };
 }

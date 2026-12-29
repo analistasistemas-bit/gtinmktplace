@@ -15,6 +15,16 @@ export const MSG_ALIQUOTA = 'Confirme as alíquotas de imposto em Configuraçõe
 export interface QueryTarifa { preco: number; categoria: string; listingType: string; dim: DimensoesPacote | null }
 export interface MsgLeitura { etapa: 'promocao'; org_id: string; promocao_id: string; tipo: string; rodada: string; cursor: string | null }
 
+/** Aviso de falha do QStash (`failureCallback`): `sourceBody` é a mensagem original em base64. null = não é leitura. */
+export function leituraEsgotada(aviso: { sourceBody?: unknown }): MsgLeitura | null {
+  try {
+    const m = JSON.parse(atob(String(aviso.sourceBody)));
+    return m?.etapa === 'promocao' ? m : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Descoberta pela visão por anúncio (emenda 2026-11-22 do ADR-0170): a lista da conta omite campanhas com convite. */
 export interface MsgDescoberta {
   etapa: 'descoberta'; org_id: string; rodada: string; scroll_id: string | null;

@@ -1,9 +1,12 @@
 ---
 tags: [logs, changelog]
-atualizado: 2026-12-28
+atualizado: 2026-12-29
 ---
 
 # Changelog
+
+## 2026-12-29 — Leitura de promoções em fila única (ADR-0170) — main `aed2fe0fb`
+- Campanha grande não fica mais presa em "Lendo anúncios…": uma leitura por vez, lotes de 60, e a falha aparece no card na hora. 10 edges, sem migration.
 
 ## 2026-12-28 — Estampa escrita no nome preenche a variação (ADR-0004) — main `5be490100`
 - `… Est. Carnaval-2` vira `Carnaval-2` na variação, antes da busca por cor e da foto (antes: "Outra" ou a cor da foto). 6 edges, sem migration.

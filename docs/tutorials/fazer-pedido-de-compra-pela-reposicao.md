@@ -43,4 +43,4 @@ Se chegou menos, o pedido fica **Parcial** e o sistema pergunta se o restante ai
 4. Se passar do limite, a tela diz quantas unidades cortar.
 5. Clique em **Copiar lista**, cole numa planilha e crie o envio no painel do Mercado Livre.
 
-A tela só analisa: não cria o envio nem baixa o estoque. **Pôr no rascunho** leva ao pedido de compra o que falta em casa.
+A tela só analisa: não cria o envio nem baixa o estoque. Para ver também o que falta comprar, ligue **Mostrar o que falta comprar**: **Pôr no rascunho** leva ao pedido de compra o que falta em casa.

@@ -13,6 +13,8 @@ const dataHora = (iso: string) => new Date(iso).toLocaleString('pt-BR', { day: '
 
 export function CardCampanha({ promocao: p, agoraMs }: { promocao: Promocao; agoraMs: number }) {
   const cupom = ehCupom(p.tipo);
+  const lendo = emLeitura(p, agoraMs);
+  const erro = lendo ? null : p.erro; // o erro é da rodada anterior
   const banca = p.contagem?.ml_pct_max ?? null;
   const IconeTipo = ICONE_TIPO[p.tipo] ?? Megaphone;
 
@@ -73,14 +75,14 @@ export function CardCampanha({ promocao: p, agoraMs }: { promocao: Promocao; ago
             )}
           </>
         ) : (
-          <StatusPill tone="neutral" title={p.erro ?? undefined}>{p.erro ? 'Não foi possível ler os anúncios' : 'Anúncios ainda não lidos'}</StatusPill>
+          <StatusPill tone="neutral" title={erro ?? undefined}>{erro ? 'Não foi possível ler os anúncios' : 'Anúncios ainda não lidos'}</StatusPill>
         )}
-        {emLeitura(p, agoraMs) && (
+        {lendo && (
           <p className="inline-flex items-center gap-1.5 text-xs text-info">
             <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden />Lendo anúncios…
           </p>
         )}
-        {p.erro && p.contagem && <StatusPill tone="neutral">Não foi possível ler os anúncios</StatusPill>}
+        {erro && p.contagem && <StatusPill tone="neutral">Não foi possível ler os anúncios</StatusPill>}
       </div>
       {!cupom && (
         <footer className="mt-auto flex items-center justify-between gap-2 border-t px-5 py-3 text-xs text-muted-foreground">

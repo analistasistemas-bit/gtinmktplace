@@ -34,3 +34,8 @@ velocidade de venda por SKU. Boa prática informada: 45 a 60 dias de giro no CD 
 - Sem migration. Só a edge `reposicao` é redeployada.
 - Produto no Full fica sem sugestão até haver saldo do CD (ADR-0224 ou a API de reposição do ML, a conferir com saldo real).
 - Ajustes e seleção não são guardados; giro e limite ficam no navegador.
+
+## Emenda 1 (2026-12-29): a tela abre só com o que enviar
+
+No primeiro uso real, enviar e comprar na mesma grade confundiram o operador. Ideal, falta, cores sem estoque e produtos sem
+nada a enviar ficam atrás da chave "Mostrar o que falta comprar", desligada por padrão. O cálculo não muda.
