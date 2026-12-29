@@ -1349,7 +1349,7 @@ falha ao ler `organizations` não libera.
   rascunhos, pedidos }` (tipos em `_shared/reposicao/tipos.ts`, importáveis pelo front). Sem
   `reposicao_config` → `config: null` e listas vazias. `GET ?visao=full` (ADR-0233) → `{ produtos: { [codigoPai]: 'fora' | 'full' | 'kit' | 'nao_lida' } }`:
   logística lida ao vivo no ML (`situacao-full.ts`), só leitura; o cálculo do envio (`envio-full.ts`) roda no front.
-  Plano de envio (ADR-0235, `reposicao/envio-full.ts`): `envio_full_salvar {itens:[{codigo,quantidade}]}` e `envio_full_acao {envioId, acao, dados}`
+  Plano de envio (ADR-0235, `reposicao/envio-full.ts`): `envio_full_salvar {itens:[{codigo,quantidade}], rascunhoId}` e `envio_full_acao {envioId, acao, dados}`
   (`reservar`, `quantidade`, `separar`, `conferir`, `remessa`, `cancelar`) chamam as RPCs homônimas; `reservar` relê no ML só os produtos do plano e recusa (409) o que não estiver `fora`. `POST { action, ... }` (`acoes.ts`):
   `salvar_config`, `salvar_rascunho` (cria fornecedor por `nome_normalizado`; avisa in-app todo
   admin ativo, categoria `reposicao`, chave `rascunho:<pedidoId>:<dia>`), `aprovar` (**admin** ou

@@ -49,7 +49,8 @@ create function pg_temp.ajustar(p_estoque int) returns void language sql as $$
     ('98000000-0000-0000-0000-000000000301', '98000000-0000-0000-0000-000000000101', '98000000-0000-0000-0000-000000000001', '09810001', 'a', 'Preto', 'P', 50, p_estoque) $$;
 
 create function pg_temp.salvar(p_itens jsonb) returns jsonb language sql as $$
-  select public.envio_full_salvar('98000000-0000-0000-0000-000000000001', '98000000-0000-0000-0000-000000000101', p_itens) $$;
+  select public.envio_full_salvar('98000000-0000-0000-0000-000000000001', '98000000-0000-0000-0000-000000000101',
+    (select id from public.envios_full where org_id = '98000000-0000-0000-0000-000000000001' and status = 'rascunho'), p_itens) $$;
 create function pg_temp.acao(p_acao text, p_dados jsonb) returns jsonb language sql as $$
   select public.envio_full_acao('98000000-0000-0000-0000-000000000001', '98000000-0000-0000-0000-000000000101',
     (select id from public.envios_full where org_id = '98000000-0000-0000-0000-000000000001' order by numero desc limit 1), p_acao, p_dados) $$;
@@ -66,13 +67,24 @@ select pg_temp.recusa($q$select pg_temp.salvar('[{"codigo":"09830001","quantidad
 select pg_temp.salvar('[{"codigo":"09810002","quantidade":3},{"codigo":"09820001","quantidade":2}]');
 select pg_temp.afirmar((select item_externo_id = 'MLB9809' from public.envios_full_itens where codigo = '09820001'), 'anúncio com variações internas');
 
+-- quem olhava outro rascunho não grava neste
+select pg_temp.recusa($q$select public.envio_full_salvar('98000000-0000-0000-0000-000000000001', '98000000-0000-0000-0000-000000000101', null, '[{"codigo":"09810002","quantidade":1}]')$q$, 'O rascunho mudou');
+
 -- rascunho não separa; reservar exige a versão vista e estoque
 select pg_temp.recusa($q$select pg_temp.acao('separar', '{"itens":[{"codigo":"09810001","quantidade":5}],"valor":true}')$q$, 'Reserve o plano antes');
 select pg_temp.recusa($q$select pg_temp.acao('reservar', '{"versao":1}')$q$, 'mudou enquanto');
 select pg_temp.ajustar(2);
 select pg_temp.recusa($q$select pg_temp.acao('reservar', jsonb_build_object('versao', (select max(versao) from public.envios_full where org_id = '98000000-0000-0000-0000-000000000001')))$q$, 'Falta estoque em casa');
 select pg_temp.ajustar(10);
+-- anúncio republicado com outro número: a lista salva não vale mais
+update public.anuncios_externos_itens set item_externo_id = 'MLB9899' where org_id = '98000000-0000-0000-0000-000000000001' and sku = '09810001';
+select pg_temp.recusa($q$select pg_temp.acao('reservar', jsonb_build_object('versao', (select max(versao) from public.envios_full where org_id = '98000000-0000-0000-0000-000000000001')))$q$, 'O número do anúncio mudou');
+update public.anuncios_externos_itens set item_externo_id = 'MLB9801' where org_id = '98000000-0000-0000-0000-000000000001' and sku = '09810001';
 select pg_temp.acao('reservar', jsonb_build_object('versao', (select max(versao) from public.envios_full where org_id = '98000000-0000-0000-0000-000000000001')));
+
+-- já reservado: repetir com a versão vista é inofensivo, com outra é recusa
+select pg_temp.acao('reservar', jsonb_build_object('versao', (select max(versao) from public.envios_full where org_id = '98000000-0000-0000-0000-000000000001')));
+select pg_temp.recusa($q$select pg_temp.acao('reservar', '{"versao":1}')$q$, 'mudou enquanto');
 
 -- reservado: outro plano não leva a mesma peça; só diminui; quantidade vista é a atual
 select pg_temp.recusa($q$select pg_temp.salvar('[{"codigo":"09810001","quantidade":1}]')$q$, 'já está no plano nº 1');
@@ -81,9 +93,9 @@ select pg_temp.recusa($q$select pg_temp.acao('quantidade', '{"codigo":"09810001"
 select pg_temp.recusa($q$select pg_temp.acao('conferir', '{"itens":[{"codigo":"09810001","quantidade":5}],"valor":true}')$q$, 'número do envio');
 select pg_temp.recusa($q$select pg_temp.acao('remessa', '{"numero":"12a"}')$q$, 'só números');
 select pg_temp.acao('remessa', '{"numero":"123"}');
-select pg_temp.recusa($q$select pg_temp.acao('conferir', '{"itens":[{"codigo":"09810001","quantidade":5}],"valor":true}')$q$, 'antes de conferir');
+select pg_temp.recusa($q$select pg_temp.acao('conferir', '{"itens":[{"codigo":"09810001","quantidade":5}],"valor":true,"remessa":"123"}')$q$, 'antes de conferir');
 select pg_temp.acao('separar', '{"itens":[{"codigo":"09810001","quantidade":5}],"valor":true}');
-select pg_temp.acao('conferir', '{"itens":[{"codigo":"09810001","quantidade":5}],"valor":true}');
+select pg_temp.acao('conferir', '{"itens":[{"codigo":"09810001","quantidade":5}],"valor":true,"remessa":"123"}');
 select pg_temp.afirmar((select conferido_em is not null and conferido_por = '98000000-0000-0000-0000-000000000101' from public.envios_full_itens where codigo = '09810001' and aberto), 'conferido');
 -- venda no meio: separar de novo recusa
 select pg_temp.ajustar(4);
@@ -93,8 +105,11 @@ select pg_temp.acao('quantidade', '{"codigo":"09810001","de":5,"para":4}');
 select pg_temp.afirmar((select separado_em is null and conferido_em is null and quantidade = 4 from public.envios_full_itens where codigo = '09810001' and aberto), 'quantidade nova exige contar de novo');
 -- trocar o número do envio desfaz a conferência
 select pg_temp.acao('separar', '{"itens":[{"codigo":"09810001","quantidade":4}],"valor":true}');
-select pg_temp.acao('conferir', '{"itens":[{"codigo":"09810001","quantidade":4}],"valor":true}');
-select pg_temp.acao('remessa', '{"numero":"124"}');
+select pg_temp.acao('conferir', '{"itens":[{"codigo":"09810001","quantidade":4}],"valor":true,"remessa":"123"}');
+select pg_temp.recusa($q$select pg_temp.acao('remessa', '{"numero":"124"}')$q$, 'Outra pessoa pôs o envio 123');
+select pg_temp.acao('remessa', '{"numero":"124","remessa":"123"}');
+-- tela velha não confere contra o envio trocado
+select pg_temp.recusa($q$select pg_temp.acao('conferir', '{"itens":[{"codigo":"09810001","quantidade":4}],"valor":true,"remessa":"123"}')$q$, 'número do envio mudou para 124');
 select pg_temp.afirmar((select conferido_em is null and separado_em is not null from public.envios_full_itens where codigo = '09810001' and aberto), 'número novo exige conferir de novo');
 -- despacho ainda não existe
 select pg_temp.recusa($q$select pg_temp.acao('despachar', '{}')$q$, 'Ação desconhecida');
@@ -103,8 +118,13 @@ select pg_temp.recusa($q$select public.envio_full_acao('98000000-0000-0000-0000-
   (select id from public.envios_full where org_id = '98000000-0000-0000-0000-000000000001'), 'cancelar', '{}')$q$, 'Plano não encontrado');
 
 -- cancelar solta as peças; próximo plano é o nº 2 e o número do envio pode ser reusado
-select pg_temp.acao('cancelar', '{}');
+select pg_temp.recusa($q$select pg_temp.acao('cancelar', '{"status":"rascunho","versao":3,"remessa":null}')$q$, 'mudou enquanto');
+select pg_temp.acao('cancelar', (select jsonb_build_object('status', status, 'versao', versao, 'remessa', remessa_ml) from public.envios_full
+  where org_id = '98000000-0000-0000-0000-000000000001'));
 select pg_temp.afirmar((pg_temp.salvar('[{"codigo":"09810001","quantidade":1}]')->>'numero')::int = 2, 'peça solta entra no plano nº 2');
+select pg_temp.acao('reservar', '{"versao":2}');
+select pg_temp.acao('remessa', '{"numero":"124"}');
+select pg_temp.afirmar((select remessa_ml = '124' from public.envios_full where org_id = '98000000-0000-0000-0000-000000000001' and numero = 2), 'número de plano cancelado pode ser reusado');
 -- a trava vale no banco, sem depender da função
 insert into public.envios_full (org_id, numero, status, criado_em) values ('98000000-0000-0000-0000-000000000001', 0, 'reservado', now());
 select pg_temp.recusa($q$insert into public.envios_full_itens (envio_id, org_id, codigo, codigo_pai, produto, item_externo_id, quantidade)
@@ -114,11 +134,14 @@ select pg_temp.recusa($q$insert into public.envios_full_itens (envio_id, org_id,
 do $$
 declare f text;
 begin
-  foreach f in array array['public.envio_full_salvar(uuid, uuid, jsonb)', 'public.envio_full_acao(uuid, uuid, uuid, text, jsonb)'] loop
+  foreach f in array array['public.envio_full_salvar(uuid, uuid, uuid, jsonb)', 'public.envio_full_acao(uuid, uuid, uuid, text, jsonb)'] loop
     perform pg_temp.afirmar(has_function_privilege('service_role', f, 'execute') and not has_function_privilege('authenticated', f, 'execute')
       and not has_function_privilege('anon', f, 'execute'), f || ': execute só service_role');
   end loop;
   perform pg_temp.afirmar(not has_function_privilege('service_role', 'public.envio_full_saldo(uuid, text)', 'execute'), 'saldo é peça interna');
+  perform pg_temp.afirmar(not has_function_privilege('service_role', 'public.envio_full_anuncio(uuid, text, text)', 'execute')
+    and has_function_privilege('authenticated', 'public.envio_full_estoque_atual()', 'execute')
+    and not has_function_privilege('anon', 'public.envio_full_estoque_atual()', 'execute'), 'acesso das leituras');
   perform pg_temp.afirmar(not has_table_privilege('authenticated', 'public.envios_full', 'insert,update,delete,truncate')
     and not has_table_privilege('authenticated', 'public.envios_full_itens', 'insert,update,delete,truncate'), 'tabelas só leitura');
 end $$;
@@ -126,10 +149,12 @@ select set_config('request.jwt.claims', '{"sub":"98000000-0000-0000-0000-0000000
 set local role authenticated;
 do $$ begin
   if (select count(*) from public.envios_full) <> 0 or (select count(*) from public.envios_full_itens) <> 0 then raise exception 'FALHA: org B lê plano da org A'; end if;
+  if public.envio_full_estoque_atual() <> '{}'::jsonb then raise exception 'FALHA: org B lê estoque da org A'; end if;
 end $$;
 select set_config('request.jwt.claims', '{"sub":"98000000-0000-0000-0000-000000000101","role":"authenticated"}', true);
 do $$ begin
   if (select count(*) from public.envios_full) <> 3 then raise exception 'FALHA: org A não lê os próprios planos'; end if;
+  if public.envio_full_estoque_atual() <> '{"09810001": 4}'::jsonb then raise exception 'FALHA: estoque atual %', public.envio_full_estoque_atual(); end if;
 end $$;
 reset role;
 rollback;

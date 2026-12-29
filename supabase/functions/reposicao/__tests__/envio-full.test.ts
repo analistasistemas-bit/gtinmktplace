@@ -35,7 +35,7 @@ describe('processarEnvioFull', () => {
   });
   it('ação desconhecida, id inválido e lista vazia não chegam ao banco', async () => {
     const m = montar();
-    for (const c of [{ ...reservar, acao: 'despachar' }, { ...reservar, envioId: 'x' }, { action: 'envio_full_salvar', itens: [] }]) expect((await processarEnvioFull(m.deps, ctx, c)).status).toBe(400);
+    for (const c of [{ ...reservar, acao: 'despachar' }, { ...reservar, envioId: 'x' }, { action: 'envio_full_salvar', itens: [] }, { action: 'envio_full_salvar', itens: [{}], rascunhoId: 'x' }]) expect((await processarEnvioFull(m.deps, ctx, c)).status).toBe(400);
     expect(m.rpcs).toEqual([]);
   });
 });

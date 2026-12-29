@@ -262,7 +262,6 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
   const ordem = !campo || campo === 'produto' || campo === 'enviar' || colunas.includes(campo) ? ordemEscolhida : null;
 
   const planoDe = useMemo(() => new Map((planosFull.planos ?? []).flatMap((p) => p.itens.map((i) => [i.codigo_pai, p] as const))), [planosFull.planos]);
-  const estoque = useMemo(() => new Map(familias.flatMap((f) => f.skus.map((s) => [s.tela.codigo, s.sug.estoqueHoje] as const))), [familias]);
   const rascunhoPlano = planosFull.planos?.find((p) => p.status === 'rascunho');
   const porGiro = useMemo(() => montarProdutosEnvio(familias, situacao.data ?? {}, giro, new Set(planoDe.keys())), [familias, situacao.data, giro, planoDe]);
   const produtos = useMemo(() => ordenarEnvio(porGiro, ordem), [porGiro, ordem]);
@@ -298,7 +297,7 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
   const salvarPlano = async () => {
     const itens = marcados.flatMap((p) => p.familia.skus.map((s) => ({ codigo: s.tela.codigo, quantidade: quantidadeDe(p, s.tela.codigo, ajustes) }))).filter((i) => i.quantidade > 0);
     try {
-      const r = await planosFull.salvar(itens);
+      const r = await planosFull.salvar(itens, rascunhoPlano?.id ?? null);
       onEstado(() => ({ marcados: [], ajustes: {} }));
       setPlanoAberto(r.id ?? null);
       toast.success(`Salvo no plano nº ${r.numero}.`);
@@ -327,7 +326,7 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
     );
   }
 
-  if (!planosFull.planos) {
+  if (!planosFull.planos || !planosFull.estoque) {
     return (
       <EmptyState title="Não foi possível ver os planos de envio." description="Sem isso a mesma peça poderia ir em dois envios."
         action={<Button variant="outline" onClick={() => void planosFull.refetch()}>Tentar de novo</Button>} />
@@ -357,8 +356,14 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
 
   return (
     <div className="flex flex-col gap-4">
-      <PlanosFull planos={planosFull.planos} aberto={planoAberto} onAbrir={setPlanoAberto} estoque={estoque} situacoes={situacao.data}
+      <PlanosFull planos={planosFull.planos} busca={buscaMl} aberto={planoAberto} onAbrir={setPlanoAberto} estoque={planosFull.estoque} situacoes={situacao.data}
         acao={planosFull.acao} pendente={planosFull.pendente} />
+      {planosFull.falhou && (
+        <p role="alert" className="flex flex-wrap items-center gap-2 rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">
+          Não foi possível atualizar os planos de envio. O que aparece aqui pode estar velho.
+          <Button variant="outline" size="sm" className="h-11 md:h-7" onClick={() => void planosFull.refetch()}>Tentar de novo</Button>
+        </p>
+      )}
       <div className="flex flex-col gap-4 rounded-xl bg-card p-4 shadow-sm ring-1 ring-foreground/5 md:flex-row md:items-start md:justify-between">
         <SeletorGiro giro={giro} onGiro={(n) => { setGiro(n); gravarGiro(org, n); }} />
         <CampoLimite limite={limite} total={total + (rascunhoPlano ? totalPlano(rascunhoPlano) : 0)} onLimite={(n) => { setLimite(n); gravarLimite(org, n); }} />
@@ -368,8 +373,8 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
           </span>
           {rascunhoPlano && <span className="text-caption tabular-nums">mais {un(totalPlano(rascunhoPlano))} no plano nº {rascunhoPlano.numero}</span>}
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" className="h-11 md:h-9" disabled={total === 0} onClick={() => void copiar()}><Copy aria-hidden /> Copiar lista</Button>
-            <Button className="h-11 md:h-9" disabled={total === 0 || planosFull.pendente} onClick={() => void salvarPlano()}>
+            <Button variant="outline" className="h-11 md:h-9" disabled={total === 0 || planosFull.falhou} onClick={() => void copiar()}><Copy aria-hidden /> Copiar lista</Button>
+            <Button className="h-11 md:h-9" disabled={total === 0 || planosFull.pendente || planosFull.falhou} onClick={() => void salvarPlano()}>
               {rascunhoPlano ? `Pôr no plano nº ${rascunhoPlano.numero}` : 'Salvar plano'}
             </Button>
           </div>

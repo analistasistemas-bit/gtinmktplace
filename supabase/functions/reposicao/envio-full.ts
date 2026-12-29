@@ -41,7 +41,9 @@ async function recusaSituacao(deps: DepsEnvioFull, itens: { codigo_pai: string; 
 export async function processarEnvioFull(deps: DepsEnvioFull, ctx: { orgId: string; userId: string }, c: Record<string, unknown>): Promise<RespostaAcao> {
   if (c.action === 'envio_full_salvar') {
     if (!Array.isArray(c.itens) || !c.itens.length || c.itens.length > 1000) return erro(400, 'Marque pelo menos um produto.');
-    return responder(await deps.db.rpc('envio_full_salvar', { p_org: ctx.orgId, p_user: ctx.userId, p_itens: c.itens }));
+    const rascunho = c.rascunhoId ?? null;
+    if (rascunho !== null && (typeof rascunho !== 'string' || !UUID.test(rascunho))) return erro(400, 'Dados inválidos.');
+    return responder(await deps.db.rpc('envio_full_salvar', { p_org: ctx.orgId, p_user: ctx.userId, p_rascunho: rascunho, p_itens: c.itens }));
   }
   const acao = String(c.acao ?? '');
   if (!ACOES.has(acao) || typeof c.envioId !== 'string' || !UUID.test(c.envioId)) return erro(400, 'Dados inválidos.');

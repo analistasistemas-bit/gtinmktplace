@@ -2084,7 +2084,7 @@ responde apenas sobre `seller_id` que o chamador já descobriu pela ponte do cat
 
 - **`envios_full`** — um plano por linha: `numero` sequencial por org, `status` (`rascunho`, `reservado`, `cancelado`), `versao` (sobe quando muda o que vai), `remessa_ml`. Um rascunho por org; `remessa_ml` única entre os não cancelados.
 - **`envios_full_itens`** — PK (`envio_id`, `codigo`); cópia de produto, cor, tamanho e `item_externo_id`; `separado_em`, `conferido_em`. Índice único (`org_id`, `codigo`) enquanto `aberto`: a mesma variação nunca está em dois planos.
-- Leitura por RLS da org; escrita só pelas RPCs `envio_full_salvar` e `envio_full_acao` (`service_role`, trava por org). Não mexe em `variacoes.estoque`.
+- Leitura por RLS da org; escrita só pelas RPCs `envio_full_salvar` e `envio_full_acao` (`service_role`, trava por org). `envio_full_estoque_atual()` (authenticated) devolve o estoque em casa dos itens em plano aberto da própria org. Não mexe em `variacoes.estoque`.
 
 ## Reposição e pedido de compra (ADR-0207)
 
