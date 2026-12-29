@@ -111,7 +111,7 @@ const NOVO = '00000000-0000-4000-8000-0000000000aa';
 const ctx = (over: Partial<CtxAcao> = {}): CtxAcao => ({
   orgId: ORG, userId: 'u-admin', isAdmin: true, support: null, hoje: '2026-11-16', agora: '2026-11-16T15:00:00Z', ...over,
 });
-const deps = (db: any, modulo = true) => ({ db, moduloHabilitado: async () => modulo });
+const deps = (db: any, modulo = true) => ({ db, moduloHabilitado: async () => modulo, situacaoFull: async () => ({}) });
 
 function cenario(rpcs: Record<string, Rpc> = {}) {
   return fakeDb({

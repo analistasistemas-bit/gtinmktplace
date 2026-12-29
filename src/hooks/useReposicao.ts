@@ -24,7 +24,7 @@ async function lerErro(error: unknown): Promise<Error> {
   return new Error(SEM_SERVIDOR);
 }
 
-async function chamar<T>(body?: Record<string, unknown>): Promise<T> {
+export async function chamar<T>(body?: Record<string, unknown>): Promise<T> {
   // us-east-1: perto do banco (mesmo motivo de platform-admin.ts).
   const { data, error } = await supabase.functions.invoke<T>('reposicao', body
     ? { body, region: FunctionRegion.UsEast1 }

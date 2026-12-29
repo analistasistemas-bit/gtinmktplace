@@ -22,6 +22,13 @@
 - [ ] Operador: aceite no próximo lote estampado.
 - [ ] Limite conhecido: se o nome do filho não repete o do pai, a seção da descrição sai "CORES DISPONÍVEIS" em vez de "ESTAMPAS DISPONÍVEIS" (os itens saem certos).
 
+## Reposição: plano de envio ao Full (ADR-0235) — 2026-12-29
+
+- [x] Entrega 1: plano, trava de duplicado, separação, conferência, relatório (em branch).
+- [ ] Publicar: migration `20261229190000_envios_full` → edge `reposicao` → front.
+- [ ] Entrega 2: tirar o reservado da quantidade anunciada em todos os caminhos e liberar o despacho.
+- [ ] Entrega 3: comparar com o arquivo exportado pelo ML.
+
 ## Reposição: aba "Envio ao Full" (ADR-0233) — 2026-12-28
 
 - [x] Sugestão de quanto mandar ao Full por produto, cor e tamanho: giro de 30, 60 (padrão) ou 90 dias, ou personalizado até 120; mínimo de 15 por produto, dividido pelo giro de cada variação e limitado ao estoque da casa.

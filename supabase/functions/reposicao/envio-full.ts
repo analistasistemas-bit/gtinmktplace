@@ -1,0 +1,57 @@
+// ADR-0235: plano de envio ao Full. A regra e as travas vivem nas RPCs; aqui entram a validação do corpo e a
+// releitura da situação no ML. Só leitura no ML.
+import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
+import type { SituacaoFull } from '../_shared/reposicao/tipos.ts';
+import type { RespostaAcao } from './acoes.ts';
+
+export interface DepsEnvioFull {
+  db: SupabaseClient;
+  /** Situação ao vivo só destes produtos. */
+  situacaoFull(codigosPai: string[]): Promise<Record<string, SituacaoFull>>;
+}
+
+const ACOES = new Set(['reservar', 'quantidade', 'separar', 'conferir', 'remessa', 'cancelar']);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MOTIVO: Record<Exclude<SituacaoFull, 'fora'>, string> = {
+  full: 'já está no Full', kit: 'faz parte de um kit', nao_lida: 'não pôde ser lido no Mercado Livre agora',
+};
+const erro = (status: number, mensagem: string): RespostaAcao => ({ status, body: { error: mensagem } });
+const STATUS: Record<string, number> = { P0002: 404, '23514': 409, '23505': 409, '22023': 400, '22P02': 400, '22003': 400 };
+
+function responder(r: { data: unknown; error: { code?: string; message: string } | null }): RespostaAcao {
+  if (!r.error) return { status: 200, body: { ok: true, ...(r.data as Record<string, unknown> | null) } };
+  const status = STATUS[r.error.code ?? ''];
+  if (!status) throw new Error(`reposicao/envio full: ${r.error.message}`);
+  // 23505 e erros de conversão trazem texto do Postgres em inglês.
+  return erro(status, ['P0002', '23514', '22023'].includes(r.error.code!) && !/violates/.test(r.error.message)
+    ? r.error.message : status === 409 ? 'Outra pessoa mudou o plano agora. Atualize e tente de novo.' : 'Dados inválidos.');
+}
+
+/** Produto que virou Full, kit ou não foi lido não entra em plano nem é reservado. */
+async function recusaSituacao(deps: DepsEnvioFull, itens: { codigo_pai: string; produto: string }[]): Promise<RespostaAcao | null> {
+  const nomes = new Map(itens.map((i) => [i.codigo_pai, i.produto]));
+  const situacoes = await deps.situacaoFull([...nomes.keys()]);
+  const ruins = [...nomes].flatMap(([pai, nome]) => {
+    const s = situacoes[pai];
+    return s === 'fora' ? [] : [`${nome} ${s ? MOTIVO[s] : 'não tem anúncio no Mercado Livre'}`];
+  });
+  return ruins.length ? erro(409, `Não dá para reservar: ${ruins.slice(0, 5).join('; ')}${ruins.length > 5 ? ` e mais ${ruins.length - 5}` : ''}. Tire do plano ou tente de novo.`) : null;
+}
+
+export async function processarEnvioFull(deps: DepsEnvioFull, ctx: { orgId: string; userId: string }, c: Record<string, unknown>): Promise<RespostaAcao> {
+  if (c.action === 'envio_full_salvar') {
+    if (!Array.isArray(c.itens) || !c.itens.length || c.itens.length > 1000) return erro(400, 'Marque pelo menos um produto.');
+    return responder(await deps.db.rpc('envio_full_salvar', { p_org: ctx.orgId, p_user: ctx.userId, p_itens: c.itens }));
+  }
+  const acao = String(c.acao ?? '');
+  if (!ACOES.has(acao) || typeof c.envioId !== 'string' || !UUID.test(c.envioId)) return erro(400, 'Dados inválidos.');
+  if (acao === 'reservar') {
+    const { data, error } = await deps.db.from('envios_full_itens').select('codigo_pai, produto').eq('org_id', ctx.orgId).eq('envio_id', c.envioId).eq('aberto', true);
+    if (error) throw new Error(`reposicao/envio full itens: ${error.message}`);
+    const recusa = await recusaSituacao(deps, (data ?? []) as { codigo_pai: string; produto: string }[]);
+    if (recusa) return recusa;
+  }
+  return responder(await deps.db.rpc('envio_full_acao', {
+    p_org: ctx.orgId, p_user: ctx.userId, p_envio: c.envioId, p_acao: acao, p_dados: c.dados ?? {},
+  }));
+}

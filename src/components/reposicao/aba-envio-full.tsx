@@ -16,6 +16,7 @@ import { FiltroFacetado } from '@/components/filtro-facetado';
 import { useExibicao } from '@/hooks/useExibicao';
 import { useOrgEfetivaId } from '@/hooks/useOrgEfetivaId';
 import { useBuscaMl } from '@/hooks/useBuscaMl';
+import { usePlanosFull } from '@/hooks/usePlanosFull';
 import { useSituacaoFull, type FamiliaVisao, type ItemRascunho } from '@/hooks/useReposicao';
 import { chaveGrade } from '@/lib/cadastro-grade';
 import { casaFaceta, type FiltroValores } from '@/lib/faceta';
@@ -23,25 +24,28 @@ import { fmtInt } from '@/lib/formato';
 import { cn } from '@/lib/utils';
 import {
   CHAVE_EXIBICAO_ENVIO, GIROS, GIRO_MAX, GIRO_PADRAO, LIMITE_MAX, REGISTRO_ENVIO, gravarGiro, gravarLimite, lerGiro, lerInteiro, lerLimite,
-  montarProdutosEnvio, ordenarEnvio, quantidadeDe, textoListaEnvio, totalDe, type BuscaMl, type CampoOrdemEnvio, type ColunaEnvio, type OrdemEnvio, type ProdutoEnvio,
+  montarProdutosEnvio, ordenarEnvio, quantidadeDe, textoListaEnvio, totalDe, type BuscaMl, type CampoOrdemEnvio, type ColunaEnvio, type OrdemEnvio, type ProdutoEnvio, type SituacaoEnvio,
 } from '@/lib/envio-full';
-import type { PedidoDTO, SituacaoFull } from '../../../supabase/functions/_shared/reposicao/tipos';
+import { totalPlano } from '@/lib/planos-full';
+import type { PedidoDTO } from '../../../supabase/functions/_shared/reposicao/tipos';
 import { normalizarNome } from '../../../supabase/functions/_shared/reposicao/calculo';
 import { eixosDaGrade } from './mapa-grade';
 import { Foto, rascunhoDaFamilia } from './lista-familias';
+import { PlanosFull } from './planos-full';
 
 /** Fica na página: trocar de aba não perde a lista que o operador está montando. */
 export interface EstadoEnvio { marcados: string[]; ajustes: Record<string, number> }
 
-const ROTULO_SITUACAO: Record<SituacaoFull, string> = {
-  fora: 'Pode enviar', full: 'Já está no Full', kit: 'Faz parte de kit', nao_lida: 'Não lido no Mercado Livre',
+const ROTULO_SITUACAO: Record<SituacaoEnvio, string> = {
+  fora: 'Pode enviar', plano: 'Já tem plano', full: 'Já está no Full', kit: 'Faz parte de kit', nao_lida: 'Não lido no Mercado Livre',
 };
-const MOTIVO: Record<Exclude<SituacaoFull, 'fora'>, string> = {
+const MOTIVO: Record<Exclude<SituacaoEnvio, 'fora'>, string> = {
+  plano: 'Está num plano de envio aberto. Para mudar a quantidade, abra o plano.',
   full: 'O PubliAI ainda não conhece o saldo que está no Full, então não sugere novo envio.',
   kit: 'Peça no Full trava o kit, então o PubliAI não sugere o envio.',
   nao_lida: 'O Mercado Livre não respondeu se este produto já está no Full. Tente de novo.',
 };
-const SITUACOES = Object.keys(ROTULO_SITUACAO) as SituacaoFull[];
+const SITUACOES = Object.keys(ROTULO_SITUACAO) as SituacaoEnvio[];
 const SEM_FORNECEDOR = 'Sem fornecedor';
 const fornecedorDe = (p: ProdutoEnvio) => p.familia.fornecedor.nome.trim() || SEM_FORNECEDOR;
 const un = (n: number) => `${fmtInt(n)} un.`;
@@ -238,6 +242,8 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
   const org = useOrgEfetivaId();
   const situacao = useSituacaoFull();
   const { data: buscaMl } = useBuscaMl();
+  const planosFull = usePlanosFull();
+  const [planoAberto, setPlanoAberto] = useState<string | null>(null);
   const [giro, setGiro] = useState(() => lerGiro(org));
   const [limite, setLimite] = useState(() => lerLimite(org));
   const [busca, setBusca] = useState('');
@@ -255,7 +261,10 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
   const campo = ordemEscolhida?.campo;
   const ordem = !campo || campo === 'produto' || campo === 'enviar' || colunas.includes(campo) ? ordemEscolhida : null;
 
-  const porGiro = useMemo(() => montarProdutosEnvio(familias, situacao.data ?? {}, giro), [familias, situacao.data, giro]);
+  const planoDe = useMemo(() => new Map((planosFull.planos ?? []).flatMap((p) => p.itens.map((i) => [i.codigo_pai, p] as const))), [planosFull.planos]);
+  const estoque = useMemo(() => new Map(familias.flatMap((f) => f.skus.map((s) => [s.tela.codigo, s.sug.estoqueHoje] as const))), [familias]);
+  const rascunhoPlano = planosFull.planos?.find((p) => p.status === 'rascunho');
+  const porGiro = useMemo(() => montarProdutosEnvio(familias, situacao.data ?? {}, giro, new Set(planoDe.keys())), [familias, situacao.data, giro, planoDe]);
   const produtos = useMemo(() => ordenarEnvio(porGiro, ordem), [porGiro, ordem]);
   const { ajustes } = estado;
   const termo = normalizarNome(busca);
@@ -285,7 +294,16 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
     return { ...e, ajustes: novo };
   });
 
-  const copiar = () => copiarTexto(textoListaEnvio(marcados, ajustes), `Lista copiada: ${un(total)} Cole numa planilha.`);
+  const copiar = () => copiarTexto(textoListaEnvio(marcados, ajustes, buscaMl), `Lista copiada: ${un(total)} Cole numa planilha.`);
+  const salvarPlano = async () => {
+    const itens = marcados.flatMap((p) => p.familia.skus.map((s) => ({ codigo: s.tela.codigo, quantidade: quantidadeDe(p, s.tela.codigo, ajustes) }))).filter((i) => i.quantidade > 0);
+    try {
+      const r = await planosFull.salvar(itens);
+      onEstado(() => ({ marcados: [], ajustes: {} }));
+      setPlanoAberto(r.id ?? null);
+      toast.success(`Salvo no plano nº ${r.numero}.`);
+    } catch (e) { toast.error(e instanceof Error ? e.message : 'Não foi possível salvar o plano agora.'); }
+  };
   const porNoRascunho = (p: ProdutoEnvio) => {
     const jaTem = new Map(rascunhoDaFamilia(p.familia, rascunhos)?.itens.map((i) => [i.codigo, i.quantidade]));
     // Fica a maior quantidade: a falta do Full nunca reduz o que outra pessoa já pôs no rascunho.
@@ -293,7 +311,7 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
       .map((l) => ({ codigo: l.codigo, codigoPai: p.familia.codigoPai, quantidade: l.falta, sugerida: l.falta })));
   };
 
-  if (situacao.isLoading) {
+  if (situacao.isLoading || planosFull.carregando) {
     return (
       <div className="flex flex-col gap-2" aria-busy="true" aria-label="Consultando o Mercado Livre">
         {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-14" />)}
@@ -306,6 +324,13 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
       <EmptyState title="Não foi possível ver quais produtos já estão no Full."
         description="Sem isso a sugestão poderia mandar estoque em dobro."
         action={<Button variant="outline" onClick={() => void situacao.refetch()}>Tentar de novo</Button>} />
+    );
+  }
+
+  if (!planosFull.planos) {
+    return (
+      <EmptyState title="Não foi possível ver os planos de envio." description="Sem isso a mesma peça poderia ir em dois envios."
+        action={<Button variant="outline" onClick={() => void planosFull.refetch()}>Tentar de novo</Button>} />
     );
   }
 
@@ -332,14 +357,22 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
 
   return (
     <div className="flex flex-col gap-4">
+      <PlanosFull planos={planosFull.planos} aberto={planoAberto} onAbrir={setPlanoAberto} estoque={estoque} situacoes={situacao.data}
+        acao={planosFull.acao} pendente={planosFull.pendente} />
       <div className="flex flex-col gap-4 rounded-xl bg-card p-4 shadow-sm ring-1 ring-foreground/5 md:flex-row md:items-start md:justify-between">
         <SeletorGiro giro={giro} onGiro={(n) => { setGiro(n); gravarGiro(org, n); }} />
-        <CampoLimite limite={limite} total={total} onLimite={(n) => { setLimite(n); gravarLimite(org, n); }} />
+        <CampoLimite limite={limite} total={total + (rascunhoPlano ? totalPlano(rascunhoPlano) : 0)} onLimite={(n) => { setLimite(n); gravarLimite(org, n); }} />
         <div className="flex flex-col gap-1.5 md:items-end">
           <span className="text-sm font-medium tabular-nums" aria-live="polite">
             {fmtInt(marcados.length)} {marcados.length === 1 ? 'produto' : 'produtos'} · {un(total)}
           </span>
-          <Button className="h-11 md:h-9" disabled={total === 0} onClick={() => void copiar()}><Copy aria-hidden /> Copiar lista</Button>
+          {rascunhoPlano && <span className="text-caption tabular-nums">mais {un(totalPlano(rascunhoPlano))} no plano nº {rascunhoPlano.numero}</span>}
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" className="h-11 md:h-9" disabled={total === 0} onClick={() => void copiar()}><Copy aria-hidden /> Copiar lista</Button>
+            <Button className="h-11 md:h-9" disabled={total === 0 || planosFull.pendente} onClick={() => void salvarPlano()}>
+              {rascunhoPlano ? `Pôr no plano nº ${rascunhoPlano.numero}` : 'Salvar plano'}
+            </Button>
+          </div>
         </div>
       </div>
       <p className="text-caption">
@@ -421,7 +454,10 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
                     {colunas.map((c) => <TableCell key={c} className={cn('tabular-nums', c !== 'fornecedor' && 'text-right')}>{celula[c](p)}</TableCell>)}
                     <TableCell className="pr-4 text-right tabular-nums">
                       {p.envio ? <span className="font-semibold">{fmtInt(enviar)}</span>
-                        : <StatusPill tone={p.situacao === 'nao_lida' ? 'warning' : 'neutral'} title={MOTIVO[p.situacao as Exclude<SituacaoFull, 'fora'>]}>{ROTULO_SITUACAO[p.situacao]}</StatusPill>}
+                        : planoDe.has(pai) ? (
+                          <Button variant="outline" size="sm" className="h-11 md:h-7" aria-label={`Abrir o plano nº ${planoDe.get(pai)!.numero}, com ${p.familia.nome}`}
+                            onClick={() => setPlanoAberto(planoDe.get(pai)!.id)}>No plano nº {planoDe.get(pai)!.numero}</Button>
+                        ) : <StatusPill tone={p.situacao === 'nao_lida' ? 'warning' : 'neutral'} title={MOTIVO[p.situacao as Exclude<SituacaoEnvio, 'fora'>]}>{ROTULO_SITUACAO[p.situacao]}</StatusPill>}
                     </TableCell>
                   </TableRow>
                 );
@@ -437,7 +473,7 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
           </Table>
         </div>
       )}
-      {(['full', 'kit', 'nao_lida'] as const).filter((s) => lista.some((p) => p.situacao === s)).map((s) => (
+      {(['plano', 'full', 'kit', 'nao_lida'] as const).filter((s) => lista.some((p) => p.situacao === s)).map((s) => (
         <p key={s} className="text-caption"><span className="font-medium text-foreground">{ROTULO_SITUACAO[s]}:</span> {MOTIVO[s]}</p>
       ))}
     </div>

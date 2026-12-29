@@ -26,6 +26,7 @@ vi.mock('@/hooks/useReposicao', async (orig) => ({
   useReposicao: () => ({ data: estado.data, isLoading: false, isError: estado.isError, error: null, refetch: reler, pendente: false, ...acoes }),
   useSituacaoFull: () => ({ data: { CALCA: 'fora' }, isLoading: false, isFetching: false, refetch: vi.fn() }),
 }));
+vi.mock('@/hooks/usePlanosFull', () => ({ usePlanosFull: () => ({ planos: [], carregando: false, falhou: false, refetch: vi.fn(), pendente: false, salvar: vi.fn(), acao: vi.fn() }) }));
 vi.mock('@/hooks/useFotosProduto', () => ({ useFotosProduto: () => ({ data: undefined }) }));
 vi.mock('@/hooks/useOperacoes', async (orig) => ({
   ...(await orig<typeof import('@/hooks/useOperacoes')>()),

@@ -32,18 +32,19 @@ Deno.serve(async (req) => {
 
   const admin = adminClient();
   const hoje = diaBrt(new Date());
+  const situacaoFull = async (soPais?: ReadonlySet<string>) => {
+    const conexao = await resolverConexaoEstrita(admin, ctx.orgId, 'mercado_livre');
+    // Um token para todos os blocos. Sem conexão ou com token recusado, a leitura vira 'erro' (não lida).
+    let token: Promise<string> | undefined;
+    const getToken = () => (token ??= conexao ? getValidAccessTokenConexao(conexao) : Promise.reject(new Error('sem conexão ML')));
+    return lerSituacaoFull(admin, ctx.orgId, (ids, apagados) => lerLogisticasComCatalogo(fetch, getToken, ids, apagados), soPais);
+  };
 
   try {
     if (req.method === 'GET') {
       if (!(await exigirModulo(admin, ctx.orgId, 'reposicao'))) return json({ error: SEM_MODULO }, 403);
       if (new URL(req.url).searchParams.get('visao') === 'full') {
-        const conexao = await resolverConexaoEstrita(admin, ctx.orgId, 'mercado_livre');
-        // Um token para todos os blocos. Sem conexão ou com token recusado, a leitura vira 'erro' (não lida).
-        let token: Promise<string> | undefined;
-        const getToken = () => (token ??= conexao ? getValidAccessTokenConexao(conexao) : Promise.reject(new Error('sem conexão ML')));
-        const resposta: RespostaSituacaoFull = {
-          produtos: await lerSituacaoFull(admin, ctx.orgId, (ids, apagados) => lerLogisticasComCatalogo(fetch, getToken, ids, apagados)),
-        };
+        const resposta: RespostaSituacaoFull = { produtos: await situacaoFull() };
         return json(resposta);
       }
       const d = await lerDados(admin, ctx.orgId, hoje);
@@ -75,7 +76,7 @@ Deno.serve(async (req) => {
 
     const corpo: unknown = await req.json().catch(() => null);
     const r = await processarAcao(
-      { db: admin, moduloHabilitado: () => exigirModulo(admin, ctx.orgId, 'reposicao') },
+      { db: admin, moduloHabilitado: () => exigirModulo(admin, ctx.orgId, 'reposicao'), situacaoFull: (pais) => situacaoFull(new Set(pais)) },
       { ...ctx, hoje, agora: new Date().toISOString() },
       corpo,
     );

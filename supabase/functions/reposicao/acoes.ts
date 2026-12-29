@@ -3,6 +3,7 @@
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { familiaMaisRecente, normalizarNome, somarDias } from '../_shared/reposicao/dados.ts';
 import type { StatusPedido } from '../_shared/reposicao/tipos.ts';
+import { processarEnvioFull, type DepsEnvioFull } from './envio-full.ts';
 
 export interface CtxAcao {
   orgId: string; userId: string; isAdmin: boolean; support: null | { scope: 'read' | 'full' };
@@ -13,6 +14,7 @@ export interface CtxAcao {
 }
 export interface DepsAcao {
   db: SupabaseClient; moduloHabilitado(): Promise<boolean>;
+  situacaoFull: DepsEnvioFull['situacaoFull'];
   /** Só teste: página menor que o teto do PostgREST (padrão 1000). */
   tamanhoPagina?: number;
 }
@@ -59,6 +61,7 @@ export async function processarAcao(deps: DepsAcao, ctx: CtxAcao, corpo: unknown
   const c = corpo as Record<string, unknown>;
   const { db } = deps;
   const o = ctx.orgId;
+  if (c.action === 'envio_full_salvar' || c.action === 'envio_full_acao') return processarEnvioFull(deps, ctx, c);
   // Quem aprova pedido também muda o que vale para a org inteira (config, múltiplo) e o pedido já aprovado.
   const admin = ctx.isAdmin || ctx.support?.scope === 'full';
 

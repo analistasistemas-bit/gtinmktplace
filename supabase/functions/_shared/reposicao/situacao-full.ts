@@ -24,7 +24,7 @@ export function classificarSituacao(
 }
 
 export async function lerSituacaoFull(
-  admin: SupabaseClient, orgId: string, lerLogisticas: LerLogisticas,
+  admin: SupabaseClient, orgId: string, lerLogisticas: LerLogisticas, soPais?: ReadonlySet<string>,
 ): Promise<Record<string, SituacaoFull>> {
   const [anunciosRow, vinculados, comVariacao, virtuais] = await Promise.all([
     paginarTudo<{ codigo_pai: string; item_externo_id: string | null; anuncios_externos_itens: { item_externo_id: string | null; user_product_id: string | null; retirado: boolean }[] }>(
@@ -56,8 +56,9 @@ export async function lerSituacaoFull(
     ...virtuais.flatMap((k) => k.kits_virtuais_componentes)
       .flatMap((c) => [c.codigo_pai, paiDe.get(c.item_externo_id ?? ''), paiDe.get(c.user_product_id ?? '')]).filter((p): p is string => !!p),
   ]);
-  const ids = [...new Set(anuncios.map((a) => a.itemId))];
+  const alvo = soPais ? anuncios.filter((a) => soPais.has(a.codigoPai)) : anuncios;
+  const ids = [...new Set(alvo.map((a) => a.itemId))];
   const apagados = new Set<string>();
   const logisticas = ids.length ? await lerLogisticas(ids, apagados) : {};
-  return classificarSituacao(anuncios, paisComKit, logisticas, apagados);
+  return classificarSituacao(alvo, paisComKit, logisticas, apagados);
 }

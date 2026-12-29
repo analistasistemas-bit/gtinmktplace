@@ -61,6 +61,13 @@ describe('lerSituacaoFull', () => {
     for (const t of ['anuncios_externos', 'familias', 'kits_variacao', 'kits_virtuais']) expect(filtros).toContain(`${t}.org_id=org-1`);
   });
 
+  it('com `soPais`, lê e devolve só os produtos pedidos', async () => {
+    const lidos: string[][] = [];
+    const r = await lerSituacaoFull(banco({ anuncios_externos: ['A', 'B'].map((p) => ({ codigo_pai: p, item_externo_id: `I-${p}`, anuncios_externos_itens: [] })) }, []), 'org-1',
+      (ids) => { lidos.push(ids); return Promise.resolve(Object.fromEntries(ids.map((i) => [i, 'xd_drop_off']))); }, new Set(['B']));
+    expect([lidos, r]).toEqual([[['I-B']], { B: 'fora' }]);
+  });
+
   it('org sem anúncio não chama o ML', async () => {
     let chamou = false;
     const r = await lerSituacaoFull(banco({}, []), 'org-1', () => { chamou = true; return Promise.resolve({}); });
