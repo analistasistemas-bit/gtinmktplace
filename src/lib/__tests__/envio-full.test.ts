@@ -1,7 +1,7 @@
 // ADR-0233: preferências, linhas e texto copiado da aba "Envio ao Full".
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FamiliaVisao } from '@/hooks/useReposicao';
-import { gravarGiro, gravarLimite, lerGiro, lerInteiro, lerLimite, montarProdutosEnvio, quantidadeDe, textoListaEnvio, totalDe } from '../envio-full';
+import { montarBuscaMl, gravarGiro, gravarLimite, lerGiro, lerInteiro, lerLimite, montarProdutosEnvio, quantidadeDe, textoListaEnvio, totalDe } from '../envio-full';
 
 type P = { codigo: string; v?: number; casa?: number; cor?: string; tamanho?: string; naoRepor?: boolean };
 const fam = (codigoPai: string, skus: P[], extra: Partial<FamiliaVisao> = {}) => ({
@@ -51,5 +51,16 @@ describe('produtos e lista', () => {
     const ajustes = { '001': 500, '002': 0 };
     expect([quantidadeDe(p, '001', ajustes), totalDe(p, ajustes), totalDe(p, {})]).toEqual([100, 100, 60]);
     expect(textoListaEnvio([p], ajustes)).toBe('SKU\tProduto\tCor\tTamanho\tQuantidade\n001\tProduto A\tAzul claro\tP\t100');
+  });
+});
+
+describe('montarBuscaMl', () => {
+  it('número sem MLB por SKU; ignora retirado e item sem anúncio; junta partições com o primeiro título', () => {
+    expect(montarBuscaMl([
+      { codigo_pai: 'A', titulo: 'Blusa', anuncios_externos_itens: [
+        { sku: '1', item_externo_id: 'MLB10', retirado: false }, { sku: '2', item_externo_id: 'MLB20', retirado: true }, { sku: '3', item_externo_id: null, retirado: false }] },
+      { codigo_pai: 'A', titulo: 'Blusa 2', anuncios_externos_itens: [{ sku: '4', item_externo_id: 'MLB40', retirado: false }] },
+      { codigo_pai: 'B', titulo: ' ', anuncios_externos_itens: [] },
+    ])).toEqual({ A: { titulo: 'Blusa', numeroPor: { 1: '10', 4: '40' } }, B: { titulo: null, numeroPor: {} } });
   });
 });

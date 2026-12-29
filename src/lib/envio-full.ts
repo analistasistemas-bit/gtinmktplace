@@ -83,6 +83,21 @@ export function ordenarEnvio(produtos: ProdutoEnvio[], ordem: OrdemEnvio | null)
   });
 }
 
+export interface AnuncioBusca { codigo_pai: string; titulo: string | null; anuncios_externos_itens: { sku: string; item_externo_id: string | null; retirado: boolean }[] }
+export interface BuscaMl { titulo: string | null; numeroPor: Record<string, string> }
+
+/** O que colar na busca do painel do ML: o título acha a família (e às vezes um produto parecido), o número acha uma variação só.
+ *  Anúncio antigo, com todas as variações no mesmo número, fica só com o título. */
+export function montarBuscaMl(anuncios: AnuncioBusca[]): Record<string, BuscaMl> {
+  const por: Record<string, BuscaMl> = {};
+  for (const a of anuncios) {
+    const b = (por[a.codigo_pai] ??= { titulo: null, numeroPor: {} });
+    b.titulo ??= a.titulo?.trim() || null;
+    for (const i of a.anuncios_externos_itens) if (!i.retirado && i.item_externo_id) b.numeroPor[i.sku] = i.item_externo_id.replace(/^MLB/, '');
+  }
+  return por;
+}
+
 /** Quantidade que vale para o SKU: o ajuste do operador (preso à casa) ou a sugestão. */
 export function quantidadeDe(p: ProdutoEnvio, codigo: string, ajustes: Readonly<Record<string, number>>): number {
   const ajuste = ajustes[codigo];
