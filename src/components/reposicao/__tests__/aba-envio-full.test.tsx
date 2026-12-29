@@ -7,8 +7,8 @@ import type { FamiliaVisao } from '@/hooks/useReposicao';
 import type { PedidoDTO, SituacaoFull } from '../../../../supabase/functions/_shared/reposicao/tipos';
 
 const sit: { data?: Record<string, SituacaoFull>; isLoading: boolean; isError?: boolean; refetch: ReturnType<typeof vi.fn> } = { isLoading: false, refetch: vi.fn() };
-vi.mock('@/hooks/useReposicao', async (orig) => ({ ...(await orig<typeof import('@/hooks/useReposicao')>()), useSituacaoFull: () => sit,
-  useBuscaMl: () => ({ data: { REG: { titulo: 'Regata Feminina Poliamida', numeroPor: { R1: '111' } }, CAL: { titulo: 'Calça Jeans', numeroPor: {} } } }) }));
+vi.mock('@/hooks/useReposicao', async (orig) => ({ ...(await orig<typeof import('@/hooks/useReposicao')>()), useSituacaoFull: () => sit }));
+vi.mock('@/hooks/useBuscaMl', () => ({ useBuscaMl: () => ({ data: { REG: { titulo: 'Regata Feminina Poliamida', numeroPor: { R1: '111' } }, CAL: { titulo: 'Calça Jeans', numeroPor: {} } } }) }));
 vi.mock('@/hooks/useOrgEfetivaId', () => ({ useOrgEfetivaId: () => 'org' }));
 vi.mock('@/hooks/useFotosProduto', () => ({ useFotosProduto: () => ({ data: undefined }) }));
 import { AbaEnvioFull, type EstadoEnvio } from '../aba-envio-full';
