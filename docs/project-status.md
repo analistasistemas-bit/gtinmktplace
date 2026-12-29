@@ -2,7 +2,13 @@
 
 > Documento vivo. Este e o retrato curto do estado atual do projeto. Historico detalhado fica em `project-history.md`.
 
-**Ultima atualizacao:** 2026-12-28
+**Ultima atualizacao:** 2026-12-29
+
+## Promoções: leituras em fila única (ADR-0170, emenda 2026-12-29): no ar desde 2026-12-29
+
+- **Regra:** uma leitura de campanha por vez, em todas as lojas, 60 anúncios por mensagem e até 3 tentativas. Falha que esgota as tentativas solta a reserva e aparece no card.
+- **Medido:** campanha de 615 anúncios lida inteira; rodada de ~17 min, contra 30 da reserva. Se crescer, carregar só o cadastro do lote.
+- **Deploy:** main `aed2fe0fb`, 10 edges (`sincronizar-promocoes` v67); sem migration.
 
 ## Estampa escrita no nome preenche a variação (ADR-0004, adendo 2026-12-28): no ar desde 2026-12-28, aceite real pendente
 

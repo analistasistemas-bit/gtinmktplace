@@ -1,6 +1,6 @@
 ---
 tags: [bugs, resolvidos]
-atualizado: 2026-12-16
+atualizado: 2026-12-29
 ---
 
 # Problemas Resolvidos
@@ -9,6 +9,10 @@ Bugs corrigidos e fechados. Fonte: histórico de commits e `docs/project-history
 [[Incidentes]] (com contexto completo de ADR), [[Bugs Conhecidos]] (o que falta).
 
 ## Correções recentes (commits mais recentes na `main`)
+
+- **Campanha presa em "Lendo anúncios…" (2026-12-29)** — uma campanha de ~670 anúncios falhou em três rodadas.
+  **Raiz:** leituras simultâneas somavam nos mesmos 2 s de CPU (546) e, sem aviso de falha, a reserva só vencia em 30 min.
+  **Correção:** fila única, lotes de 60 e aviso de falha do QStash (`main` `aed2fe0fb`, emenda ADR-0170). Ver [[Promoções]].
 
 - **Banco travou ~10 min após "Atualizar estoque" em massa (2026-12-16)** — 504 em todas as edges (webhook ML,
   telegram, agentes) e o operador viu um erro de enfileiramento que sumiu sozinho. **Raiz:** `useLoteRealtime`

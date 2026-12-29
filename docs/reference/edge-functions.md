@@ -121,7 +121,7 @@
 | pulse-sonar-visitas | true | HTTP (frontend) | sim (leitura; cache Redis 24h por item) |
 | pulse-analise-secoes237 | true | HTTP (frontend) | sim (leitura; demanda do nicho por vendedor, ponte pelo catálogo) |
 | **Promoções (ADR-0170)** ||||
-| sincronizar-promocoes | false | QStash (fan-out por org) **ou** HTTP (JWT do usuário) | sim (reserva de rodada + `deduplicationId`; etapa `descoberta` com posse pela rodada da lista) |
+| sincronizar-promocoes | false | QStash (fan-out por org) **ou** HTTP (JWT do usuário) | sim (reserva de rodada + `deduplicationId`; etapa `descoberta` com posse pela rodada da lista). Leituras em fila única, `flowControl` `sincronizar-promocoes`; `failureCallback` no próprio worker solta a reserva (emenda ADR-0170, 2026-12-29) |
 | **Ads (ADR-0179, emenda 2026-10-20)** ||||
 | ads-campanhas | true | HTTP (frontend, JWT do usuário) | sim (só leitura; cache Redis 10 min por org) |
 | ads-metricas | true | HTTP (frontend, JWT do usuário) | sim (só leitura; cache Redis 300 s por chave de leitura) |
