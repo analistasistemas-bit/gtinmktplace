@@ -88,11 +88,12 @@ export function decidir(caso: Caso | null, igual: boolean, rodada: string): Pass
   return intervalo <= JANELA_CONFIRMACAO_MS ? 'avisar' : 'recomecar';
 }
 
-// Slot de 6 h ancorado 30 min antes do cron (`45 5,11,17,23` UTC): disparo adiantado e retentativa ficam na mesma rodada.
+// Cron `45 5,11,17,23` UTC. O slot começa 30 min antes: disparo adiantado e retentativa ficam na mesma rodada.
 const SLOT_MS = 6 * 60 * 60 * 1000;
-const ANCORA_MS = (5 * 60 + 15) * 60 * 1000;
+const FOLGA_MS = 30 * 60 * 1000;
+const ANCORA_MS = (5 * 60 + 45) * 60 * 1000;
 
-/** Id da rodada: o disparo a que o instante pertence. Retentativa antes do próximo disparo repete a rodada. */
+/** Id da rodada: o horário do disparo a que o instante pertence. Retentativa antes do próximo disparo repete a rodada. */
 export function rodadaDe(agora: Date): string {
-  return new Date(Math.floor((agora.getTime() - ANCORA_MS) / SLOT_MS) * SLOT_MS + ANCORA_MS).toISOString();
+  return new Date(Math.floor((agora.getTime() + FOLGA_MS - ANCORA_MS) / SLOT_MS) * SLOT_MS + ANCORA_MS).toISOString();
 }

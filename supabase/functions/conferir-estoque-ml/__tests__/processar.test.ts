@@ -428,7 +428,7 @@ describe('conferir-estoque-ml', () => {
   });
 
   it('retentativa do mesmo disparo às 12:00 é a mesma rodada; a partir do slot seguinte é descartada', async () => {
-    const slot = '2026-01-10T11:15:00.000Z';
+    const slot = '2026-01-10T11:45:00.000Z';
     const c = cenario();
     await c.rodar(slot, '2026-01-10T12:00:00.000Z');
     expect((await c.rodar(slot, '2026-01-10T17:14:59.000Z')).avisados).toBe(0);
