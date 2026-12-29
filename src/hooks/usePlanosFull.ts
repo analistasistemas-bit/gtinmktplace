@@ -16,11 +16,12 @@ export function usePlanosFull() {
         .neq('status', 'cancelado').order('numero', { ascending: false });
       if (error) throw new Error(error.message);
       const planos = data as PlanoFull[];
-      if (!planos.length) return { planos, estoque: new Map<string, number>() };
+      if (!planos.length) return { planos, estoque: new Map<string, number>(), anuncio: new Map<string, string | null>() };
       // Junto com os planos: uma venda no meio da separação precisa virar alerta sem ninguém recarregar a tela.
-      const e = await supabase.rpc('envio_full_estoque_atual');
+      const e = await supabase.rpc('envio_full_situacao_atual');
       if (e.error) throw new Error(e.error.message);
-      return { planos, estoque: new Map(Object.entries(e.data as Record<string, number>)) };
+      const agora = Object.entries(e.data as Record<string, { estoque: number; anuncio: string | null }>);
+      return { planos, estoque: new Map(agora.map(([c, v]) => [c, v.estoque])), anuncio: new Map(agora.map(([c, v]) => [c, v.anuncio])) };
     },
     // Mais de uma pessoa separa e confere ao mesmo tempo.
     staleTime: 0, refetchInterval: (q) => (q.state.data?.planos.length ? 20_000 : 60_000),
@@ -32,9 +33,9 @@ export function usePlanosFull() {
     onError: () => { void qc.invalidateQueries({ queryKey: QK_REPOSICAO }); },
   });
   return {
-    planos: query.data?.planos, estoque: query.data?.estoque, carregando: query.isLoading, falhou: query.isError, refetch: query.refetch, pendente: mut.isPending,
+    planos: query.data?.planos, estoque: query.data?.estoque, anuncio: query.data?.anuncio, carregando: query.isLoading, falhou: query.isError, refetch: query.refetch, pendente: mut.isPending,
     salvar: (itens: { codigo: string; quantidade: number }[], rascunhoId: string | null) => mut.mutateAsync({ action: 'envio_full_salvar', itens, rascunhoId }),
-    acao: (envioId: string, acao: 'reservar' | 'quantidade' | 'separar' | 'conferir' | 'remessa' | 'cancelar', dados: Record<string, unknown> = {}) =>
+    acao: (envioId: string, acao: 'reservar' | 'quantidade' | 'separar' | 'conferir' | 'remessa' | 'anuncios' | 'cancelar', dados: Record<string, unknown> = {}) =>
       mut.mutateAsync({ action: 'envio_full_acao', envioId, acao, dados }),
   };
 }

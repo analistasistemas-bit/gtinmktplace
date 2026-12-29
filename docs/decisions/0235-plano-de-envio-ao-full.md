@@ -26,8 +26,9 @@ inclusive a peça já separada.
    anúncio até o Full receber.
 8. Sem conseguir ler os planos, a tela não deixa montar envio.
 9. Toda confirmação carrega o que a tela mostrava (versão, etapa, número do envio, quantidade, rascunho). Se outra pessoa mudou, o banco recusa.
-10. O estoque dos itens em plano aberto é relido a cada 20 s com a tela aberta (`envio_full_estoque_atual`): venda no meio vira alerta.
-11. Reservar e conferir recusam item cujo número de anúncio mudou desde que entrou no plano.
+10. O estoque dos itens em plano aberto é relido a cada 20 s com a tela aberta (`envio_full_situacao_atual`): venda no meio vira alerta.
+11. Reservar e conferir recusam item cujo número de anúncio mudou desde que entrou no plano; "Atualizar números" troca pelos vigentes.
+12. Leitura (tabelas e função) exige o módulo Reposição ligado, como a edge.
 
 ## Alternativas recusadas
 

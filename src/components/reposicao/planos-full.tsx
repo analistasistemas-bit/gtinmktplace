@@ -17,7 +17,7 @@ import type { BuscaMl } from '@/lib/envio-full';
 import { fmtInt } from '@/lib/formato';
 import { salvarArquivo } from '@/lib/pacote-contador/montar';
 import {
-  AGORA, ROTULO_ETAPA, etapaDe, itensEmFalta, numeroAnuncio, ordenarItens, totalPlano, variacaoDe, type EtapaPlano, type ItemPlano, type PlanoFull,
+  AGORA, ROTULO_ETAPA, etapaDe, itensComNumeroVelho, itensEmFalta, numeroAnuncio, ordenarItens, totalPlano, variacaoDe, type EtapaPlano, type ItemPlano, type PlanoFull,
 } from '@/lib/planos-full';
 import { cn } from '@/lib/utils';
 import type { SituacaoFull } from '../../../supabase/functions/_shared/reposicao/tipos';
@@ -28,22 +28,28 @@ const msg = (e: unknown) => (e instanceof Error ? e.message : 'Não foi possíve
 type Busca = Readonly<Record<string, BuscaMl>> | undefined;
 type Acao = ReturnType<typeof usePlanosFull>['acao'];
 
-function CampoQtd({ item, rotulo, bloqueado, onMudar }: { item: ItemPlano; rotulo: string; bloqueado: boolean; onMudar: (de: number, para: number) => void }) {
-  // `de` é a quantidade de quando a edição começou: se outra pessoa mudar no meio, o banco recusa.
-  const [ed, setEd] = useState<{ texto: string; de: number } | null>(null);
+/** O que a tela mostrava: o banco recusa se outra pessoa mudou no meio. */
+const vistoDe = (p: PlanoFull) => ({ status: p.status, versao: p.versao, remessa: p.remessa_ml });
+
+function CampoQtd({ item, plano, rotulo, bloqueado, onMudar }: {
+  item: ItemPlano; plano: PlanoFull; rotulo: string; bloqueado: boolean; onMudar: (para: number, visto: PlanoFull) => void;
+}) {
+  // Guarda o plano de quando a edição começou: a tela atualiza sozinha enquanto a pessoa digita.
+  const [ed, setEd] = useState<{ texto: string; de: number; visto: PlanoFull } | null>(null);
   const gravar = () => {
     setEd(null);
-    if (ed && /^\d{1,6}$/.test(ed.texto) && Number(ed.texto) !== ed.de) onMudar(ed.de, Number(ed.texto));
+    if (ed && /^\d{1,6}$/.test(ed.texto) && Number(ed.texto) !== ed.de) onMudar(Number(ed.texto), ed.visto);
   };
   return (
     <Input inputMode="numeric" value={ed?.texto ?? String(item.quantidade)} disabled={bloqueado} aria-label={`Quantidade de ${rotulo}`}
-      className="h-11 w-16 text-center tabular-nums md:h-8" onChange={(e) => setEd({ texto: e.target.value.trim(), de: ed?.de ?? item.quantidade })} onBlur={gravar}
+      className="h-11 w-16 text-center tabular-nums md:h-8" onChange={(e) => setEd({ texto: e.target.value.trim(), de: ed?.de ?? item.quantidade, visto: ed?.visto ?? plano })} onBlur={gravar}
       onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setEd(null); }} />
   );
 }
 
-function Corpo({ plano, busca, estoque, situacoes, acao, pendente, onFechar }: {
-  plano: PlanoFull; busca: Busca; estoque: ReadonlyMap<string, number>; situacoes: Record<string, SituacaoFull>; acao: Acao; pendente: boolean; onFechar: () => void;
+function Corpo({ plano, busca, estoque, anuncio, situacoes, acao, pendente, falhou, onFechar }: {
+  plano: PlanoFull; busca: Busca; estoque: ReadonlyMap<string, number>; anuncio: ReadonlyMap<string, string | null>; situacoes: Record<string, SituacaoFull>;
+  acao: Acao; pendente: boolean; falhou: boolean; onFechar: () => void;
 }) {
   const [erro, setErro] = useState<string | null>(null);
   // `visto`: o plano como estava ao abrir a confirmação. A tela atualiza sozinha; a confirmação não pode mudar junto.
@@ -52,6 +58,11 @@ function Corpo({ plano, busca, estoque, situacoes, acao, pendente, onFechar }: {
   const etapa = etapaDe(plano);
   const reservado = plano.status === 'reservado';
   const falta = new Set(itensEmFalta(plano, estoque).map((i) => i.codigo));
+  const numeroVelho = new Set(itensComNumeroVelho(plano, anuncio).map((i) => i.codigo));
+  const semAnuncio = plano.itens.filter((i) => !anuncio.get(i.codigo));
+  // Número digitado e não salvo: "Confere" valeria para o envio antigo.
+  const remessaPorSalvar = remessa.trim() !== (plano.remessa_ml ?? '');
+  const bloqueado = pendente || falhou;
   const produtos = useMemo(() => {
     const m = new Map<string, ItemPlano[]>();
     for (const i of ordenarItens(plano.itens)) m.set(i.codigo_pai, [...(m.get(i.codigo_pai) ?? []), i]);
@@ -74,8 +85,9 @@ function Corpo({ plano, busca, estoque, situacoes, acao, pendente, onFechar }: {
     const feito = (i: ItemPlano) => !!(qual === 'separar' ? i.separado_em : i.conferido_em);
     const todos = itens.every(feito);
     const pode = reservado && (todos || (qual === 'separar' ? itens.every((i) => !falta.has(i.codigo))
-      : !!plano.remessa_ml && itens.every((i) => i.separado_em && !falta.has(i.codigo))));
-    return <Checkbox className="mx-auto after:-inset-3.5" aria-label={`${qual === 'separar' ? 'Separei' : 'Confere'} ${nome}`} checked={todos} disabled={!pode || pendente}
+      : itens.every((i) => i.separado_em && !falta.has(i.codigo) && !numeroVelho.has(i.codigo))))
+      && (qual === 'separar' || (!!plano.remessa_ml && !remessaPorSalvar));
+    return <Checkbox className="mx-auto after:-inset-3.5" aria-label={`${qual === 'separar' ? 'Separei' : 'Confere'} ${nome}`} checked={todos} disabled={!pode || bloqueado}
       onCheckedChange={(v) => void marcar(qual, itens, v === true)} />;
   };
 
@@ -103,6 +115,19 @@ function Corpo({ plano, busca, estoque, situacoes, acao, pendente, onFechar }: {
             {falta.size === 1 ? '1 item pede' : `${falta.size} itens pedem`} mais do que há em casa. Pode ter vendido. Diminua a quantidade aqui{plano.remessa_ml ? ' e no painel do Mercado Livre' : ''}.
           </p>
         )}
+        {falhou && <p role="alert" className="rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">Não foi possível atualizar este plano. Ele fica travado até a leitura voltar.</p>}
+        {numeroVelho.size > 0 && (
+          <div role="alert" className="flex flex-col items-start gap-2 rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">
+            {numeroVelho.size > semAnuncio.length && (
+              <>
+                <span>O número do anúncio mudou em {fmtInt(numeroVelho.size - semAnuncio.length)} {numeroVelho.size - semAnuncio.length === 1 ? 'item' : 'itens'} depois do plano.</span>
+                <Button variant="outline" size="sm" className="h-11 md:h-7" disabled={bloqueado}
+                  onClick={() => void rodar(() => acao(plano.id, 'anuncios', { versao: plano.versao }), 'Números atualizados.')}>Atualizar números</Button>
+              </>
+            )}
+            {semAnuncio.length > 0 && <span>Sem anúncio único no Mercado Livre: {semAnuncio.map((i) => `${i.produto} ${variacaoDe(i)}`).join(', ')}. Coloque 0 para tirar do plano.</span>}
+          </div>
+        )}
         {mudaram.length > 0 && (
           <p role="alert" className="rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">
             Mudou no Mercado Livre depois do plano, ou não pôde ser lido: {mudaram.join(', ')}. Confira se já está no Full ou em um kit.
@@ -113,9 +138,9 @@ function Corpo({ plano, busca, estoque, situacoes, acao, pendente, onFechar }: {
             <label htmlFor="remessa-ml" className="text-sm font-medium">Número do envio no Mercado Livre</label>
             <div className="flex gap-2">
               <Input id="remessa-ml" inputMode="numeric" value={remessa} onChange={(e) => setRemessa(e.target.value)} className="h-11 w-48 tabular-nums md:h-9" />
-              <Button type="submit" variant="outline" className="h-11 md:h-9" disabled={pendente || !/^\d{1,20}$/.test(remessa.trim()) || remessa.trim() === plano.remessa_ml}>Salvar</Button>
+              <Button type="submit" variant="outline" className="h-11 md:h-9" disabled={bloqueado || !/^\d{1,20}$/.test(remessa.trim()) || remessa.trim() === plano.remessa_ml}>Salvar</Button>
             </div>
-            {plano.remessa_ml && <p className="text-caption">Trocar o número desfaz a conferência.</p>}
+            {plano.remessa_ml && <p className="text-caption">{remessaPorSalvar ? `Salve o número novo para conferir, ou volte para ${plano.remessa_ml}.` : 'Trocar o número desfaz a conferência.'}</p>}
           </form>
         )}
         <table className="w-full text-sm">
@@ -143,8 +168,8 @@ function Corpo({ plano, busca, estoque, situacoes, acao, pendente, onFechar }: {
                       <span className="flex items-center gap-1 text-caption tabular-nums">#{numeroAnuncio(i)}<BotaoCopiar texto={numeroAnuncio(i)} rotulo={`Copiar o número do anúncio de ${rotulo}`} className="size-11 md:size-5" /></span>
                       {falta.has(i.codigo) && <span className="block text-xs text-danger">Só {fmtInt(estoque.get(i.codigo) ?? 0)} em casa</span>}
                     </td>
-                    <td className="py-2"><span className="flex justify-center"><CampoQtd item={i} rotulo={rotulo} bloqueado={pendente}
-                      onMudar={(de, n) => void rodar(() => acao(plano.id, 'quantidade', { codigo: i.codigo, de, para: n }), n === 0 ? 'Item tirado do plano.' : undefined)} /></span></td>
+                    <td className="py-2"><span className="flex justify-center"><CampoQtd item={i} plano={plano} rotulo={rotulo} bloqueado={bloqueado}
+                      onMudar={(n, visto) => void rodar(() => acao(plano.id, 'quantidade', { codigo: i.codigo, para: n, ...vistoDe(visto) }), n === 0 ? 'Item tirado do plano.' : undefined)} /></span></td>
                     {reservado && (['separar', 'conferir'] as const).map((q) => <td key={q} className="py-2 text-center">{caixa(q, [i], rotulo)}</td>)}
                   </tr>
                 );
@@ -158,9 +183,9 @@ function Corpo({ plano, busca, estoque, situacoes, acao, pendente, onFechar }: {
       <SheetFooter className="gap-3 border-t border-border">
         {erro && <p role="alert" className="rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">{erro}</p>}
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
-          <Button variant="ghost" className="h-11 text-danger md:h-9 sm:mr-auto" disabled={pendente} onClick={() => setConfirmar({ tipo: 'cancelar', visto: plano })}>Cancelar plano</Button>
+          <Button variant="ghost" className="h-11 text-danger md:h-9 sm:mr-auto" disabled={bloqueado} onClick={() => setConfirmar({ tipo: 'cancelar', visto: plano })}>Cancelar plano</Button>
           <Button variant="outline" className="h-11 md:h-9" onClick={() => void exportar()}><Download className="h-4 w-4" aria-hidden />Baixar relatório</Button>
-          {!reservado && <Button className="h-11 md:h-9" disabled={pendente || falta.size > 0} onClick={() => setConfirmar({ tipo: 'reservar', visto: plano })}>Reservar</Button>}
+          {!reservado && <Button className="h-11 md:h-9" disabled={bloqueado || falta.size > 0 || numeroVelho.size > 0} onClick={() => setConfirmar({ tipo: 'reservar', visto: plano })}>Reservar</Button>}
         </div>
       </SheetFooter>
 
@@ -178,9 +203,8 @@ function Corpo({ plano, busca, estoque, situacoes, acao, pendente, onFechar }: {
             <AlertDialogCancel className="h-11 md:h-9">Voltar</AlertDialogCancel>
             <AlertDialogAction className="h-11 md:h-9" onClick={() => {
               if (!confirmar) return;
-              const { status, versao, remessa_ml } = confirmar.visto;
-              if (confirmar.tipo === 'reservar') void rodar(() => acao(plano.id, 'reservar', { versao }), 'Plano reservado. Pode separar as peças.');
-              else void rodar(() => acao(plano.id, 'cancelar', { status, versao, remessa: remessa_ml }), 'Plano cancelado.').then((ok) => { if (ok) onFechar(); });
+              if (confirmar.tipo === 'reservar') void rodar(() => acao(plano.id, 'reservar', { versao: confirmar.visto.versao }), 'Plano reservado. Pode separar as peças.');
+              else void rodar(() => acao(plano.id, 'cancelar', vistoDe(confirmar.visto)), 'Plano cancelado.').then((ok) => { if (ok) onFechar(); });
             }}>{confirmar?.tipo === 'reservar' ? 'Reservar' : 'Cancelar plano'}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -189,9 +213,9 @@ function Corpo({ plano, busca, estoque, situacoes, acao, pendente, onFechar }: {
   );
 }
 
-export function PlanosFull({ planos, busca, aberto, onAbrir, estoque, situacoes, acao, pendente }: {
+export function PlanosFull({ planos, busca, aberto, onAbrir, estoque, anuncio, situacoes, acao, pendente, falhou }: {
   planos: PlanoFull[]; busca: Busca; aberto: string | null; onAbrir: (id: string | null) => void; estoque: ReadonlyMap<string, number>;
-  situacoes: Record<string, SituacaoFull>; acao: Acao; pendente: boolean;
+  anuncio: ReadonlyMap<string, string | null>; situacoes: Record<string, SituacaoFull>; acao: Acao; pendente: boolean; falhou: boolean;
 }) {
   const plano = planos.find((p) => p.id === aberto);
   return (
@@ -216,7 +240,7 @@ export function PlanosFull({ planos, busca, aberto, onAbrir, estoque, situacoes,
       )}
       <Sheet open={!!plano} onOpenChange={(o) => { if (!o) onAbrir(null); }}>
         <SheetContent onOpenAutoFocus={(e) => e.preventDefault()} className="w-full gap-0 sm:max-w-xl">
-          {plano && <Corpo key={`${plano.id}|${plano.remessa_ml}`} plano={plano} busca={busca} estoque={estoque} situacoes={situacoes} acao={acao} pendente={pendente} onFechar={() => onAbrir(null)} />}
+          {plano && <Corpo key={`${plano.id}|${plano.remessa_ml}`} plano={plano} busca={busca} estoque={estoque} anuncio={anuncio} situacoes={situacoes} acao={acao} pendente={pendente} falhou={falhou} onFechar={() => onAbrir(null)} />}
         </SheetContent>
       </Sheet>
     </>

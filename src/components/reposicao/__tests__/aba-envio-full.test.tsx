@@ -12,8 +12,8 @@ vi.mock('@/hooks/useReposicao', async (orig) => ({ ...(await orig<typeof import(
 vi.mock('@/hooks/useBuscaMl', () => ({ useBuscaMl: () => ({ data: { REG: { titulo: 'Regata Feminina Poliamida', numeroPor: { R1: '111' } }, CAL: { titulo: 'Calça Jeans', numeroPor: {} } } }) }));
 vi.mock('@/hooks/useOrgEfetivaId', () => ({ useOrgEfetivaId: () => 'org' }));
 vi.mock('@/hooks/useFotosProduto', () => ({ useFotosProduto: () => ({ data: undefined }) }));
-const planos: { lista?: PlanoFull[]; falhou?: boolean; estoque: Map<string, number>; salvar: ReturnType<typeof vi.fn>; acao: ReturnType<typeof vi.fn> } = { estoque: new Map(), salvar: vi.fn(), acao: vi.fn() };
-vi.mock('@/hooks/usePlanosFull', () => ({ usePlanosFull: () => ({ planos: planos.lista, estoque: planos.estoque, carregando: false, falhou: planos.falhou ?? !planos.lista, refetch: vi.fn(), pendente: false, salvar: planos.salvar, acao: planos.acao }) }));
+const planos: { lista?: PlanoFull[]; falhou?: boolean; estoque: Map<string, number>; anuncio: Map<string, string | null>; salvar: ReturnType<typeof vi.fn>; acao: ReturnType<typeof vi.fn> } = { estoque: new Map(), anuncio: new Map(), salvar: vi.fn(), acao: vi.fn() };
+vi.mock('@/hooks/usePlanosFull', () => ({ usePlanosFull: () => ({ planos: planos.lista, estoque: planos.estoque, anuncio: planos.anuncio, carregando: false, falhou: planos.falhou ?? !planos.lista, refetch: vi.fn(), pendente: false, salvar: planos.salvar, acao: planos.acao }) }));
 import { AbaEnvioFull, type EstadoEnvio } from '../aba-envio-full';
 
 const fam = (codigoPai: string, nome: string, skus: { codigo: string; cor: string; tamanho: string; v: number; casa: number }[]) => ({
@@ -44,7 +44,7 @@ const botao = (n: string | RegExp) => screen.getByRole('button', { name: n });
 
 beforeEach(() => {
   localStorage.clear(); sessionStorage.clear();
-  planos.lista = []; planos.falhou = undefined; planos.estoque = new Map([['R1', 100], ['R2', 10]]); planos.salvar.mockReset().mockResolvedValue({ id: 'p1', numero: 1 }); planos.acao.mockReset().mockResolvedValue({});
+  planos.lista = []; planos.falhou = undefined; planos.estoque = new Map([['R1', 100], ['R2', 10]]); planos.anuncio = new Map([['R1', 'MLB111'], ['R2', 'MLB211']]); planos.salvar.mockReset().mockResolvedValue({ id: 'p1', numero: 1 }); planos.acao.mockReset().mockResolvedValue({});
   sit.data = { REG: 'fora', VES: 'fora', CAL: 'full' }; sit.isLoading = false; sit.isError = false; sit.refetch = vi.fn();
   onRascunho.mockReset(); copiar.mockReset().mockResolvedValue(undefined);
   Object.defineProperty(navigator, 'clipboard', { value: { writeText: copiar }, configurable: true });
@@ -262,7 +262,7 @@ describe('planos de envio (ADR-0235)', () => {
     fireEvent.click(botao(/^Plano nº 1/));
     const campo = screen.getByLabelText('Quantidade de Regata Preto · P');
     fireEvent.change(campo, { target: { value: '3' } }); fireEvent.blur(campo);
-    expect(planos.acao).toHaveBeenCalledWith('p1', 'quantidade', { codigo: 'R1', de: 5, para: 3 });
+    expect(planos.acao).toHaveBeenCalledWith('p1', 'quantidade', { codigo: 'R1', para: 3, status: 'rascunho', versao: 3, remessa: null });
   });
 
   it('produto que mudou no Mercado Livre depois do plano aparece em alerta', () => {
@@ -286,13 +286,13 @@ describe('planos de envio (ADR-0235)', () => {
     expect(planos.acao).toHaveBeenCalledWith('p1', 'cancelar', { status: 'rascunho', versao: 3, remessa: null });
   });
 
-  it('outra pessoa muda a quantidade durante a edição: manda o valor de quando começou', () => {
+  it('outra pessoa muda a quantidade durante a edição: manda o plano de quando começou', () => {
     planos.lista = [plano()]; const { rerender } = abrir();
     fireEvent.click(botao(/^Plano nº 1/));
     fireEvent.change(screen.getByLabelText('Quantidade de Regata Preto · P'), { target: { value: '4' } });
-    planos.lista = [plano({ itens: [item('R1', { quantidade: 3 }), item('R2')] })]; rerender(casca());
+    planos.lista = [plano({ versao: 4, itens: [item('R1', { quantidade: 3 }), item('R2')] })]; rerender(casca());
     fireEvent.blur(screen.getByLabelText('Quantidade de Regata Preto · P'));
-    expect(planos.acao).toHaveBeenCalledWith('p1', 'quantidade', { codigo: 'R1', de: 5, para: 4 });
+    expect(planos.acao).toHaveBeenCalledWith('p1', 'quantidade', { codigo: 'R1', para: 4, status: 'rascunho', versao: 3, remessa: null });
   });
 
   it('releitura que falha avisa e trava o salvar', () => {
@@ -300,5 +300,22 @@ describe('planos de envio (ADR-0235)', () => {
     fireEvent.click(screen.getByLabelText('Marcar Regata'));
     expect(screen.getByText(/pode estar velho/)).toBeInTheDocument();
     expect(botao('Salvar plano')).toBeDisabled();
+  });
+
+  it('número do envio digitado e não salvo trava o Confere', () => {
+    planos.lista = [plano({ status: 'reservado', remessa_ml: '123', itens: [item('R1', { separado_em: 'x' })] })]; abrir();
+    fireEvent.click(botao(/^Plano nº 1/));
+    expect(screen.getByLabelText('Confere Regata Preto · P')).toBeEnabled();
+    fireEvent.change(screen.getByLabelText('Número do envio no Mercado Livre'), { target: { value: '124' } });
+    expect(screen.getByLabelText('Confere Regata Preto · P')).toBeDisabled();
+    expect(screen.getByLabelText('Confere tudo de Regata')).toBeDisabled();
+  });
+
+  it('anúncio que mudou de número: não reserva e oferece atualizar', () => {
+    planos.anuncio = new Map([['R1', 'MLB999'], ['R2', 'MLB211']]); planos.lista = [plano()]; abrir();
+    fireEvent.click(botao(/^Plano nº 1/));
+    expect(botao('Reservar')).toBeDisabled();
+    fireEvent.click(botao('Atualizar números'));
+    expect(planos.acao).toHaveBeenCalledWith('p1', 'anuncios', { versao: 3 });
   });
 });

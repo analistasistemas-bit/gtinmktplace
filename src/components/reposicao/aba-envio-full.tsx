@@ -326,7 +326,7 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
     );
   }
 
-  if (!planosFull.planos || !planosFull.estoque) {
+  if (!planosFull.planos || !planosFull.estoque || !planosFull.anuncio) {
     return (
       <EmptyState title="Não foi possível ver os planos de envio." description="Sem isso a mesma peça poderia ir em dois envios."
         action={<Button variant="outline" onClick={() => void planosFull.refetch()}>Tentar de novo</Button>} />
@@ -356,8 +356,8 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
 
   return (
     <div className="flex flex-col gap-4">
-      <PlanosFull planos={planosFull.planos} busca={buscaMl} aberto={planoAberto} onAbrir={setPlanoAberto} estoque={planosFull.estoque} situacoes={situacao.data}
-        acao={planosFull.acao} pendente={planosFull.pendente} />
+      <PlanosFull planos={planosFull.planos} busca={buscaMl} aberto={planoAberto} onAbrir={setPlanoAberto} estoque={planosFull.estoque} anuncio={planosFull.anuncio} situacoes={situacao.data}
+        acao={planosFull.acao} pendente={planosFull.pendente} falhou={planosFull.falhou} />
       {planosFull.falhou && (
         <p role="alert" className="flex flex-wrap items-center gap-2 rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">
           Não foi possível atualizar os planos de envio. O que aparece aqui pode estar velho.
