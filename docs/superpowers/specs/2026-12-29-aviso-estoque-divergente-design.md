@@ -1,6 +1,6 @@
 # Aviso de estoque diferente do Mercado Livre — desenho
 
-**Data:** 2026-12-29 · **Status:** revisado pelo Grok 4.7 xhigh, aguardando aprovação do Diego · **ADR:** [0234](../../decisions/0234-aviso-de-estoque-divergente.md)
+**Data:** 2026-12-29 · **Status:** recorte da entrega 1 escolhido pelo Diego em 29/12/2026, após revisões do Grok 4.7 e do Codex Sol 6.2 · **ADR:** [0234](../../decisions/0234-aviso-de-estoque-divergente.md)
 
 ## Intenção
 
@@ -8,7 +8,8 @@ Quando alguém muda o estoque direto no ML, o PubliAI não percebe. Caso real: d
 99 unidades no PubliAI, e uma delas derrubou três Kits Virtuais (`invalid_kit`) sem nenhum aviso. Nos dois casos o
 número certo era o do ML. A `reconciliar-estoque` não cobre isso: só reenvia produto com movimento nas últimas 24 h.
 
-**Meta:** toda diferença que persiste vira um aviso, e um admin resolve em um clique.
+**Entrega 1 (esta):** toda diferença que persiste vira um aviso, e o admin corrige pelo **Ajustar** que já existe.
+**Entrega 2 (desenho próprio):** botão "Reenviar o saldo do PubliAI".
 **Fora do escopo:** corrigir sozinho; impedir edição no ML; outros canais.
 **Seria um fracasso se:** recolocasse à venda produto que não existe, ou avisasse a cada venda em andamento.
 
@@ -30,24 +31,25 @@ número certo era o do ML. A `reconciliar-estoque` não cobre isso: só reenvia 
 3. **Comparação sempre por SKU**, casando a variação pelo id gravado em `variacoes_externas`. Comparar só a soma
    esconderia troca entre cores. O saldo local vem da família canônica (mesma âncora das RPCs) e passa por
    `caparEstoque` com os SKUs daquele anúncio, porque o teto de 99.999 é da soma.
-4. **Confirmação.** Só a rodada agendada conta. A primeira diferença apenas registra; a segunda **consecutiva**, com pelo
-   menos 1 h de intervalo, avisa (até 12 h). Igualdade no meio apaga o registro. Movimento na última hora ou push
-   pendente adia o SKU. Leitura com erro não abre, não fecha e não conta.
-5. **Aviso** na categoria `estoque` (Telegram e sino), uma mensagem por organização e rodada, uma vez por caso:
+4. **Confirmação.** Só a rodada agendada conta, identificada por um id de rodada: reentrega da mesma rodada não confirma
+   nada. A primeira diferença apenas registra; a segunda **consecutiva** avisa (até 12 h em condições normais).
+   Igualdade apaga o registro não avisado. Movimento na última hora ou push pendente adia o SKU. Leitura com erro não
+   abre, não fecha e não conta. Vínculo ausente ou ambíguo entre anúncio e SKU é inconclusivo: não abre caso.
+5. **Trava do reenvio automático.** Produto com diferença registrada, desde a primeira leitura, sai do reenvio das
+   últimas 24 h da `reconciliar-estoque`. Sem isso, venda em uma cor reenviaria o produto inteiro e desfaria a mudança
+   feita no ML antes do aviso. Movimento com entrega pendente continua sendo entregue.
+6. **Aviso** na categoria `estoque` (Telegram e sino), uma mensagem por organização e rodada, uma vez por caso:
 
    ```
    ⚠️ Estoque diferente do Mercado Livre
    Produto X · SKU 000123
-   PubliAI: 99 · Mercado Livre: 0 · para 3 kits
-   Resolver em Estoque
+   PubliAI: 99 · Mercado Livre: 0
+   Confira a contagem e use Ajustar em Estoque
    ```
-6. **Resolução em Estoque.** Só depois do aviso: selo "Diferente do ML" na linha, filtro na faceta Situação e um diálogo com:
-   - **Zerar aqui** (principal quando o ML está em 0). Se o ML tem menos, mas não zero: **Usar o número do ML**.
-     Usa `ajustar_estoque`, com motivo e histórico. O ajuste só reduz (ADR-0110); se o ML tem mais, o botão não aparece.
-   - **Reenviar o saldo do PubliAI**. O diálogo diz que o anúncio pausado volta a vender e exige confirmar a
-     contagem física. Enfileira `sincronizar-estoque` com `skus`: só a cor do caso, sem mexer nas outras.
-7. **Encerramento.** O caso fecha quando uma leitura mostra os números iguais. Clicar não fecha: push entregue não
-   prova que o canal mudou. Leitura que falhou não abre nem fecha caso.
+7. **Na tela Estoque.** Só depois do aviso: selo "Diferente do ML" na linha, com os dois números, e filtro na faceta
+   Situação. O admin usa **Ajustar**, sem mudança nele. Nenhum caminho novo de escrita no ML.
+8. **Encerramento.** O caso fecha quando uma leitura mostra os números iguais, ou quando o anúncio deixa de ser
+   comparável (removido, encerrado, foi para o Full).
 
 ## O que fica de fora da comparação
 
@@ -63,30 +65,31 @@ sem estoque".
 
 ## Dados e segurança
 
-- Tabela `estoque_divergencias`: organização, produto, SKU, anúncio, os dois saldos, primeira leitura, confirmação,
-  aviso, resolução. No máximo um caso aberto por anúncio e SKU. RLS por `current_org_id()` só para leitura,
-  com `grant select` a `authenticated`; escrita só pelo servidor.
-- Edge function nova `resolver-divergencia-estoque`, só admin e módulo `estoque`, idempotente por referência. Antes de
-  agir ela relê o ML e o saldo local; se algum mudou desde a tela, recusa e mostra os números novos.
-- Este fluxo não escreve no ML sem clique. "Zerar aqui" também envia o zero, como todo ajuste.
+- Tabela `estoque_divergencias`: organização, produto, SKU, anúncio, os dois saldos, rodada, primeira leitura, aviso,
+  resolução. No máximo um caso aberto por anúncio e SKU. RLS por `current_org_id()` só para leitura, com `grant select`
+  a `authenticated`; escrita só pelo servidor.
+- Edge function nova `conferir-estoque-ml`, chamada só pelo QStash com assinatura. Lê o ML; nunca escreve nele.
 
 ## Pronto quando
 
-- Testes: abre só na 2ª leitura consecutiva; não abre com movimento recente, Full, kit ou falha de leitura; acha troca
-  entre cores com a mesma soma, partição > 0 e anúncio pausado; não avisa duas vezes; fecha quando iguala;
-  reenvio não toca as outras cores; botões recusam não admin, outra organização e número que mudou; reenvio repetido não duplica.
+- Testes: avisa só na 2ª rodada consecutiva; reentrega da mesma rodada não confirma; não abre com movimento recente,
+  push pendente, Full, kit, moderado, vínculo ambíguo ou falha de leitura; acha troca entre cores com a mesma soma,
+  partição > 0 e anúncio pausado; não avisa duas vezes; fecha quando iguala; a reconciliação pula o produto com caso.
 - Validação da tela com print real, no desktop e no celular.
 - Primeira rodada em produção conferida contra uma comparação manual.
 
-Tamanho: projeto pequeno, risco **crítico** (migration com RLS e envio de estoque): exige revisão independente.
+Tamanho: projeto pequeno, risco **crítico** (migration com RLS e mudança na reconciliação de estoque): exige revisão independente.
 
-## Decisões do agente, para o Diego conferir
+## Entrega 2: o que o "Reenviar" precisa resolver antes
 
-1. Os botões ficam na tela Estoque; o Telegram só avisa. Botão no Telegram exigiria identificar o admin pelo chat.
-2. "Reenviar" manda só a cor do caso (ajuste do Grok; antes era o produto inteiro).
-3. "Zerar aqui" não marca o produto como fora de linha: essa ação já existe em Estoque.
+- O envio regrava todas as variações do anúncio (o ML apaga as omitidas): venda em outra cor entre a leitura e a
+  gravação pode ser sobrescrita. `skus` restringe a base, mas os kits vinculados continuam recebendo saldo.
+- `ajustar_estoque` só confere se o novo saldo é menor: não detecta venda ocorrida entre a tela e o clique.
+- Pedido pago sem baixa local precisa ser conciliado antes; senão a venda desconta duas vezes.
 
-## Risco que permanece
+## Riscos que permanecem na entrega 1
 
-Venda cujo webhook não chegou em 6 h aparece como diferença. Se o admin igualar ao ML e o pedido entrar depois, a baixa
-acontece duas vezes. O diálogo mostra a data do último movimento e pede para conferir vendas recentes antes de confirmar.
+- Mudança feita no ML e desfeita pela reconciliação antes de qualquer leitura passa sem aviso.
+- O Ajustar envia o saldo do produto inteiro, como hoje.
+- Venda ainda não recebida pelo PubliAI aparece como diferença. O aviso pede para conferir a contagem antes de ajustar.
+- Se o PubliAI estiver certo e o ML errado, a correção continua manual até a entrega 2.

@@ -1,6 +1,6 @@
 # ADR-0234 — Aviso de estoque diferente do Mercado Livre
 
-**Status:** Proposto (caminho escolhido em 2026-12-29; desenho aguardando aprovação)
+**Status:** Aceito (entrega 1 escolhida em 2026-12-29; ainda sem código)
 **Data:** 2026-12-29
 **Decisor:** Diego
 **Relacionado:** [ADR-0094](0094-estoque-unico-cadastro-manual.md) (push absoluto), [ADR-0110](0110-ajuste-de-estoque-so-reduz.md) (ajuste só reduz),
@@ -16,12 +16,13 @@ zerado no ML seguia com 99 no PubliAI, e o ML estava certo. Um deles derrubou tr
 
 ## Decisão
 
-1. **O PubliAI compara e avisa; não corrige sozinho.** O admin escolhe entre igualar ao ML (só para menos) e reenviar.
+1. **O PubliAI compara e avisa; não corrige sozinho.** O admin corrige pelo Ajustar que já existe (ADR-0110).
 2. **Worker próprio a cada 6 h** (`conferir-estoque-ml`), um job por organização, comparando por SKU com `lerEstoqueItens`.
-3. **Duas leituras agendadas seguidas** diferentes para avisar; uma vez por caso; fecha só quando uma leitura mostra igualdade.
-4. **Fora:** Full, kits, anúncio moderado ou encerrado.
-5. **Reenviar manda só a cor do caso** (`skus`), nunca o produto inteiro.
-6. **Kits Virtuais entram no monitor de moderação**, com `invalid_kit` traduzido, em entrega separada.
+3. **Duas rodadas agendadas seguidas** com diferença para avisar; uma vez por caso; fecha quando uma leitura mostra igualdade.
+4. **Produto com diferença registrada sai do reenvio de 24 h** da `reconciliar-estoque`, desde a primeira leitura.
+5. **Fora:** Full, kits, anúncio moderado ou encerrado, vínculo ambíguo.
+6. **"Reenviar o saldo do PubliAI" fica para a entrega 2**, com desenho próprio: hoje o envio regrava todas as cores.
+7. **Kits Virtuais entram no monitor de moderação**, com `invalid_kit` traduzido, em entrega separada.
 
 ## Alternativas descartadas
 
@@ -33,4 +34,5 @@ zerado no ML seguia com 99 no PubliAI, e o ML estava certo. Um deles derrubou tr
 ## Consequências
 
 - A diferença pode levar até 12 h para ser avisada, e depende de um admin agir.
-- Tabela nova `estoque_divergencias` e duas edge functions novas: `conferir-estoque-ml` e `resolver-divergencia-estoque`.
+- Tabela nova `estoque_divergencias` e edge function nova `conferir-estoque-ml`.
+- Quando o PubliAI está certo e o ML errado, a correção continua manual até a entrega 2.
