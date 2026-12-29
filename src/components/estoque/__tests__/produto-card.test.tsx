@@ -984,4 +984,24 @@ describe('ProdutoCard — estoque diferente do ML (ADR-0234)', () => {
     render1(undefined);
     expect(screen.queryByText(/Diferente do ML|SKUs diferentes|PubliAI \d/)).not.toBeInTheDocument();
   });
+
+  const abrirCard = async () => {
+    await userEvent.setup().click(screen.getByRole('button', { expanded: false, name: /^Produto Teste/ }));
+  };
+
+  it('card aberto com 2+ SKUs: uma linha por caso e o horário da conferência no painel', async () => {
+    render1([caso({ codigo: '00000001', saldoLocal: 30, saldoMl: 12 }), caso({ codigo: '00000002', itemId: 'ITEM-2', saldoLocal: 3, saldoMl: 7 })]);
+    expect(screen.queryByText('00000001 · PubliAI 30 · ML 12')).not.toBeInTheDocument();
+    await abrirCard();
+    expect(screen.getByText('00000001 · PubliAI 30 · ML 12')).toBeInTheDocument();
+    expect(screen.getByText('00000002 · PubliAI 3 · ML 7')).toBeInTheDocument();
+    expect(screen.getByText('Conferido em 29/12 às 23:05')).toBeInTheDocument();
+  });
+
+  it('card aberto com um SKU (mesmo em dois anúncios): só o horário, sem lista', async () => {
+    render1([caso(), caso({ itemId: 'ITEM-2', saldoMl: 5 })]);
+    await abrirCard();
+    expect(screen.getByText('Conferido em 29/12 às 23:05')).toBeInTheDocument();
+    expect(screen.queryByText(/· PubliAI \d+ · ML/)).not.toBeInTheDocument();
+  });
 });

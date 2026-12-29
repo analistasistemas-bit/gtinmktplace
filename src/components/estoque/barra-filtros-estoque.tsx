@@ -29,7 +29,7 @@ function opcoesOrdem(ordem: OrdemEstoque) {
 type Faceta = Pick<ComponentProps<typeof FiltroFacetado>, 'opcoes' | 'filtro' | 'contagens' | 'onChange'>;
 
 export function BarraFiltrosEstoque({
-  views, termo, onTermo, situacao, fornecedor, ordem, onOrdem, filtrosAtivos, onLimpar, exibicao, onExibicao, canaisErro,
+  views, termo, onTermo, situacao, fornecedor, ordem, onOrdem, filtrosAtivos, onLimpar, exibicao, onExibicao, canaisErro, divergenciasErro,
 }: {
   views: ComponentProps<typeof AbasViews>;
   termo: string;
@@ -44,6 +44,8 @@ export function BarraFiltrosEstoque({
   onExibicao: (e: Exibicao<ColunaEstoque>) => void;
   /** Erro real dos canais: "Não publicado" fica suspenso e a barra explica. */
   canaisErro: boolean;
+  /** "Diferente do ML" escolhido e a leitura falhou: o filtro fica suspenso e a barra explica. */
+  divergenciasErro: boolean;
 }) {
   return (
     <div className="mb-3 flex flex-col gap-2">
@@ -87,6 +89,11 @@ export function BarraFiltrosEstoque({
       {canaisErro && (
         <p className="text-xs text-muted-foreground">
           Não foi possível carregar os canais — o filtro “Não publicado” está suspenso até recarregar.
+        </p>
+      )}
+      {divergenciasErro && (
+        <p className="text-xs text-muted-foreground">
+          Não foi possível carregar a conferência com o Mercado Livre — o filtro “Diferente do ML” está suspenso até recarregar.
         </p>
       )}
     </div>

@@ -1644,7 +1644,10 @@ export interface DivergenciaEstoque {
 
 /** ADR-0234: diferenças de estoque já avisadas e abertas, por `codigo_pai`. */
 export async function fetchDivergenciasEstoque(): Promise<Map<string, DivergenciaEstoque[]>> {
-  const linhas = await buscarTodasPaginas((de, ate) => supabase.rpc('estoque_divergencias_abertas').range(de, ate));
+  // `{ get: true }`: RPC por POST ignora o Range (ver `fetchSkusEstoqueOrg`).
+  const linhas = await buscarTodasPaginas((de, ate) => supabase
+    .rpc('estoque_divergencias_abertas', undefined, { get: true })
+    .order('item_externo_id').order('codigo').range(de, ate));
   const mapa = new Map<string, DivergenciaEstoque[]>();
   for (const l of linhas) {
     const lista = mapa.get(l.codigo_pai) ?? [];

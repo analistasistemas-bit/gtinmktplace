@@ -127,13 +127,32 @@ describe('Estoque', () => {
     vi.mocked(toast.success).mockReset();
   });
 
-  it('divergência aberta vira selo no card e opção "Diferente do ML"', async () => {
+  it('divergência aberta vira selo no card e opção "Diferente do ML", e o filtro tira quem não tem', async () => {
+    const user = userEvent.setup();
+    const original = resumoMock.produtos;
+    resumoMock.produtos = [produto, { ...produto, codigoPai: '00000009', nomePai: 'Sem Diferenca' }];
     fetchDivergenciasMock.mockResolvedValueOnce(new Map([['00000004', [
       { codigo: '00000005', itemId: 'ITEM-1', saldoLocal: 20, saldoMl: 0, conferidaEm: '2026-12-29T12:00:00Z' },
     ]]]));
-    renderEstoque('/estoque?situacao=diferente-ml');
-    expect(await screen.findByText('PubliAI 20 · ML 0')).toBeInTheDocument();
-    expect(screen.getByText('Protetor Solar')).toBeInTheDocument();
+    try {
+      renderEstoque('/estoque?situacao=diferente-ml');
+      expect(await screen.findByText('PubliAI 20 · ML 0')).toBeInTheDocument();
+      expect(screen.getByText('Protetor Solar')).toBeInTheDocument();
+      expect(screen.queryByText('Sem Diferenca')).not.toBeInTheDocument();
+      expect(screen.queryByText(/filtro “Diferente do ML” está suspenso/)).not.toBeInTheDocument();
+      await abrirFaceta(user, /Situação: Diferente do ML/);
+      const opcao = screen.getByRole('option', { name: /Diferente do ML/ });
+      expect(opcao.textContent).not.toMatch(/suspenso/);
+      expect(opcao.textContent).toMatch(/Diferente do ML\D*1$/);
+    } finally { resumoMock.produtos = original; }
+  });
+
+  it('RPC de divergências falhando sem o filtro escolhido: sem aviso', async () => {
+    fetchDivergenciasMock.mockRejectedValueOnce(new Error('falhou'));
+    const qc = renderEstoque();
+    await screen.findByText('Protetor Solar');
+    await waitFor(() => expect(qc.getQueryState(QK.divergenciasEstoque)?.status).toBe('error'));
+    expect(screen.queryByText(/filtro “Diferente do ML” está suspenso/)).not.toBeInTheDocument();
   });
 
   it('RPC de divergências falhando (migration fora de produção): lista normal, faceta suspensa, sem toast', async () => {
@@ -142,6 +161,7 @@ describe('Estoque', () => {
     fetchDivergenciasMock.mockRejectedValueOnce(new Error('função não existe'));
     renderEstoque('/estoque?situacao=diferente-ml');
     expect(await screen.findByText('Protetor Solar')).toBeInTheDocument();
+    expect(await screen.findByText(/filtro “Diferente do ML” está suspenso/)).toBeInTheDocument();
     await abrirFaceta(user, /Situação/);
     expect(await screen.findByRole('option', { name: /Diferente do ML \(suspenso\)/ })).toBeInTheDocument();
     expect(toast.error).not.toHaveBeenCalled();

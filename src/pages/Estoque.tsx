@@ -334,6 +334,7 @@ export default function Estoque() {
             ordem={estado.ord} onOrdem={(o) => mudar((e) => ({ ...e, ord: o }))}
             filtrosAtivos={filtrosAtivos} onLimpar={limparFiltros}
             exibicao={exibicao} onExibicao={editarPeloOperador} canaisErro={canaisErro}
+            divergenciasErro={divergenciasErro && !!situacaoNaBarra?.valores.includes('diferente-ml')}
           />
           {lista.length > 0 && (
             <>

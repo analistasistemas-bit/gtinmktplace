@@ -200,14 +200,20 @@ function CelulaSaldo({ saldo }: { saldo: number }) {
 function resumirDivergencias(casos: DivergenciaEstoque[]) {
   const skus = new Set(casos.map((c) => c.codigo)).size;
   const conferida = casos.map((c) => c.conferidaEm).sort().at(-1)!;
+  const conferido = `Conferido em ${diaMesHoraBRT(conferida).replace(', ', ' às ')}`;
   return {
+    conferido,
+    // Com um SKU só, o selo e os saldos já dizem tudo.
+    linhas: skus === 1 ? [] : casos.map((c) => ({
+      chave: `${c.itemId}|${c.codigo}`, texto: `${c.codigo} · PubliAI ${c.saldoLocal} · ML ${c.saldoMl}`,
+    })),
     selo: skus === 1 ? 'Diferente do ML' : `${skus} SKUs diferentes`,
     saldos: skus === 1
       ? `PubliAI ${casos[0]!.saldoLocal} · ML ${[...new Set(casos.map((c) => c.saldoMl))].join(' e ')}`
       : null,
     titulo: [
       ...casos.map((c) => `${c.codigo}: PubliAI ${c.saldoLocal} · ML ${c.saldoMl} (${c.itemId})`),
-      `Conferido em ${diaMesHoraBRT(conferida).replace(', ', ' às ')}`,
+      conferido,
     ].join('\n'),
   };
 }
@@ -470,12 +476,6 @@ export function ProdutoCard({
               <div className="truncate font-mono text-xs leading-tight text-muted-foreground">{produto.codigoPai}</div>
               {/* Linha própria: ao lado da pílula de urgência o selo fazia o nome truncar. */}
               {rotuloFora && <div className="pt-0.5"><StatusPill tone="neutral">{rotuloFora}</StatusPill></div>}
-              {diferenca && (
-                <div className="flex flex-wrap items-center gap-x-2 pt-0.5" title={diferenca.titulo}>
-                  <StatusPill tone="warning">{diferenca.selo}</StatusPill>
-                  {diferenca.saldos && <span className="text-xs tabular-nums text-muted-foreground">{diferenca.saldos}</span>}
-                </div>
-              )}
               {/* ADR-0129 D-11: sinaliza o lote de "Adicionar variação" desta tela mesmo antes de
                   expandir o card — pareado com o sino de notificação no fim do processamento. */}
               {statusUpdate && (
@@ -520,6 +520,13 @@ export function ProdutoCard({
             </Button>
           )}
           </div>
+          {/* Fora da coluna do nome: a 390 px ela tem ~100 px e o selo quebrava dentro da pílula. */}
+          {diferenca && (
+            <div className="flex flex-wrap items-center gap-x-2 pt-0.5 sm:ml-[4.75rem]" title={diferenca.titulo}>
+              <StatusPill tone="warning" className="whitespace-nowrap">{diferenca.selo}</StatusPill>
+              {diferenca.saldos && <span className="text-xs tabular-nums text-muted-foreground">{diferenca.saldos}</span>}
+            </div>
+          )}
           {/* Celular: o selo desce para baixo do nome, senão espreme o nome até sobrar uma letra. ml-[4.75rem] = foto small
               (2,5rem) + gap 0,5rem + seta (1rem) + gap 0,75rem: alinha com o texto do nome. */}
           {seloUrgencia('ml-[4.75rem] flex w-fit sm:hidden')}
@@ -669,6 +676,12 @@ export function ProdutoCard({
 
       {aberto && (
         <div id={painelId} className="border-t px-3 py-3">
+          {diferenca && (
+            <div className="mb-2 text-xs tabular-nums text-muted-foreground">
+              {diferenca.linhas.map((l) => <div key={l.chave}>{l.texto}</div>)}
+              <div>{diferenca.conferido}</div>
+            </div>
+          )}
           <Tabs defaultValue="variacoes">
             <TabsList>
               <TabsTrigger value="variacoes">Variações ({produto.qtdSkus})</TabsTrigger>
