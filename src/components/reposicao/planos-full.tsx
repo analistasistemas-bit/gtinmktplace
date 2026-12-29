@@ -208,7 +208,7 @@ function Corpo({ plano, busca, fora, onAdicionar, estoque, anuncio, situacoes, a
         {erro && <p role="alert" className="rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">{erro}</p>}
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
           <Button variant="ghost" className="h-11 text-danger md:h-9 sm:mr-auto" disabled={bloqueado} onClick={() => setConfirmar({ tipo: 'cancelar', visto: plano })}>Cancelar plano</Button>
-          <Button variant="outline" className="h-11 md:h-9" onClick={() => void exportar()}><Download className="h-4 w-4" aria-hidden />Baixar relatório</Button>
+          <Button variant="outline" className="h-11 md:h-9" disabled={falhou} onClick={() => void exportar()}><Download className="h-4 w-4" aria-hidden />Baixar relatório</Button>
           {!reservado && <Button className="h-11 md:h-9" disabled={bloqueado || falta.size > 0 || numeroVelho.size > 0} onClick={() => setConfirmar({ tipo: 'reservar', visto: plano })}>Reservar</Button>}
         </div>
       </SheetFooter>
