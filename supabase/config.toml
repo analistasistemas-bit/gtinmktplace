@@ -344,3 +344,7 @@ verify_jwt = false
 # (agendamento 1×/dia; assinatura conferida no código).
 [functions.galeria-retencao]
 verify_jwt = false
+
+# ADR-0234: conferência do estoque contra o ML (só leitura no ML). Só QStash (a cada 6 h; assinatura conferida no código).
+[functions.conferir-estoque-ml]
+verify_jwt = false

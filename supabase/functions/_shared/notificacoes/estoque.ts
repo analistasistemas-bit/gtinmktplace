@@ -83,3 +83,19 @@ export function montarMensagemVoltaAoAr(a: VoltaAoArAlerta): string {
     [a.permalink],
   );
 }
+
+/** ADR-0234: diferenças confirmadas entre o PubliAI e o anúncio, uma mensagem por organização e rodada. */
+export function montarMensagemDivergencia(
+  casos: { produto: string | null; codigo: string; saldoLocal: number; saldoMl: number }[],
+): string {
+  const resto = casos.length - 20;
+  return blocos(
+    ['⚠️ Estoque diferente do Mercado Livre'],
+    ...casos.slice(0, 20).map((c) => [
+      `${c.produto?.trim() ? `${c.produto.trim()} · ` : ''}SKU ${c.codigo}`,
+      `PubliAI: ${c.saldoLocal} · Mercado Livre: ${c.saldoMl}`,
+    ]),
+    resto > 0 ? [`e mais ${resto}`] : [],
+    ['Confira a contagem e use Ajustar em Estoque'],
+  );
+}

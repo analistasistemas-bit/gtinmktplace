@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { montarMensagemConfirmacaoFalhou, montarMensagemEstoqueZerado, montarMensagemTetoAnuncio, montarMensagemVoltaAoAr } from '../estoque';
+import { montarMensagemConfirmacaoFalhou, montarMensagemDivergencia, montarMensagemEstoqueZerado, montarMensagemTetoAnuncio, montarMensagemVoltaAoAr } from '../estoque';
 
 const base = {
   produto: 'Sabonete Líquido Nivea 200ml',
@@ -92,5 +92,23 @@ describe('montarMensagemTetoAnuncio (ADR-0195)', () => {
       '📦 Anúncio acima do limite do Mercado Livre: produto 02835002, anúncio MLB1.\n'
       + '3 cor(es) aparecem com menos estoque no anúncio. O saldo real segue no PubliAI.',
     );
+  });
+});
+
+describe('montarMensagemDivergencia (ADR-0234)', () => {
+  const caso = (i: number) => ({ produto: i ? 'Produto X' : null, codigo: `C${i}`, saldoLocal: 99, saldoMl: 0 });
+
+  it('cabeçalho, linhas e rodapé', () => {
+    expect(montarMensagemDivergencia([caso(1)])).toBe(
+      '⚠️ Estoque diferente do Mercado Livre\n\nProduto X · SKU C1\nPubliAI: 99 · Mercado Livre: 0\n\nConfira a contagem e use Ajustar em Estoque',
+    );
+  });
+
+  it('mostra 20 e conta o resto', () => {
+    const m = montarMensagemDivergencia(Array.from({ length: 23 }, (_, i) => caso(i)));
+    expect(m).toContain('SKU C19');
+    expect(m).not.toContain('SKU C20');
+    expect(m).toContain('e mais 3');
+    expect(m).toContain('SKU C0\n');
   });
 });
