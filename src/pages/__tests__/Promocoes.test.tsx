@@ -15,6 +15,7 @@ vi.mock('@/hooks/useCanalAtivo', () => ({ useCanalAtivo: vi.fn() }));
 // A aba Operações é testada isolada em lista-operacoes.test.tsx; aqui só o roteamento da página.
 vi.mock('@/components/operacoes/lista-operacoes', () => ({ ListaOperacoes: () => <div data-testid="lista-operacoes" /> }));
 vi.mock('@/components/promocoes/lista-participando', () => ({ ListaParticipando: () => <div data-testid="lista-participando" /> }));
+vi.mock('@/components/promocoes/lista-por-produto', () => ({ ListaPorProduto: () => <div data-testid="lista-por-produto" /> }));
 vi.mock('@/components/promocoes/lista-sugestoes', () => ({ ListaSugestoes: () => <div data-testid="lista-sugestoes" /> }));
 
 const QUERY_PENDENTE = { data: undefined, isLoading: true, isPending: true };
@@ -85,6 +86,13 @@ describe('Promocoes', () => {
 
       expect(screen.getByTestId('location-search')).toHaveTextContent('?aba=operacoes');
       expect(screen.getByTestId('lista-operacoes')).toBeInTheDocument();
+    });
+
+    it('aba Por produto abre pelo clique e pelo link', async () => {
+      renderPromocoes();
+      await userEvent.click(screen.getByRole('tab', { name: 'Por produto' }));
+      expect(screen.getByTestId('location-search')).toHaveTextContent('?aba=produto');
+      expect(screen.getByTestId('lista-por-produto')).toBeInTheDocument();
     });
 
     it('abrir direto em ?aba=operacoes (navegação da Task 7 após executar) mostra a aba certa sem clicar', () => {

@@ -224,3 +224,15 @@ Limite conhecido: se a rodada se aproximar dos 30 min da reserva, dividir a chav
 mensagens em ~17 min: 108 com 200 e uma com 546, recuperada pelo retry. A CPU também soma entre mensagens em sequência no
 mesmo isolate, então a fila reduz a queda mas não a elimina; quem fecha a conta é o retry em isolate novo. Se as quedas
 voltarem a esgotar as tentativas, ou a rodada se aproximar de 30 min, o próximo passo é o cadastro só do lote.
+
+## Emenda 2026-12-29 (2) — aba "Por produto"
+
+**Motivo.** Faltava responder, pelo menu Promoções, em quais campanhas um produto está e para quais foi convidado.
+
+**Decisão.**
+1. Aba `?aba=produto&q=`, agrupada por produto PAI, com os grupos Participando e Convidado. Lê só o que o sync gravou.
+2. A aba não abre a confirmação de operação: Aderir e Sair levam ao detalhe da campanha, filtrado pelo MLB. É o detalhe
+   que cancela o envio se os dados mudarem com a confirmação aberta.
+3. Convite da Relâmpago para outro horário aparece sem preço nem lucro: a projeção gravada é da oferta atual.
+
+**Descartado.** Convites na busca de "Em promoção" (agrupada por campanha, espalharia o produto) e consulta ao vivo ao ML.
