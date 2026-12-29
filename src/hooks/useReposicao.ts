@@ -3,6 +3,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FunctionRegion } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
+import { montarBuscaMl, type AnuncioBusca } from '@/lib/envio-full';
+import { buscarTodasPaginas } from '@/lib/paginacao-supabase';
 import type { Urgencia } from '../../supabase/functions/_shared/reposicao/calculo';
 import type { RespostaReposicao, RespostaSituacaoFull } from '../../supabase/functions/_shared/reposicao/tipos';
 import type { FamiliaVisao } from '../../supabase/functions/_shared/reposicao/visao';
@@ -43,6 +45,17 @@ export function useSituacaoFull() {
       if (error) throw await lerErro(error);
       return data!.produtos;
     },
+    staleTime: 5 * 60_000,
+  });
+}
+
+/** Título e número dos anúncios, para achar o produto no painel do ML. Só banco (RLS por org), sem chamar o ML. */
+export function useBuscaMl() {
+  return useQuery({
+    queryKey: ['reposicao-busca-ml'] as const,
+    queryFn: async () => montarBuscaMl(await buscarTodasPaginas<AnuncioBusca>((de, ate) => supabase.from('anuncios_externos')
+      .select('codigo_pai, titulo, anuncios_externos_itens(sku, item_externo_id, retirado)')
+      .eq('canal', 'mercado_livre').order('particao').order('id').range(de, ate))),
     staleTime: 5 * 60_000,
   });
 }

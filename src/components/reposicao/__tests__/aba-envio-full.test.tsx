@@ -7,7 +7,8 @@ import type { FamiliaVisao } from '@/hooks/useReposicao';
 import type { PedidoDTO, SituacaoFull } from '../../../../supabase/functions/_shared/reposicao/tipos';
 
 const sit: { data?: Record<string, SituacaoFull>; isLoading: boolean; isError?: boolean; refetch: ReturnType<typeof vi.fn> } = { isLoading: false, refetch: vi.fn() };
-vi.mock('@/hooks/useReposicao', async (orig) => ({ ...(await orig<typeof import('@/hooks/useReposicao')>()), useSituacaoFull: () => sit }));
+vi.mock('@/hooks/useReposicao', async (orig) => ({ ...(await orig<typeof import('@/hooks/useReposicao')>()), useSituacaoFull: () => sit,
+  useBuscaMl: () => ({ data: { REG: { titulo: 'Regata Feminina Poliamida', numeroPor: { R1: '111' } }, CAL: { titulo: 'Calça Jeans', numeroPor: {} } } }) }));
 vi.mock('@/hooks/useOrgEfetivaId', () => ({ useOrgEfetivaId: () => 'org' }));
 vi.mock('@/hooks/useFotosProduto', () => ({ useFotosProduto: () => ({ data: undefined }) }));
 import { AbaEnvioFull, type EstadoEnvio } from '../aba-envio-full';
@@ -106,6 +107,17 @@ describe('Envio ao Full', () => {
     expect(screen.getByText('0 produtos · 0 un.')).toBeInTheDocument();
     fireEvent.click(botao('Voltar à sugestão'));
     expect(enviar('Regata')).toBe('70');
+  });
+
+  it('copia o título do anúncio e o número da variação para buscar no Mercado Livre', () => {
+    abrir();
+    fireEvent.click(botao('Copiar busca de Regata'));
+    expect(copiar).toHaveBeenLastCalledWith('Regata Feminina Poliamida');
+    expect(screen.getAllByRole('button', { name: /^Copiar busca de/ })).toHaveLength(1); // Vestido sem anúncio lido; Calça já no Full
+    fireEvent.click(botao(/^Regata/));
+    fireEvent.click(botao('Copiar o número do anúncio de Preto P'));
+    expect(copiar).toHaveBeenLastCalledWith('111');
+    expect(screen.queryByRole('button', { name: 'Copiar o número do anúncio de Preto M' })).toBeNull();
   });
 
   it('clicar no título ordena, clicar de novo inverte; sem sugestão fica no fim', () => {

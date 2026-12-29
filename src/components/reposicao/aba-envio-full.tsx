@@ -15,14 +15,14 @@ import { ExibicaoColunas } from '@/components/exibicao-colunas';
 import { FiltroFacetado } from '@/components/filtro-facetado';
 import { useExibicao } from '@/hooks/useExibicao';
 import { useOrgEfetivaId } from '@/hooks/useOrgEfetivaId';
-import { useSituacaoFull, type FamiliaVisao, type ItemRascunho } from '@/hooks/useReposicao';
+import { useBuscaMl, useSituacaoFull, type FamiliaVisao, type ItemRascunho } from '@/hooks/useReposicao';
 import { chaveGrade } from '@/lib/cadastro-grade';
 import { casaFaceta, type FiltroValores } from '@/lib/faceta';
 import { fmtInt } from '@/lib/formato';
 import { cn } from '@/lib/utils';
 import {
   CHAVE_EXIBICAO_ENVIO, GIROS, GIRO_MAX, GIRO_PADRAO, LIMITE_MAX, REGISTRO_ENVIO, gravarGiro, gravarLimite, lerGiro, lerInteiro, lerLimite,
-  montarProdutosEnvio, ordenarEnvio, quantidadeDe, textoListaEnvio, totalDe, type CampoOrdemEnvio, type ColunaEnvio, type OrdemEnvio, type ProdutoEnvio,
+  montarProdutosEnvio, ordenarEnvio, quantidadeDe, textoListaEnvio, totalDe, type BuscaMl, type CampoOrdemEnvio, type ColunaEnvio, type OrdemEnvio, type ProdutoEnvio,
 } from '@/lib/envio-full';
 import type { PedidoDTO, SituacaoFull } from '../../../supabase/functions/_shared/reposicao/tipos';
 import { normalizarNome } from '../../../supabase/functions/_shared/reposicao/calculo';
@@ -44,6 +44,12 @@ const SITUACOES = Object.keys(ROTULO_SITUACAO) as SituacaoFull[];
 const SEM_FORNECEDOR = 'Sem fornecedor';
 const fornecedorDe = (p: ProdutoEnvio) => p.familia.fornecedor.nome.trim() || SEM_FORNECEDOR;
 const un = (n: number) => `${fmtInt(n)} un.`;
+const copiarTexto = async (texto: string, ok: string) => {
+  try { await navigator.clipboard.writeText(texto); toast.success(ok); } catch {
+    toast.error('Não foi possível copiar. Confira a permissão do navegador e tente de novo.');
+  }
+};
+const copiarBusca = (texto: string) => void copiarTexto(texto, `Copiado: ${texto}. Cole na busca do Mercado Livre.`);
 
 function SeletorGiro({ giro, onGiro }: { giro: number; onGiro: (n: number) => void }) {
   const id = useId();
@@ -152,8 +158,8 @@ function CampoQtd({ rotulo, valor, sugerida, casa, onMudar }: {
   );
 }
 
-function Detalhe({ p, compra, ajustes, onAjuste, onDesfazer }: {
-  p: ProdutoEnvio; compra: boolean; ajustes: Record<string, number>; onAjuste: (codigo: string, n: number | null) => void; onDesfazer: () => void;
+function Detalhe({ p, busca, compra, ajustes, onAjuste, onDesfazer }: {
+  p: ProdutoEnvio; busca?: BuscaMl; compra: boolean; ajustes: Record<string, number>; onAjuste: (codigo: string, n: number | null) => void; onDesfazer: () => void;
 }) {
   // Sem a parte de compra, cor sem nada em casa só atrapalha: some da grade e vira uma linha de aviso.
   const temCasa = (s: FamiliaVisao['skus'][number]) => s.sug.estoqueHoje > 0;
@@ -164,10 +170,18 @@ function Detalhe({ p, compra, ajustes, onAjuste, onDesfazer }: {
   const campo = (s: FamiliaVisao['skus'][number]) => {
     const l = p.linhaPor.get(s.tela.codigo)!;
     if (!compra && !temCasa(s)) return <span className="text-caption">sem estoque</span>;
+    const rotulo = [s.tela.cor, s.tela.tamanho].filter(Boolean).join(' ') || p.familia.nome;
+    const numero = busca?.numeroPor[s.tela.codigo];
     return (
       <span className="flex flex-col items-center gap-0.5">
-        <CampoQtd rotulo={[s.tela.cor, s.tela.tamanho].filter(Boolean).join(' ') || p.familia.nome} valor={quantidadeDe(p, s.tela.codigo, ajustes)} sugerida={l.enviar}
+        <CampoQtd rotulo={rotulo} valor={quantidadeDe(p, s.tela.codigo, ajustes)} sugerida={l.enviar}
           casa={Math.max(0, s.sug.estoqueHoje)} onMudar={(n) => onAjuste(s.tela.codigo, n)} />
+        {numero && (
+          <button type="button" aria-label={`Copiar o número do anúncio de ${rotulo}`} title="Copiar para buscar no Mercado Livre" onClick={() => copiarBusca(numero)}
+            className="inline-flex min-h-11 items-center gap-1 rounded px-1 text-caption tabular-nums outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring md:min-h-6">
+            #{numero}<Copy className="size-3" aria-hidden />
+          </button>
+        )}
         {compra && l.falta > 0 && <span className="text-caption text-warning">faltam {fmtInt(l.falta)}</span>}
       </span>
     );
@@ -222,6 +236,7 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
 }) {
   const org = useOrgEfetivaId();
   const situacao = useSituacaoFull();
+  const { data: buscaMl } = useBuscaMl();
   const [giro, setGiro] = useState(() => lerGiro(org));
   const [limite, setLimite] = useState(() => lerLimite(org));
   const [busca, setBusca] = useState('');
@@ -269,12 +284,7 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
     return { ...e, ajustes: novo };
   });
 
-  const copiar = async () => {
-    try {
-      await navigator.clipboard.writeText(textoListaEnvio(marcados, ajustes));
-      toast.success(`Lista copiada: ${un(total)} Cole numa planilha.`);
-    } catch { toast.error('Não foi possível copiar. Confira a permissão do navegador e tente de novo.'); }
-  };
+  const copiar = () => copiarTexto(textoListaEnvio(marcados, ajustes), `Lista copiada: ${un(total)} Cole numa planilha.`);
   const porNoRascunho = (p: ProdutoEnvio) => {
     const jaTem = new Map(rascunhoDaFamilia(p.familia, rascunhos)?.itens.map((i) => [i.codigo, i.quantidade]));
     // Fica a maior quantidade: a falta do Full nunca reduz o que outra pessoa já pôs no rascunho.
@@ -380,6 +390,7 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
                 const aberto = !!p.envio && abertos.has(pai);
                 const Seta = aberto ? ChevronDown : ChevronRight;
                 const enviar = totalDe(p, ajustes);
+                const titulo = buscaMl?.[pai]?.titulo;
                 const nome = (
                   <span className="flex min-w-40 max-w-md flex-col whitespace-normal font-medium">
                     <span>{p.familia.nome}</span>
@@ -394,13 +405,17 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
                         onCheckedChange={(v) => marcar([pai], v === true)} />}
                     </TableCell>
                     <TableCell>
-                      {p.envio ? (
+                      {p.envio ? (<div className="flex items-center gap-2">
                         <button type="button" aria-expanded={aberto} className="flex min-h-11 items-center gap-2 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           onClick={() => setAbertos((s) => { const n = new Set(s); if (!n.delete(pai)) n.add(pai); return n; })}>
                           <Seta className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
                           <Foto codigo={p.familia.skus[0].tela.codigo} />{nome}
                         </button>
-                      ) : <span className="flex min-h-11 items-center gap-2 pl-6"><Foto codigo={p.familia.skus[0].tela.codigo} />{nome}</span>}
+                        {titulo && (
+                          <Button variant="outline" size="sm" className="h-11 md:h-7" aria-label={`Copiar busca de ${p.familia.nome}`} title={`Copiar "${titulo}" para buscar no Mercado Livre`}
+                            onClick={() => copiarBusca(titulo)}><Copy aria-hidden />Copiar busca</Button>
+                        )}
+                      </div>) : <span className="flex min-h-11 items-center gap-2 pl-6"><Foto codigo={p.familia.skus[0].tela.codigo} />{nome}</span>}
                     </TableCell>
                     {colunas.map((c) => <TableCell key={c} className={cn('tabular-nums', c !== 'fornecedor' && 'text-right')}>{celula[c](p)}</TableCell>)}
                     <TableCell className="pr-4 text-right tabular-nums">
@@ -412,7 +427,7 @@ export function AbaEnvioFull({ familias, rascunhos, estado, onEstado, onRascunho
                 return aberto ? [linha, (
                   <TableRow key={`${pai}-d`} className="hover:bg-transparent">
                     <TableCell colSpan={colunas.length + 3} className="p-0">
-                      <Detalhe p={p} compra={compra} ajustes={ajustes} onAjuste={(c, n) => ajustar([c], n)} onDesfazer={() => ajustar(p.familia.skus.map((s) => s.tela.codigo), null)} />
+                      <Detalhe p={p} busca={buscaMl?.[pai]} compra={compra} ajustes={ajustes} onAjuste={(c, n) => ajustar([c], n)} onDesfazer={() => ajustar(p.familia.skus.map((s) => s.tela.codigo), null)} />
                     </TableCell>
                   </TableRow>
                 )] : [linha];
