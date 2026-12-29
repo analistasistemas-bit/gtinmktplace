@@ -10,7 +10,7 @@ export interface DepsEnvioFull {
   situacaoFull(codigosPai: string[]): Promise<Record<string, SituacaoFull>>;
 }
 
-const ACOES = new Set(['reservar', 'quantidade', 'separar', 'conferir', 'remessa', 'cancelar']);
+const ACOES = new Set(['reservar', 'quantidade', 'separar', 'conferir', 'remessa', 'anuncios', 'cancelar']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MOTIVO: Record<Exclude<SituacaoFull, 'fora'>, string> = {
   full: 'já está no Full', kit: 'faz parte de um kit', nao_lida: 'não pôde ser lido no Mercado Livre agora',

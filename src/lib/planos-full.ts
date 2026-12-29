@@ -32,6 +32,9 @@ export function etapaDe(p: PlanoFull): EtapaPlano {
 /** Itens que pedem mais do que há em casa agora (venda, contagem). SKU que sumiu do cadastro conta como zero. */
 export const itensEmFalta = (p: PlanoFull, estoque: ReadonlyMap<string, number>) => p.itens.filter((i) => i.quantidade > (estoque.get(i.codigo) ?? 0));
 
+/** Itens cujo anúncio mudou de número (ou sumiu) desde que entraram no plano: a conferência apontaria para o anúncio errado. */
+export const itensComNumeroVelho = (p: PlanoFull, anuncio: ReadonlyMap<string, string | null>) => p.itens.filter((i) => anuncio.get(i.codigo) !== i.item_externo_id);
+
 export function ordenarItens(itens: ItemPlano[]): ItemPlano[] {
   const c = (a: string | null, b: string | null) => (a ?? '').localeCompare(b ?? '', 'pt-BR', { numeric: true });
   return [...itens].sort((a, b) => c(a.produto, b.produto) || c(a.codigo_pai, b.codigo_pai) || c(a.cor, b.cor) || c(a.tamanho, b.tamanho) || c(a.codigo, b.codigo));
