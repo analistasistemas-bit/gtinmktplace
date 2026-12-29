@@ -22,7 +22,8 @@ export function compararAnuncio(
   a: AnuncioConferivel, lido: EstoqueItem | 'erro' | undefined,
 ): { tipo: 'comparado'; skus: Comparacao[] } | { tipo: 'inconclusivo' } | { tipo: 'fora' } {
   if (!lido || lido === 'erro') return { tipo: 'inconclusivo' };
-  if (lido.full || lido.status === 'moderado' || lido.status === 'encerrado') return { tipo: 'fora' };
+  // `inativo` não vende, e o ML move item moderado para lá.
+  if (lido.full || ['moderado', 'encerrado', 'inativo'].includes(lido.status)) return { tipo: 'fora' };
   if (lido.status === 'indisponivel') return { tipo: 'inconclusivo' };
 
   // O teto de 99.999 é da soma do anúncio: capa sobre todos os SKUs, como o envio faz.

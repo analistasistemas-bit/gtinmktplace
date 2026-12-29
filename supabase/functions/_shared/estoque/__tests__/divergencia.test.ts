@@ -53,8 +53,8 @@ describe('compararAnuncio (ADR-0234)', () => {
     expect(compararAnuncio(a, lido({ porVariacao: { 11: 49999 } }))).toEqual(comparado(linha('A', 60000, 49999, true)));
   });
 
-  it('full, moderado e encerrado ficam fora', () => {
-    for (const p of [{ full: true }, { status: 'moderado' }, { status: 'encerrado' }] as Partial<EstoqueItem>[]) {
+  it('full, moderado, encerrado e inativo ficam fora', () => {
+    for (const p of [{ full: true }, { status: 'moderado' }, { status: 'encerrado' }, { status: 'inativo' }] as Partial<EstoqueItem>[]) {
       expect(compararAnuncio(anuncio(['A', null, 1]), lido(p))).toEqual({ tipo: 'fora' });
     }
   });
