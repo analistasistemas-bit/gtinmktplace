@@ -427,13 +427,13 @@ describe('conferir-estoque-ml', () => {
     }
   });
 
-  it('retentativa do mesmo disparo às 12:00 é a mesma rodada; depois do próximo disparo é descartada', async () => {
-    const slot = '2026-01-10T11:45:00.000Z';
+  it('retentativa do mesmo disparo às 12:00 é a mesma rodada; a partir do slot seguinte é descartada', async () => {
+    const slot = '2026-01-10T11:15:00.000Z';
     const c = cenario();
     await c.rodar(slot, '2026-01-10T12:00:00.000Z');
-    expect((await c.rodar(slot, '2026-01-10T17:44:00.000Z')).avisados).toBe(0);
+    expect((await c.rodar(slot, '2026-01-10T17:14:59.000Z')).avisados).toBe(0);
     expect(c.lidos).toHaveLength(2);
-    await c.rodar(slot, '2026-01-10T17:45:00.000Z');
+    await c.rodar(slot, '2026-01-10T17:15:00.000Z');
     expect(c.lidos).toHaveLength(2);
   });
 
@@ -506,6 +506,23 @@ describe('conferir-estoque-ml', () => {
     expect(await c.rodar(R2)).toMatchObject({ lidos: 0, fechados: 0, inconclusivos: 2 });
     c.tabelas.familias.length = 0;
     expect((await c.rodar(R3)).fechados).toBe(3);
+  });
+
+  it('variação já vinculada pela família mais nova não vira ambígua com a antiga; na mesma família continua', async () => {
+    const c = cenario({
+      anuncios_externos: [],
+      familias: [
+        familia('f1', 'MLB1', [['VELHO', '11'], ['OUTRO', '12']]),
+        familia('f2', 'MLB1', [['NOVO', '11']], { criado_em: '2026-01-02T00:00:00+00:00' }),
+      ],
+      variacoes: [variacao('NOVO', 99), variacao('VELHO', 50), variacao('OUTRO', 5)],
+    });
+    await c.rodar(R1);
+    expect(c.casos().map((x) => x.codigo).sort()).toEqual(['NOVO', 'OUTRO']);
+
+    const d = cenario({ anuncios_externos: [], familias: [familia('f1', 'MLB1', [['S1', '11'], ['S2', '11']])] });
+    await d.rodar(R1);
+    expect(d.casos()).toEqual([]);
   });
 
   it('familias não repete item já visto em raiz em transição nem em filho retirado', async () => {

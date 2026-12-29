@@ -92,8 +92,11 @@ export async function lerAnuncios(
   for (const f of familias.sort((a, b) => (a.criado_em < b.criado_em ? 1 : -1))) {
     if (vistos.has(f.ml_item_id)) continue;
     if (f.status !== 'publicado') { emTransicao.add(f.ml_item_id); continue; }
+    // Id já vinculado por família mais nova: o SKU antigo tornaria o vínculo ambíguo.
+    const ligados = new Set(anuncios.get(f.ml_item_id)?.skus.map((s) => s.variacaoId));
     juntar(f.ml_item_id, f.codigo_pai, (f.variacoes ?? []).flatMap(
-      (v) => (v.codigo && v.ml_variation_id ? [[v.codigo, v.ml_variation_id] as [string, string]] : []),
+      (v) => (v.codigo && v.ml_variation_id && !ligados.has(v.ml_variation_id)
+        ? [[v.codigo, v.ml_variation_id] as [string, string]] : []),
     ));
   }
   return { anuncios: [...anuncios.values()], emTransicao };

@@ -18,10 +18,11 @@ zerado no ML seguia com 99 no PubliAI, e o ML estava certo. Um deles derrubou tr
 
 1. **O PubliAI compara e avisa; não corrige sozinho.** O admin corrige pelo Ajustar que já existe (ADR-0110).
 2. **Worker próprio a cada 6 h** (`conferir-estoque-ml`), um job por organização, comparando por SKU com `lerEstoqueItens`.
-3. **Duas rodadas agendadas seguidas** com diferença para avisar; uma vez por caso; fecha quando uma leitura mostra igualdade.
+3. **Duas rodadas distintas com diferença**, separadas por até 13 h (tolera uma rodada sem leitura), para avisar; uma vez por
+   caso; fecha quando uma leitura mostra igualdade.
 4. **Produto com diferença registrada sai do reenvio de 24 h** da `reconciliar-estoque`, desde a primeira leitura.
    Caso ainda não avisado e sem leitura nas últimas 13 h deixa de segurar o reenvio, para um registro parado não desligar a rede.
-   O já avisado segura enquanto tiver leitura nas últimas 48 h; depois disso também solta.
+   O já avisado segura enquanto o caso estiver aberto; venda, entrada e Ajustar seguem indo ao ML.
 5. **Fora:** Full, kits, anúncio moderado, inativo ou encerrado, vínculo ambíguo. SKU de planilha ainda não publicada (lote na
    Revisão) é adiado: o saldo novo ainda não foi enviado ao ML, e a ação certa é publicar o lote.
 6. **"Reenviar o saldo do PubliAI" fica para a entrega 2**, com desenho próprio: hoje o envio regrava todas as cores.
@@ -38,7 +39,10 @@ zerado no ML seguia com 99 no PubliAI, e o ML estava certo. Um deles derrubou tr
 
 - A diferença pode levar até 12 h para ser avisada, e depende de um admin agir.
 - Lote abandonado na Revisão deixa os SKUs dele sem conferência até ser publicado ou excluído.
-- Falha de envio ao ML com caso aberto não é mais reenviada sozinha: vira aviso.
+- Falha de envio ao ML com caso aberto não é reenviada sozinha; aparece como diferença na tela, sem novo aviso se o caso já
+  foi avisado.
+- A trava é consultada antes de enfileirar: um job que já estava na fila quando o caso abriu ainda escreve.
+- Produto com soma acima de 99.999 e variação sem vínculo não é comparado.
 - A trava segura o produto em todos os canais; hoje só há Mercado Livre, rever antes de ligar outro canal.
 - Tabela nova `estoque_divergencias` e edge function nova `conferir-estoque-ml`.
 - Quando o PubliAI está certo e o ML errado, a correção continua manual até a entrega 2.

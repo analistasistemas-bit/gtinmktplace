@@ -22,10 +22,8 @@ describe('alvosDoReenvio (ADR-0234)', () => {
 });
 
 describe('produtosComCaso (ADR-0234)', () => {
-  it('caso avisado entra enquanto a última leitura tem até 48 h; leitura parada solta o reenvio', () => {
-    const avisada = '2026-12-01T00:00:00+00:00';
-    expect(entra('2026-12-27T12:30:00.000+00:00', avisada)).toBe(true); // exatamente 48 h
-    expect(entra('2026-12-27T12:29:59.999+00:00', avisada)).toBe(false);
+  it('caso avisado e aberto segura sem prazo', () => {
+    expect(entra('2026-12-01T00:00:00+00:00', '2026-12-01T00:00:00+00:00')).toBe(true);
   });
   it('não avisado entra enquanto a última leitura está na janela de 13 h', () => {
     expect(entra('2026-12-29T06:00:00+00:00')).toBe(true);
