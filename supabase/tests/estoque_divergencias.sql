@@ -134,7 +134,7 @@ set local request.jwt.claims = '{"sub":"98200000-0000-0000-0000-000000000101","r
 do $$
 begin
   if exists (select 1 from public.estoque_divergencias_abertas()) then raise exception 'FALHA: linha ficou depois de igualar'; end if;
-  if not exists (select 1 from public.estoque_divergencias where codigo = '09820001' and resolvida_em is null) then
+  if (select count(*) from public.estoque_divergencias where codigo = '09820001' and resolvida_em is null) <> 2 then
     raise exception 'FALHA: a leitura não pode fechar o caso';
   end if;
 end $$;
