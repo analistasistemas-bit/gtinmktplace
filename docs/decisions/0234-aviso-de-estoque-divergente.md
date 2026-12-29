@@ -17,13 +17,15 @@ zerado no ML seguia com 99 no PubliAI, e o ML estava certo. Um deles derrubou tr
 ## Decisão
 
 1. **O PubliAI compara e avisa; não corrige sozinho.** O admin escolhe entre igualar ao ML (só para menos) e reenviar.
-2. **A comparação usa o `monitorar-moderados`**, que já lê o estoque dos anúncios a cada 6 h.
-3. **Duas leituras seguidas** diferentes para avisar; uma vez por caso; fecha só quando uma leitura mostra igualdade.
+2. **Worker próprio a cada 6 h** (`conferir-estoque-ml`), um job por organização, comparando por SKU com `lerEstoqueItens`.
+3. **Duas leituras agendadas seguidas** diferentes para avisar; uma vez por caso; fecha só quando uma leitura mostra igualdade.
 4. **Fora:** Full, kits, anúncio moderado ou encerrado.
-5. **Kits Virtuais entram no monitor de moderação**, com `invalid_kit` traduzido.
+5. **Reenviar manda só a cor do caso** (`skus`), nunca o produto inteiro.
+6. **Kits Virtuais entram no monitor de moderação**, com `invalid_kit` traduzido, em entrega separada.
 
 ## Alternativas descartadas
 
+- Comparar dentro do `monitorar-moderados`: `lerStatus` só traz a soma do anúncio, não cobre partição > 0 e engole falha de leitura.
 - Reenviar automaticamente o saldo local: teria recolocado à venda produto inexistente nos dois casos.
 - Copiar automaticamente o número do ML: uma edição errada lá apagaria o saldo daqui sem decisão humana.
 - Webhook `items`: tem limite por janela e pode descartar eventos.
@@ -31,4 +33,4 @@ zerado no ML seguia com 99 no PubliAI, e o ML estava certo. Um deles derrubou tr
 ## Consequências
 
 - A diferença pode levar até 12 h para ser avisada, e depende de um admin agir.
-- Tabela nova `estoque_divergencias` e edge function nova `resolver-divergencia-estoque`.
+- Tabela nova `estoque_divergencias` e duas edge functions novas: `conferir-estoque-ml` e `resolver-divergencia-estoque`.
