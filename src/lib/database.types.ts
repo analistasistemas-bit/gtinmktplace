@@ -641,6 +641,59 @@ export type Database = {
           },
         ]
       }
+      estoque_divergencias: {
+        Row: {
+          avisada_em: string | null
+          codigo: string
+          codigo_pai: string
+          id: string
+          item_externo_id: string
+          org_id: string
+          primeira_rodada: string
+          resolucao: string | null
+          resolvida_em: string | null
+          saldo_local: number
+          saldo_ml: number
+          ultima_rodada: string
+        }
+        Insert: {
+          avisada_em?: string | null
+          codigo: string
+          codigo_pai: string
+          id?: string
+          item_externo_id: string
+          org_id: string
+          primeira_rodada: string
+          resolucao?: string | null
+          resolvida_em?: string | null
+          saldo_local: number
+          saldo_ml: number
+          ultima_rodada: string
+        }
+        Update: {
+          avisada_em?: string | null
+          codigo?: string
+          codigo_pai?: string
+          id?: string
+          item_externo_id?: string
+          org_id?: string
+          primeira_rodada?: string
+          resolucao?: string | null
+          resolvida_em?: string | null
+          saldo_local?: number
+          saldo_ml?: number
+          ultima_rodada?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "estoque_divergencias_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       estoque_movimentos: {
         Row: {
           alertado_em: string | null
@@ -6239,6 +6292,17 @@ export type Database = {
         }[]
       }
       envios_marcar_visto: { Args: { p_ate: string }; Returns: string }
+      estoque_divergencias_abertas: {
+        Args: never
+        Returns: {
+          codigo: string
+          codigo_pai: string
+          conferida_em: string
+          item_externo_id: string
+          saldo_local: number
+          saldo_ml: number
+        }[]
+      }
       estornar_estoque: {
         Args: {
           p_canal: string

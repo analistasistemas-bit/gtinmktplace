@@ -2136,6 +2136,13 @@ Migration `20261228135945`. Uma linha por envio com devolução; PK `(org_id, en
 
 As telas não leem a tabela: usam o campo calculado `ml_vendas.frete_fatura` (`{cobrado, cancelado, devolucao, com_venda}` ou nulo = fatura não lida). Funções só de `service_role`: `frete_fatura_pendentes`, `frete_fatura_gravar`, `frete_fatura_revisar`. Teste: `supabase/tests/frete_devolucao_fatura.sql`.
 
+## Estoque diferente do Mercado Livre (ADR-0234)
+
+### `estoque_divergencias`
+Migration `20261229183524`. Um caso por anúncio e SKU com saldo diferente no ML; no máximo um aberto (unique parcial `(org_id, item_externo_id, codigo) where resolvida_em is null`). `saldo_local` e `saldo_ml` são os da última leitura; `primeira_rodada` e `ultima_rodada` identificam as rodadas; `avisada_em` nulo = só a primeira leitura; `resolvida_em` e `resolucao` (`igualou`, `fora_de_escopo`) andam juntas. Índice parcial `(org_id, codigo_pai)` dos abertos para a `reconciliar-estoque`. Escrita só por service role; leitura por membro da org (RLS).
+
+RPC `estoque_divergencias_abertas()` (invoker, só `authenticated`): casos avisados e abertos, com o saldo de agora da família canônica em `saldo_local` e `ultima_rodada` em `conferida_em`; omite o que já igualou e SKU sem variação local. Teste: `supabase/tests/estoque_divergencias.sql`.
+
 ## Envios: prazo de despacho e reputação (ADR-0217)
 
 Escrita só pela edge `envios-despacho` (service role); leitura por membro da org (RLS `org_id = current_org_id()`).
