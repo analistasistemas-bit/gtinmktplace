@@ -229,7 +229,7 @@ begin
       raise exception 'O plano mudou enquanto você digitava. Confira a quantidade e mude de novo.' using errcode = '23514';
     end if;
     if v_e.status = 'reservado' and v_para > v_i.quantidade then
-      raise exception 'Plano reservado só diminui. Para mandar mais, faça outro plano.' using errcode = '23514';
+      raise exception 'Plano reservado só diminui. Para mandar mais desta peça, cancele este plano e monte outro.' using errcode = '23514';
     end if;
     if v_para = 0 then
       if (select count(*) from public.envios_full_itens where envio_id = p_envio) = 1 then
