@@ -30,11 +30,12 @@ from (values ('301', '09820001', 2), ('302', '09820001', 2), ('303', '09820001',
              ('303', '09820002', 10), ('303', '09820003', 10)) v(f, codigo, estoque)
 join public.familias f on f.id = ('98200000-0000-0000-0000-000000000' || v.f)::uuid;
 
--- Quem grava é o worker (service_role). 0001 avisado; 0002 ainda não avisado; 0003 avisado e resolvido; 0009 sem variação local.
+-- Quem grava é o worker (service_role). 0001 avisado em dois anúncios; 0002 ainda não avisado; 0003 avisado e resolvido; 0009 sem variação local.
 set local role service_role;
 insert into public.estoque_divergencias
   (org_id, codigo_pai, codigo, item_externo_id, saldo_local, saldo_ml, primeira_rodada, ultima_rodada, avisada_em, resolvida_em, resolucao) values
   ('98200000-0000-0000-0000-000000000001', '09820000', '09820001', 'MLB-TESTE-1', 50, 2, '2026-12-01 00:00+00', '2026-12-01 06:00+00', '2026-12-01 06:01+00', null, null),
+  ('98200000-0000-0000-0000-000000000001', '09820000', '09820001', 'MLB-TESTE-2', 50, 2, '2026-12-01 00:00+00', '2026-12-01 06:00+00', '2026-12-01 06:01+00', null, null),
   ('98200000-0000-0000-0000-000000000001', '09820000', '09820002', 'MLB-TESTE-1', 10, 2, '2026-12-01 06:00+00', '2026-12-01 06:00+00', null, null, null),
   ('98200000-0000-0000-0000-000000000001', '09820000', '09820003', 'MLB-TESTE-1', 10, 2, '2026-12-01 00:00+00', '2026-12-01 06:00+00', '2026-12-01 06:01+00', '2026-12-01 12:00+00', 'igualou'),
   ('98200000-0000-0000-0000-000000000001', '09820000', '09820009', 'MLB-TESTE-1', 10, 2, '2026-12-01 00:00+00', '2026-12-01 06:00+00', '2026-12-01 06:01+00', null, null);
@@ -69,14 +70,17 @@ set local request.jwt.claims = '{"sub":"98200000-0000-0000-0000-000000000101","r
 do $$
 declare v jsonb; c text;
 begin
-  if (select count(*) from public.estoque_divergencias) <> 5 then raise exception 'FALHA: membro não vê os casos da org'; end if;
-  select jsonb_agg(to_jsonb(d)) into v from public.estoque_divergencias_abertas() d;
-  if jsonb_array_length(v) is distinct from 1
-     or v -> 0 ->> 'codigo_pai' <> '09820000' or v -> 0 ->> 'codigo' <> '09820001' or v -> 0 ->> 'item_externo_id' <> 'MLB-TESTE-1'
-     or (v -> 0 ->> 'saldo_local')::int <> 99 or (v -> 0 ->> 'saldo_ml')::int <> 2
-     or (v -> 0 ->> 'conferida_em')::timestamptz <> '2026-12-01 06:00+00' then
-    raise exception 'FALHA: RPC devolveu %', v;
-  end if;
+  if (select count(*) from public.estoque_divergencias) <> 6 then raise exception 'FALHA: membro não vê os casos da org'; end if;
+  select jsonb_agg(to_jsonb(d) order by d.item_externo_id) into v from public.estoque_divergencias_abertas() d;
+  if jsonb_array_length(v) is distinct from 2 then raise exception 'FALHA: RPC devolveu %', v; end if;
+  for i in 0..1 loop   -- `is distinct from`: `<>` deixaria passar campo nulo
+    if v -> i ->> 'codigo_pai' is distinct from '09820000' or v -> i ->> 'codigo' is distinct from '09820001'
+       or v -> i ->> 'item_externo_id' is distinct from 'MLB-TESTE-' || (i + 1)
+       or (v -> i ->> 'saldo_local')::int is distinct from 99 or (v -> i ->> 'saldo_ml')::int is distinct from 2
+       or (v -> i ->> 'conferida_em')::timestamptz is distinct from '2026-12-01 06:00+00'::timestamptz then
+      raise exception 'FALHA: RPC devolveu %', v;
+    end if;
+  end loop;
   foreach c in array array[
     'insert into public.estoque_divergencias (org_id, codigo_pai, codigo, item_externo_id, saldo_local, saldo_ml, primeira_rodada, ultima_rodada)
        values (''98200000-0000-0000-0000-000000000001'', ''09820000'', ''09820004'', ''MLB-TESTE-1'', 1, 2, now(), now())',
@@ -111,6 +115,15 @@ begin
     exception when insufficient_privilege then null;
     end;
   end loop;
+end $$;
+
+-- service_role ignora a RLS: pela RPC veria todas as organizações.
+reset role;
+do $$
+begin
+  if has_function_privilege('service_role', 'public.estoque_divergencias_abertas()', 'execute') then
+    raise exception 'FALHA: service_role executa a RPC';
+  end if;
 end $$;
 
 -- Ajuste iguala o saldo: some da RPC mesmo com o caso ainda aberto.
