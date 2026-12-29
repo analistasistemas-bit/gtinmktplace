@@ -6,7 +6,7 @@
 
 ## 1. Configurar (uma vez, admin)
 
-Na primeira abertura, informe o **prazo de reposição** (dias entre pedir e a mercadoria chegar) e a **cobertura desejada** (dias de venda que você quer ter depois da chegada). Valem para todos os fornecedores. Só admin altera depois.
+Na primeira abertura, informe **quantos dias o fornecedor leva para entregar** e **quantos dias o estoque deve durar** depois da chegada. Valem para todos os fornecedores. Só admin altera depois.
 
 ## 2. Ler a grade
 
@@ -39,8 +39,11 @@ Se chegou menos, o pedido fica **Parcial** e o sistema pergunta se o restante ai
 
 1. Abra **Reposição › Envio ao Full** e escolha os dias de estoque (60 é o recomendado).
 2. Digite o **Limite do envio** que aparece no painel do Mercado Livre em "Você pode enviar até".
-3. Marque os produtos. Abra um produto para ajustar cor e tamanho.
+3. Marque os produtos. Clique no título de uma coluna para ordenar; clique de novo para inverter. Abra um produto para ajustar cor e tamanho.
 4. Se passar do limite, a tela diz quantas unidades cortar.
-5. Clique em **Copiar lista**, cole numa planilha e crie o envio no painel do Mercado Livre.
+5. Clique em **Copiar busca** no produto e cole na busca do painel do Mercado Livre: aparecem as variações dele, às vezes com um produto de título parecido.
+6. Digite as quantidades. Para achar uma variação só, clique no **#número** embaixo da quantidade e cole na busca.
+
+Para guardar ou imprimir a lista inteira, use **Copiar lista** e cole numa planilha.
 
 A tela só analisa: não cria o envio nem baixa o estoque. Para ver também o que falta comprar, ligue **Mostrar o que falta comprar**: **Pôr no rascunho** leva ao pedido de compra o que falta em casa.

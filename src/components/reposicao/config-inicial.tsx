@@ -49,16 +49,16 @@ export function ConfigInicial({ inicial, onSalvar, salvando, compacto, somenteLe
         </div>
       )}
       <div className="flex flex-wrap gap-4">
-        {campo('Prazo de reposição (dias)', prazo, setPrazo, erroPrazo, 'prazo')}
-        {campo('Cobertura desejada (dias)', cobertura, setCobertura, erroCob, 'cobertura')}
+        {campo('Quantos dias o fornecedor leva para entregar?', prazo, setPrazo, erroPrazo, 'prazo')}
+        {campo('Quantos dias o estoque deve durar?', cobertura, setCobertura, erroCob, 'cobertura')}
       </div>
       {!erroPrazo && !erroCob && (
-        <p className="text-sm text-muted-foreground">
-          Com {p} e {c}: um produto que vende 1 por dia pede para durar {c} dias depois que a compra chega, mais uma folga.
+        <p className="max-w-md text-sm text-muted-foreground">
+          Exemplo: vende 1 por dia e tem {p + 5} em casa. Até a compra chegar, em {p} dias, sobram 5. Para durar mais {c} dias, {c > 5 ? `a sugestão é comprar ${c - 5}, mais uma pequena folga` : 'esses 5 já bastam'}.
         </p>
       )}
       {somenteLeitura ? (
-        <p className="text-caption">Só administrador altera o prazo e a cobertura.</p>
+        <p className="text-caption">Só administrador altera esses dias.</p>
       ) : (
         <div>
           <Button type="submit" disabled={salvando || !!erroPrazo || !!erroCob} className="h-11 sm:h-9">Salvar</Button>

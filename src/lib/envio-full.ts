@@ -63,6 +63,41 @@ export function montarProdutosEnvio(familias: FamiliaVisao[], situacoes: Record<
   }).sort((a, b) => b.giroDia - a.giroDia || a.familia.nome.localeCompare(b.familia.nome, 'pt-BR'));
 }
 
+export type CampoOrdemEnvio = 'produto' | ColunaEnvio | 'enviar';
+export interface OrdemEnvio { campo: CampoOrdemEnvio; desc: boolean }
+
+/** `null` = maior giro primeiro (a ordem em que já vêm). Produto sem sugestão fica no fim nos dois sentidos.
+ *  "Enviar" ordena pela sugestão, não pelo ajuste: a linha não pode pular enquanto o operador digita. */
+export function ordenarEnvio(produtos: ProdutoEnvio[], ordem: OrdemEnvio | null): ProdutoEnvio[] {
+  if (!ordem) return produtos;
+  const valor: Record<CampoOrdemEnvio, (p: ProdutoEnvio) => string | number | null> = {
+    produto: (p) => p.familia.nome, fornecedor: (p) => p.familia.fornecedor.nome.trim() || null, vendeu: (p) => p.vendeu, casa: (p) => p.casa,
+    ideal: (p) => p.envio?.ideal ?? null, falta: (p) => p.envio?.falta ?? null, enviar: (p) => p.envio?.enviar ?? null,
+  };
+  const ler = valor[ordem.campo];
+  return [...produtos].sort((a, b) => {
+    const x = ler(a); const y = ler(b);
+    if (x === null || y === null) return Number(x === null) - Number(y === null);
+    const d = typeof x === 'string' ? x.localeCompare(String(y), 'pt-BR', { numeric: true }) : x - Number(y);
+    return ordem.desc ? -d : d;
+  });
+}
+
+export interface AnuncioBusca { codigo_pai: string; titulo: string | null; anuncios_externos_itens: { sku: string; item_externo_id: string | null; retirado: boolean }[] }
+export interface BuscaMl { titulo: string | null; numeroPor: Record<string, string> }
+
+/** O que colar na busca do painel do ML: o título acha a família (e às vezes um produto parecido), o número acha uma variação só.
+ *  Anúncio antigo, com todas as variações no mesmo número, fica só com o título. */
+export function montarBuscaMl(anuncios: AnuncioBusca[]): Record<string, BuscaMl> {
+  const por: Record<string, BuscaMl> = {};
+  for (const a of anuncios) {
+    const b = (por[a.codigo_pai] ??= { titulo: null, numeroPor: {} });
+    b.titulo ??= a.titulo?.trim() || null;
+    for (const i of a.anuncios_externos_itens) if (!i.retirado && i.item_externo_id) b.numeroPor[i.sku] = i.item_externo_id.replace(/^MLB/, '');
+  }
+  return por;
+}
+
 /** Quantidade que vale para o SKU: o ajuste do operador (preso à casa) ou a sugestão. */
 export function quantidadeDe(p: ProdutoEnvio, codigo: string, ajustes: Readonly<Record<string, number>>): number {
   const ajuste = ajustes[codigo];

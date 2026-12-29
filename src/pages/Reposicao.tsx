@@ -285,10 +285,10 @@ export default function Reposicao() {
         <PageHeader
           className="mb-0"
           title="Reposição"
-          subtitle="O que pedir hoje e quanto, por fornecedor."
-          actions={config && (
+          subtitle={aba === 'full' ? 'Quanto mandar ao Full, por produto, cor e tamanho.' : 'O que pedir hoje e quanto, por fornecedor.'}
+          actions={config && aba !== 'full' && (
             <div className="flex items-center gap-2 text-sm">
-              <span className="tabular-nums text-muted-foreground">Prazo {config.prazo}d · Cobertura {config.cobertura}d</span>
+              <span className="tabular-nums text-muted-foreground">Entrega em {config.prazo} dias · Estoque para {config.cobertura} dias</span>
               <Popover open={ajustando} onOpenChange={setAjustando}>
                 <PopoverTrigger asChild><Button variant="outline" size="sm" className="h-11 md:h-7">Ajustar</Button></PopoverTrigger>
                 <PopoverContent align="end" className="w-auto">

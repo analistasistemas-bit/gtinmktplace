@@ -4,6 +4,12 @@
 
 **Ultima atualizacao:** 2026-12-29
 
+## Promoções: aba "Por produto" (ADR-0170, emenda 2026-12-29 (2)): no ar desde 2026-12-29, aceite real pendente
+
+- **Regra:** para um produto, mostra as campanhas ativas e futuras em que participa e os convites a partir de R$ 19, da última leitura do ML.
+- **Ações:** a aba não envia nada; Aderir e Sair abrem o detalhe da campanha filtrado pelo anúncio.
+- **Deploy:** só frontend; sem edge e sem migration.
+
 ## Promoções: leituras em fila única (ADR-0170, emenda 2026-12-29): no ar desde 2026-12-29
 
 - **Regra:** uma leitura de campanha por vez, em todas as lojas, 60 anúncios por mensagem e até 3 tentativas. Falha que esgota as tentativas solta a reserva e aparece no card.

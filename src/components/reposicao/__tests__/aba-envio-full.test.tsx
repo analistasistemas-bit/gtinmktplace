@@ -8,6 +8,7 @@ import type { PedidoDTO, SituacaoFull } from '../../../../supabase/functions/_sh
 
 const sit: { data?: Record<string, SituacaoFull>; isLoading: boolean; isError?: boolean; refetch: ReturnType<typeof vi.fn> } = { isLoading: false, refetch: vi.fn() };
 vi.mock('@/hooks/useReposicao', async (orig) => ({ ...(await orig<typeof import('@/hooks/useReposicao')>()), useSituacaoFull: () => sit }));
+vi.mock('@/hooks/useBuscaMl', () => ({ useBuscaMl: () => ({ data: { REG: { titulo: 'Regata Feminina Poliamida', numeroPor: { R1: '111' } }, CAL: { titulo: 'Calça Jeans', numeroPor: {} } } }) }));
 vi.mock('@/hooks/useOrgEfetivaId', () => ({ useOrgEfetivaId: () => 'org' }));
 vi.mock('@/hooks/useFotosProduto', () => ({ useFotosProduto: () => ({ data: undefined }) }));
 import { AbaEnvioFull, type EstadoEnvio } from '../aba-envio-full';
@@ -106,6 +107,36 @@ describe('Envio ao Full', () => {
     expect(screen.getByText('0 produtos · 0 un.')).toBeInTheDocument();
     fireEvent.click(botao('Voltar à sugestão'));
     expect(enviar('Regata')).toBe('70');
+  });
+
+  it('copia o título do anúncio e o número da variação para buscar no Mercado Livre', () => {
+    abrir();
+    fireEvent.click(botao('Copiar busca de Regata'));
+    expect(copiar).toHaveBeenLastCalledWith('Regata Feminina Poliamida');
+    expect(screen.getAllByRole('button', { name: /^Copiar busca de/ })).toHaveLength(1); // Vestido sem anúncio lido; Calça já no Full
+    fireEvent.click(botao(/^Regata/));
+    fireEvent.click(botao('Copiar o número do anúncio de Preto P'));
+    expect(copiar).toHaveBeenLastCalledWith('111');
+    expect(screen.queryByRole('button', { name: 'Copiar o número do anúncio de Preto M' })).toBeNull();
+  });
+
+  it('clicar no título ordena, clicar de novo inverte; sem sugestão fica no fim', () => {
+    abrir();
+    const nomes = () => screen.getAllByRole('row').slice(1).map((r) => /Regata|Vestido|Calça/.exec(r.textContent ?? '')?.[0]);
+    const titulo = (n: string) => screen.getByRole('columnheader', { name: n });
+    expect(nomes()).toEqual(['Calça', 'Regata', 'Vestido']); // giro
+    fireEvent.click(botao('Enviar'));
+    expect(nomes()).toEqual(['Regata', 'Vestido', 'Calça']);
+    expect(titulo('Enviar')).toHaveAttribute('aria-sort', 'descending');
+    fireEvent.click(botao('Enviar'));
+    expect(nomes()).toEqual(['Vestido', 'Regata', 'Calça']);
+    expect(titulo('Enviar')).toHaveAttribute('aria-sort', 'ascending');
+    fireEvent.click(botao('Produto'));
+    expect(nomes()).toEqual(['Calça', 'Regata', 'Vestido']);
+    fireEvent.click(botao('Em casa'));
+    expect(nomes()).toEqual(['Regata', 'Calça', 'Vestido']);
+    fireEvent.click(botao('Ordenar por giro'));
+    expect(nomes()).toEqual(['Calça', 'Regata', 'Vestido']);
   });
 
   it('começa só com o que enviar; a chave mostra ideal, falta e as cores sem estoque', () => {
