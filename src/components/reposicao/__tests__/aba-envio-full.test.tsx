@@ -254,7 +254,7 @@ describe('planos de envio (ADR-0235)', () => {
     fireEvent.click(botao(/^Plano nº 1/));
     expect(screen.getByLabelText('Confere Regata Preto · M')).toBeDisabled();
     fireEvent.click(screen.getByLabelText('Confere Regata Preto · P'));
-    expect(planos.acao).toHaveBeenCalledWith('p1', 'conferir', { itens: [{ codigo: 'R1', quantidade: 5 }], valor: true, remessa: '99' });
+    expect(planos.acao).toHaveBeenCalledWith('p1', 'conferir', { itens: [{ codigo: 'R1', quantidade: 5, anuncio: 'MLB111' }], valor: true, remessa: '99' });
   });
 
   it('mudar a quantidade manda o valor que estava na tela', () => {
@@ -317,5 +317,31 @@ describe('planos de envio (ADR-0235)', () => {
     expect(botao('Reservar')).toBeDisabled();
     fireEvent.click(botao('Atualizar números'));
     expect(planos.acao).toHaveBeenCalledWith('p1', 'anuncios', { versao: 3 });
+  });
+
+  it('tirar item de plano reservado pede confirmação de que as peças voltaram', () => {
+    planos.lista = [plano({ status: 'reservado', remessa_ml: '99' })]; abrir();
+    fireEvent.click(botao(/^Plano nº 1/));
+    const campo = screen.getByLabelText('Quantidade de Regata Preto · P');
+    fireEvent.change(campo, { target: { value: '0' } }); fireEvent.blur(campo);
+    expect(planos.acao).not.toHaveBeenCalled();
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('Tire também do envio no painel');
+    fireEvent.click(botao('Tirar do plano'));
+    expect(planos.acao).toHaveBeenCalledWith('p1', 'quantidade', { codigo: 'R1', para: 0, status: 'reservado', versao: 3, remessa: '99' });
+  });
+
+  it('leitura que falha com a confirmação aberta trava o botão dela', () => {
+    planos.lista = [plano()]; const { rerender } = abrir();
+    fireEvent.click(botao(/^Plano nº 1/)); fireEvent.click(botao('Reservar'));
+    planos.falhou = true; rerender(casca());
+    expect(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Reservar' })).toBeDisabled();
+  });
+
+  it('cor ou tamanho que ficou de fora volta pelo próprio plano', async () => {
+    planos.lista = [plano({ itens: [item('R1')] })]; abrir();
+    fireEvent.click(botao(/^Plano nº 1/));
+    const campo = screen.getByLabelText('Quantidade de Regata Preto · M');
+    fireEvent.change(campo, { target: { value: '2' } }); fireEvent.blur(campo);
+    await waitFor(() => expect(planos.salvar).toHaveBeenCalledWith([{ codigo: 'R2', quantidade: 2 }], 'p1'));
   });
 });

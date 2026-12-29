@@ -169,7 +169,7 @@ end $$;
 --   reservar   {versao}                      confere o estoque de todos os itens e trava a lista
 --   quantidade {codigo, para, status, versao, remessa}   rascunho: até o que há em casa (0 tira); reservado: só diminui
 --   separar    {itens:[{codigo,quantidade}], valor}   só com o plano reservado
---   conferir   {itens:[{codigo,quantidade}], valor, remessa}   só separado e contra o envio do ML que a tela mostrava
+--   conferir   {itens:[{codigo,quantidade,anuncio}], valor, remessa}   só separado e contra o envio e o anúncio que a tela mostrava
 --   anuncios   {versao}                      troca os números de anúncio que mudaram pelos vigentes; confere de novo
 --   remessa    {numero, remessa}             trocar o número desfaz a conferência
 --   cancelar   {status, versao, remessa}     solta os itens
@@ -236,6 +236,8 @@ begin
         raise exception 'É o último item. Cancele o plano.' using errcode = '23514';
       end if;
       delete from public.envios_full_itens where envio_id = p_envio and codigo = v_i.codigo;
+      -- O envio no ML também muda: o que restou é conferido de novo.
+      update public.envios_full_itens set conferido_em = null, conferido_por = null where envio_id = p_envio and conferido_em is not null;
     else
       select estoque into v_estoque from public.envio_full_saldo(p_org, v_i.codigo);
       if v_para > v_i.quantidade and v_para > coalesce(v_estoque, 0) then
@@ -286,7 +288,7 @@ begin
     if p_acao = 'conferir' and p_dados->>'remessa' is distinct from v_e.remessa_ml then
       raise exception 'O número do envio mudou para %. Confira com o envio certo.', v_e.remessa_ml using errcode = '23514';
     end if;
-    for v_it in select x.codigo, x.quantidade from jsonb_to_recordset(p_dados->'itens') as x(codigo text, quantidade int) loop
+    for v_it in select x.codigo, x.quantidade, x.anuncio from jsonb_to_recordset(p_dados->'itens') as x(codigo text, quantidade int, anuncio text) loop
       select * into v_i from public.envios_full_itens where envio_id = p_envio and codigo = v_it.codigo;
       if not found or v_i.quantidade is distinct from v_it.quantidade then
         raise exception 'A quantidade do SKU % mudou. Confira de novo.', v_it.codigo using errcode = '23514';
@@ -305,6 +307,9 @@ begin
       else
         if v_valor and v_i.separado_em is null then
           raise exception 'Separe % antes de conferir.', concat_ws(' ', v_i.produto, v_i.cor, v_i.tamanho) using errcode = '23514';
+        end if;
+        if v_valor and v_it.anuncio is distinct from v_i.item_externo_id then
+          raise exception 'O número do anúncio de % foi atualizado. Confira de novo.', concat_ws(' ', v_i.produto, v_i.cor, v_i.tamanho) using errcode = '23514';
         end if;
         if v_valor and v_i.item_externo_id is distinct from public.envio_full_anuncio(p_org, v_i.codigo_pai, v_i.codigo) then
           raise exception 'O número do anúncio de % mudou. Atualize os números no plano.', concat_ws(' ', v_i.produto, v_i.cor, v_i.tamanho) using errcode = '23514';

@@ -16,7 +16,7 @@ import { usePlanosFull } from '../usePlanosFull';
 function Tela() {
   const p = usePlanosFull();
   if (!p.planos || !p.estoque || !p.anuncio) return null;
-  return <PlanosFull planos={p.planos} busca={undefined} aberto="p1" onAbrir={() => {}} estoque={p.estoque} anuncio={p.anuncio} situacoes={{ REG: 'fora' }} acao={p.acao} pendente={false} falhou={p.falhou} />;
+  return <PlanosFull planos={p.planos} busca={undefined} fora={new Map()} onAdicionar={async () => ({})} aberto="p1" onAbrir={() => {}} estoque={p.estoque} anuncio={p.anuncio} situacoes={{ REG: 'fora' }} acao={p.acao} pendente={false} falhou={p.falhou} />;
 }
 const casa = (estoque: number) => ({ data: { R1: { estoque, anuncio: 'MLB1' } }, error: null });
 const passar = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
