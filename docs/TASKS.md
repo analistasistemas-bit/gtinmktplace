@@ -5,7 +5,8 @@
 - [x] A tela consulta o ML pelo termo digitado (nome, código ou MLB) e soma à lista geral.
 - [x] Código e custo voltam a aparecer em loja com muitos re-ingests (a leitura local estourava limite e falhava muda).
 - [x] Refazer procura pelo MLB ou código o componente que não veio na lista geral.
-- [ ] Merge, deploy da edge `buscar-componentes-kit-virtual` e aceite real do Diego.
+- [x] No ar em 30/12: main `5e35ae36b`, edge `buscar-componentes-kit-virtual` v28, sem migration.
+- [ ] Aceite real do Diego: criar um kit com um produto que antes não aparecia.
 
 ## Aviso de estoque diferente do Mercado Livre (ADR-0234) — 2026-12-29
 
