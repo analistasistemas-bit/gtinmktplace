@@ -48,11 +48,16 @@ describe('SheetCores', () => {
     });
 
     it('prejuízo que a parte do ML cobre avisa; se nem ela cobre, não promete nada', () => {
-      const { unmount } = render(<SheetCores item={cop({}, { custo: 24, semaforo: 'vermelho' })} onClose={() => {}} />);
+      const { unmount } = render(<SheetCores item={cop({}, { custo: 24, piso: 25, semaforo: 'vermelho' })} onClose={() => {}} />);
       expect(screen.getByText('Só deixa de dar prejuízo com a parte do ML.')).toBeTruthy();
       unmount();
       render(<SheetCores item={cop({}, { custo: 30, semaforo: 'vermelho' })} onClose={() => {}} />);
       expect(screen.queryByText(/^Só /)).toBeNull();
+    });
+
+    it('quando a parte do ML cobre o prejuízo e o mínimo, o aviso diz as duas coisas', () => {
+      render(<SheetCores item={cop({}, { custo: 23, piso: 24, semaforo: 'vermelho' })} onClose={() => {}} />);
+      expect(screen.getByText('Só deixa de dar prejuízo e atinge o mínimo com a parte do ML.')).toBeTruthy();
     });
 
     it('sem percentual, sem preço cheio ou com percentual zero, a linha não aparece', () => {

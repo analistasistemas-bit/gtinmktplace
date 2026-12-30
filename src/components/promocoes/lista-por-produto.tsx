@@ -204,7 +204,15 @@ function Linha({ l, podeExecutar, onCalculo }: { l: LinhaCampanha } & PropsLinha
           </FotoAmpliavel>
         )}
         <div className="min-w-0">
-          <p className="text-sm" title={cores.length > 1 ? cores.join(', ') : undefined}>{variacao}{l.inativo && <StatusPill tone="neutral" className="ml-2">Anúncio inativo</StatusPill>}</p>
+          <div className="text-sm">
+            {cores.length > 1 ? (
+              <details className="inline-block align-top">
+                <summary className="cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{variacao}</summary>
+                <ul className="mt-1 text-xs text-muted-foreground">{cores.slice(1).map((c) => <li key={c}>{c}</li>)}</ul>
+              </details>
+            ) : variacao}
+            {l.inativo && <StatusPill tone="neutral" className="ml-2">Anúncio inativo</StatusPill>}
+          </div>
           <p className="flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground">
             {[rotuloMlb(i), espera].filter(Boolean).join(' · ')}
             {i.permalink && (

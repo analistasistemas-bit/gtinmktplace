@@ -105,6 +105,20 @@ describe('promoções por produto', () => {
     expect(p.convidado.map((c) => c.promocao.promocao_id)).toEqual(['E']);
   });
 
+  it('MLB com várias cores mostra e ordena pelo pior lucro entre as cores da pior situação', () => {
+    // Custo alto dá o maior prejuízo mesmo com líquido maior: 40 − 60 = −20; a de menor líquido perde só 1.
+    const cara = { ...comLucro('b', 40, 'vermelho'), custo: 60 };
+    const linhas = indexarCampanhas({
+      itens: [
+        item({ status: 'started', projecao: [comLucro('c', 0, 'vermelho')], pior_semaforo: 'vermelho' }),
+        item({ ml_item_id: 'MLB2', status: 'started', projecao: [comLucro('a', 9, 'vermelho'), cara, comLucro('d', 18, 'verde')], pior_semaforo: 'vermelho' }),
+      ],
+      promocoes: [promo({})], pais: PAIS, agoraMs: AGORA, noAr: new Map(),
+    });
+    const [p] = buscarProdutos(linhas, 'lantejoula');
+    expect(p.participando[0].linhas.map((l) => [l.item.ml_item_id, l.lucro])).toEqual([['MLB2', -20], ['MLB1', -10]]);
+  });
+
   it('convites trazem o melhor resultado primeiro, entre campanhas e dentro delas; sem cálculo por último', () => {
     const linhas = indexarCampanhas({
       itens: [

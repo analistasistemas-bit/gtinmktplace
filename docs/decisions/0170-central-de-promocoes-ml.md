@@ -282,6 +282,7 @@ Os totais dos cards da lista de campanhas vêm do sync e ainda contam esses conv
 4. Filtros Resultado e Situação, na URL e com contagem por linha. Com filtro ativo a busca é dispensada e a aba lista a loja
    toda. Convite de outro horário da Relâmpago conta como sem cálculo.
 5. Participando traz o pior resultado primeiro; Convidado, o melhor.
+   Em anúncio com várias cores, o lucro da linha é o menor entre as cores da pior situação.
 
 **Descartado.** Somar a parte do ML no lucro em destaque: superestimaria em parte das vendas. Agrupar por variação: num produto
 com muitas cores na mesma campanha, repetiria a campanha em cada uma.

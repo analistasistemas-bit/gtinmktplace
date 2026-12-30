@@ -1,9 +1,9 @@
 // ADR-0170, emenda 2026-12-29 (2) — aba "Por produto": em quais campanhas um produto está e para quais foi convidado.
 import {
-  abaDa, anuncioInativo, convidadoAbaixoDoPiso, ehCupom, mlbExibido, naVisao, PRECO_MIN_PROMOCAO, type PaiDoItem, type Participacao, type Promocao, type SemaforoPromo,
+  abaDa, anuncioInativo, corDeReferencia, convidadoAbaixoDoPiso, ehCupom, mlbExibido, naVisao, PRECO_MIN_PROMOCAO, type PaiDoItem, type Participacao, type Promocao, type SemaforoPromo,
 } from '@/lib/promocoes';
 import { casaFaceta, escreverFacetas, filtroAtivo, lerFaceta, type DefFacetaUrl, type FiltroValores } from '@/lib/faceta';
-import { paiDoItem, palavrasBusca, resumoLucro, textoDeBusca } from '@/lib/promocao-simulacao';
+import { paiDoItem, palavrasBusca, textoDeBusca } from '@/lib/promocao-simulacao';
 import { formatarNomeProduto } from '@/lib/texto';
 
 export type SituacaoProduto = 'participando' | 'convidado';
@@ -50,15 +50,21 @@ export function indexarCampanhas({ itens, promocoes, pais, agoraMs, noAr }: {
     // O piso do convite de outro horário é o teto da faixa dele: `preco_avaliado` é o da oferta atual.
     const abaixoDoPiso = participa ? item.preco_max != null && item.preco_max < PRECO_MIN_PROMOCAO : convidadoAbaixoDoPiso(item);
     const linhas: LinhaCampanha[] = [];
-    const lucro = item.preco_avaliado == null ? null
-      : resumoLucro(item, { preco: item.preco_avaliado, projecao: item.projecao, pior_semaforo: item.pior_semaforo })?.lucro ?? null;
-    const daOferta = { resultado: item.pior_semaforo, lucro };
+    const daOferta = { resultado: item.pior_semaforo, lucro: piorLucro(item) };
     if (participa) linhas.push({ ...base, ...daOferta, grupo: 'participando', outroHorario: false });
     if (naVisao(item, 'convidados') && !abaixoDoPiso) linhas.push({
       ...base, ...(participa ? { resultado: 'indisponivel' as const, lucro: null } : daOferta), grupo: 'convidado', outroHorario: participa,
     });
     return linhas;
   });
+}
+
+/** Menor lucro entre as cores na situação da linha. A cor de referência é a de menor líquido, que com custos diferentes
+ *  pode não ser a que mais perde. Sem referência (kit a conferir, sem líquido) → null. */
+function piorLucro(item: Participacao): number | null {
+  if (item.preco_avaliado == null || !corDeReferencia(item)) return null;
+  const lucros = item.projecao.flatMap((c) => (c.semaforo === item.pior_semaforo && c.liquido != null && c.custo != null ? [c.liquido - c.custo] : []));
+  return lucros.length > 0 ? Math.min(...lucros) : null;
 }
 
 export const MIN_BUSCA = 2;

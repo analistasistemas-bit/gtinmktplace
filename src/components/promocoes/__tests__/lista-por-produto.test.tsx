@@ -112,6 +112,14 @@ describe('ListaPorProduto', () => {
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
 
+  it('MLB com várias cores abre a lista de cores e SKUs', async () => {
+    dados([linha({ item: { projecao: [cor, { ...cor, cor: 'Prata', sku: '00124' }] } })]);
+    abrir();
+    expect(screen.getByText('Prata 00124')).not.toBeVisible();
+    await userEvent.click(screen.getByText('Dourada 00123 e mais 1'));
+    expect(screen.getByText('Prata 00124')).toBeVisible();
+  });
+
   it('parte do ML aparece como estimativa ao lado do lucro garantido', () => {
     dados([linha({ item: { ml_pct: 5 } })]);
     abrir();

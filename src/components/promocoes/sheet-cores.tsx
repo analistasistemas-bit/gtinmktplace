@@ -14,8 +14,9 @@ const pct = (n: number) => `${n.toLocaleString('pt-BR', { maximumFractionDigits:
 function avisoComMl(c: CorProjetada, banca: number): string | null {
   if (c.liquido == null || c.custo == null) return null;
   const com = c.liquido + banca;
-  if (c.semaforo === 'vermelho') return com >= c.custo ? 'Só deixa de dar prejuízo com a parte do ML.' : null;
-  return c.semaforo === 'amarelo' && c.modo_piso !== 'preco_venda' && c.piso != null && com >= c.piso ? 'Só atinge o mínimo com a parte do ML.' : null;
+  const minimo = c.modo_piso !== 'preco_venda' && c.piso != null && com >= c.piso;
+  if (c.semaforo === 'vermelho') return com >= c.custo ? `Só deixa de dar prejuízo${minimo ? ' e atinge o mínimo' : ''} com a parte do ML.` : null;
+  return c.semaforo === 'amarelo' && minimo ? 'Só atinge o mínimo com a parte do ML.' : null;
 }
 
 export function SheetCores({ item, simulado = false, onClose }: { item: ItemPromocao | null; simulado?: boolean; onClose: () => void }) {
