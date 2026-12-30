@@ -34,6 +34,36 @@ describe('SheetCores', () => {
     expect(screen.getByText('Sem preço mínimo cadastrado')).toBeTruthy();
   });
 
+  describe('parte do desconto que o ML banca (ADR-0170, emenda 2026-12-30)', () => {
+    // Cheio 56,45 × 2,4% = 1,35 (1,3548). Líquido 22,83, custo 13, mínimo 23: só com o ML passa do mínimo.
+    const cor = { ...item.projecao[0], custo: 13, piso: 23, liquido: 22.8258, semaforo: 'amarelo' as const };
+    const cop = (o = {}, c = {}) => ({ ...item, preco_original: 56.45, preco_avaliado: 36.19, ml_pct: 2.4, pior_semaforo: 'amarelo', projecao: [{ ...cor, ...c }], ...o }) as ItemPromocao;
+
+    it('o lucro garantido segue em destaque e o estimado vem abaixo, com a conta', () => {
+      render(<SheetCores item={cop()} onClose={() => {}} />);
+      expect(screen.getByText('R$ 9,83')).toBeTruthy();
+      expect(screen.getByText('R$ 11,18')).toBeTruthy();
+      expect(screen.getByText(/2,4% de R\$ 56,45 = R\$ 1,35/)).toBeTruthy();
+      expect(screen.getByText('Só atinge o mínimo com a parte do ML.')).toBeTruthy();
+    });
+
+    it('prejuízo que a parte do ML cobre avisa; se nem ela cobre, não promete nada', () => {
+      const { unmount } = render(<SheetCores item={cop({}, { custo: 24, semaforo: 'vermelho' })} onClose={() => {}} />);
+      expect(screen.getByText('Só deixa de dar prejuízo com a parte do ML.')).toBeTruthy();
+      unmount();
+      render(<SheetCores item={cop({}, { custo: 30, semaforo: 'vermelho' })} onClose={() => {}} />);
+      expect(screen.queryByText(/^Só /)).toBeNull();
+    });
+
+    it('sem percentual, sem preço cheio ou com percentual zero, a linha não aparece', () => {
+      for (const o of [{ ml_pct: null }, { ml_pct: 0 }, { preco_original: null }]) {
+        const { unmount } = render(<SheetCores item={cop(o)} onClose={() => {}} />);
+        expect(screen.queryByText(/parte do ML/i)).toBeNull();
+        unmount();
+      }
+    });
+  });
+
   it('simulado: o cabeçalho diz que o preço é o simulado', () => {
     render(<SheetCores item={item} simulado onClose={() => {}} />);
     expect(screen.getByText(/preço simulado R\$ 49,90/)).toBeTruthy();

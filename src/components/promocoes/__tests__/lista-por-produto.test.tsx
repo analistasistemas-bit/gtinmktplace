@@ -13,17 +13,17 @@ vi.mock('@/hooks/useOperacoes', () => ({ usePodeExecutarOperacao: vi.fn() }));
 vi.mock('@/hooks/useConfiguracoes', () => ({ usePisoPlanilha: () => ({ data: 'liquido' }) }));
 
 const cor = { cor: 'Dourada', sku: '00123', custo: 10, liquido: 18, semaforo: 'verde', motivo: null, comissao_pct: 12, comissao_fixa: 0, frete: 0, aliquota_pct: 8 };
-const linha = (o: { grupo?: LinhaCampanha['grupo']; tipo?: string; id?: string; mlb?: string; outroHorario?: boolean; inativo?: boolean; pai?: string } = {}): LinhaCampanha => ({
-  grupo: o.grupo ?? 'convidado', outroHorario: o.outroHorario ?? false, inativo: o.inativo ?? false,
+const linha = (o: { grupo?: LinhaCampanha['grupo']; tipo?: string; id?: string; mlb?: string; outroHorario?: boolean; inativo?: boolean; pai?: string; resultado?: LinhaCampanha['resultado']; item?: object } = {}): LinhaCampanha => ({
+  grupo: o.grupo ?? 'convidado', outroHorario: o.outroHorario ?? false, inativo: o.inativo ?? false, resultado: o.outroHorario ? 'indisponivel' : o.resultado ?? 'verde', lucro: o.outroHorario ? null : 8,
   promocao: { promocao_id: o.id ?? 'D', tipo: o.tipo ?? 'DEAL', nome: `Campanha ${o.id ?? 'D'}`, status: 'started', inicio: null, fim: '2027-01-10T15:00:00Z',
     prazo_adesao: null, beneficios: null, contagem: null, erro: null, itens_sincronizados_em: '2026-12-29T12:00:00Z', rodada_em_curso: null },
   item: { ml_item_id: o.mlb ?? 'MLB1', status: 'candidate', preco_original: 40, preco_promo: null, preco_min: null, preco_max: null, preco_sugerido: 30,
-    preco_avaliado: 30, ml_pct: null, estoque_min: null, titulo: 'Lantejoula', thumbnail: null, permalink: null, projecao: [cor], pior_semaforo: 'verde' } as never,
+    preco_avaliado: 30, ml_pct: null, estoque_min: null, titulo: 'Lantejoula', thumbnail: null, permalink: null, projecao: [cor], pior_semaforo: o.resultado ?? 'verde', ...o.item } as never,
   chave: o.pai ?? '900', codigoPai: o.pai ?? '900', nome: 'Lantejoula', texto: 'lantejoula',
 });
 const dados = (linhas: LinhaCampanha[], extra = {}) =>
   vi.mocked(usePromocoesPorProduto).mockReturnValue({ linhas, isLoading: false, isError: false, refetch: vi.fn(), semMapa: false, leiturasIncompletas: 0, ...extra } as never);
-const abrir = (q = 'lantejoula') => render(<MemoryRouter initialEntries={[`/promocoes?aba=produto${q ? `&q=${q}` : ''}`]}><ListaPorProduto /></MemoryRouter>);
+const abrir = (q = 'lantejoula', extra = '') => render(<MemoryRouter initialEntries={[`/promocoes?aba=produto${q ? `&q=${q}` : ''}${extra}`]}><ListaPorProduto /></MemoryRouter>);
 
 describe('ListaPorProduto', () => {
   beforeEach(() => {
@@ -34,8 +34,8 @@ describe('ListaPorProduto', () => {
 
   it('sem busca pede para digitar e não consulta nada', () => {
     abrir('');
-    expect(screen.getByText('Busque um produto')).toBeTruthy();
-    expect(usePromocoesPorProduto).not.toHaveBeenCalled();
+    expect(screen.getByText('Busque um produto ou escolha um filtro')).toBeTruthy();
+    expect(usePromocoesPorProduto).toHaveBeenLastCalledWith(false);
   });
 
   it('digitar mostra o produto com os dois grupos, o lucro e os links do detalhe', async () => {
@@ -97,6 +97,46 @@ describe('ListaPorProduto', () => {
     abrir();
     expect(screen.getByText('Anúncio inativo')).toBeTruthy();
     expect(screen.getByRole('link', { name: /Sair de/ })).toBeTruthy();
+  });
+
+  it('a campanha aparece uma vez e cada variação tem foto ampliável, SKU e atalho do anúncio', async () => {
+    const foto = { thumbnail: 'http://http2.mlstatic.com/D_1-I.jpg', permalink: 'https://produto.mercadolivre.com.br/MLB-1' };
+    dados([linha({ grupo: 'participando', item: foto }), linha({ grupo: 'participando', mlb: 'MLB2', item: { ...foto, permalink: 'https://produto.mercadolivre.com.br/MLB-2' } })]);
+    abrir();
+    expect(screen.getAllByRole('link', { name: 'Campanha D' })).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'Campanha D' })).toHaveAttribute('href', '/promocoes/D?visao=participando&pai=900');
+    const ml = screen.getByRole('link', { name: 'Abrir MLB2 no Mercado Livre' });
+    expect(ml).toHaveAttribute('href', 'https://produto.mercadolivre.com.br/MLB-2');
+    expect(ml).toHaveAttribute('target', '_blank');
+    await userEvent.click(screen.getByRole('button', { name: 'Ampliar foto de Dourada 00123, MLB2' }));
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  it('parte do ML aparece como estimativa ao lado do lucro garantido', () => {
+    dados([linha({ item: { ml_pct: 5 } })]);
+    abrir();
+    expect(screen.getByText(/lucro estimado R\$\s8,00/)).toBeTruthy();
+    expect(screen.getByText(/ML banca \+R\$\s2,00/)).toBeTruthy();
+  });
+
+  it('filtro sem busca lista a loja toda; limpar volta ao começo', async () => {
+    dados([linha({ grupo: 'participando', resultado: 'vermelho' }), { ...linha({ pai: '901', mlb: 'MLB9' }), nome: 'Glitter' }]);
+    abrir('');
+    await userEvent.click(screen.getByRole('button', { name: 'Filtrar por resultado' }));
+    await userEvent.click(screen.getByRole('option', { name: /Prejuízo/ }));
+    expect(usePromocoesPorProduto).toHaveBeenLastCalledWith(true);
+    await userEvent.keyboard('{Escape}');
+    expect(await screen.findByRole('region', { name: 'Lantejoula' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Glitter' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /Limpar filtros/ }));
+    expect(screen.getByText('Busque um produto ou escolha um filtro')).toBeTruthy();
+  });
+
+  it('link com filtros abre já filtrado e vazio explica que foi o filtro', () => {
+    abrir('', '&resultado=vermelho&situacao=participando');
+    expect(screen.getByRole('button', { name: 'Resultado: Prejuízo' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Situação: Participando' })).toBeTruthy();
+    expect(screen.getByText('Nenhuma campanha com esses filtros')).toBeTruthy();
   });
 
   it('erro não vira lista vazia', () => {

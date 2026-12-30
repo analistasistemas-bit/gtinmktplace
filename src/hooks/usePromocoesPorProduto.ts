@@ -5,16 +5,17 @@ import { usePaisPorItem, usePromocoes } from '@/hooks/usePromocoes';
 import { fetchAnunciosNoAr, fetchConvites, fetchParticipacoes } from '@/lib/promocoes';
 import { campanhasVivas, indexarCampanhas } from '@/lib/promocoes-por-produto';
 
-export function usePromocoesPorProduto() {
+/** `ativo` falso (sem busca nem filtro): nada é lido dos anúncios. */
+export function usePromocoesPorProduto(ativo: boolean) {
   const promocoes = usePromocoes();
-  const pais = usePaisPorItem();
+  const pais = usePaisPorItem(ativo);
   const vivas = useMemo(() => campanhasVivas(promocoes.data ?? [], Date.now()), [promocoes.data]);
   const ids = useMemo(() => vivas.map((p) => p.promocao_id).sort(), [vivas]);
   // Uma marca por campanha na chave: a rodada grava a mesma data em todas, então a maior data não muda quando a
   // segunda campanha termina.
   const marcas = vivas.map((p) => `${p.promocao_id}@${p.itens_sincronizados_em ?? ''}`).sort();
   const itens = useQuery({
-    queryKey: ['promocoes', 'por-produto', marcas], staleTime: 60_000, enabled: !!promocoes.data,
+    queryKey: ['promocoes', 'por-produto', marcas], staleTime: 60_000, enabled: ativo && !!promocoes.data,
     placeholderData: (anterior) => anterior,
     queryFn: async () => {
       const [participacoes, convites, noAr] = await Promise.all([fetchParticipacoes(), fetchConvites(ids), fetchAnunciosNoAr()]);

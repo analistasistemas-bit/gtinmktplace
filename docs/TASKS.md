@@ -10,6 +10,14 @@
 - [ ] Aceite real do Diego: resolver uma diferença pelo Ajustar e ver o selo sumir.
 - [ ] Entrega 2: botão "Reenviar o saldo do PubliAI", com desenho próprio. Depois: Kits Virtuais no monitor de moderação.
 
+## Promoções: filtros, foto e parte do ML na aba "Por produto" (ADR-0170, emenda 2026-12-30) — 2026-12-30
+
+- [x] Agrupada por campanha; cada variação com foto ampliável e atalho do anúncio.
+- [x] Filtros Resultado e Situação com contagem; com filtro, a busca é dispensada.
+- [x] Painel do cálculo mostra o lucro estimado com a parte do ML abaixo do garantido, também no detalhe da campanha.
+- [ ] Aceite real do Diego.
+- [ ] Depois: histórico do percentual do ML, prazo em 48 h, mesmo anúncio em duas campanhas pelo mesmo preço.
+
 ## Promoções: aba "Por produto" (ADR-0170, emenda 2) — 2026-12-29
 
 - [x] Busca por nome, MLB, SKU ou código; um bloco por produto com Participando e Convidado. Só leitura; Aderir e Sair abrem o detalhe filtrado.

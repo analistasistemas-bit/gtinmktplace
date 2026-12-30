@@ -109,6 +109,14 @@ export function detalheLiquido(c: CorProjetada, preco: number | null): {
   };
 }
 
+/** Parte do desconto que o ML banca, em reais: `ml_pct` incide sobre o preço cheio. Chega como comissão menor, mas o
+ *  ML muda o percentual no meio da campanha: é estimativa, nunca soma no líquido nem no semáforo (ADR-0170 §7 e
+ *  emenda 2026-12-30). */
+export function parteDoMl(it: Pick<ItemPromocao, 'ml_pct' | 'preco_original'>): number | null {
+  if (!it.ml_pct || it.ml_pct <= 0 || it.preco_original == null) return null;
+  return Math.round(it.preco_original * it.ml_pct) / 100;
+}
+
 export type ResumoLucro = NonNullable<ReturnType<typeof detalheLiquido>> & { custo: number; comissaoFixa: number; cor: string | null };
 
 /** Conta completa de uma linha no preço que o servidor simulou — a cor de referência (a pior) manda,

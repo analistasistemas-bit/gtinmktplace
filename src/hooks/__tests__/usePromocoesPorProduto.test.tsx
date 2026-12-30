@@ -28,14 +28,22 @@ describe('usePromocoesPorProduto', () => {
   });
 
   it('lê convites só das campanhas vivas e conta as leituras incompletas', async () => {
-    const { result } = renderHook(() => usePromocoesPorProduto(), { wrapper });
+    const { result } = renderHook(() => usePromocoesPorProduto(true), { wrapper });
     await waitFor(() => expect(result.current.linhas).toHaveLength(1));
     expect(fetchConvites).toHaveBeenCalledWith(['C1', 'N']);
     expect(result.current.leiturasIncompletas).toBe(1);
   });
 
+  it('desligado não lê nada', async () => {
+    const { result } = renderHook(() => usePromocoesPorProduto(false), { wrapper });
+    expect(usePaisPorItem).toHaveBeenCalledWith(false);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fetchParticipacoes).not.toHaveBeenCalled();
+    expect(result.current.linhas).toBeUndefined();
+  });
+
   it('sync novo relê participações e convites', async () => {
-    const { result, rerender } = renderHook(() => usePromocoesPorProduto(), { wrapper });
+    const { result, rerender } = renderHook(() => usePromocoesPorProduto(true), { wrapper });
     await waitFor(() => expect(result.current.linhas).toBeDefined());
     vi.mocked(usePromocoes).mockReturnValue(q([promo({ itens_sincronizados_em: '2026-12-29T10:00:00Z' })]));
     rerender();
@@ -46,7 +54,7 @@ describe('usePromocoesPorProduto', () => {
   it('campanhas da mesma rodada (mesma marca) que terminam uma depois da outra releem a cada conclusão', async () => {
     const nova = '2026-12-29T10:00:00Z';
     vi.mocked(usePromocoes).mockReturnValue(q([promo({ itens_sincronizados_em: nova }), promo({ promocao_id: 'C2' })]));
-    const { result, rerender } = renderHook(() => usePromocoesPorProduto(), { wrapper });
+    const { result, rerender } = renderHook(() => usePromocoesPorProduto(true), { wrapper });
     await waitFor(() => expect(result.current.linhas).toBeDefined());
     vi.mocked(usePromocoes).mockReturnValue(q([promo({ itens_sincronizados_em: nova }), promo({ promocao_id: 'C2', itens_sincronizados_em: nova })]));
     rerender();
@@ -55,20 +63,20 @@ describe('usePromocoesPorProduto', () => {
 
   it('falha nos convites é erro, não lista vazia', async () => {
     vi.mocked(fetchConvites).mockRejectedValue(new Error('rede'));
-    const { result } = renderHook(() => usePromocoesPorProduto(), { wrapper });
+    const { result } = renderHook(() => usePromocoesPorProduto(true), { wrapper });
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(result.current.linhas).toBeUndefined();
   });
 
   it('convite de anúncio inativo chega marcado', async () => {
     vi.mocked(fetchAnunciosNoAr).mockResolvedValue(new Map([['MLB1', false]]));
-    const { result } = renderHook(() => usePromocoesPorProduto(), { wrapper });
+    const { result } = renderHook(() => usePromocoesPorProduto(true), { wrapper });
     await waitFor(() => expect(result.current.linhas?.[0].inativo).toBe(true));
   });
 
   it('falha no mapa de produtos segue por anúncio, com aviso', async () => {
     vi.mocked(usePaisPorItem).mockReturnValue(q(undefined, { isError: true }));
-    const { result } = renderHook(() => usePromocoesPorProduto(), { wrapper });
+    const { result } = renderHook(() => usePromocoesPorProduto(true), { wrapper });
     await waitFor(() => expect(result.current.linhas).toHaveLength(1));
     expect(result.current.semMapa).toBe(true);
     expect(result.current.isError).toBe(false);
