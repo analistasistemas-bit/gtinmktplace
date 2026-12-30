@@ -47,4 +47,5 @@ venda: pode ser vendida depois de sair no caminhão. Por isso a ação de despac
   qualquer venda cruzada.
 - Retirar da família e readicionar uma cor com peças reservadas: o item volta ativo com o saldo antigo por instantes, até a reposição da
   mesma operação. É o fluxo de todas as lojas; falha transitória repete o job, e a conferência do ADR-0234 acusa.
+- Kit Virtual criado depois da reserva, sobre peça reservada inteira: o ML pausa o kit, e ele não religa sozinho se o plano for cancelado.
 - Vendável que chega a zero por venda, com reserva ativa, não gera o aviso de "estoque zerado": a casa ainda tem peças.
