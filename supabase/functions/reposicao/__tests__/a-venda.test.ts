@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aindaAVenda } from '../a-venda';
+import { reprovadosNoMl } from '../a-venda';
 
 const item = (total: number, extra = {}) => ({ total, porVariacao: {}, full: false, status: 'ativo', ...extra });
 function banco(reservado = 4) {
@@ -15,12 +15,15 @@ function banco(reservado = 4) {
     return q;
   } } as never;
 }
-const rodar = (lido: unknown, codigos = ['A']) => aindaAVenda(banco(), 'o1', codigos, async () => ({ MLBA: lido, MLBB: item(10) }) as never);
+const rodar = (lido: unknown, codigos = ['A'], regra: 'saiu' | 'igual' = 'saiu') => reprovadosNoMl(regra, banco(), 'o1', codigos, async () => ({ MLBA: lido, MLBB: item(10) }) as never);
 
-describe('aindaAVenda', () => {
+describe('reprovadosNoMl', () => {
   it.each([
     ['ML já no vendável', item(6), []], ['ML abaixo (vendeu agora)', item(5), []], ['ML ainda com as reservadas', item(10), ['A']],
     ['uma unidade a mais', item(7), ['A']], ['não lido', 'erro', ['A']], ['já no Full', item(99, { full: true }), []],
   ])('%s', async (_n, lido, esperado) => { expect(await rodar(lido)).toEqual(esperado); });
+  it('reservar exige quantidade igual: ML abaixo é venda ainda sem baixa, e o envio a devolveria', async () => {
+    expect([await rodar(item(6), ['A'], 'igual'), await rodar(item(5), ['A'], 'igual'), await rodar('erro', ['A'], 'igual')]).toEqual([[], ['A'], ['A']]);
+  });
   it('SKU sem anúncio vinculado não é liberado', async () => { expect(await rodar(item(6), ['A', 'X'])).toEqual(['X']); });
 });

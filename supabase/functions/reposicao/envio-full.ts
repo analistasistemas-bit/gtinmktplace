@@ -10,8 +10,8 @@ export interface DepsEnvioFull {
   situacaoFull(codigosPai: string[]): Promise<Record<string, SituacaoFull>>;
   /** ADR-0236: enfileira o envio de estoque dos SKUs cuja reserva mudou. */
   enviarReservas(): Promise<unknown>;
-  /** Dos SKUs dados, os que o ML ainda vende acima do vendável, ou que não deu para ler. */
-  aindaAVenda(codigos: string[]): Promise<string[]>;
+  /** Dos SKUs dados, os que o ML ainda vende (`saiu`) ou anuncia diferente do PubliAI (`igual`), ou que não deu para ler. */
+  reprovadosNoMl(regra: 'saiu' | 'igual', codigos: string[]): Promise<string[]>;
 }
 
 const ACOES = new Set(['reservar', 'quantidade', 'separar', 'conferir', 'remessa', 'anuncios', 'cancelar', 'despachar', 'desfazer_despacho']);
@@ -31,19 +31,46 @@ function responder(r: { data: unknown; error: { code?: string; message: string }
     ? r.error.message : status === 409 ? 'Outra pessoa mudou o plano agora. Atualize e tente de novo.' : 'Dados inválidos.');
 }
 
-/** Antes de liberar o caminhão, o ML precisa mostrar que as peças saíram da venda. Se não mostra, pede o envio de novo. */
-async function recusaAVenda(deps: DepsEnvioFull, orgId: string, envioId: string): Promise<RespostaAcao | null> {
-  const { data, error } = await deps.db.from('envios_full_itens').select('codigo, produto, cor, tamanho')
+interface ItemLido { codigo: string; codigo_pai: string; produto: string; cor: string | null; tamanho: string | null }
+async function lerItens(deps: DepsEnvioFull, orgId: string, envioId: string): Promise<ItemLido[]> {
+  const { data, error } = await deps.db.from('envios_full_itens').select('codigo, codigo_pai, produto, cor, tamanho')
     .eq('org_id', orgId).eq('envio_id', envioId).eq('aberto', true);
   if (error) throw new Error(`reposicao/envio full itens: ${error.message}`);
-  const itens = (data ?? []) as { codigo: string; produto: string; cor: string | null; tamanho: string | null }[];
-  const ruins = new Set(await deps.aindaAVenda(itens.map((i) => i.codigo)));
+  return (data ?? []) as ItemLido[];
+}
+const nomesDe = (itens: ItemLido[], ruins: ReadonlySet<string>): string => {
+  const nomes = itens.filter((i) => ruins.has(i.codigo)).map((i) => [i.produto, i.cor, i.tamanho].filter(Boolean).join(' '));
+  return `${nomes.slice(0, 5).join('; ')}${nomes.length > 5 ? ` e mais ${nomes.length - 5}` : ''}`;
+};
+
+/** Envio na fila há mais que isso sem confirmação: as retentativas acabaram, pede de novo. */
+const ESPERA_ENVIO_MS = 2 * 60 * 1000;
+
+/**
+ * Antes de liberar o caminhão: (1) o envio da reserva atual foi confirmado e (2) o ML mostra as peças fora da venda. Nessa
+ * ordem: um zero lido antes da confirmação pode ser de uma reserva anterior, com o envio que a desfaz ainda a caminho.
+ */
+async function recusaAVenda(deps: DepsEnvioFull, orgId: string, envioId: string): Promise<RespostaAcao | null> {
+  const itens = await lerItens(deps, orgId, envioId);
+  const codigos = itens.map((i) => i.codigo);
+  const { data: pendentes, error } = await deps.db.from('envios_full_push').select('codigo, enfileirado_em')
+    .eq('org_id', orgId).in('codigo', codigos).is('aplicado_em', null);
+  if (error) throw new Error(`reposicao/envio full push: ${error.message}`);
+  if (pendentes?.length) {
+    const parados = pendentes.filter((p) => p.enfileirado_em && Date.now() - Date.parse(p.enfileirado_em) > ESPERA_ENVIO_MS).map((p) => p.codigo);
+    if (parados.length) {
+      const { error: e } = await deps.db.from('envios_full_push').update({ enfileirado_em: null })
+        .eq('org_id', orgId).in('codigo', parados).is('aplicado_em', null);
+      if (e) throw new Error(`reposicao/envio full push: ${e.message}`);
+    }
+    return erro(409, `Não despache ainda. Estas peças ainda estão saindo da venda: ${nomesDe(itens, new Set(pendentes.map((p) => p.codigo)))}. Tente em 2 minutos. Se continuar, tire o item do plano e confira o anúncio.`);
+  }
+  const ruins = new Set(await deps.reprovadosNoMl('saiu', codigos));
   if (!ruins.size) return null;
-  const { error: e } = await deps.db.from('envios_full_push').update({ enfileirado_em: null, pedido_em: new Date().toISOString() })
+  const { error: e } = await deps.db.from('envios_full_push').update({ enfileirado_em: null, aplicado_em: null, pedido_em: new Date().toISOString() })
     .eq('org_id', orgId).in('codigo', [...ruins]);
   if (e) throw new Error(`reposicao/envio full push: ${e.message}`);
-  const nomes = itens.filter((i) => ruins.has(i.codigo)).map((i) => [i.produto, i.cor, i.tamanho].filter(Boolean).join(' '));
-  return erro(409, `Não despache ainda. O Mercado Livre não confirmou a saída da venda de: ${nomes.slice(0, 5).join('; ')}${nomes.length > 5 ? ` e mais ${nomes.length - 5}` : ''}. Já pedi de novo. Tente em 2 minutos.`);
+  return erro(409, `Não despache ainda. O Mercado Livre não confirmou a saída da venda de: ${nomesDe(itens, ruins)}. Já pedi de novo. Tente em 2 minutos. Se continuar, tire o item do plano e confira o anúncio.`);
 }
 
 /** Produto que virou Full, kit ou não foi lido não entra em plano nem é reservado. */
@@ -69,10 +96,13 @@ export async function processarEnvioFull(deps: DepsEnvioFull, ctx: { orgId: stri
   const enviar = () => deps.enviarReservas().catch((e) => console.error('envio_full_push_falhou', ctx.orgId, String(e)));
   if (!ACOES.has(acao) || typeof c.envioId !== 'string' || !UUID.test(c.envioId)) return erro(400, 'Dados inválidos.');
   if (acao === 'reservar') {
-    const { data, error } = await deps.db.from('envios_full_itens').select('codigo_pai, produto').eq('org_id', ctx.orgId).eq('envio_id', c.envioId).eq('aberto', true);
-    if (error) throw new Error(`reposicao/envio full itens: ${error.message}`);
-    const recusa = await recusaSituacao(deps, (data ?? []) as { codigo_pai: string; produto: string }[]);
+    const itens = await lerItens(deps, ctx.orgId, c.envioId);
+    const recusa = await recusaSituacao(deps, itens);
     if (recusa) return recusa;
+    const ruins = new Set(await deps.reprovadosNoMl('igual', itens.map((i) => i.codigo)));
+    if (ruins.size) {
+      return erro(409, `Não dá para reservar: a quantidade no Mercado Livre está diferente da casa em ${nomesDe(itens, ruins)}. Pode ter venda chegando. Tente em alguns minutos ou acerte em Estoque.`);
+    }
   }
   if (acao === 'despachar' || acao === 'desfazer_despacho') {
     if (acao === 'despachar') {

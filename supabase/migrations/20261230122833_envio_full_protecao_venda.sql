@@ -5,13 +5,15 @@ alter table public.envios_full drop constraint envios_full_status_check;
 alter table public.envios_full add constraint envios_full_status_check check (status in ('rascunho','reservado','despachado','cancelado'));
 alter table public.envios_full add column despachado_por uuid references auth.users(id), add column despachado_em timestamptz;
 
--- SKUs cuja quantidade à venda mudou por causa de um plano. Uma linha por SKU; `enfileirado_em` nulo = falta mandar.
+-- SKUs cuja quantidade à venda mudou por causa de um plano. Uma linha por SKU; `enfileirado_em` nulo = falta mandar;
+-- `aplicado_em` nulo = o worker ainda não confirmou o envio DESTE pedido ao Mercado Livre.
 create table public.envios_full_push (
   org_id         uuid not null references public.organizations(id) on delete cascade,
   codigo         text not null,
   codigo_pai     text not null,
   pedido_em      timestamptz not null default clock_timestamp(),
   enfileirado_em timestamptz,
+  aplicado_em    timestamptz,
   primary key (org_id, codigo)
 );
 alter table public.envios_full_push enable row level security;
@@ -81,7 +83,7 @@ as $$
 begin
   insert into public.envios_full_push (org_id, codigo, codigo_pai)
   select org_id, codigo, codigo_pai from public.envios_full_itens where envio_id = new.id
-  on conflict (org_id, codigo) do update set codigo_pai = excluded.codigo_pai, pedido_em = clock_timestamp(), enfileirado_em = null;
+  on conflict (org_id, codigo) do update set codigo_pai = excluded.codigo_pai, pedido_em = clock_timestamp(), enfileirado_em = null, aplicado_em = null;
   return null;
 end $$;
 create trigger envios_full_marcar_push after update of status on public.envios_full
@@ -94,7 +96,7 @@ as $$
 begin
   insert into public.envios_full_push (org_id, codigo, codigo_pai)
   select old.org_id, old.codigo, old.codigo_pai from public.envios_full where id = old.envio_id and status = 'reservado'
-  on conflict (org_id, codigo) do update set codigo_pai = excluded.codigo_pai, pedido_em = clock_timestamp(), enfileirado_em = null;
+  on conflict (org_id, codigo) do update set codigo_pai = excluded.codigo_pai, pedido_em = clock_timestamp(), enfileirado_em = null, aplicado_em = null;
   return null;
 end $$;
 create trigger envios_full_itens_marcar_qtd after update of quantidade on public.envios_full_itens
@@ -140,7 +142,7 @@ begin
     raise exception 'O número do anúncio mudou: %. Atualize os números e confira de novo.', left(v_ruins, 600) using errcode = '23514';
   end if;
   if exists (select 1 from public.envios_full_itens i join public.envios_full_push p on p.org_id = i.org_id and p.codigo = i.codigo
-              where i.envio_id = p_envio and p.enfileirado_em is null) then
+              where i.envio_id = p_envio and p.aplicado_em is null) then
     raise exception 'As peças ainda estão saindo da venda. Tente de novo em 1 minuto.' using errcode = '23514';
   end if;
   update public.envios_full set status = 'despachado', despachado_por = p_user, despachado_em = now() where id = p_envio;
@@ -154,11 +156,14 @@ revoke all on function public.envio_full_item_despachado() from public, anon, au
 revoke all on function public.envio_full_marcar_plano() from public, anon, authenticated, service_role;
 revoke all on function public.envio_full_marcar_item() from public, anon, authenticated, service_role;
 
--- Corpo de 20261108004705 + peça reservada para o Full (último caso).
+-- Corpo de 20261108004705 + peça reservada para o Full (último caso) e a trava. `volatile` para ler depois da trava.
 create or replace function public.kit_variacao_base_em_kit(p_org uuid, p_codigos text[])
-returns text language sql stable security definer set search_path = ''
+returns text language plpgsql volatile security definer set search_path = ''
 as $$
-  select case
+begin
+  -- Mesma trava das RPCs do plano, até o fim da transação: kit e reserva do mesmo SKU nunca passam juntos.
+  perform pg_advisory_xact_lock(hashtextextended('envio_full:' || p_org::text, 0));
+  return case
     when exists (
       select 1 from public.variacoes v join public.familias f on f.id = v.familia_id
       where v.org_id = p_org and v.codigo = any(p_codigos)
@@ -179,7 +184,8 @@ as $$
       select 1 from public.envios_full_itens i join public.envios_full e on e.id = i.envio_id
       where i.org_id = p_org and i.codigo = any(p_codigos) and i.aberto and e.status in ('reservado','despachado')
     ) then 'SKU reservado em um plano de envio ao Full: kit com variação não pode usar esta base.'
-  end
+  end;
+end
 $$;
 
 -- Corpo de 20261229183524 comparando com o vendável (casa menos reservado).

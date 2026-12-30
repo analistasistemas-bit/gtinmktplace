@@ -4,13 +4,15 @@ import { processarEnvioFull } from '../envio-full';
 
 const ctx = { orgId: 'o1', userId: 'u1' };
 const id = '00000000-0000-4000-8000-000000000001';
-function montar(situacoes: Record<string, SituacaoFull> = {}, erro: { code?: string; message: string } | null = null, aVenda: string[] = [], filaCai = false) {
+function montar(situacoes: Record<string, SituacaoFull> = {}, erro: { code?: string; message: string } | null = null, aVenda: string[] = [], filaCai = false, pendentes: { codigo: string; enfileirado_em: string | null }[] = []) {
   const rpcs: unknown[] = []; const filtros: unknown[] = []; const lidos: string[][] = [];
   const envios = { n: 0 }; const repedidos: unknown[] = [];
-  const consulta = { eq(c: string, v: unknown) { filtros.push([c, v]); return consulta; }, in(c: string, v: unknown) { repedidos.push([c, v]); return consulta; }, then: (f: (r: unknown) => void) => f({ data: [{ codigo: 'A1', cor: 'Azul', tamanho: 'P', codigo_pai: 'A', produto: 'Blusa' }, { codigo_pai: 'A', produto: 'Blusa' }, { codigo_pai: 'B', produto: 'Calça' }], error: null }) };
-  const db = { rpc: async (nome: string, args: unknown) => { rpcs.push([nome, args]); return { data: erro ? null : { status: 'reservado' }, error: erro }; }, from: () => ({ select: () => consulta, update: () => consulta }) };
-  return { rpcs, filtros, lidos, envios, repedidos, deps: { db: db as never, situacaoFull: async (p: string[]) => { lidos.push(p); return situacoes; },
-    enviarReservas: async () => { envios.n++; if (filaCai) throw new Error('fila'); }, aindaAVenda: async () => aVenda } };
+  const consulta = { eq(c: string, v: unknown) { filtros.push([c, v]); return consulta; }, in(c: string, v: unknown) { repedidos.push([c, v]); return consulta; }, is() { return consulta; }, then: (f: (r: unknown) => void) => f({ data: [{ codigo: 'A1', cor: 'Azul', tamanho: 'P', codigo_pai: 'A', produto: 'Blusa' }, { codigo_pai: 'A', produto: 'Blusa' }, { codigo_pai: 'B', produto: 'Calça' }], error: null }) };
+  const mudancas: unknown[] = []; const regras: string[] = [];
+  const fila = { eq: () => fila, in: () => fila, is: () => fila, then: (f: (r: unknown) => void) => f({ data: pendentes, error: null }) };
+  const db = { rpc: async (nome: string, args: unknown) => { rpcs.push([nome, args]); return { data: erro ? null : { status: 'reservado' }, error: erro }; }, from: (t: string) => ({ select: () => (t === 'envios_full_push' ? fila : consulta), update: (p: unknown) => { mudancas.push(p); return consulta; } }) };
+  return { mudancas, regras, rpcs, filtros, lidos, envios, repedidos, deps: { db: db as never, situacaoFull: async (p: string[]) => { lidos.push(p); return situacoes; },
+    enviarReservas: async () => { envios.n++; if (filaCai) throw new Error('fila'); }, reprovadosNoMl: async (regra: string) => { regras.push(regra); return aVenda; } } };
 }
 const reservar = { action: 'envio_full_acao', acao: 'reservar', envioId: id, dados: { versao: 2 } };
 
@@ -59,6 +61,21 @@ describe('processarEnvioFull', () => {
     const volta = montar({}, null, ['A1']);
     expect((await processarEnvioFull(volta.deps, ctx, { ...reservar, acao: 'desfazer_despacho', dados })).status).toBe(200);
     expect(volta.rpcs).toEqual([['envio_full_despachar', expect.objectContaining({ p_valor: false })]]);
+  });
+  it('ADR-0236: ML diferente da casa não reserva; senão o envio devolveria peça já vendida', async () => {
+    const m = montar({ A: 'fora', B: 'fora' }, null, ['A1']);
+    const r = await processarEnvioFull(m.deps, ctx, reservar);
+    expect([r.status, m.rpcs.length, m.regras]).toEqual([409, 0, ['igual']]);
+    expect(r.body.error).toContain('Blusa Azul P');
+  });
+  it('ADR-0236: envio da reserva sem confirmação não despacha nem lê o ML; parado há mais de 2 minutos é pedido de novo', async () => {
+    const dados = { status: 'reservado', versao: 3, remessa: '1' };
+    for (const [em, mudou] of [[new Date().toISOString(), []], ['2020-01-01T00:00:00Z', [{ enfileirado_em: null }]]] as const) {
+      const m = montar({}, null, [], false, [{ codigo: 'A1', enfileirado_em: em }]);
+      const r = await processarEnvioFull(m.deps, ctx, { ...reservar, acao: 'despachar', dados });
+      expect([r.status, m.rpcs.length, m.regras, m.mudancas, m.envios.n]).toEqual([409, 0, [], mudou, 1]);
+      expect(r.body.error).toContain('ainda estão saindo da venda: Blusa Azul P');
+    }
   });
   it('ação desconhecida, id inválido e lista vazia não chegam ao banco', async () => {
     const m = montar();

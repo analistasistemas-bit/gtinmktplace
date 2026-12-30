@@ -15,7 +15,7 @@ export const AGORA: Record<EtapaPlano, string> = {
   separar: 'Separe e conte as peças. Marque "Separei" em cada linha que bateu.',
   criar: 'Crie o envio no painel do Mercado Livre e digite aqui o número dele.',
   conferir: 'Compare cada linha com o envio no painel do Mercado Livre e marque "Confere".',
-  conferido: 'Tudo conferido. Quando o caminhão sair, clique em Despachar.',
+  conferido: 'Tudo conferido. Clique em Despachar antes de entregar ao caminhão.',
   despachado: 'O envio está a caminho. Não conte nem ajuste estas peças no Estoque até o Full receber.',
 };
 

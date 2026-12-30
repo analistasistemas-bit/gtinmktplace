@@ -51,7 +51,7 @@ create function pg_temp.ajustar(p_estoque int) returns void language sql as $$
 -- Fila do estoque (ADR-0236): o que falta mandar, e "tudo mandado".
 create function pg_temp.fila() returns text language sql as $$
   select coalesce(string_agg(codigo, ',' order by codigo), '') from public.envios_full_push where org_id = '98000000-0000-0000-0000-000000000001' and enfileirado_em is null $$;
-create function pg_temp.fila_feita() returns void language sql as $$ update public.envios_full_push set enfileirado_em = now() where org_id = '98000000-0000-0000-0000-000000000001' $$;
+create function pg_temp.fila_feita() returns void language sql as $$ update public.envios_full_push set enfileirado_em = now(), aplicado_em = now() where org_id = '98000000-0000-0000-0000-000000000001' $$;
 
 create function pg_temp.salvar(p_itens jsonb) returns jsonb language sql as $$
   select public.envio_full_salvar('98000000-0000-0000-0000-000000000001', '98000000-0000-0000-0000-000000000101',
@@ -165,6 +165,9 @@ select pg_temp.afirmar((select remessa_ml = '124' from public.envios_full where 
 select pg_temp.recusa($q$select pg_temp.despachar(true)$q$, 'Confira todos os itens');
 select pg_temp.acao('separar', '{"itens":[{"codigo":"09810001","quantidade":1}],"valor":true}');
 select pg_temp.acao('conferir', '{"itens":[{"codigo":"09810001","quantidade":1,"anuncio":"MLB9801"}],"valor":true,"remessa":"124"}');
+select pg_temp.recusa($q$select pg_temp.despachar(true)$q$, 'ainda estão saindo da venda');
+-- na fila não basta: precisa da confirmação do envio
+update public.envios_full_push set enfileirado_em = now() where org_id = '98000000-0000-0000-0000-000000000001';
 select pg_temp.recusa($q$select pg_temp.despachar(true)$q$, 'ainda estão saindo da venda');
 select pg_temp.fila_feita();
 select pg_temp.recusa($q$select pg_temp.despachar(true, '{"versao":1}')$q$, 'mudou enquanto');

@@ -263,7 +263,7 @@ describe('planos de envio (ADR-0235)', () => {
     fireEvent.click(botao(/^Plano nº 1/));
     fireEvent.click(botao('Despachar'));
     expect(planos.acao).not.toHaveBeenCalled();
-    expect(screen.getByRole('alertdialog')).toHaveTextContent('envio 99 saiu');
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('envio 99 estão fora da venda. Só entregue ao caminhão depois');
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Despachar' }));
     await waitFor(() => expect(planos.acao).toHaveBeenCalledWith('p1', 'despachar', { status: 'reservado', versao: 3, remessa: '99' }));
     cleanup(); planos.estoque = new Map([['R1', 4], ['R2', 10]]); abrir();

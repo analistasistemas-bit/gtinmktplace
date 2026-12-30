@@ -19,7 +19,7 @@ import { enfileirarSincronizacaoEstoque } from '../_shared/queue.ts';
 import { despacharPushReservas } from '../_shared/estoque/reserva-full.ts';
 import { lerEstoqueItens } from '../_shared/ml/ler-estoque-itens.ts';
 import { processarAcao } from './acoes.ts';
-import { aindaAVenda } from './a-venda.ts';
+import { reprovadosNoMl } from './a-venda.ts';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
@@ -82,11 +82,11 @@ Deno.serve(async (req) => {
     const r = await processarAcao(
       { db: admin, moduloHabilitado: () => exigirModulo(admin, ctx.orgId, 'reposicao'), situacaoFull: (pais) => situacaoFull(new Set(pais)),
         enviarReservas: () => despacharPushReservas(admin, enfileirarSincronizacaoEstoque, { orgId: ctx.orgId }),
-        aindaAVenda: async (codigos) => {
+        reprovadosNoMl: async (regra, codigos) => {
           const conexao = await resolverConexaoEstrita(admin, ctx.orgId, 'mercado_livre');
           if (!conexao) return codigos;
           const token = await getValidAccessTokenConexao(conexao);
-          return aindaAVenda(admin, ctx.orgId, codigos, (ids) => lerEstoqueItens(token, ids));
+          return reprovadosNoMl(regra, admin, ctx.orgId, codigos, (ids) => lerEstoqueItens(token, ids));
         } },
       { ...ctx, hoje, agora: new Date().toISOString() },
       corpo,

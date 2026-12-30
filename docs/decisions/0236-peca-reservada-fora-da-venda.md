@@ -20,9 +20,11 @@ venda: pode ser vendida depois de sair no caminhão. Por isso a ação de despac
 3. **Kit vinculado e Kit Virtual** derivam da base já descontada. **Kit com variação** não: a saga confere o saldo pelo ledger e travaria.
    Kit com variação não nasce sobre peça reservada, e peça de kit com variação não é reservada.
 4. **Fila durável** `envios_full_push`: gatilhos do banco marcam o SKU quando a reserva começa, muda ou acaba, na mesma transação. A edge
-   `reposicao` enfileira o push só desses SKUs logo depois; a `reconciliar-estoque` recolhe o que faltou.
+   `reposicao` enfileira o push só desses SKUs logo depois. `aplicado_em` só é gravado pelo worker quando o ML aceitou o envio daquele
+   pedido; a `reconciliar-estoque` reenvia tudo que não foi confirmado.
 5. Produto com diferença de estoque avisada e aberta (ADR-0234) não é reservado: o push escreveria por cima da mudança feita no ML.
-6. **Despachar** exige tudo conferido, sem falta em casa, anúncio com o mesmo número, push enfileirado e, **ao vivo no ML**, quantidade à
+   Ao reservar, a quantidade no ML também é lida **ao vivo** e precisa ser igual à da casa: diferença é venda ainda sem baixa.
+6. **Despachar** exige tudo conferido, sem falta em casa, anúncio com o mesmo número, envio da reserva **confirmado** e, depois disso, **ao vivo no ML**, quantidade à
    venda menor ou igual à vendável em cada item. Se não bater, o push é pedido de novo e o despacho é recusado.
 7. Plano despachado não muda nem é cancelado. "Desfazer despacho" volta para reservado. O desconto continua até a chegada ao Full.
 8. Vendável zero pausa o anúncio (o ML pausa por falta de estoque e religa quando o saldo sobe). Consequência já aceita no ADR-0235.
@@ -37,4 +39,9 @@ venda: pode ser vendida depois de sair no caminhão. Por isso a ação de despac
 - O encerramento do plano (parar de descontar) nasce junto com a baixa da casa na recepção (ADR-0224), **na mesma transação**. Até lá, quem
   contar o estoque sem as peças despachadas verá o desconto dobrado: anuncia de menos, nunca de mais. A tela pede para não contar nem ajustar.
 - Atualização de anúncio que já estava em execução no instante da reserva pode gravar o número antigo depois do push. O despacho relê o ML.
+- Valem para todo push de estoque, não só para o do Full, e ficam como estão: em anúncio com variações dentro (legado), o push regrava as
+  outras cores com a quantidade lida segundos antes; e variação sem o código do vendedor no ML não recebe estoque. No segundo caso o
+  despacho recusa até o item sair do plano.
+- Venda no ML entre a leitura ao vivo e o push da reserva, ou ainda sem baixa quando o plano é cancelado, tem o mesmo risco de qualquer
+  ajuste de estoque. A conferência do ADR-0234 acusa.
 - Vendável que chega a zero por venda, com reserva ativa, não gera o aviso de "estoque zerado": a casa ainda tem peças.

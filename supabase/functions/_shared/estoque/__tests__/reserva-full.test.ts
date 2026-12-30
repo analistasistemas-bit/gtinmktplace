@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { despacharPushReservas, lerReservasFull, vendavel } from '../reserva-full';
+import { confirmarPush, despacharPushReservas, lerPedidosPush, lerReservasFull, vendavel } from '../reserva-full';
 
-type Linha = { org_id: string; codigo: string; codigo_pai: string; pedido_em: string; enfileirado_em: string | null };
+type Linha = { org_id: string; codigo: string; codigo_pai: string; pedido_em: string; enfileirado_em: string | null; aplicado_em: string | null };
 /** `envios_full_push` em memória, com os filtros honrados: a marcação condicional é a garantia. */
 function banco(linhas: Linha[]) {
   const from = () => {
@@ -11,6 +11,7 @@ function banco(linhas: Linha[]) {
       update: (p: Partial<Linha>) => { patch = p; return q; },
       eq: (c: keyof Linha, v: unknown) => { f.push((l) => l[c] === v); return q; },
       is: (c: keyof Linha, v: unknown) => { f.push((l) => l[c] === v); return q; },
+      in: (c: keyof Linha, v: unknown[]) => { f.push((l) => v.includes(l[c])); return q; },
       not: (c: keyof Linha, _o: string, v: string) => { f.push((l) => !v.includes(String(l[c]))); return q; },
       then: (ok: (v: unknown) => unknown) => {
         const a = linhas.filter((l) => f.every((g) => g(l)));
@@ -22,7 +23,7 @@ function banco(linhas: Linha[]) {
   };
   return { from } as never;
 }
-const linha = (org_id: string, codigo: string, codigo_pai: string, enfileirado_em: string | null = null): Linha => ({ org_id, codigo, codigo_pai, pedido_em: 't1', enfileirado_em });
+const linha = (org_id: string, codigo: string, codigo_pai: string, enfileirado_em: string | null = null): Linha => ({ org_id, codigo, codigo_pai, pedido_em: 't1', enfileirado_em, aplicado_em: null });
 
 describe('vendavel', () => {
   it('casa menos reservado, nunca negativo; sem reserva não mexe', () => {
@@ -42,6 +43,39 @@ describe('lerReservasFull', () => {
     expect(await lerReservasFull(montar({ data: [{ codigo: 'A', quantidade: 2 }], error: null }), 'o1')).toEqual(new Map([['A', 2]]));
     expect(chamadas).toEqual(expect.arrayContaining([['eq', 'org_id', 'o1'], ['eq', 'aberto', true], ['in', 'envios_full.status', ['reservado', 'despachado']]]));
     await expect(lerReservasFull(montar({ data: null, error: { message: 'boom' } }), 'o1')).rejects.toThrow('boom');
+  });
+});
+
+describe('lerReservasFull em páginas', () => {
+  it('plano cancelado entre as páginas não faz outra reserva sumir', async () => {
+    let l = Array.from({ length: 1001 }, (_, i) => ({ codigo: String(i).padStart(8, '0'), quantidade: 1 }));
+    const from = () => {
+      let min = '';
+      const q: Record<string, unknown> = { gt: (_c: string, v: string) => { min = v; return q; } };
+      for (const m of ['select', 'eq', 'in', 'order']) q[m] = () => q;
+      q.range = async (de: number, ate: number) => {
+        const data = l.filter((x) => x.codigo > min).slice(de, ate + 1);
+        l = l.slice(1); // cancelado logo depois da leitura
+        return { data, error: null };
+      };
+      return q;
+    };
+    expect((await lerReservasFull({ from } as never, 'o1')).has('00001000')).toBe(true);
+  });
+});
+
+describe('confirmação do envio', () => {
+  it('confirma só o pedido lido: reserva refeita no meio segue sem confirmação', async () => {
+    const l = [linha('o1', 'A1', 'A', 'x'), linha('o1', 'A2', 'A', 'x')];
+    const p = await lerPedidosPush(banco(l), 'o1', ['A1', 'A2']);
+    l[1].pedido_em = 't2';
+    await confirmarPush(banco(l), 'o1', p);
+    expect(l.map((x) => !!x.aplicado_em)).toEqual([true, false]);
+  });
+  it('a reconciliação reenvia o que foi para a fila e nunca foi confirmado', async () => {
+    const l = [linha('o1', 'A1', 'A', 'antes')];
+    expect((await despacharPushReservas(banco(l), async () => 'm')).enfileirados).toBe(0);
+    expect((await despacharPushReservas(banco(l), async () => 'm', { naoAplicados: true })).enfileirados).toBe(1);
   });
 });
 

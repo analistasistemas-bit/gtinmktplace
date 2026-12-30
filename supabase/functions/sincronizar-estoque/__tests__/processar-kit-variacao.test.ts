@@ -468,7 +468,7 @@ describe('sincronizar-estoque × kit com variação', () => {
     expect(pushes()).toEqual(['MLB-P1', 'MLB-P2']);
     // As consultas de antes da Task 5 mais a reserva do Full (ADR-0236); nenhuma de kit nem a do módulo.
     expect(m.consultas).toEqual([
-      'familias', 'familias', 'variacoes', 'envios_full_itens', 'familias', 'anuncios_externos', 'anuncios_externos_itens',
+      'familias', 'familias', 'variacoes', 'envios_full_push', 'envios_full_itens', 'familias', 'anuncios_externos', 'anuncios_externos_itens',
       'estoque_movimentos',
     ]);
     expect(m.rpcs).toEqual([]);

@@ -99,7 +99,7 @@ Deno.serve(async (req) => {
   }
 
   // ADR-0236: reserva para o Full que mudou e cujo envio não foi enfileirado na hora.
-  const reservasFull = await despacharPushReservas(admin, enfileirarSincronizacaoEstoque, { foraOrgs: arquivadas })
+  const reservasFull = await despacharPushReservas(admin, enfileirarSincronizacaoEstoque, { foraOrgs: arquivadas, naoAplicados: true })
     .catch((e) => { console.error('reconciliar_reservas_full_falhou', e); return null; });
 
   // 2) Re-push dos produtos com movimento recente JÁ DESPACHADO. Cobre o caso em que o

@@ -12,7 +12,7 @@ import { MSG_FULL_OPERADOR } from '../_shared/ml/full.ts';
 import { baseTemFullML } from '../_shared/ml/base-full.ts';
 import { getConnector } from '../_shared/canais/registry.ts';
 import { resolverAlvosPush, type AlvoPush } from '../_shared/estoque/alvos.ts';
-import { lerReservasFull, vendavel } from '../_shared/estoque/reserva-full.ts';
+import { confirmarPush, lerPedidosPush, lerReservasFull, vendavel } from '../_shared/estoque/reserva-full.ts';
 import { listarKitsVivos, resolverOrigemEstoque, saldoDoKit } from '../_shared/estoque/kit.ts';
 import { EMBED_MODULOS, kitLigado, podeEscreverQuantidade, skusParticipantes } from '../_shared/kit-variacao/politica.ts';
 import { criarTransferencia } from '../_shared/kit-variacao/saga.ts';
@@ -337,13 +337,15 @@ interface FamiliaComSaldo {
 async function lerFamiliaComSaldo(
   admin: SupabaseClient, orgId: string, codigoPai: string,
 ): Promise<FamiliaComSaldo | null> {
-  const { data: familia } = await admin.from('familias')
+  const { data: familia, error: e1 } = await admin.from('familias')
     .select('id, nome_pai, ml_permalink').eq('org_id', orgId).eq('codigo_pai', codigoPai)
     .order('criado_em', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle();
+  if (e1) throw new Error(`familias: ${e1.message}`);
   if (!familia) return null;
 
-  const { data: variacoes } = await admin.from('variacoes')
+  const { data: variacoes, error: e2 } = await admin.from('variacoes')
     .select('codigo, estoque, nome, cor').eq('familia_id', familia.id);
+  if (e2) throw new Error(`variacoes: ${e2.message}`);
   const estoquePorSku: Record<string, number> = {};
   const rotuloPorSku = new Map<string, { nome: string | null; cor: string | null }>();
   for (const v of variacoes ?? []) {
@@ -370,15 +372,18 @@ async function alvosDaFamilia(
   admin: SupabaseClient, orgId: string, codigoPai: string,
   estoquePorSku: Record<string, number>, canalOrigem: string | null,
 ): Promise<{ alvos: AlvoPush[]; temAnuncio: boolean; inativos: AlvoPush[]; descartados: Descartado[] }> {
-  const { data: anuncios } = await admin.from('anuncios_externos')
+  // Falha de leitura lança: lista vazia por erro responderia 200 e o saldo nunca iria ao canal.
+  const { data: anuncios, error: e1 } = await admin.from('anuncios_externos')
     .select('id, canal, item_externo_id, variacoes_externas, mudando_composicao')
     .eq('org_id', orgId).eq('codigo_pai', codigoPai).eq('status', 'publicado');
+  if (e1) throw new Error(`anuncios_externos: ${e1.message}`);
   const idsAnuncio = (anuncios ?? []).map((a) => a.id as string);
-  const { data: itensUP } = idsAnuncio.length > 0
+  const { data: itensUP, error: e2 } = idsAnuncio.length > 0
     ? await admin.from('anuncios_externos_itens')
       .select('anuncio_externo_id, sku, item_externo_id, retirado, status')
       .eq('org_id', orgId).in('anuncio_externo_id', idsAnuncio)
-    : { data: [] };
+    : { data: [], error: null };
+  if (e2) throw new Error(`anuncios_externos_itens: ${e2.message}`);
   const alvos = resolverAlvosPush(
     (anuncios ?? []) as never, (itensUP ?? []) as never, estoquePorSku, canalOrigem,
   );
@@ -618,6 +623,7 @@ export async function processarSincronizacao(
   }
 
   // ADR-0236: o que vai ao canal é casa menos reservado para o Full. `base.estoquePorSku` segue sendo a casa (aviso de zerado).
+  const pedidos = await lerPedidosPush(admin, org_id, Object.keys(base.estoquePorSku));
   const reservas = await lerReservasFull(admin, org_id);
   const vendavelPorSku = Object.fromEntries(
     Object.entries(base.estoquePorSku).map(([sku, casa]) => [sku, vendavel(reservas, sku, casa)]),
@@ -775,6 +781,8 @@ export async function processarSincronizacao(
   const tokenPorCanal = new Map<string, () => Promise<string>>();
   // Itens do ML que receberam saldo > 0 com sucesso — candidatos a destravar um Kit Virtual.
   const repostosMl: string[] = [];
+  // Alvos que o canal aceitou (ou já no Full, ADR-0223): só eles confirmam o pedido da reserva (ADR-0236).
+  const aceitos = new Set<AlvoComOrigem>();
 
   for (const alvo of alvos) {
     // try/catch por ALVO: resolverConexao, getConnector e atualizarEstoque podem
@@ -803,9 +811,11 @@ export async function processarSincronizacao(
       // de zerado não afirma pausa; nada de reativar nem de repor kit virtual por ele.
       if (r.ok && r.valor?.full) {
         for (const e of alvo.estoques) full.add(e.sku);
+        aceitos.add(alvo);
         console.log('estoque_push_full', alvo.itemExternoId);
         continue;
       }
+      if (r.ok) aceitos.add(alvo);
       // ADR-0195: uma vez por anúncio, e falha aqui nunca vira retentativa do push.
       if (r.ok && r.valor?.capados) {
         await notificar(admin, org_id, 'estoque', montarMensagemTetoAnuncio({
@@ -864,6 +874,16 @@ export async function processarSincronizacao(
   // zero seria mentira (ADR-0134).
   await avisar();
   if (retentaveis.length > 0) return { status: 500, body: { retry: retentaveis } };
+
+  // ADR-0236: confirma o pedido só do SKU que foi ao ML em todos os anúncios dele, com os kits da base juntos. Venda no ML
+  // (`exclusao`) não gera alvo ML, então não confirma nada.
+  const noMl = alvos.filter((a) => a.canal === 'mercado_livre');
+  if (noMl.filter((a) => a.origem !== origemBase).every((a) => aceitos.has(a))) {
+    await confirmarPush(admin, org_id, new Map([...pedidos].filter(([sku]) => {
+      const dele = noMl.filter((a) => a.origem === origemBase && a.estoques.some((e) => e.sku === sku));
+      return dele.length > 0 && !semPush.has(sku) && dele.every((a) => aceitos.has(a));
+    })));
+  }
 
   await alertarEstoqueZerado(admin, notificar, ctxAlerta, { fora: [...semPush], pausadoConfirmado: semPush.size === 0 && full.size === 0 });
   return { status: 200, body: { ok: true, alvos: alvos.length } };

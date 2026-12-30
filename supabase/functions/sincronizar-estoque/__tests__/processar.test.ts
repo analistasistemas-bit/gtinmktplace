@@ -24,6 +24,9 @@ interface DB {
   /** ADR-0154 + emenda 2026-10-28: Kit Virtual e componentes, filtrados de verdade. */
   kits?: Array<Record<string, unknown>>;
   kitComps?: Array<Record<string, unknown>>;
+  /** ADR-0236: pedidos de envio da reserva. */
+  pedidos?: { org_id: string; codigo: string; pedido_em: string; aplicado_em: string | null }[];
+  falharAnuncios?: boolean;
   /** ADR-0236: reservado para o Full. */
   reservas?: Array<{ codigo: string; quantidade: number }>;
   falharReservas?: boolean;
@@ -57,7 +60,12 @@ function fakeAdmin(db: DB) {
       }
       if (tabela === 'variacoes') return { data: db.variacoes, error: null };
       if (tabela === 'envios_full_itens') return (db.falharReservas ? { data: null, error: { message: 'boom' } } : { data: db.reservas ?? [], error: null }) as never;
-      if (tabela === 'anuncios_externos') return { data: db.anuncios, error: null };
+      if (tabela === 'envios_full_push') {
+        const alvo = (db.pedidos ?? []).filter((r) => filtros.every((f) => f(r)));
+        if (valoresUpdate) for (const r of alvo) Object.assign(r, valoresUpdate);
+        return { data: alvo.map((r) => ({ ...r })), error: null };
+      }
+      if (tabela === 'anuncios_externos') return (db.falharAnuncios ? { data: null, error: { message: 'boom' } } : { data: db.anuncios, error: null }) as never;
       if (tabela === 'anuncios_externos_itens') return { data: db.itensUP, error: null };
       if (tabela === 'kits_virtuais_componentes' && db.falharKitComps) {
         return { data: null, error: { message: 'boom' } } as never;
@@ -159,6 +167,29 @@ describe('processarSincronizacao', () => {
     fakeConnector.reset();
     await expect(processarSincronizacao(deps({ ...db, falharReservas: true }), JOB)).rejects.toThrow('boom');
     expect(chamadasDeEstoque()).toHaveLength(0);
+  });
+
+  it('ADR-0236: confirma o pedido da reserva só quando o ML aceitou o envio daquele SKU', async () => {
+    const montar = (): DB => ({
+      familia: { id: 'f1' }, variacoes: [{ codigo: 'A1', estoque: 10 }, { codigo: 'A2', estoque: 5 }],
+      anuncios: [{ id: 'x', canal: 'mercado_livre', item_externo_id: 'MLB1', variacoes_externas: { A1: {}, A2: {} } }], itensUP: [],
+      reservas: [{ codigo: 'A1', quantidade: 4 }],
+      pedidos: ['A1', 'A2'].map((codigo) => ({ org_id: 'org-1', codigo, pedido_em: 't1', aplicado_em: null })),
+    });
+    const feitos = (db: DB) => db.pedidos!.filter((p) => p.aplicado_em).map((p) => p.codigo);
+    const ok = montar();
+    await processarSincronizacao(deps(ok), { ...JOB, skus: ['A1'] });
+    expect(feitos(ok)).toEqual(['A1']);
+    // venda no próprio ML não gera envio; recusa definitiva responde 200; produto sem anúncio não tem o que confirmar
+    const venda = montar();
+    await processarSincronizacao(deps(venda), { ...JOB, canal_origem: 'mercado_livre' });
+    const recusado = montar(); fakeConnector.falharProximo('ESTOQUE', false);
+    expect((await processarSincronizacao(deps(recusado), JOB)).status).toBe(200);
+    const semAnuncio = { ...montar(), anuncios: [] };
+    await processarSincronizacao(deps(semAnuncio), JOB);
+    expect([feitos(venda), feitos(recusado), feitos(semAnuncio)]).toEqual([[], [], []]);
+    // falha de leitura do anúncio não vira "nada a enviar"
+    await expect(processarSincronizacao(deps({ ...montar(), falharAnuncios: true }), JOB)).rejects.toThrow('boom');
   });
 
   it('empurra os valores ABSOLUTOS atuais para o anúncio', async () => {

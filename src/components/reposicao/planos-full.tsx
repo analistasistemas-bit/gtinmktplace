@@ -114,7 +114,7 @@ function Corpo({ plano, busca, fora, onAdicionar, estoque, anuncio, situacoes, a
 
       <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
         <p className="rounded-md bg-info/10 px-3 py-2 text-sm"><span className="font-medium">Agora:</span> {AGORA[etapa]}</p>
-        {comMarcas && <p className="text-caption">Estas peças ficam fora da venda. O estoque da casa só baixa na chegada ao Full.</p>}
+        {comMarcas && <p className="text-caption">{despachado ? 'Estas peças estão fora da venda.' : 'O PubliAI está tirando estas peças da venda e confere no Mercado Livre quando você clicar em Despachar.'} O estoque da casa só baixa na chegada ao Full.</p>}
         {falta.size > 0 && (
           <p role="alert" className="rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">
             {falta.size === 1 ? '1 item pede' : `${falta.size} itens pedem`} mais do que há em casa. {despachado ? 'Confira o saldo em Estoque.' : `Pode ter vendido. Diminua a quantidade aqui${plano.remessa_ml ? ' e no painel do Mercado Livre' : ''}.`}
@@ -225,7 +225,7 @@ function Corpo({ plano, busca, fora, onAdicionar, estoque, anuncio, situacoes, a
               {confirmar?.tipo === 'reservar'
                 ? `Estas peças saem da venda agora e as quantidades só diminuem.${zeraVenda ? ` Em ${zeraVenda} ${zeraVenda === 1 ? 'produto' : 'produtos'}, alguma cor ou tamanho fica sem venda até o Full receber.` : ''}`
                 : confirmar?.tipo === 'despachar'
-                  ? `Confirme que o envio ${confirmar.visto.remessa_ml} saiu com todas as peças. Antes de gravar, o PubliAI confere no Mercado Livre se elas estão fora da venda.`
+                  ? `O PubliAI confere no Mercado Livre se as peças do envio ${confirmar.visto.remessa_ml} estão fora da venda. Só entregue ao caminhão depois que o plano mostrar "A caminho do Full".`
                 : confirmar?.tipo === 'desfazer_despacho'
                   ? 'O plano volta para conferido. As peças continuam reservadas e fora da venda.'
                 : confirmar?.tipo === 'tirar'
@@ -238,7 +238,7 @@ function Corpo({ plano, busca, fora, onAdicionar, estoque, anuncio, situacoes, a
             <AlertDialogAction className="h-11 md:h-9" disabled={bloqueado} onClick={() => {
               if (!confirmar || bloqueado) return;
               if (confirmar.tipo === 'reservar') void rodar(() => acao(plano.id, 'reservar', { versao: confirmar.visto.versao }), 'Plano reservado. Pode separar as peças.');
-              else if (confirmar.tipo === 'despachar') void rodar(() => acao(plano.id, 'despachar', vistoDe(confirmar.visto)), 'Envio despachado.');
+              else if (confirmar.tipo === 'despachar') void rodar(() => acao(plano.id, 'despachar', vistoDe(confirmar.visto)), 'Envio despachado. Pode entregar ao caminhão.');
               else if (confirmar.tipo === 'desfazer_despacho') void rodar(() => acao(plano.id, 'desfazer_despacho', vistoDe(confirmar.visto)), 'Despacho desfeito.');
               else if (confirmar.tipo === 'tirar') void mudar(confirmar.item, 0, confirmar.visto);
               else void rodar(() => acao(plano.id, 'cancelar', vistoDe(confirmar.visto)), 'Plano cancelado.').then((ok) => { if (ok) onFechar(); });
