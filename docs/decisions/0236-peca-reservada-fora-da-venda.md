@@ -3,7 +3,7 @@
 **Status:** Proposto (desenho aprovado em 2026-12-29 como entrega 2 do [ADR-0235](0235-plano-de-envio-ao-full.md))
 **Data:** 2026-12-30
 **Decisor:** Diego
-**Relacionado:** [ADR-0094](0094-propagacao-estoque-multicanal.md) (push absoluto), [ADR-0223](0223-protecao-do-estoque-full.md),
+**Relacionado:** [ADR-0094](0094-estoque-unico-cadastro-manual.md) (push absoluto), [ADR-0223](0223-protecao-do-estoque-full.md),
 [ADR-0224](0224-espelho-estoque-casa-cd-full.md) (a casa baixa na recepção do CD), [ADR-0234](0234-aviso-de-estoque-divergente.md)
 
 ## Contexto
