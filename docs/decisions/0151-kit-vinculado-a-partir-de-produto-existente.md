@@ -588,3 +588,13 @@ A categoria Coloração (`MLB264861`) não tem `SALE_FORMAT` nenhum. A recusa da
 - Prova: `POST /items/validate` com a base real (kit de 3, `UNITS_PER_PACKAGE=3`, `IS_KIT=Sim`, GTIN da unidade) devolveu só os warnings de frete `shipping.lost_me1_by_user` e `item.shipping.mandatory_free_shipping`.
 - Fora do escopo: a projeção de promoções (`resolverPack`) lê só `UNITS_PER_PACK`; para esse kit, `unidades` fica nulo e vale o cadastro do kit, como em qualquer categoria em que o ML não informa a quantidade.
 
+## Emenda 2026-12-30 — Leitura do kit em Pack
+
+A emenda de 13/11 faz o kit em categoria "Pack" declarar **base × N** (4 caixas de 12 lápis = 48), mas `resolverPack` comparava esse número com o `kit_multiplicador` (4) e devolvia `kit_divergente`: o kit ficava sem lucro na Central de Promoções, no painel de Ads, nas Operações e na API de agentes. Cinco anúncios estavam assim.
+
+Decisão do Diego (30/12): a unidade de venda é a da base (a caixa com 12), e o kit são N delas.
+
+- No anúncio **próprio** do kit (vínculo direto ou par de catálogo), `UNITS_PER_PACK` = conteúdo da base × N é reconhecido como o kit de N. Custo, mínimo e medidas são os do cadastro do kit; nada é multiplicado por 48.
+- O conteúdo vem da família-base (`kit_base_codigo_pai`, mesma org, não-kit), pela mesma leitura de quem publica (`unidadesPorPack`), nunca do anúncio do kit. Lotes da base que divergem ou não declaram = não sabido.
+- Em `SALE_FORMAT=Kit` a regra não se aplica: ali o número conta unidades de venda (48 = 48 caixas).
+- Conta que não fecha exatamente, base sem conteúdo ou anúncio que não é o do próprio kit: segue `kit_divergente`. A conferência com o GTIN da base continua: custo da base reajustado sem refletir no kit segue `kit_ambiguo`.

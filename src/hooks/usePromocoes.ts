@@ -19,8 +19,8 @@ export function useItensPromocao(promocaoId: string, lendo = false) {
     refetchInterval: lendo ? 15_000 : false,
   });
 }
-export function usePaisPorItem() {
-  return useQuery({ queryKey: [...QK_PROMO, 'pais-por-item'], queryFn: fetchPaisPorItem, staleTime: 5 * 60_000 });
+export function usePaisPorItem(ativo = true) {
+  return useQuery({ queryKey: [...QK_PROMO, 'pais-por-item'], queryFn: fetchPaisPorItem, staleTime: 5 * 60_000, enabled: ativo });
 }
 /** Status diário dos anúncios (`MLB -> está no ar`): esconde convite de anúncio inativo. */
 export function useAnunciosNoAr() {

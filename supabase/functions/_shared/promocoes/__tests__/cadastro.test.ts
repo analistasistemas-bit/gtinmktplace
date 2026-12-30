@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { montarCadastro, resolverCor, resolverPack, type LinhaVariacao } from '../cadastro.ts';
+import { conteudoDasBases } from '../conteudo-base.ts';
 
 const v = (o: Partial<LinhaVariacao> & { id: string }): LinhaVariacao => ({
   custo: 10, preco: 18, cor: 'Azul', codigo: null, gtin: null, ml_variation_id: null,
@@ -166,6 +167,64 @@ describe('resolverPack (kit — ADR-0151)', () => {
 
   it('nada casa → null', () => {
     expect(resolverPack(montarCadastro([], []), q({ gtin: '1' }), 2)).toBeNull();
+  });
+});
+
+describe('resolverPack — kit em Pack declara o conteúdo (emenda ADR-0151, 2026-12-30)', () => {
+  // Categoria sem "Kit": o PubliAI publica o kit de 4 caixas de 12 lápis com UNITS_PER_PACK = 12 × 4 = 48.
+  const base = v({ id: 'base', codigo: '02', gtin: '789', custo: 4.47, preco: 8,
+    familias: { ml_item_id: 'MLBBASE', origem: 'importado', codigo_pai: 'BASE' } });
+  const kit = v({ id: 'kit', codigo: '99', custo: 17.88, preco: 59.9, peso_gramas: 800, altura_cm: 20,
+    familias: { ml_item_id: 'MLBKIT', origem: 'importado', kit_multiplicador: 4, codigo_pai: '98', kit_base_codigo_pai: 'BASE' } });
+  const cad = (conteudo: [string, number][] = [['BASE', 12]], linhas = [base, kit]) =>
+    montarCadastro(linhas, [], 'liquido', undefined, undefined, undefined, new Map(conteudo));
+  const q = (o: object = {}) => ({ item_id: 'MLBKIT', variation_id: null, sku: '99', gtin: '789', ...o });
+
+  it('conteúdo da base × N bate com o anúncio: usa o cadastro do kit, sem multiplicar', () => {
+    expect(resolverPack(cad(), q(), 48)).toMatchObject({ variacao_id: 'kit', custo: 17.88, kit: 4 });
+    expect(resolverPack(cad(), q({ item_id: 'MLBCAT' }), 48, false, ['MLBKIT'])).toMatchObject({ variacao_id: 'kit', custo: 17.88 });
+  });
+
+  it('conta que não fecha, base sem conteúdo ou desconhecida: segue divergente', () => {
+    expect(resolverPack(cad(), q(), 36)).toBe('kit_divergente');
+    expect(resolverPack(cad([]), q(), 48)).toBe('kit_divergente');
+    expect(resolverPack(cad([['BASE', 1]]), q(), 48)).toBe('kit_divergente');
+  });
+
+  it('anúncio que não é o do próprio kit segue divergente', () => {
+    expect(resolverPack(cad(), q({ item_id: 'MLBOUTRO', gtin: null }), 48)).toBe('kit_divergente');
+  });
+
+  it('SALE_FORMAT=Kit conta caixas, não conteúdo: 48 ali são 48 caixas, não o kit de 4', () => {
+    expect(resolverPack(cad(), q(), 48, true)).toBe('kit_divergente');
+  });
+
+  it('par de catálogo sem SKU, com o GTIN da caixa: acha o kit pelo vínculo, nunca caixa × 48', () => {
+    expect(resolverPack(cad(), q({ item_id: 'MLBCAT', sku: null }), 48, false, ['MLBKIT'])).toMatchObject({ variacao_id: 'kit', custo: 17.88, kit: 4 });
+  });
+
+  it('par de catálogo ligado pela variação exata do kit também é reconhecido; outra variação não', () => {
+    const c = cad(undefined, [base, { ...kit, ml_variation_id: '55' }]);
+    const par = (variation_id: number) => resolverPack(c, q({ item_id: 'MLBCAT', sku: null }), 48, false, [{ id: 'MLBKIT', variation_id }]);
+    expect(par(55)).toMatchObject({ variacao_id: 'kit', custo: 17.88 });
+    expect(par(56)).not.toMatchObject({ variacao_id: 'kit' });
+  });
+
+  it('custo da base reajustado sem refletir no kit continua ambíguo', () => {
+    expect(resolverPack(cad([['BASE', 12]], [{ ...base, custo: 6 }, kit]), q(), 48)).toBe('kit_ambiguo');
+  });
+});
+
+describe('conteudoDasBases', () => {
+  const upp = (n: string) => [{ id: 'UNITS_PER_PACK', value_name: n }];
+  it('lê o número da família não-kit; lotes da mesma base que divergem ou não declaram ficam de fora', () => {
+    const m = conteudoDasBases([
+      { codigo_pai: 'A', atributos_ml: upp('12') }, { codigo_pai: 'A', atributos_ml: upp('12') },
+      { codigo_pai: 'B', atributos_ml: upp('12') }, { codigo_pai: 'B', atributos_ml: upp('10') },
+      { codigo_pai: 'C', atributos_ml: upp('12') }, { codigo_pai: 'C', atributos_ml: null },
+      { codigo_pai: 'D', atributos_ml: upp('x') },
+    ]);
+    expect([...m]).toEqual([['A', 12]]);
   });
 });
 

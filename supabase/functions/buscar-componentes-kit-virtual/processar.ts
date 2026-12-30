@@ -18,6 +18,12 @@ export interface CandidatoBrutoML {
   reasons: { id: string; message: string }[];
 }
 
+/** `completo: false` = o ML falhou no meio; o que veio vale como parcial. */
+export interface CandidatosML {
+  produtos: CandidatoBrutoML[];
+  completo: boolean;
+}
+
 export interface PaginaComponentesML {
   produtos: CandidatoBrutoML[];
   searchAfterHash: string | null;
@@ -80,6 +86,8 @@ export interface ComponenteEnriquecido extends CandidatoBrutoML {
 export interface BuscarComponentesDeps {
   /** Uma página do buscador do ML. `searchAfterHash` null = primeira página. */
   buscarPagina: (searchAfterHash: string | null) => Promise<PaginaComponentesML>;
+  /** Só quando o termo é um código da casa: os anúncios daquele código, buscados no ML um a um. */
+  buscarPorCodigo?: () => Promise<CandidatosML>;
   /** Ids de item ML publicados pela org (familias.ml_item_id ∪ anuncios_externos_itens.item_externo_id). */
   listarItemIdsLocais: () => Promise<string[]>;
   /** Ponte user_product_id → item_id, já em lotes de 20 (limite do multiget do ML). */
@@ -159,6 +167,35 @@ export async function buscarTodosComponentes(
     hash = proximoHash;
   }
   return { produtos, completo: false };
+}
+
+/** O buscador do ML reconhece título e MLB, nunca o SKU da casa (medido em 30/12/2026). Todo
+ *  código da casa é só dígitos; 4+ evita tratar "12" (de "12 cores") como código. */
+export function pareceCodigo(termo: string): boolean {
+  return /^\d{4,}$/.test(termo);
+}
+
+const ITENS_PARALELOS = 4; // mesmo teto do multiget da ponte (leitura-ml.ts), para não estourar 429
+
+/** Uma busca por MLB. Falha parcial vira `completo: false`; se nada respondeu, o erro sobe. */
+export async function buscarComponentesDosItens(
+  itemIds: string[],
+  buscar: (itemId: string) => Promise<PaginaComponentesML>,
+): Promise<CandidatosML> {
+  const porId = new Map<string, CandidatoBrutoML>();
+  const falhas: unknown[] = [];
+  for (let i = 0; i < itemIds.length; i += ITENS_PARALELOS) {
+    const respostas = await Promise.allSettled(itemIds.slice(i, i + ITENS_PARALELOS).map((id) => buscar(id)));
+    for (const r of respostas) {
+      if (r.status === 'rejected') falhas.push(r.reason);
+      else for (const p of r.value.produtos) porId.set(p.userProductId, p);
+    }
+  }
+  if (falhas.length > 0) {
+    if (falhas.length === itemIds.length) throw falhas[0];
+    console.warn('buscar_componentes_por_codigo_parcial', { falhas: falhas.length, erro: String(falhas[0]) });
+  }
+  return { produtos: [...porId.values()], completo: falhas.length === 0 };
 }
 
 /** Família embutida na linha de `variacoes` (o supabase-js devolve objeto ou array conforme o embed). */
@@ -298,16 +335,18 @@ export async function buscarComponentesKitVirtual(
       : [];
     return { bridges, catalogo };
   })();
-  const [{ produtos: candidatos, completo }, { bridges, catalogo }] = await Promise.all([
+  const [porTexto, porCodigo, { bridges, catalogo }] = await Promise.all([
     buscarTodosComponentes(deps.buscarPagina),
+    deps.buscarPorCodigo?.() ?? { produtos: [], completo: true },
     cadeiaLocal,
   ]);
+  const candidatos = [...new Map([...porTexto.produtos, ...porCodigo.produtos].map((p) => [p.userProductId, p])).values()];
 
   const enriquecidos = enriquecerComponentes(candidatos, bridges, catalogo);
   return {
     elegiveis: enriquecidos.filter((c) => c.type === 'available'),
     inelegiveis: enriquecidos.filter((c) => c.type !== 'available'),
-    listaIncompleta: !completo,
+    listaIncompleta: !porTexto.completo || !porCodigo.completo,
   };
 }
 

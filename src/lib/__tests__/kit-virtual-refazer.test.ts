@@ -157,7 +157,50 @@ describe('carregarKitVirtualParaRefazer', () => {
     expect(r.componentesNaoRecuperados).toBe(1);
   });
 
-  it('lista completa com componente faltando não busca de novo', async () => {
+  it('componente fora da lista do ML é buscado pelo código e recuperado', async () => {
+    mockTabelas({
+      componentes: [
+        { user_product_id: 'UP-A', quantidade: 1, codigo: '00000001' },
+        { user_product_id: 'UP-B', quantidade: 2, codigo: '00000002' },
+      ] as never,
+    });
+    mockInvoke
+      .mockResolvedValueOnce({ data: { elegiveis: [COMPONENTE_WIRE_A], inelegiveis: [] }, error: null })
+      .mockResolvedValueOnce({ data: { elegiveis: [COMPONENTE_WIRE_B], inelegiveis: [] }, error: null });
+    const r = await carregarKitVirtualParaRefazer('kit-1');
+    expect(mockInvoke.mock.calls.map((c) => c[1].body)).toEqual([{}, { search_text: '00000002' }]);
+    expect(r.ok && r.dados.componentes.map((c) => c.candidato.userProductId)).toEqual(['UP-A', 'UP-B']);
+    expect(r.ok && r.componentesNaoRecuperados).toBe(0);
+  });
+
+  it('com o MLB gravado, busca por ele (código pode ser nulo)', async () => {
+    mockTabelas({
+      componentes: [
+        { user_product_id: 'UP-A', quantidade: 1, codigo: null, item_externo_id: 'MLB1' },
+        { user_product_id: 'UP-B', quantidade: 2, codigo: null, item_externo_id: 'MLB2' },
+      ] as never,
+    });
+    mockInvoke
+      .mockResolvedValueOnce({ data: { elegiveis: [COMPONENTE_WIRE_A], inelegiveis: [] }, error: null })
+      .mockResolvedValueOnce({ data: { elegiveis: [COMPONENTE_WIRE_B], inelegiveis: [] }, error: null });
+    const r = await carregarKitVirtualParaRefazer('kit-1');
+    expect(mockInvoke.mock.calls.map((c) => c[1].body)).toEqual([{}, { search_text: 'MLB2' }]);
+    expect(r.ok && r.componentesNaoRecuperados).toBe(0);
+  });
+
+  it('busca pelo código que falha conta como não recuperado, sem derrubar o refazer', async () => {
+    mockTabelas({
+      componentes: ['A', 'B', 'C'].map((x, i) => ({ user_product_id: `UP-${x}`, quantidade: 1, codigo: `0000000${i + 1}` })) as never,
+    });
+    mockInvoke
+      .mockResolvedValueOnce({ data: { elegiveis: [COMPONENTE_WIRE_A, COMPONENTE_WIRE_B], inelegiveis: [] }, error: null })
+      .mockResolvedValueOnce({ data: null, error: new Error('502') });
+    const r = await carregarKitVirtualParaRefazer('kit-1');
+    expect(mockInvoke).toHaveBeenCalledTimes(2);
+    expect(r.ok && r.componentesNaoRecuperados).toBe(1);
+  });
+
+  it('lista completa com componente faltando e sem código não busca de novo', async () => {
     mockTabelas({
       componentes: [
         { user_product_id: 'UP-A', quantidade: 1 },

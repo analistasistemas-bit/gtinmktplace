@@ -19,12 +19,12 @@ export function filtrarPorBusca(itens: ItemPromocao[], termo: string): ItemPromo
   return palavras.length ? itens.filter((it) => casaBusca(it, palavras)) : itens;
 }
 
-/** Termo da busca em palavras normalizadas (uma vez por render, não por linha). */
-export const palavrasBusca = (termo: string) => normalizar(termo).split(/\s+/).filter(Boolean);
+/** Termo da busca em palavras normalizadas (uma vez por render, não por linha). Aceita o código como o ML mostra: #123, MLB-123. */
+export const palavrasBusca = (termo: string) => normalizar(termo).replace(/#\s*(?=\d)/g, 'mlb').replace(/#/g, ' ').replace(/\b(mlbu?)-(?=\d)/g, '$1').split(/\s+/).filter(Boolean);
 
 /** Texto pesquisável do anúncio, já normalizado: título, MLB (e o normal do par), SKUs e o que mais a tela acrescentar. */
 export const textoDeBusca = (it: ItemPromocao, extras: string[] = []): string =>
-  normalizar([it.titulo, it.ml_item_id, it.anuncio_normal_id, ...it.projecao.map((c) => c.sku), ...extras].filter(Boolean).join(' '));
+  normalizar([it.titulo, it.ml_item_id, it.anuncio_normal_id, ...(it.user_product_ids ?? []), ...it.projecao.map((c) => c.sku), ...extras].filter(Boolean).join(' '));
 
 export function casaBusca(it: ItemPromocao, palavras: string[]): boolean {
   if (!palavras.length) return true;
@@ -107,6 +107,14 @@ export function detalheLiquido(c: CorProjetada, preco: number | null): {
     // Margem sobre a venda (lucro ÷ preço), mesma régua de cascata-pedido.ts e Vendas SKU.
     margem: preco > 0 ? lucro / preco : null,
   };
+}
+
+/** Parte do desconto que o ML banca, em reais: `ml_pct` incide sobre o preço cheio. Chega como comissão menor, mas o
+ *  ML muda o percentual no meio da campanha: é estimativa, nunca soma no líquido nem no semáforo (ADR-0170 §7 e
+ *  emenda 2026-12-30). */
+export function parteDoMl(it: Pick<ItemPromocao, 'ml_pct' | 'preco_original'>): number | null {
+  if (!it.ml_pct || it.ml_pct <= 0 || it.preco_original == null) return null;
+  return Math.round(it.preco_original * it.ml_pct) / 100;
 }
 
 export type ResumoLucro = NonNullable<ReturnType<typeof detalheLiquido>> & { custo: number; comissaoFixa: number; cor: string | null };

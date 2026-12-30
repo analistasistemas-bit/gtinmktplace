@@ -76,6 +76,7 @@ export function normalizarItemML(raw: Obj): ItemML {
       sku: str(v.seller_custom_field) ?? atributo(v.attributes, 'SELLER_SKU'),
       gtin: atributo(v.attributes, 'GTIN'),
       unidades: unidades(atributo(v.attributes, 'UNITS_PER_PACK')),
+      user_product_id: str(v.user_product_id),
     }))
     .filter((v) => Number.isFinite(v.variation_id));
   return {

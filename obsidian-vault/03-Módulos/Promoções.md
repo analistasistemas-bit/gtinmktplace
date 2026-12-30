@@ -109,6 +109,10 @@ acesso/sem promoções/erro (dados injetados); 4 defeitos visuais achados e corr
 - Não envia nada: Aderir e Sair abrem o detalhe da campanha filtrado pelo MLB. Convite da Relâmpago para outro horário sai sem preço nem lucro.
 - Convite de anúncio inativo (status diário em `ml_trafego_item`) fica oculto, com a contagem; participação de inativo aparece com selo. Clicar no preço abre o cálculo por cor.
 - O detalhe da campanha segue a mesma regra (emenda 3): convite de inativo não é listado, selecionado nem enviado.
+- Agrupada por campanha (emenda 2026-12-30): cada variação tem foto ampliável, SKU, MLB e atalho do anúncio. Filtros **Resultado** e **Situação** com contagem; com filtro, a busca é dispensada.
+- **ML banca**: `ml_pct` × preço cheio, pago como comissão menor. Só estimativa no painel do cálculo; nunca soma no líquido nem no semáforo, porque o ML muda o percentual no meio da campanha.
+- Busca aceita MLBU (`user_product_ids`, gravado na sincronização), `#número` e `MLB-número`. Linha sem lucro diz o motivo.
+- Kit em categoria "Pack" declara base × N no ML; o cálculo reconhece e usa o custo do kit (ADR-0151, emenda 2026-12-30).
 - Regra pura em `src/lib/promocoes-por-produto.ts`. A chave de cache leva a marca de leitura de cada campanha, porque a rodada grava a mesma data em todas.
 
 ### Sugestões (ADR-0194, 2026-11-04)

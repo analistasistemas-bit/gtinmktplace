@@ -179,6 +179,15 @@ resultado é então cruzado com o catálogo local para anexar `codigo`, `custo` 
 Os inelegíveis **aparecem na tela com o motivo**. Na Avil isso significa mostrar os 68 anúncios
 multi-cor recusados — esconder produziria a pergunta "cadê meu produto?" sem resposta.
 
+**Emenda 2026-12-30: a lista geral não prova ausência.** Em conta grande o ML encerra a busca sem
+termo antes do fim e sem avisar (medido: parou em 804 candidatos, sem cursor, e omitiu 73 de 313
+anúncios aptos, todos os mais antigos). Com termo ele devolve o que faltava, mas só reconhece título
+e MLB, nunca o SKU da casa nem o `user_product_id`. Por isso:
+
+- a tela consulta o ML pelo termo digitado e soma o achado à lista geral;
+- termo só de dígitos (4+) é resolvido no banco para os MLBs daquele código, e cada um é buscado no ML;
+- o Refazer procura pelo MLB (ou código) todo componente que não veio na lista geral, completa ou não.
+
 ### 13. Componente de kit publicado não pode ser removido nem republicado
 
 Guard em duas camadas, espelhando a Decisão 14 do ADR-0151: trigger `before delete` em `familias` e

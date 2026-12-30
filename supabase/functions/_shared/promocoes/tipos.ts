@@ -33,6 +33,8 @@ export interface VariacaoML {
   variation_id: number; cor: string | null; sku: string | null; gtin: string | null;
   /** UNITS_PER_PACK da variação, quando a categoria permite por variação; senão vale o do item. */
   unidades?: number | null;
+  /** User Product (MLBU) da variação, quando o ML informa. */
+  user_product_id?: string | null;
 }
 export interface ItemML {
   id: string; titulo: string | null; thumbnail: string | null; permalink: string | null;
@@ -60,6 +62,8 @@ export interface CadastroVariacao {
   kit: number;
   /** Anúncio da família desta variação (familias.ml_item_id): o anúncio "próprio" (emenda ADR-0151, 2026-10-20). */
   ml_item_id: string | null;
+  /** Kit vinculado: quantas unidades de conteúdo a base declara no ML (caixa de 12 lápis = 12); null/ausente = 1 ou não sabido. */
+  conteudo_base?: number | null;
 }
 export interface ProjecaoCor {
   variation_id: number | null; cor: string | null; sku: string | null;
@@ -71,6 +75,8 @@ export interface ProjecaoCor {
   modo_piso?: PisoPlanilha;
 }
 export interface LinhaItem extends ItemPromocaoML {
+  /** MLBU do anúncio e das variações dele (busca); vazio = o ML não informou. */
+  user_product_ids: string[];
   titulo: string | null; thumbnail: string | null; permalink: string | null; listing_type_id: string | null;
   preco_avaliado: number | null; projecao: ProjecaoCor[]; pior_semaforo: Semaforo;
   /** Linha do catálogo exibida com a cara do normal do mesmo User Product (ADR-0174, emenda 2026-10-05). */

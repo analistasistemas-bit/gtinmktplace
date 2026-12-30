@@ -1,5 +1,13 @@
 # PubliAI — Tasks
 
+## Kit Virtual: busca acha produto que o ML omite (ADR-0154, emenda 2026-12-30) — 2026-12-30
+
+- [x] A tela consulta o ML pelo termo digitado (nome, código ou MLB) e soma à lista geral.
+- [x] Código e custo voltam a aparecer em loja com muitos re-ingests (a leitura local estourava limite e falhava muda).
+- [x] Refazer procura pelo MLB ou código o componente que não veio na lista geral.
+- [x] No ar em 30/12: main `5e35ae36b`, edge `buscar-componentes-kit-virtual` v28, sem migration.
+- [ ] Aceite real do Diego: criar um kit com um produto que antes não aparecia.
+
 ## Aviso de estoque diferente do Mercado Livre (ADR-0234) — 2026-12-29
 
 - [x] Conferência por SKU a cada 6 h, aviso na segunda rodada com diferença, selo e filtro "Diferente do ML" em Estoque.
@@ -9,6 +17,21 @@
 - [x] 2ª rodada real, 30/12 às 08:45: as 5 diferenças confirmadas geraram um aviso por loja.
 - [ ] Aceite real do Diego: resolver uma diferença pelo Ajustar e ver o selo sumir.
 - [ ] Entrega 2: botão "Reenviar o saldo do PubliAI", com desenho próprio. Depois: Kits Virtuais no monitor de moderação.
+
+## Promoções: busca por MLBU e cálculo do kit em Pack (ADR-0151 e ADR-0170, emendas 2026-12-30) — 2026-12-30
+
+- [x] Busca por MLBU, `#número` e `MLB-número` (coluna `user_product_ids`).
+- [x] Kit em categoria "Pack" (base × N) calculado pelo cadastro do kit, em Promoções, Ads, Operações e agentes.
+- [x] Linha sem lucro mostra o motivo por escrito.
+- [ ] Aceite real do Diego.
+
+## Promoções: filtros, foto e parte do ML na aba "Por produto" (ADR-0170, emenda 2026-12-30) — 2026-12-30
+
+- [x] Agrupada por campanha; cada variação com foto ampliável e atalho do anúncio.
+- [x] Filtros Resultado e Situação com contagem; com filtro, a busca é dispensada.
+- [x] Painel do cálculo mostra o lucro estimado com a parte do ML abaixo do garantido, também no detalhe da campanha.
+- [ ] Aceite real do Diego.
+- [ ] Depois: histórico do percentual do ML, prazo em 48 h, mesmo anúncio em duas campanhas pelo mesmo preço.
 
 ## Promoções: aba "Por produto" (ADR-0170, emenda 2) — 2026-12-29
 

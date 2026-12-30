@@ -14,12 +14,14 @@ import type { ComponenteCandidatoKitVirtual, ComponenteSelecionadoKitVirtual } f
 const CHAVE = (c: ComponenteCandidatoKitVirtual) => c.userProductId;
 
 export function ListaComponentesKitVirtual({
-  searchText, onSearchTextChange, carregando, erro,
+  searchText, onSearchTextChange, carregando, buscandoTermo, erro,
   elegiveis, inelegiveis, selecionados, onAdicionar, onRemover, onAlterarQuantidade, onAlterarPreco, onTornarPrincipal,
 }: {
   searchText: string;
   onSearchTextChange: (v: string) => void;
   carregando: boolean;
+  /** Consulta do termo digitado em andamento no ML (a lista já carregada segue visível). */
+  buscandoTermo: boolean;
   erro: string | null;
   elegiveis: ComponenteCandidatoKitVirtual[];
   inelegiveis: ComponenteCandidatoKitVirtual[];
@@ -114,11 +116,15 @@ export function ListaComponentesKitVirtual({
         </div>
       )}
 
+      {buscandoTermo && (
+        <p role="status" className="text-xs text-muted-foreground">Buscando no Mercado Livre…</p>
+      )}
+
       {carregando ? (
         <div className="flex flex-col gap-1.5">
           {[0, 1, 2].map((i) => <Skeleton key={i} className="h-11 w-full" />)}
         </div>
-      ) : elegiveis.length === 0 && inelegiveis.length === 0 ? (
+      ) : elegiveis.length === 0 && inelegiveis.length === 0 ? !buscandoTermo && (
         <EmptyState icon={PackageX} title="Nenhum componente encontrado" description="Ajuste a busca ou confira se há produtos publicados sem variação de cor." />
       ) : (
         <div className="flex flex-col gap-3">

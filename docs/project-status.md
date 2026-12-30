@@ -15,6 +15,8 @@
 ## Promoções: aba "Por produto" (ADR-0170, emenda 2026-12-29 (2)): no ar desde 2026-12-29, aceite real pendente
 
 - **Regra:** para um produto, mostra as campanhas ativas e futuras em que participa e os convites a partir de R$ 19, da última leitura do ML.
+- **Filtros e parte do ML (emenda 2026-12-30):** agrupada por campanha, com foto e atalho por variação; Resultado e Situação filtram a loja toda sem busca. "ML banca" aparece como estimativa e nunca soma no lucro garantido nem no semáforo.
+- **MLBU e kit em Pack (emendas 2026-12-30):** a busca das promoções acha pelo código MLBU; kit que declara o conteúdo ao ML (4 caixas de 12 = 48) usa o cadastro do kit.
 - **Inativos (emenda 3):** convite de anúncio fora do ar no ML não aparece na aba nem no detalhe da campanha, com aviso da quantidade; participante inativo fica, com selo.
 - **Ações:** a aba não envia nada; Aderir e Sair abrem o detalhe da campanha filtrado pelo anúncio.
 - **Deploy:** só frontend; sem edge e sem migration.

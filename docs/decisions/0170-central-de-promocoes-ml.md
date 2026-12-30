@@ -257,3 +257,46 @@ voltarem a esgotar as tentativas, ou a rodada se aproximar de 30 min, o próximo
 
 **Limite aceito.** O status é diário: anúncio reativado durante o dia volta a mostrar o convite só depois da próxima coleta.
 Os totais dos cards da lista de campanhas vêm do sync e ainda contam esses convites.
+
+## Emenda 2026-12-30 — parte do ML medida e filtros na aba "Por produto"
+
+**Contexto.** A decisão 7 deixou "ML banca" fora do líquido até haver conferência com venda real. A conferência foi feita.
+
+**Medição** (só leitura; vendas pagas com preço igual ao de campanha co-participada).
+
+- `meli_percentage` incide sobre o preço cheio: somado a `seller_percentage`, dá o desconto total.
+- A parte do ML chega como comissão menor. Em 296 vendas, 49% tiveram a redução exata do percentual gravado hoje, 22% outra
+  redução e 29% nenhuma. Nos últimos 7 dias (56 vendas): 52% exata, 41% menor, 4% maior, 4% nenhuma.
+- O ML muda o percentual no meio da campanha com o mesmo preço. Só guardamos o atual, então não dá para separar "fórmula
+  errada" de "percentual mudou".
+- Limites: preço igual não prova de qual campanha veio a venda (77% das vendas sem redução eram de anúncio também em DEAL no
+  mesmo preço), e 15% das vendas só em DEAL também tiveram alguma redução.
+
+**Decisão.**
+
+1. **A decisão 7 segue valendo:** líquido, semáforo, filtros, alertas, sugestões e operações em massa não somam a parte do ML.
+2. O painel do cálculo mostra, abaixo do lucro garantido, o lucro estimado com a parte do ML, a conta e o aviso de que o
+   percentual pode mudar. Se só ela cobre o mínimo ou o prejuízo, o painel diz. Vale na aba e no detalhe da campanha.
+3. A aba agrupa por campanha dentro de Participando e Convidado; cada variação traz foto ampliável, SKU, MLB e atalho do
+   anúncio. A foto é a do anúncio: MLB com várias cores tem uma só.
+4. Filtros Resultado e Situação, na URL e com contagem por linha. Com filtro ativo a busca é dispensada e a aba lista a loja
+   toda. Convite de outro horário da Relâmpago conta como sem cálculo.
+5. Participando traz o pior resultado primeiro; Convidado, o melhor.
+   Em anúncio com várias cores, o lucro da linha é o menor entre as cores da pior situação.
+
+**Descartado.** Somar a parte do ML no lucro em destaque: superestimaria em parte das vendas. Agrupar por variação: num produto
+com muitas cores na mesma campanha, repetiria a campanha em cada uma.
+
+**Depois.** Histórico do percentual a cada leitura, para conciliar por venda; filtro de prazo em 48 h; aviso do mesmo anúncio em
+duas campanhas pelo mesmo preço.
+
+## Emenda 2026-12-30 (2) — busca por MLBU e motivo da linha sem cálculo
+
+O operador copia do Mercado Livre o código MLBU (User Product), que a busca não conhecia. O vínculo local
+(`anuncios_externos_itens`) cobre menos da metade dos anúncios em promoção, então o código passa a ser gravado na leitura:
+`ml_promocao_itens.user_product_ids` (lista: anúncio com variações tem um por variação). A busca das promoções acha por MLBU e
+aceita o código como o ML mostra (`#123`, `MLB-123`). Linha lida antes desta emenda só é achada por MLBU depois da próxima
+sincronização.
+
+Na aba "Por produto", linha sem lucro mostra o motivo por escrito ("sem cálculo: kit a conferir"), não só o ícone ⚪. O kit em
+Pack passou a ser calculado (ADR-0151, emenda 2026-12-30).

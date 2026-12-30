@@ -128,6 +128,15 @@ export async function buscarComponentesKitVirtual(searchText?: string): Promise<
   };
 }
 
+/** Lista geral + achados do termo digitado: o ML corta a lista geral de conta grande sem avisar
+ *  (medido em 12/2026: parou em 804 e omitiu anúncios aptos), e só o termo traz o que faltou. */
+export function somarTermo(
+  geral: ResultadoBuscarComponentesKitVirtual | undefined, termo: ResultadoBuscarComponentesKitVirtual | undefined,
+): ResultadoBuscarComponentesKitVirtual | undefined {
+  if (!geral || !termo) return geral ?? termo;
+  return { ...somarBuscas(geral, termo), listaIncompleta: geral.listaIncompleta || termo.listaIncompleta };
+}
+
 /** Lista anterior + atualização parcial: a nova vence onde trouxe o produto, o resto da anterior
  *  fica. Continua "incompleta" (status da busca mais recente): o aviso e o "Tentar de novo"
  *  seguem na tela e a categoria bloqueada não é concluída sobre a soma. */
@@ -456,8 +465,8 @@ export type ResultadoCarregarKitVirtualParaRefazer =
 /**
  * Busca o kit encerrado (`kits_virtuais` + `kits_virtuais_componentes`, select org-scoped por
  * RLS — encerrar só faz `update status`, nunca apaga a linha) e casa cada componente armazenado
- * com o candidato ATUAL do buscador do ML (`buscarComponentesKitVirtual` sem filtro de texto
- * devolve TODO o catálogo de componentes da org, D-12) para recuperar preço, categoria, custo e
+ * com o candidato ATUAL do buscador do ML (lista geral; quem não vier nela é buscado pelo
+ * MLB ou código) para recuperar preço, categoria, custo e
  * origem — nenhum desses campos é persistido em `kits_virtuais_componentes` (só
  * user_product_id/quantidade/codigo/codigo_pai sobrevivem).
  *
@@ -474,14 +483,14 @@ export async function carregarKitVirtualParaRefazer(kitId: string): Promise<Resu
       .select('titulo, descricao, desconto_pct, foto_storage_path, foto_ml_picture_id')
       .eq('id', kitId).maybeSingle(),
     supabase.from('kits_virtuais_componentes')
-      .select('user_product_id, quantidade')
+      .select('user_product_id, quantidade, item_externo_id, codigo')
       .eq('kit_id', kitId).order('ordem', { ascending: true }),
   ]);
   if (kitResp.error) return { ok: false, motivo: 'falha_leitura', mensagem: kitResp.error.message };
   if (componentesResp.error) return { ok: false, motivo: 'falha_leitura', mensagem: componentesResp.error.message };
   if (!kitResp.data) return { ok: false, motivo: 'nao_encontrado' };
 
-  const componentesArmazenados = (componentesResp.data ?? []) as { user_product_id: string; quantidade: number }[];
+  const componentesArmazenados = (componentesResp.data ?? []) as { user_product_id: string; quantidade: number; item_externo_id?: string | null; codigo?: string | null }[];
   if (componentesArmazenados.length === 0) return { ok: false, motivo: 'sem_componentes_suficientes' };
 
   const busca = await buscarComponentesKitVirtual();
@@ -497,6 +506,19 @@ export async function carregarKitVirtualParaRefazer(kitId: string): Promise<Resu
       for (const c of [...segunda.elegiveis, ...segunda.inelegiveis]) candidatoPorUserProduct.set(c.userProductId, c);
     } catch (e) {
       console.warn('kit_virtual_refazer_segunda_busca_falhou', { kitId, erro: String(e) });
+    }
+  }
+
+  // Nem a lista completa é prova de ausência: o ML omite anúncios antigos de conta grande. Quem
+  // faltar é procurado pelo MLB (ou código), um por vez (cada busca já lê o ML em paralelo por dentro).
+  for (const c of componentesArmazenados) {
+    const termo = c.item_externo_id ?? c.codigo;
+    if (!termo || candidatoPorUserProduct.has(c.user_product_id)) continue;
+    try {
+      const achado = await buscarComponentesKitVirtual(termo);
+      for (const x of [...achado.elegiveis, ...achado.inelegiveis]) candidatoPorUserProduct.set(x.userProductId, x);
+    } catch (e) {
+      console.warn('kit_virtual_refazer_busca_por_termo_falhou', { kitId, termo, erro: String(e) });
     }
   }
 

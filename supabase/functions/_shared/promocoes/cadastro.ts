@@ -59,6 +59,7 @@ export interface LinhaFamiliaPai { id: string; codigo_pai: string | null; criado
 export function montarCadastro(
   variacoes: LinhaVariacao[], itensUp: LinhaItemUp[], modo: PisoPlanilha = 'liquido', composicao: ComposicaoKit = new Map(),
   kitsVirtuais: ComposicaoKitVirtual = new Map(), familias: LinhaFamiliaPai[] = [],
+  conteudos: ReadonlyMap<string, number> = new Map(),
 ): Cadastro {
   const c: Cadastro = {
     porId: new Map(), porItemUp: new Map(), porVariacaoMl: new Map(),
@@ -107,6 +108,7 @@ export function montarCadastro(
       kit: Number(fam?.kit_multiplicador) >= 2 ? Number(fam!.kit_multiplicador) : 1,
       ml_item_id: fam?.ml_item_id ?? null,
     };
+    if (val.kit > 1 && fam?.kit_base_codigo_pai) val.conteudo_base = conteudos.get(fam.kit_base_codigo_pai.trim()) ?? null;
     quando.set(val, instante(r.atualizado_em));
     const famChave = `${fam?.criado_em ?? ''}|${fam?.id ?? ''}`;
     const cod = r.codigo?.trim() || `id:${r.id}`;
@@ -280,11 +282,14 @@ function combinar(a: Lado, b: Lado, n: number): Lado | MotivoKit {
  * Emenda 2026-10-20: no anúncio **próprio** da variação (ml_item_id da família, item filho UP dela, a própria
  * ml_variation_id, ou o par normal/catálogo — `relacionados` — de um desses) o custo cadastrado já é o do que o
  * anúncio vende (a planilha traz o custo do pacote inteiro): cadastro sem kit próprio nunca escala ali.
+ *
+ * Emenda 2026-12-30: em categoria só com "Pack", o kit que o PubliAI publica declara o conteúdo (4 caixas de 12 lápis
+ * = 48). No anúncio próprio do kit (fora de SALE_FORMAT=Kit), `UNITS_PER_PACK` = conteúdo da base × N é o próprio kit de N; outro número diverge.
  */
 export function resolverPack(
   c: Cadastro,
   q: { item_id: string; variation_id: number | null; sku: string | null; gtin: string | null; user_product_id?: string | null },
-  unidades: number | null,
+  unidadesMl: number | null,
   formatoKit = false,
   relacionados: readonly (string | { id: string; variation_id: number })[] = [],
 ): CadastroVariacao | MotivoKit | null {
@@ -296,16 +301,25 @@ export function resolverPack(
   const r = resolverCor(c, q);
   if (!r) return null;
   // Par por variação (Legacy): o relacionado tem que ser o anúncio da família E a variação exata deste cadastro.
-  const doCadastro = (x: string | { id: string; variation_id: number }) => typeof x === 'string'
-    ? x === r.ml_item_id || c.porItemUp.get(x) === r.variacao_id
-    : x.id === r.ml_item_id && c.porVariacaoMl.get(String(x.variation_id)) === r;
-  const proprio = [q.item_id, ...relacionados].some(doCadastro)
-    || (q.variation_id != null && c.porVariacaoMl.get(String(q.variation_id)) === r);
-  // Não escala, mas pacote sem medidas segue recusado: o frete sairia do pacote padrão (adendo ADR-0170).
-  if (proprio && r.kit === 1) return ((unidades ?? 1) > 1 || formatoKit) && !r.dim ? 'kit_sem_dimensao' : r;
+  const ehProprio = (v: CadastroVariacao) => [q.item_id, ...relacionados].some((x) => (typeof x === 'string'
+    ? x === v.ml_item_id || c.porItemUp.get(x) === v.variacao_id
+    : x.id === v.ml_item_id && c.porVariacaoMl.get(String(x.variation_id)) === v))
+    || (q.variation_id != null && c.porVariacaoMl.get(String(q.variation_id)) === v);
   const casa = (m: Map<string, CadastroVariacao>, k: string | null) => (k ? m.get(normGtin(k.trim())) : undefined);
   const outros = [...new Set([casa(c.porCodigo, q.sku), casa(c.porGtin, q.gtin)])]
     .filter((o): o is CadastroVariacao => o != null && o !== r);
+  // Pelo vínculo também: no par de catálogo o GTIN casa a base e o SKU pode faltar. SALE_FORMAT=Kit conta unidades de
+  // venda, não conteúdo: ali a conta não se aplica.
+  const vinculados = [q.item_id, ...relacionados].flatMap((x) => {
+    const v = typeof x === 'string' ? c.porId.get(c.porItemUp.get(x) ?? '') : c.porVariacaoMl.get(String(x.variation_id));
+    return [...(v ? [v] : []), ...(typeof x === 'string' ? c.porItem.get(x) ?? [] : [])];
+  });
+  const kitProprio = formatoKit ? undefined : [r, ...outros, ...vinculados].find((v) => v.kit > 1 && (v.conteudo_base ?? 1) > 1
+    && unidadesMl === v.kit * v.conteudo_base! && ehProprio(v));
+  if (kitProprio && kitProprio !== r && !outros.includes(kitProprio)) outros.push(kitProprio);
+  const unidades = kitProprio ? kitProprio.kit : unidadesMl;
+  // Não escala, mas pacote sem medidas segue recusado: o frete sairia do pacote padrão (adendo ADR-0170).
+  if (r.kit === 1 && ehProprio(r)) return ((unidades ?? 1) > 1 || formatoKit) && !r.dim ? 'kit_sem_dimensao' : r;
   const n = unidades ?? Math.max(r.kit, ...outros.map((o) => o.kit));
   // Fora de pacote a cadeia do resolverCor vale como sempre (ADR-0108).
   if (n === 1) return r.kit !== 1 || (unidades == null && formatoKit) ? 'kit_divergente' : r;
