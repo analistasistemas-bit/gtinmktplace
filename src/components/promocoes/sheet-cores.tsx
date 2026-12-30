@@ -14,7 +14,7 @@ const pct = (n: number) => `${n.toLocaleString('pt-BR', { maximumFractionDigits:
 function avisoComMl(c: CorProjetada, banca: number): string | null {
   if (c.liquido == null || c.custo == null) return null;
   const com = c.liquido + banca;
-  const minimo = c.modo_piso !== 'preco_venda' && c.piso != null && com >= c.piso;
+  const minimo = c.modo_piso !== 'preco_venda' && c.piso != null && c.liquido < c.piso && com >= c.piso;
   if (c.semaforo === 'vermelho') return com >= c.custo ? `Só deixa de dar prejuízo${minimo ? ' e atinge o mínimo' : ''} com a parte do ML.` : null;
   return c.semaforo === 'amarelo' && minimo ? 'Só atinge o mínimo com a parte do ML.' : null;
 }

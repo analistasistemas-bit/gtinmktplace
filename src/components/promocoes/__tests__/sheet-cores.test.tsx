@@ -60,6 +60,11 @@ describe('SheetCores', () => {
       expect(screen.getByText('Só deixa de dar prejuízo e atinge o mínimo com a parte do ML.')).toBeTruthy();
     });
 
+    it('mínimo que o líquido já atingia não é atribuído à parte do ML', () => {
+      render(<SheetCores item={cop({}, { custo: 24, piso: 21, semaforo: 'vermelho' })} onClose={() => {}} />);
+      expect(screen.getByText('Só deixa de dar prejuízo com a parte do ML.')).toBeTruthy();
+    });
+
     it('sem percentual, sem preço cheio ou com percentual zero, a linha não aparece', () => {
       for (const o of [{ ml_pct: null }, { ml_pct: 0 }, { preco_original: null }]) {
         const { unmount } = render(<SheetCores item={cop(o)} onClose={() => {}} />);

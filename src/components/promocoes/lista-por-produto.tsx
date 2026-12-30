@@ -208,7 +208,7 @@ function Linha({ l, podeExecutar, onCalculo }: { l: LinhaCampanha } & PropsLinha
             {cores.length > 1 ? (
               <details className="inline-block align-top">
                 <summary className="cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{variacao}</summary>
-                <ul className="mt-1 text-xs text-muted-foreground">{cores.slice(1).map((c) => <li key={c}>{c}</li>)}</ul>
+                <ul className="mt-1 text-xs text-muted-foreground">{cores.slice(1).map((c, n) => <li key={n}>{c}</li>)}</ul>
               </details>
             ) : variacao}
             {l.inativo && <StatusPill tone="neutral" className="ml-2">Anúncio inativo</StatusPill>}
