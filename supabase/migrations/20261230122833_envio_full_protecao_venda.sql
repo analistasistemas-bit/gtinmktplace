@@ -2,8 +2,9 @@
 -- O desconto em si é feito por quem manda estoque ao Mercado Livre (`_shared/estoque/reserva-full.ts`). A casa não muda.
 
 -- Plano reservado antes desta versão não passou pela conferência ao vivo da reserva. Não há nenhum hoje; se surgir, volta a rascunho antes.
-lock table public.envios_full in access exclusive mode; -- reserva em andamento termina antes da checagem
+-- A trava fica dentro do bloco: o `db push` não aceita `lock table` solto (25P01).
 do $$ begin
+  lock table public.envios_full in access exclusive mode; -- reserva em andamento termina antes da checagem
   if exists (select 1 from public.envios_full where status = 'reservado') then raise exception 'Há plano reservado: resolva antes de aplicar.'; end if;
 end $$;
 
