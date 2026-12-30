@@ -15,6 +15,9 @@ describe('filtrarPorBusca — código do anúncio como o Mercado Livre mostra', 
     expect(filtrarPorBusca([...itens, outro], '#79').map((i) => i.ml_item_id)).toEqual(['MLB79']);
     expect(filtrarPorBusca([...itens, outro], '79').map((i) => i.ml_item_id)).toEqual(['MLB79', 'MLB81']);
   });
+  it('# antes de palavra é ignorado', () => {
+    expect(filtrarPorBusca([item({ ml_item_id: 'MLB1', titulo: 'Cabo USB' })], '#Cabo')).toHaveLength(1);
+  });
   it.each(['MLBU59', 'mlbu60', 'mlbu-59', '#79', 'MLB-79', '# 79'])('acha por %s', (t) => {
     expect(filtrarPorBusca(itens, t).map((i) => i.ml_item_id)).toEqual(['MLB79']);
   });

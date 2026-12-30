@@ -186,8 +186,8 @@ function Campanha({ c: { promocao: p, linhas }, ...props }: { c: BlocoCampanha }
 /** Motivo por extenso; o rótulo genérico "Sem líquido" cede ao motivo gravado na cor (tarifa, categoria, origem). */
 function semCalculo(i: ItemPromocao): string {
   const r = rotuloSemLiquido(i);
-  const m = r === 'Sem líquido' ? MOTIVO_COR[i.projecao.find((c) => c.motivo)?.motivo ?? ''] ?? r : r;
-  return m.charAt(0).toLowerCase() + m.slice(1);
+  const motivos = r === 'Sem líquido' ? [...new Set(i.projecao.map((c) => MOTIVO_COR[c.motivo ?? '']).filter(Boolean))] : [];
+  return (motivos.length > 0 ? motivos : [r]).map((m) => m.charAt(0).toLowerCase() + m.slice(1)).join('; ');
 }
 
 function Linha({ l, podeExecutar, onCalculo }: { l: LinhaCampanha } & PropsLinha) {

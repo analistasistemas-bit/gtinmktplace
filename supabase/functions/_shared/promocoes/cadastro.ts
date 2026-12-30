@@ -311,9 +311,8 @@ export function resolverPack(
   // Pelo vínculo também: no par de catálogo o GTIN casa a base e o SKU pode faltar. SALE_FORMAT=Kit conta unidades de
   // venda, não conteúdo: ali a conta não se aplica.
   const vinculados = [q.item_id, ...relacionados].flatMap((x) => {
-    if (typeof x !== 'string') return [];
-    const v = c.porId.get(c.porItemUp.get(x) ?? '');
-    return [...(v ? [v] : []), ...(c.porItem.get(x) ?? [])];
+    const v = typeof x === 'string' ? c.porId.get(c.porItemUp.get(x) ?? '') : c.porVariacaoMl.get(String(x.variation_id));
+    return [...(v ? [v] : []), ...(typeof x === 'string' ? c.porItem.get(x) ?? [] : [])];
   });
   const kitProprio = formatoKit ? undefined : [r, ...outros, ...vinculados].find((v) => v.kit > 1 && (v.conteudo_base ?? 1) > 1
     && unidadesMl === v.kit * v.conteudo_base! && ehProprio(v));

@@ -126,6 +126,13 @@ describe('ListaPorProduto', () => {
     expect(screen.getByText('sem cálculo: tarifa do Mercado Livre indisponível')).toBeTruthy();
   });
 
+  it('cores sem cálculo por motivos diferentes mostram todos', () => {
+    const sem = (motivo: string) => ({ ...cor, liquido: null, semaforo: 'indisponivel', motivo });
+    dados([{ ...linha({ resultado: 'indisponivel', item: { projecao: [sem('sem_cadastro'), sem('erro_tarifa'), sem('erro_tarifa')] } }), lucro: null }]);
+    abrir();
+    expect(screen.getByText('sem cálculo: sem custo no PubliAI; tarifa do Mercado Livre indisponível')).toBeTruthy();
+  });
+
   it('MLB com várias cores abre a lista de cores e SKUs', async () => {
     dados([linha({ item: { projecao: [cor, { ...cor, cor: 'Prata', sku: '00124' }] } })]);
     abrir();

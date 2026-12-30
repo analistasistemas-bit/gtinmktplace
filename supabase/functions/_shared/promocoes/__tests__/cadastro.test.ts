@@ -203,6 +203,13 @@ describe('resolverPack — kit em Pack declara o conteúdo (emenda ADR-0151, 202
     expect(resolverPack(cad(), q({ item_id: 'MLBCAT', sku: null }), 48, false, ['MLBKIT'])).toMatchObject({ variacao_id: 'kit', custo: 17.88, kit: 4 });
   });
 
+  it('par de catálogo ligado pela variação exata do kit também é reconhecido; outra variação não', () => {
+    const c = cad(undefined, [base, { ...kit, ml_variation_id: '55' }]);
+    const par = (variation_id: number) => resolverPack(c, q({ item_id: 'MLBCAT', sku: null }), 48, false, [{ id: 'MLBKIT', variation_id }]);
+    expect(par(55)).toMatchObject({ variacao_id: 'kit', custo: 17.88 });
+    expect(par(56)).not.toMatchObject({ variacao_id: 'kit' });
+  });
+
   it('custo da base reajustado sem refletir no kit continua ambíguo', () => {
     expect(resolverPack(cad([['BASE', 12]], [{ ...base, custo: 6 }, kit]), q(), 48)).toBe('kit_ambiguo');
   });
