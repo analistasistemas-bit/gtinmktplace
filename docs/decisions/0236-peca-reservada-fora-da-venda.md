@@ -1,6 +1,6 @@
 # ADR-0236 — Peça reservada para o Full sai da venda
 
-**Status:** Proposto (desenho aprovado em 2026-12-29 como entrega 2 do [ADR-0235](0235-plano-de-envio-ao-full.md))
+**Status:** Aceito (desenho aprovado em 2026-12-29 como entrega 2 do [ADR-0235](0235-plano-de-envio-ao-full.md); no ar em 2026-12-30, teste real pendente)
 **Data:** 2026-12-30
 **Decisor:** Diego
 **Relacionado:** [ADR-0094](0094-estoque-unico-cadastro-manual.md) (push absoluto), [ADR-0223](0223-protecao-do-estoque-full.md),

@@ -1,9 +1,13 @@
 ---
 tags: [logs, changelog]
-atualizado: 2026-12-29
+atualizado: 2026-12-30
 ---
 
 # Changelog
+
+## 2026-12-30 — Reposição: peça reservada para o Full sai da venda (ADR-0236) — main `28768c389`
+- Reservar um plano desconta as peças da quantidade anunciada no Mercado Livre; cancelar devolve. O estoque da casa não muda.
+- Despachar só passa com o Mercado Livre confirmando que as peças saíram da venda. Migration `20261230122833`, 30 edges.
 
 ## 2026-12-29 — Promoções: aba Por produto (ADR-0170, emenda 2)
 - Busca um produto e mostra em quais campanhas ele está e para quais foi convidado. Só leitura; Aderir e Sair abrem o detalhe filtrado. Só frontend.

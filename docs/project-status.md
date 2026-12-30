@@ -39,9 +39,12 @@
 - **Leitura:** uma rodada por hora, para todas as lojas, até o limite do ML. Sem a fatura, a tela mostra "Perda conhecida".
 - **Deploy:** main `4c0b7fe98` e `19908a295`, migration `frete_devolucao_fatura`, 11 edges (lista em `docs/TASKS.md`).
 
-## Reposição: plano de envio ao Full (ADR-0235): entrega 1 no ar desde 2026-12-30, aceite real pendente
+## Reposição: plano de envio ao Full (ADR-0235 e ADR-0236): entregas 1 e 2 no ar desde 2026-12-30, aceite real pendente
 
-Plano salvo, aviso "já tem plano", separação, conferência e relatório. A entrega 2 (peça reservada fora da venda, ADR-0236), que libera o despacho, está em branch.
+Plano salvo, aviso "já tem plano", separação, conferência e relatório. A entrega 2 (ADR-0236) tira a peça reservada da quantidade anunciada e libera o despacho, que só passa com o Mercado Livre confirmando. Falta o teste real em 1 produto.
+
+- **Deploy da entrega 2:** main `28768c389`, migration `20261230122833`, 30 edges que usam `_shared/estoque/reserva-full.ts`.
+- **Limite:** a casa ainda não baixa quando o Full recebe (ADR-0224).
 
 ## Reposição: aba "Envio ao Full" (ADR-0233): no ar desde 2026-12-28, aceite real pendente
 
