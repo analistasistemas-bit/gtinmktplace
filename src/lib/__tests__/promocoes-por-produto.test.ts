@@ -80,6 +80,7 @@ describe('promoções por produto', () => {
     const itens = [item({ titulo: 'Máscara', projecao: [cor('00123')], anuncio_normal_id: 'MLB77' })];
     for (const t of ['mascara', '00123', 'mlb77', '900']) expect(rodar(itens, t)).toHaveLength(1);
     expect(rodar(itens, ' m ')).toEqual([]);
+    expect(rodar(itens, '##')).toEqual([]);
     expect(rodar(itens, 'glitter')).toEqual([]);
   });
 

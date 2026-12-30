@@ -68,7 +68,7 @@ function piorLucro(item: Participacao): number | null {
 }
 
 export const MIN_BUSCA = 2;
-export const buscaValida = (termo: string) => termo.trim().length >= MIN_BUSCA;
+export const buscaValida = (termo: string) => termo.replace(/#/g, '').trim().length >= MIN_BUSCA;
 
 const fimMs = (l: LinhaCampanha) => (l.promocao.fim ? Date.parse(l.promocao.fim) : Infinity);
 const porFim = (a: LinhaCampanha, b: LinhaCampanha) =>
