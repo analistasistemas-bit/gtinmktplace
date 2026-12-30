@@ -6,7 +6,8 @@
 - [x] A `reconciliar-estoque` não reenvia produto com diferença aberta.
 - [x] No ar em 30/12: main `593148d02` e `8b11c440b`, migration `estoque_divergencias`, 7 edges (conferir-estoque-ml v2, reconciliar-estoque v55, confirmar-publicacao-ml v16, sincronizar-estoque v100, sync-venda v164, publish-familia-ml v189, update-familia-ml v200) e agendamento no QStash.
 - [x] 1ª rodada real: 21 diferenças, 16 fora do alcance do envio (anúncio sem vínculo e código repetido em dois produtos). Corrigido no mesmo dia; restaram 5.
-- [ ] Conferir a 2ª rodada (aviso) e o aceite real do Diego.
+- [x] 2ª rodada real, 30/12 às 08:45: as 5 diferenças confirmadas geraram um aviso por loja.
+- [ ] Aceite real do Diego: resolver uma diferença pelo Ajustar e ver o selo sumir.
 - [ ] Entrega 2: botão "Reenviar o saldo do PubliAI", com desenho próprio. Depois: Kits Virtuais no monitor de moderação.
 
 ## Promoções: aba "Por produto" (ADR-0170, emenda 2) — 2026-12-29
