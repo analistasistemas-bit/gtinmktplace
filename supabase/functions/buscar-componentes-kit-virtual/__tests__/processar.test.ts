@@ -1,7 +1,7 @@
 // ADR-0154 Decisão 12. Vitest (não Deno test) — runner que o CI/vitest.config.ts executam.
 import { describe, it, expect, vi } from 'vitest';
 import {
-  buscarComponentesKitVirtual, buscarTodosComponentes, enriquecerComponentes,
+  buscarComponentesDosItens, pareceCodigo, buscarComponentesKitVirtual, buscarTodosComponentes, enriquecerComponentes,
   chaveVariacao, escolherVariacaoPorCodigo, parsePaginaML, urlBuscaComponentes,
   type BuscarComponentesDeps, type CandidatoBrutoML, type CatalogoLocalItem, type ItemBridge,
   type PaginaComponentesML,
@@ -437,5 +437,46 @@ describe('buscarComponentesKitVirtual — cadeia local em paralelo à paginaçã
     liberarML();
     await resultado;
     expect(ordem).toEqual(['ponte', 'catalogo', 'ml']);
+  });
+});
+
+// Medido em 30/12/2026: sem termo o ML encerra em 804 candidatos e omite anúncios aptos antigos;
+// com termo devolve, mas só reconhece título e MLB, nunca o SKU da casa.
+describe('busca pelo código do produto', () => {
+  it('só dígitos (4+) conta como código', () => {
+    expect(['02844303', '5807'].map(pareceCodigo)).toEqual([true, true]);
+    expect(['lápis', '12', 'MLB7165227732', '4/6 600g'].map(pareceCodigo)).toEqual([false, false, false, false]);
+  });
+
+  it('busca cada MLB no ML e junta os candidatos sem repetir', async () => {
+    const buscar = vi.fn(async (mlb: string) => ({
+      produtos: [candidato({ userProductId: 'UP-comum' }), candidato({ userProductId: `UP-${mlb}` })], searchAfterHash: null,
+    }));
+    const r = await buscarComponentesDosItens(['MLB1', 'MLB2'], buscar);
+    expect(buscar.mock.calls.map((c) => c[0])).toEqual(['MLB1', 'MLB2']);
+    expect(r.produtos.map((p) => p.userProductId)).toEqual(['UP-comum', 'UP-MLB1', 'UP-MLB2']);
+    expect(r.completo).toBe(true);
+  });
+
+  it('um MLB que falha vira lista incompleta; todos falhando sobe o erro', async () => {
+    const buscar = async (mlb: string) => {
+      if (mlb === 'MLB2') throw new Error('ML 500');
+      return { produtos: [candidato({ userProductId: 'UP-1' })], searchAfterHash: null };
+    };
+    const r = await buscarComponentesDosItens(['MLB1', 'MLB2'], buscar);
+    expect(r).toMatchObject({ completo: false, produtos: [{ userProductId: 'UP-1' }] });
+    await expect(buscarComponentesDosItens(['MLB2'], buscar)).rejects.toThrow('ML 500');
+  });
+
+  it('soma o achado por código ao da busca por texto', async () => {
+    const r = await buscarComponentesKitVirtual({
+      buscarPagina: async () => ({ produtos: [candidato({ userProductId: 'UP-texto' })], searchAfterHash: null }),
+      buscarPorCodigo: async () => ({
+        produtos: [candidato({ userProductId: 'UP-texto' }), candidato({ userProductId: 'UP-codigo' })], completo: true,
+      }),
+      listarItemIdsLocais: async () => [], buscarUserProductIds: async () => [], buscarCatalogoLocal: async () => [],
+    });
+    expect(r.elegiveis.map((c) => c.userProductId)).toEqual(['UP-texto', 'UP-codigo']);
+    expect(r.listaIncompleta).toBe(false);
   });
 });

@@ -26,7 +26,7 @@ import { round2 } from '@/lib/formato';
 import { QK } from '@/lib/queries';
 import {
   buscarComponentesKitVirtual, previewKitVirtual, criarKitVirtualEdge, subirFotoKitVirtualEdge,
-  pctParaFracaoDesconto, buscarKitIgualPublicado, somarBuscas,
+  pctParaFracaoDesconto, buscarKitIgualPublicado, somarBuscas, somarTermo,
   type PreviewKitVirtualResultado, type ResultadoBuscarComponentesKitVirtual,
   type ComponenteSelecionadoKitVirtual, type ComponenteCandidatoKitVirtual,
   type KitVirtualParaRefazer, TITULO_MAX_KIT_VIRTUAL,
@@ -175,20 +175,38 @@ export function DialogCriarKitVirtual({ open, onOpenChange, refazerDe }: {
     gcTime: 30 * 60_000,
   });
 
-  // Busca sem filtro já traz o catálogo inteiro de componentes da org (D-12); o campo filtra
-  // ao digitar, sem ida ao ML (mesmo comportamento da busca de Publicados).
-  // ponytail: teto = MAX_PAGINAS×50 (2000) do edge; acima disso, voltar a busca no ML com debounce.
+  // O ML corta a lista geral de conta grande sem avisar; o termo digitado é consultado lá quando
+  // a digitação para, e o achado soma à lista. O filtro local segue respondendo na hora.
+  const termo = searchText.trim();
+  const [termoML, setTermoML] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setTermoML(termo.length >= 3 ? termo : ''), termo ? 500 : 0);
+    return () => clearTimeout(t);
+  }, [termo]);
+  const termoQuery = useQuery({
+    queryKey: [...chaveBusca, termoML],
+    queryFn: () => buscarComponentesKitVirtual(termoML),
+    enabled: open && termoML !== '',
+    staleTime: 2 * 60_000,
+  });
+  const buscandoTermo = termo.length >= 3 && (termo !== termoML || termoQuery.isFetching);
+  const lista = somarTermo(buscaQuery.data, termoML ? termoQuery.data : undefined);
+
+  // O que o ML achou para ESTE termo entra sem passar pelo filtro (o cadastro local pode faltar).
+  const achadosDoTermo = new Set(termo === termoML && termoQuery.data
+    ? [...termoQuery.data.elegiveis, ...termoQuery.data.inelegiveis].map((c) => c.userProductId) : []);
   const filtroLocal = normalizarParaBusca(searchText).split(/\s+/).filter(Boolean);
   const casaFiltro = (c: ComponenteCandidatoKitVirtual) => {
-    if (filtroLocal.length === 0) return true;
-    const alvo = normalizarParaBusca(`${c.title} ${c.codigo ?? ''} ${c.codigoPai ?? ''}`);
+    if (filtroLocal.length === 0 || achadosDoTermo.has(c.userProductId)) return true;
+    const alvo = normalizarParaBusca(`${c.title} ${c.codigo ?? ''} ${c.codigoPai ?? ''} ${c.itemId ?? ''}`);
     return filtroLocal.every((p) => alvo.includes(p));
   };
-  const elegiveisVisiveis = (buscaQuery.data?.elegiveis ?? []).filter(casaFiltro);
-  const inelegiveisVisiveis = (buscaQuery.data?.inelegiveis ?? []).filter(casaFiltro);
+  const elegiveisVisiveis = (lista?.elegiveis ?? []).filter(casaFiltro);
+  const inelegiveisVisiveis = (lista?.inelegiveis ?? []).filter(casaFiltro);
 
   // Busca sem filtro (a que roda ao abrir) sem nenhum elegível e tudo recusado por categoria
   // (DISABLED_DOMAIN do ML — roupa/moda): a conta não tem o que pôr em Kit Virtual, avisa já.
+  const erroBusca = buscaQuery.error ?? (termoML ? termoQuery.error : null);
   const inelegiveisBusca = buscaQuery.data?.inelegiveis ?? [];
   const listaIncompleta = buscaQuery.data?.listaIncompleta === true;
   const categoriaBloqueada = !listaIncompleta && buscaQuery.data?.elegiveis.length === 0
@@ -538,13 +556,13 @@ export function DialogCriarKitVirtual({ open, onOpenChange, refazerDe }: {
           </div>
         ) : etapa === 'selecionar' ? (
           <div className="flex flex-col gap-4">
-            {listaIncompleta && (
+            {lista?.listaIncompleta && (
               <div role="status" className="flex items-center justify-between gap-2 rounded-md border border-warning/30 bg-warning/10 p-2 text-xs text-warning">
                 <span>Lista incompleta: o Mercado Livre parou de devolver produtos antes do fim.</span>
                 <Button
                   type="button" variant="outline" size="sm" className="h-7 shrink-0 px-2"
-                  disabled={buscaQuery.isFetching}
-                  onClick={() => void buscaQuery.refetch()}
+                  disabled={buscaQuery.isFetching || termoQuery.isFetching}
+                  onClick={() => { void buscaQuery.refetch(); if (termoML) void termoQuery.refetch(); }}
                 >
                   {buscaQuery.isFetching ? 'Buscando…' : 'Tentar de novo'}
                 </Button>
@@ -553,8 +571,9 @@ export function DialogCriarKitVirtual({ open, onOpenChange, refazerDe }: {
             <ListaComponentesKitVirtual
               searchText={searchText}
               onSearchTextChange={setSearchText}
-              carregando={buscaQuery.isLoading}
-              erro={buscaQuery.error instanceof Error ? buscaQuery.error.message : null}
+              carregando={buscaQuery.isLoading && elegiveisVisiveis.length + inelegiveisVisiveis.length === 0}
+              buscandoTermo={buscandoTermo}
+              erro={erroBusca instanceof Error ? erroBusca.message : null}
               elegiveis={elegiveisVisiveis}
               inelegiveis={inelegiveisVisiveis}
               selecionados={selecionados}

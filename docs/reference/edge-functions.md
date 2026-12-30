@@ -1399,7 +1399,9 @@ produto.
 > com `atualizado_em` empatado — o desempate é determinístico hoje.
 
 - **buscar-componentes-kit-virtual** (D-12) — lista candidatos a componente. Read-only e
-  idempotente. Body `{ search_text? }`. Busca `POST /users/$SELLER_ID/kits/components/search` no
+  idempotente. Body `{ search_text? }`; termo só de dígitos (4+) é código da casa: vira MLB pelo
+  banco e cada MLB é buscado no ML (até 20), porque o ML não acha por SKU. Sem termo, a lista de
+  conta grande vem cortada sem aviso (emenda 2026-12-30). Busca `POST /users/$SELLER_ID/kits/components/search` no
   ML (paginado por `search_after_hash` **na query string** — em `body.paging` o ML ignora e repete a
   página 1, medido em 2026-12-15; `limit` máximo 50, ~5,5 s por página; prazo de 90 s), enriquece cada `user_product_id` retornado com
   `price`/`category_id` (multiget `GET /items/bulk?ids=...&attributes=status_code,body.id,body.user_product_id,body.price,

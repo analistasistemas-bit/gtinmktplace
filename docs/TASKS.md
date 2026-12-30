@@ -1,5 +1,12 @@
 # PubliAI — Tasks
 
+## Kit Virtual: busca acha produto que o ML omite (ADR-0154, emenda 2026-12-30) — 2026-12-30
+
+- [x] A tela consulta o ML pelo termo digitado (nome, código ou MLB) e soma à lista geral.
+- [x] Código e custo voltam a aparecer em loja com muitos re-ingests (a leitura local estourava limite e falhava muda).
+- [x] Refazer procura pelo MLB ou código o componente que não veio na lista geral.
+- [ ] Merge, deploy da edge `buscar-componentes-kit-virtual` e aceite real do Diego.
+
 ## Aviso de estoque diferente do Mercado Livre (ADR-0234) — 2026-12-29
 
 - [x] Conferência por SKU a cada 6 h, aviso na segunda rodada com diferença, selo e filtro "Diferente do ML" em Estoque.

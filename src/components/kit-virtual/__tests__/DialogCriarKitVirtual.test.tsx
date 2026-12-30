@@ -195,7 +195,7 @@ describe('DialogCriarKitVirtual — inelegíveis', () => {
 });
 
 describe('DialogCriarKitVirtual — busca ao digitar', () => {
-  it('filtra por título (sem acento) e código sem botão e sem nova ida ao ML', async () => {
+  it('filtra por título (sem acento) e código na hora, sem botão', async () => {
     mockBusca();
     renderDialog();
     await screen.findByText('Motosserra Elétrica');
@@ -210,7 +210,81 @@ describe('DialogCriarKitVirtual — busca ao digitar', () => {
     expect(screen.queryByText('Motosserra Elétrica')).not.toBeInTheDocument();
 
     expect(screen.queryByRole('button', { name: /^Buscar$/ })).not.toBeInTheDocument();
-    expect(buscarComponentesMock).toHaveBeenCalledTimes(1);
+    expect(buscarComponentesMock).toHaveBeenCalledTimes(1); // o ML só é consultado quando a digitação para
+  });
+
+  const LAPIS = candidato({
+    userProductId: 'UP-L', itemId: 'MLB9', title: 'Lápis De Cor 12und', codigo: '02844303', codigoPai: '02844303',
+  });
+  /** Lista geral sem o lápis (o ML corta conta grande); o termo digitado traz. */
+  function mockListaCortada() {
+    buscarComponentesMock.mockImplementation(async (termo) => ({
+      elegiveis: termo ? [LAPIS] : [PRODUTO_A, PRODUTO_B], inelegiveis: [], listaIncompleta: false,
+    }));
+  }
+  const digitar = (value: string) => fireEvent.change(screen.getByLabelText('Buscar componente'), { target: { value } });
+  const acharLapis = () => screen.findByText('Lápis De Cor 12und', {}, { timeout: 3000 });
+
+  it('produto que o ML omitiu da lista geral aparece ao digitar o nome', async () => {
+    mockListaCortada();
+    renderDialog();
+    await screen.findByText('Motosserra Elétrica');
+    digitar('lápis');
+    expect(await acharLapis()).toBeInTheDocument();
+    expect(buscarComponentesMock.mock.calls.map((c) => c[0])).toEqual([undefined, 'lápis']);
+    digitar('');
+    expect(screen.getByText('Motosserra Elétrica')).toBeInTheDocument();
+  });
+
+  it.each(['02844303', '2844303', 'MLB9'])('acha por código ou número do anúncio: %s', async (termo) => {
+    mockListaCortada();
+    renderDialog();
+    await screen.findByText('Motosserra Elétrica');
+    digitar(termo);
+    expect(await acharLapis()).toBeInTheDocument();
+  });
+
+  it('achado do ML pelo código aparece mesmo sem o cadastro local preenchido', async () => {
+    buscarComponentesMock.mockImplementation(async (termo) => ({
+      elegiveis: termo ? [{ ...LAPIS, codigo: null, codigoPai: null, itemId: null }] : [PRODUTO_A],
+      inelegiveis: [], listaIncompleta: false,
+    }));
+    renderDialog();
+    await screen.findByText('Motosserra Elétrica');
+    digitar('02844303');
+    expect(await acharLapis()).toBeInTheDocument();
+    digitar('028443039'); // termo novo: o achado do termo anterior não pode ficar na tela
+    expect(screen.queryByText('Lápis De Cor 12und')).not.toBeInTheDocument();
+  });
+
+  it('mostra o achado do termo sem esperar a lista geral', async () => {
+    buscarComponentesMock.mockImplementation((termo) => (termo
+      ? Promise.resolve({ elegiveis: [LAPIS], inelegiveis: [], listaIncompleta: false })
+      : new Promise(() => {})));
+    renderDialog();
+    digitar('lápis');
+    expect(await acharLapis()).toBeInTheDocument();
+  });
+
+  it('enquanto consulta o termo avisa, e não diz "nenhum componente"', async () => {
+    buscarComponentesMock.mockImplementation((termo) => (termo
+      ? new Promise(() => {})
+      : Promise.resolve({ elegiveis: [PRODUTO_A], inelegiveis: [], listaIncompleta: false })));
+    renderDialog();
+    await screen.findByText('Motosserra Elétrica');
+    digitar('lápis');
+    expect(screen.getByText(/Buscando no Mercado Livre/)).toBeInTheDocument();
+    expect(screen.queryByText('Nenhum componente encontrado')).not.toBeInTheDocument();
+  });
+
+  it('falha na consulta do termo aparece na tela', async () => {
+    buscarComponentesMock.mockImplementation((termo) => (termo
+      ? Promise.reject(new Error('Falha ao buscar componentes no Mercado Livre'))
+      : Promise.resolve({ elegiveis: [PRODUTO_A], inelegiveis: [], listaIncompleta: false })));
+    renderDialog();
+    await screen.findByText('Motosserra Elétrica');
+    digitar('lápis');
+    expect(await screen.findByRole('alert', {}, { timeout: 3000 })).toHaveTextContent('Falha ao buscar componentes');
   });
 
   it('com busca digitada, o inelegível que casa já aparece aberto com o motivo (sem clicar)', async () => {
