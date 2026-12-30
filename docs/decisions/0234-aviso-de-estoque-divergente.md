@@ -25,6 +25,8 @@ zerado no ML seguia com 99 no PubliAI, e o ML estava certo. Um deles derrubou tr
    O já avisado segura enquanto o caso estiver aberto; venda, entrada e Ajustar seguem indo ao ML.
 5. **Fora:** Full, kits, anúncio moderado, inativo ou encerrado, vínculo ambíguo. SKU de planilha ainda não publicada (lote na
    Revisão) é adiado: o saldo novo ainda não foi enviado ao ML, e a ação certa é publicar o lote.
+   Também ficam fora o anúncio sem vínculo em `anuncios_externos` (o envio não o alcança) e, no código repetido em dois
+   produtos, o anúncio do produto não canônico (cada um tem saldo próprio).
 6. **"Reenviar o saldo do PubliAI" fica para a entrega 2**, com desenho próprio: hoje o envio regrava todas as cores.
 7. **Kits Virtuais entram no monitor de moderação**, com `invalid_kit` traduzido, em entrega separada.
 

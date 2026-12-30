@@ -64,9 +64,15 @@ export async function processarOrg(deps: DepsConferencia, orgId: string, rodada:
   );
   // Kit vinculado e SKU de kit com variação têm saldo derivado ou triagem própria.
   const excluido = (codigo: string) => participantes.has(codigo) || saldos.get(codigo)?.kitVinculado === true;
-  const comparavel = (codigo: string) => saldos.has(codigo) && !excluido(codigo);
+  // Código repetido em dois produtos: o envio de cada um usa o saldo do próprio, não o canônico.
+  const deOutroProduto = (s: { codigo: string; codigoPai: string }) => {
+    const local = saldos.get(s.codigo);
+    return local !== undefined && local.codigoPai !== s.codigoPai;
+  };
+  const comparavel = (s: { codigo: string; codigoPai: string }) =>
+    saldos.has(s.codigo) && !excluido(s.codigo) && !deOutroProduto(s);
 
-  const aLer = anuncios.filter((a) => a.skus.some((s) => comparavel(s.codigo)));
+  const aLer = anuncios.filter((a) => a.skus.some(comparavel));
   const lido: Record<string, EstoqueItem | 'erro'> = {};
   if (aLer.length > 0) {
     const token = await deps.getToken(conexao);
@@ -85,7 +91,7 @@ export async function processarOrg(deps: DepsConferencia, orgId: string, rodada:
     const c = compararAnuncio({ ...a, skus }, lido[a.itemId]);
     if (c.tipo === 'fora') foraDoML.add(a.itemId);
     else if (c.tipo === 'inconclusivo') r.inconclusivos++;
-    else comparacoes.push(...c.skus.filter((s) => comparavel(s.codigo)));
+    else comparacoes.push(...c.skus.filter((s) => comparavel(a.skus.find((k) => k.codigo === s.codigo)!)));
   }
 
   const casos = await lerCasosAbertos(admin, orgId);
@@ -104,10 +110,10 @@ export async function processarOrg(deps: DepsConferencia, orgId: string, rodada:
   const abertos = new Map<string, (typeof casos)[number]>();
   for (const c of casos) {
     if (semVinculo.has(c.itemId)) continue;
-    const vinculado = porItem.get(c.itemId)?.skus.some((s) => s.codigo === c.codigo);
+    const vinculado = porItem.get(c.itemId)?.skus.find((s) => s.codigo === c.codigo);
     if (!vinculado && emTransicao.has(c.itemId)) continue; // a linha segue lá: não saiu
     // `lerSaldos` lança em falha: SKU ausente do mapa não tem mesmo variação local.
-    if (!vinculado || !saldos.has(c.codigo) || excluido(c.codigo) || foraDoML.has(c.itemId)) {
+    if (!vinculado || !saldos.has(c.codigo) || excluido(c.codigo) || deOutroProduto(vinculado) || foraDoML.has(c.itemId)) {
       await fechar(c.id, 'fora_de_escopo');
     }
     else abertos.set(chave(c.itemId, c.codigo), c);

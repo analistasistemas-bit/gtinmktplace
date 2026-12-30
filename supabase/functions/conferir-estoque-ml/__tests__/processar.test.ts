@@ -77,7 +77,6 @@ function cenario(over: Record<string, Linha[]> = {}, opts: Parameters<typeof fak
     variacoes: [variacao('S1', 99), variacao('S2', 5)],
     estoque_movimentos: [],
     estoque_divergencias: [],
-    familias: [],
     ...over,
   };
   const ml: Record<string, any> = { MLB1: item({ '11': 0, '12': 3 }) };
@@ -334,7 +333,7 @@ describe('conferir-estoque-ml', () => {
     const c = cenario({ anuncios_externos: [
       anuncio('a1', 'MLB1', { S1: '11' }),
       anuncio('a2', 'MLB1', { S1: '11', S2: '12' }, { codigo_pai: 'PAI2' }),
-    ] });
+    ], variacoes: [variacao('S1', 99), variacao('S2', 5, { codigo_pai: 'PAI2' })] });
     expect((await c.rodar(R1)).abertos).toBe(2);
     expect(c.lidos).toEqual(['MLB1']);
     expect(c.caso('S1').codigo_pai).toBe('PAI1');
@@ -400,7 +399,7 @@ describe('conferir-estoque-ml', () => {
     expect(c.caso('S1').avisada_em).toBe(R2);
   });
 
-  it.each(['variacoes', 'anuncios_externos', 'anuncios_externos_itens', 'familias', 'estoque_movimentos', 'estoque_divergencias', 'organizations'])(
+  it.each(['variacoes', 'anuncios_externos', 'anuncios_externos_itens', 'estoque_movimentos', 'estoque_divergencias', 'organizations'])(
     'falha de leitura em %s lança e não altera nada', async (tabela) => {
       let falhar = false;
       const c = cenario({}, { falha: (t, op) => falhar && t === tabela && op === 'select' });
@@ -481,59 +480,36 @@ describe('conferir-estoque-ml', () => {
       expect(c.caso('S1').resolucao).toBe('fora_de_escopo');
     });
 
-  const familia = (id: string, itemId: string, vars: [string, string | null][], extra: Linha = {}) => ({
-    id, org_id: ORG, status: 'publicado', codigo_pai: 'PAIF', ml_item_id: itemId, criado_em: '2026-01-01T00:00:00+00:00',
-    variacoes: vars.map(([codigo, ml_variation_id]) => ({ codigo, ml_variation_id })), ...extra,
-  });
-
-  it('anúncio que só existe em familias entra, com a família mais recente e item plano por sentinela', async () => {
-    const c = cenario({
-      anuncios_externos: [],
-      familias: [
-        familia('f1', 'MLB1', [['S1', '99'], ['S2', '12']]),
-        familia('f2', 'MLB1', [['S1', '11'], ['SEM', null]], { criado_em: '2026-01-02T00:00:00+00:00' }),
-        familia('f3', 'MLB5', [['S3', 'MLB5']]),
-      ],
-      variacoes: [variacao('S1', 99), variacao('S2', 5), variacao('S3', 9)],
-    });
-    c.ml.MLB5 = { total: 1, porVariacao: {}, full: false, status: 'ativo' };
-    expect((await c.rodar(R1)).abertos).toBe(3);
-    expect(c.caso('S1')).toMatchObject({ item_externo_id: 'MLB1', codigo_pai: 'PAIF', saldo_ml: 0 });
-    expect(c.caso('S3')).toMatchObject({ item_externo_id: 'MLB5', saldo_ml: 1 });
-
-    // Família deixou de estar publicada: a linha segue lá, então o caso não fecha.
-    for (const f of c.tabelas.familias) f.status = 'publicando';
-    expect(await c.rodar(R2)).toMatchObject({ lidos: 0, fechados: 0, inconclusivos: 2 });
-    c.tabelas.familias.length = 0;
-    expect((await c.rodar(R3)).fechados).toBe(3);
-  });
-
-  it('variação já vinculada pela família mais nova não vira ambígua com a antiga; na mesma família continua', async () => {
-    const c = cenario({
-      anuncios_externos: [],
-      familias: [
-        familia('f1', 'MLB1', [['VELHO', '11'], ['OUTRO', '12']]),
-        familia('f2', 'MLB1', [['NOVO', '11']], { criado_em: '2026-01-02T00:00:00+00:00' }),
-      ],
-      variacoes: [variacao('NOVO', 99), variacao('VELHO', 50), variacao('OUTRO', 5)],
-    });
+  it('item fora das duas tabelas de anúncio não entra, mesmo que exista em familias: o caso fecha', async () => {
+    const c = cenario({ familias: [{
+      id: 'f1', org_id: ORG, status: 'publicado', codigo_pai: 'PAI1', ml_item_id: 'MLB7', criado_em: '2026-01-01T00:00:00+00:00',
+      variacoes: [{ codigo: 'S1', ml_variation_id: '11' }],
+    }] });
     await c.rodar(R1);
-    expect(c.casos().map((x) => x.codigo).sort()).toEqual(['NOVO', 'OUTRO']);
-
-    const d = cenario({ anuncios_externos: [], familias: [familia('f1', 'MLB1', [['S1', '11'], ['S2', '11']])] });
-    await d.rodar(R1);
-    expect(d.casos()).toEqual([]);
+    c.tabelas.estoque_divergencias.push({
+      id: 'x', org_id: ORG, item_externo_id: 'MLB7', codigo: 'S1', primeira_rodada: R1, ultima_rodada: R1,
+      avisada_em: R1, resolvida_em: null, resolucao: null,
+    });
+    await c.rodar(R2);
+    expect(c.lidos).toEqual(['MLB1', 'MLB1']);
+    expect(c.casos().find((x) => x.id === 'x')).toMatchObject({ resolucao: 'fora_de_escopo', resolvida_em: R2 });
   });
 
-  it('familias não repete item já visto em raiz em transição nem em filho retirado', async () => {
+  it('código repetido em dois produtos: só o anúncio do produto canônico é comparado', async () => {
     const c = cenario({
-      anuncios_externos: [anuncio('a1', 'MLB1', { S1: '11' }, { status: 'erro' }), anuncio('a2', 'MLB9', { S2: '12' })],
-      anuncios_externos_itens: [filhoDe('ativo', { anuncio_externo_id: 'a2', retirado: true })],
-      familias: [familia('f1', 'MLB1', [['S1', '11']]), familia('f2', 'MLB2', [['S2', 'MLB2']])],
+      anuncios_externos: [anuncio('a1', 'MLB1', { S1: '11' }), anuncio('a2', 'MLB2', { S1: '21' }, { codigo_pai: 'PAI2' })],
+      variacoes: [variacao('S1', 99)],
     });
+    c.ml.MLB2 = item({ '21': 4 });
     await c.rodar(R1);
-    expect(c.lidos).toEqual([]);
-    expect(c.casos()).toEqual([]);
+    expect(c.casos()).toMatchObject([{ item_externo_id: 'MLB1' }]);
+    // O outro produto passa a ser o canônico: o caso do primeiro sai de escopo e o dele abre.
+    c.tabelas.variacoes.push(variacao('S1', 50, { id: 'f2', codigo_pai: 'PAI2', criado_em: '2026-01-02T00:00:00+00:00' }));
+    expect(await c.rodar(R2)).toMatchObject({ fechados: 1, abertos: 1, avisados: 0 });
+    expect(c.casos()[0]).toMatchObject({ resolucao: 'fora_de_escopo', resolvida_em: R2, avisada_em: null });
+    expect(c.casos()[1]).toMatchObject({ item_externo_id: 'MLB2', codigo_pai: 'PAI2', saldo_local: 50, saldo_ml: 4 });
+    expect((await c.rodar(R3)).avisados).toBe(1);
+    expect(c.lidos.filter((i) => i === 'MLB1')).toHaveLength(1);
   });
 
   it('só faz GET no ML', async () => {
