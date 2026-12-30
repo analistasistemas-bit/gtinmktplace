@@ -289,3 +289,14 @@ com muitas cores na mesma campanha, repetiria a campanha em cada uma.
 
 **Depois.** Histórico do percentual a cada leitura, para conciliar por venda; filtro de prazo em 48 h; aviso do mesmo anúncio em
 duas campanhas pelo mesmo preço.
+
+## Emenda 2026-12-30 (2) — busca por MLBU e motivo da linha sem cálculo
+
+O operador copia do Mercado Livre o código MLBU (User Product), que a busca não conhecia. O vínculo local
+(`anuncios_externos_itens`) cobre menos da metade dos anúncios em promoção, então o código passa a ser gravado na leitura:
+`ml_promocao_itens.user_product_ids` (lista: anúncio com variações tem um por variação). A busca das promoções acha por MLBU e
+aceita o código como o ML mostra (`#123`, `MLB-123`). Linha lida antes desta emenda só é achada por MLBU depois da próxima
+sincronização.
+
+Na aba "Por produto", linha sem lucro mostra o motivo por escrito ("sem cálculo: kit a conferir"), não só o ícone ⚪. O kit em
+Pack passou a ser calculado (ADR-0151, emenda 2026-12-30).

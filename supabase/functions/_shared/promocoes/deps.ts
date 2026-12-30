@@ -1,5 +1,6 @@
 // Fiação real do sync de promoções (ADR-0170). Só ligação, nenhuma decisão — a regra vive em
 // sincronizar.ts / alertas.ts, testadas por vitest. Validada contra Postgres real e o ML na Task 10.
+import { conteudoDasBases } from './conteudo-base.ts';
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { buscarListingPriceComRetentativa, comissaoDeComProveniencia } from '../ml/listing-prices.ts';
 import { buscarFreteVendedorComProveniencia } from '../ml/frete.ts';
@@ -125,7 +126,18 @@ export async function carregarCadastro(admin: SupabaseClient, orgId: string, mod
   // Família vigente de cada PAI, inclusive família sem variação (lote que falhou no meio) ou reenviada como kit.
   const familias = kitsVirtuais.size === 0 ? [] : await paginarTudo<LinhaFamiliaPai>((de, ate) => admin.from('familias')
     .select('id, codigo_pai, criado_em').eq('org_id', orgId).order('id').range(de, ate) as never);
-  return montarCadastro(variacoes, itensUp, modo, composicao, kitsVirtuais, familias);
+  // Kit vinculado em categoria "Pack" declara base × N no ML (ADR-0151, emenda 2026-12-30): o conteúdo vem da BASE.
+  const bases = [...new Set(variacoes.flatMap((v) => {
+    const f = Array.isArray(v.familias) ? v.familias[0] : v.familias;
+    return Number(f?.kit_multiplicador) >= 2 && f?.kit_base_codigo_pai ? [f.kit_base_codigo_pai] : [];
+  }))];
+  const linhasBase: { codigo_pai: string; atributos_ml: unknown }[] = [];
+  for (let i = 0; i < bases.length; i += 100) {
+    linhasBase.push(...await paginarTudo<{ codigo_pai: string; atributos_ml: unknown }>((de, ate) => admin.from('familias')
+      .select('codigo_pai, atributos_ml').eq('org_id', orgId).in('codigo_pai', bases.slice(i, i + 100)).is('kit_multiplicador', null)
+      .order('id').range(de, ate) as never));
+  }
+  return montarCadastro(variacoes, itensUp, modo, composicao, kitsVirtuais, familias, conteudoDasBases(linhasBase));
 }
 
 /** Comissão + frete exatos num preço (cache `promo:` no Redis); estimado lança TarifaEstimada.
@@ -298,6 +310,7 @@ export function depsLeitura(admin: SupabaseClient, cx: Cx, msg: MsgLeitura): Dep
         permalink: l.permalink, listing_type_id: l.listing_type_id, projecao: l.projecao,
         pior_semaforo: l.pior_semaforo, anuncio_normal_id: l.anuncio_normal_id, sincronizado_em: msg.rodada,
         anuncio_criado_em: l.anuncio_criado_em, convite_aberto: l.convite_aberto ?? false,
+        user_product_ids: l.user_product_ids,
       })), { onConflict: 'org_id,promocao_id,ml_item_id' });
       falhou('gravarLote', error);
     },

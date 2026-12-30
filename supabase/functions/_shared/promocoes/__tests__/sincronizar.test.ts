@@ -53,6 +53,11 @@ describe('projetarItem', () => {
     const com = await projetarItem(item(), itemMl({ criado_em: '2026-10-21T23:11:38.634Z' }), cad, aliq, async () => tarifa10);
     expect(com.anuncio_criado_em).toBe('2026-10-21T23:11:38.634Z');
     expect((await projetarItem(item(), null, cad, aliq, async () => tarifa10)).anuncio_criado_em).toBeNull();
+    // MLBU do anúncio e o de cada variação, sem repetir (busca das promoções).
+    const v = (variation_id: number, user_product_id: string | null) => ({ variation_id, cor: null, sku: null, gtin: null, user_product_id });
+    const up = await projetarItem(item(), itemMl({ user_product_id: 'MLBU1', variacoes: [v(1, 'MLBU2'), v(2, 'MLBU1'), v(3, null)] }), cad, aliq, async () => tarifa10);
+    expect(up.user_product_ids).toEqual(['MLBU1', 'MLBU2']);
+    expect((await projetarItem(item(), null, cad, aliq, async () => tarifa10)).user_product_ids).toEqual([]);
   });
 
   describe('kit (incidente MLB7665740658)', () => {

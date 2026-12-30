@@ -10,6 +10,13 @@
 - [ ] Aceite real do Diego: resolver uma diferença pelo Ajustar e ver o selo sumir.
 - [ ] Entrega 2: botão "Reenviar o saldo do PubliAI", com desenho próprio. Depois: Kits Virtuais no monitor de moderação.
 
+## Promoções: busca por MLBU e cálculo do kit em Pack (ADR-0151 e ADR-0170, emendas 2026-12-30) — 2026-12-30
+
+- [x] Busca por MLBU, `#número` e `MLB-número` (coluna `user_product_ids`).
+- [x] Kit em categoria "Pack" (base × N) calculado pelo cadastro do kit, em Promoções, Ads, Operações e agentes.
+- [x] Linha sem lucro mostra o motivo por escrito.
+- [ ] Aceite real do Diego.
+
 ## Promoções: filtros, foto e parte do ML na aba "Por produto" (ADR-0170, emenda 2026-12-30) — 2026-12-30
 
 - [x] Agrupada por campanha; cada variação com foto ampliável e atalho do anúncio.

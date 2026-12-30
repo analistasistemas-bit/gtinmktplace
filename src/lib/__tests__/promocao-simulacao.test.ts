@@ -8,6 +8,13 @@ const item = (o: Partial<ItemPromocao> & { ml_item_id: string }): ItemPromocao =
   thumbnail: null, permalink: null, projecao: [], pior_semaforo: 'verde', ...o,
 });
 
+describe('filtrarPorBusca — código do anúncio como o Mercado Livre mostra', () => {
+  const itens = [item({ ml_item_id: 'MLB79', user_product_ids: ['MLBU59', 'MLBU60'] }), item({ ml_item_id: 'MLB80' })];
+  it.each(['MLBU59', 'mlbu60', 'mlbu-59', '#79', 'MLB-79', '# 79'])('acha por %s', (t) => {
+    expect(filtrarPorBusca(itens, t).map((i) => i.ml_item_id)).toEqual(['MLB79']);
+  });
+});
+
 describe('filtrarPorBusca', () => {
   const itens = [
     item({ ml_item_id: 'MLB1', projecao: [{ sku: '00000143' } as never] }),

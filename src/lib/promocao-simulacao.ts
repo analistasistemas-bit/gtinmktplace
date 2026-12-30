@@ -19,12 +19,12 @@ export function filtrarPorBusca(itens: ItemPromocao[], termo: string): ItemPromo
   return palavras.length ? itens.filter((it) => casaBusca(it, palavras)) : itens;
 }
 
-/** Termo da busca em palavras normalizadas (uma vez por render, não por linha). */
-export const palavrasBusca = (termo: string) => normalizar(termo).split(/\s+/).filter(Boolean);
+/** Termo da busca em palavras normalizadas (uma vez por render, não por linha). Aceita o código como o ML mostra: #123, MLB-123. */
+export const palavrasBusca = (termo: string) => normalizar(termo).replace(/#/g, ' ').replace(/\b(mlbu?)-(?=\d)/g, '$1').split(/\s+/).filter(Boolean);
 
 /** Texto pesquisável do anúncio, já normalizado: título, MLB (e o normal do par), SKUs e o que mais a tela acrescentar. */
 export const textoDeBusca = (it: ItemPromocao, extras: string[] = []): string =>
-  normalizar([it.titulo, it.ml_item_id, it.anuncio_normal_id, ...it.projecao.map((c) => c.sku), ...extras].filter(Boolean).join(' '));
+  normalizar([it.titulo, it.ml_item_id, it.anuncio_normal_id, ...(it.user_product_ids ?? []), ...it.projecao.map((c) => c.sku), ...extras].filter(Boolean).join(' '));
 
 export function casaBusca(it: ItemPromocao, palavras: string[]): boolean {
   if (!palavras.length) return true;

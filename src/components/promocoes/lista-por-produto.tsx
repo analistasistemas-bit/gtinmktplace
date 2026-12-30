@@ -21,7 +21,7 @@ import { fmtBRL } from '@/lib/formato';
 import { formatarNomeProduto } from '@/lib/texto';
 import { urlMlGrande } from '@/lib/produtos-saldo';
 import { parteDoMl } from '@/lib/promocao-simulacao';
-import { URL_PROMOCOES_ML, aguardandoMl, descontoPct, ehTipoOperavel, mlbExibido, rotuloMlb, rotuloTipo, type ItemPromocao } from '@/lib/promocoes';
+import { URL_PROMOCOES_ML, aguardandoMl, descontoPct, ehTipoOperavel, mlbExibido, rotuloMlb, rotuloSemLiquido, rotuloTipo, type ItemPromocao } from '@/lib/promocoes';
 import {
   MIN_BUSCA, SEM_FILTRO, buscaValida, buscarProdutos, contagensProduto, convitesInativos, escreverFiltroProduto, lerFiltroProduto, temFiltro,
   urlCampanha, urlDetalhe, type BlocoCampanha, type FiltroProduto, type LinhaCampanha, type ProdutoPromocoes,
@@ -183,6 +183,8 @@ function Campanha({ c: { promocao: p, linhas }, ...props }: { c: BlocoCampanha }
   );
 }
 
+const semCalculo = (i: ItemPromocao) => { const r = rotuloSemLiquido(i); return r.charAt(0).toLowerCase() + r.slice(1); };
+
 function Linha({ l, podeExecutar, onCalculo }: { l: LinhaCampanha } & PropsLinha) {
   const { promocao: p, item: i } = l;
   const modoPiso = usePisoPlanilha().data;
@@ -231,6 +233,7 @@ function Linha({ l, podeExecutar, onCalculo }: { l: LinhaCampanha } & PropsLinha
             <span>
               <span className="block font-medium">{i.preco_avaliado != null ? fmtBRL(i.preco_avaliado) : '—'}{desconto != null && <span className="font-normal text-muted-foreground"> · −{desconto}%</span>}</span>
               {l.lucro != null && <span className={cn('block text-xs underline decoration-dotted underline-offset-2', l.lucro < 0 ? 'text-danger' : 'text-muted-foreground')}>lucro estimado {fmtBRL(l.lucro)}</span>}
+              {l.lucro == null && <span className="block text-xs text-muted-foreground underline decoration-dotted underline-offset-2">sem cálculo: {semCalculo(i)}</span>}
               {banca != null && <span className="block text-xs text-info">ML banca +{fmtBRL(banca)} (estimado)</span>}
             </span>
             <span title={rotulo} className="inline-flex shrink-0">

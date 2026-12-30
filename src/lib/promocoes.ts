@@ -49,6 +49,8 @@ export interface ItemPromocao {
   /** Relâmpago: participa num horário e tem convite aberto para outro (ADR-0174, emenda 2026-11-08 (2)). Aparece
    *  nas duas abas; preco_min/max/sugerido são os do convite. */
   convite_aberto?: boolean;
+  /** Códigos MLBU do anúncio (um por variação no anúncio antigo): só para a busca. */
+  user_product_ids?: string[];
 }
 /** Item participando, com a campanha (aba "Em promoção"). */
 export type Participacao = ItemPromocao & { promocao_id: string };
@@ -229,7 +231,7 @@ const SELO_PRECO: Record<string, string> = {
 export const seloPreco = (tipo: string | null | undefined): string | null => (tipo ? SELO_PRECO[tipo] ?? null : null);
 
 const COLS_PROMO = 'promocao_id, tipo, nome, status, inicio, fim, prazo_adesao, beneficios, contagem, erro, itens_sincronizados_em, rodada_em_curso';
-const COLS_ITEM = 'ml_item_id, status, preco_original, preco_promo, preco_min, preco_max, preco_sugerido, preco_avaliado, ml_pct, estoque_min, titulo, thumbnail, permalink, projecao, pior_semaforo, anuncio_normal_id, listing_type_id, convite_aberto';
+const COLS_ITEM = 'ml_item_id, status, preco_original, preco_promo, preco_min, preco_max, preco_sugerido, preco_avaliado, ml_pct, estoque_min, titulo, thumbnail, permalink, projecao, pior_semaforo, anuncio_normal_id, listing_type_id, convite_aberto, user_product_ids';
 
 export async function fetchPromocoes(): Promise<Promocao[]> {
   const { data, error } = await supabase.from('ml_promocoes').select(COLS_PROMO)

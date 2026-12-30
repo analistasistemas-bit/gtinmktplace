@@ -104,6 +104,8 @@ describe('carregarCadastro — Kit Virtual (emenda ADR-0154 2026-12-16)', () => 
       const b: Record<string, unknown> = {};
       for (const f of ['select', 'not', 'order']) b[f] = () => b;
       b.eq = (col: string, val: string) => { filtros.push(`${col}=${val}`); return b; };
+      b.in = (col: string, vals: string[]) => { filtros.push(`${col} in ${vals.join()}`); return b; };
+      b.is = (col: string, val: unknown) => { filtros.push(`${col} is ${val}`); return b; };
       let ini = '', fim = '~';
       b.gte = (_c: string, v: string) => { ini = v; return b; };
       b.lt = (_c: string, v: string) => { fim = v; return b; };
@@ -125,6 +127,21 @@ describe('carregarCadastro — Kit Virtual (emenda ADR-0154 2026-12-16)', () => 
       const c = await carregarCadastro(admin as never, 'org1');
       expect([...c.porId.keys()].filter((k) => !k.startsWith('kit_virtual'))).toEqual([...new Set(ids)]);
     } finally { dados.variacoes = antes; }
+  });
+
+  it('lê o conteúdo só das bases de kit vinculado, na org e fora de família-kit', async () => {
+    const { carregarCadastro } = await import('../deps.ts');
+    const { resolverPack } = await import('../cadastro.ts');
+    const antes = { v: dados.variacoes, f: dados.familias, k: dados.kits_virtuais };
+    dados.kits_virtuais = [];
+    dados.variacoes = [{ ...lin('k', '99', 17.88, 59.9), gtin: null, familias: { ...fam, ml_item_id: 'MLBK4', codigo_pai: '98', kit_multiplicador: 4, kit_base_codigo_pai: 'BASE' } }];
+    dados.familias = [{ id: 'b', codigo_pai: 'BASE', atributos_ml: [{ id: 'UNITS_PER_PACK', value_name: '12' }] }];
+    chamadas.length = 0;
+    try {
+      const c = await carregarCadastro(admin as never, 'org1');
+      expect(resolverPack(c, { item_id: 'MLBK4', variation_id: null, sku: '99', gtin: null }, 48)).toMatchObject({ custo: 17.88, kit: 4 });
+      expect(chamadas.filter((x) => x.tabela === 'familias').map((x) => x.filtros)).toEqual([['org_id=org1', 'codigo_pai in BASE', 'kit_multiplicador is null']]);
+    } finally { dados.variacoes = antes.v; dados.familias = antes.f; dados.kits_virtuais = antes.k; }
   });
 
   it('compõe o kit com org em todas as tabelas e sem filtro de status', async () => {

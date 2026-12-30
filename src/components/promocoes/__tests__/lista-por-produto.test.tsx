@@ -112,6 +112,14 @@ describe('ListaPorProduto', () => {
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
 
+  it('sem cálculo, a linha diz o motivo em vez de só um ícone', async () => {
+    dados([{ ...linha({ resultado: 'indisponivel', item: { projecao: [{ ...cor, liquido: null, semaforo: 'indisponivel', motivo: 'kit_divergente' }] } }), lucro: null }]);
+    abrir();
+    expect(screen.getByText('sem cálculo: kit a conferir')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: /Ver cálculo/ }));
+    expect(screen.getByText('Kit: unidades do anúncio diferentes do cadastro')).toBeTruthy();
+  });
+
   it('MLB com várias cores abre a lista de cores e SKUs', async () => {
     dados([linha({ item: { projecao: [cor, { ...cor, cor: 'Prata', sku: '00124' }] } })]);
     abrir();
