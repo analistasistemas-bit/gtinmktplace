@@ -3,6 +3,7 @@
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import type { SituacaoFull } from '../_shared/reposicao/tipos.ts';
 import type { RespostaAcao } from './acoes.ts';
+import type { MotivoMl } from './a-venda.ts';
 
 export interface DepsEnvioFull {
   db: SupabaseClient;
@@ -11,7 +12,7 @@ export interface DepsEnvioFull {
   /** ADR-0236: enfileira o envio de estoque dos SKUs cuja reserva mudou. */
   enviarReservas(): Promise<unknown>;
   /** Dos SKUs dados, os que o ML ainda vende (`saiu`) ou anuncia diferente do PubliAI (`igual`), ou que não deu para ler. */
-  reprovadosNoMl(regra: 'saiu' | 'igual', codigos: string[]): Promise<Map<string, 'diferente' | 'sem_leitura'>>;
+  reprovadosNoMl(regra: 'saiu' | 'igual', codigos: string[]): Promise<Map<string, MotivoMl>>;
 }
 
 const ACOES = new Set(['reservar', 'quantidade', 'separar', 'conferir', 'remessa', 'anuncios', 'cancelar', 'despachar', 'desfazer_despacho']);
@@ -47,27 +48,42 @@ const nomesDe = (itens: ItemLido[], ruins: { has(codigo: string): boolean }): st
 const ESPERA_ENVIO_MS = 2 * 60 * 1000;
 
 /**
- * Antes de liberar o caminhão: (1) o envio da reserva atual foi confirmado e (2) o ML mostra as peças fora da venda. Nessa
- * ordem: um zero lido antes da confirmação pode ser de uma reserva anterior, com o envio que a desfaz ainda a caminho.
+ * Antes de liberar o caminhão: (1) nenhuma atualização do anúncio em andamento, (2) o envio da reserva atual foi confirmado e
+ * (3) o ML mostra as peças fora da venda. Nessa ordem: um zero lido antes da confirmação pode ser de uma reserva anterior, com o envio que a desfaz ainda a caminho.
  */
 async function recusaAVenda(deps: DepsEnvioFull, orgId: string, envioId: string): Promise<RespostaAcao | null> {
   const itens = await lerItens(deps, orgId, envioId);
   const codigos = itens.map((i) => i.codigo);
+  // Atualização que já rodava quando a peça foi reservada grava o número antigo ao terminar. A que começar depois já lê a reserva.
+  const pais = [...new Set(itens.map((i) => i.codigo_pai))];
+  const [publicando, compondo] = await Promise.all([
+    deps.db.from('familias').select('codigo_pai').eq('org_id', orgId).in('codigo_pai', pais).eq('status', 'publicando'),
+    deps.db.from('anuncios_externos').select('codigo_pai').eq('org_id', orgId).in('codigo_pai', pais).eq('mudando_composicao', true),
+  ]);
+  if (publicando.error || compondo.error) throw new Error(`reposicao/envio full atualização: ${(publicando.error ?? compondo.error)!.message}`);
+  const ocupados = new Set([...publicando.data, ...compondo.data].map((l) => l.codigo_pai as string));
+  if (ocupados.size) {
+    const nomes = [...new Set(itens.filter((i) => ocupados.has(i.codigo_pai)).map((i) => i.produto))];
+    return erro(409, `Não despache ainda. O anúncio está sendo atualizado: ${nomes.slice(0, 5).join('; ')}. Espere terminar e tente de novo.`);
+  }
   const { data: pendentes, error } = await deps.db.from('envios_full_push').select('codigo, enfileirado_em')
     .eq('org_id', orgId).in('codigo', codigos).is('aplicado_em', null);
   if (error) throw new Error(`reposicao/envio full push: ${error.message}`);
   if (pendentes?.length) {
     const parados = pendentes.filter((p) => p.enfileirado_em && Date.now() - Date.parse(p.enfileirado_em) > ESPERA_ENVIO_MS).map((p) => p.codigo);
-    if (parados.length) {
+    // Reenviar só com o ML lido e no mesmo número ou acima: abaixo é venda ainda sem baixa, e o envio a devolveria.
+    const lidos = parados.length ? await deps.reprovadosNoMl('igual', parados) : new Map<string, MotivoMl>();
+    const refazer = parados.filter((c) => (lidos.get(c) ?? 'acima') === 'acima');
+    if (refazer.length) {
       const { error: e } = await deps.db.from('envios_full_push').update({ enfileirado_em: null })
-        .eq('org_id', orgId).in('codigo', parados).is('aplicado_em', null);
+        .eq('org_id', orgId).in('codigo', refazer).is('aplicado_em', null);
       if (e) throw new Error(`reposicao/envio full push: ${e.message}`);
     }
     return erro(409, `Não despache ainda. Estas peças ainda estão saindo da venda: ${nomesDe(itens, new Set(pendentes.map((p) => p.codigo)))}. Tente em 2 minutos. Se continuar, tire o item do plano e confira o anúncio.`);
   }
   const ruins = await deps.reprovadosNoMl('saiu', codigos);
   if (!ruins.size) return null;
-  const acima = [...ruins].filter(([, m]) => m === 'diferente').map(([c]) => c);
+  const acima = [...ruins].filter(([, m]) => m === 'acima').map(([c]) => c);
   // Sem leitura não se pede envio: o número novo poderia devolver à venda peça vendida e ainda sem baixa aqui.
   if (!acima.length) return erro(409, `Não despache ainda. Não deu para ler no Mercado Livre: ${nomesDe(itens, ruins)}. Tente em 2 minutos. Se continuar, tire o item do plano e confira o anúncio.`);
   const { error: e } = await deps.db.from('envios_full_push').update({ enfileirado_em: null, aplicado_em: null, pedido_em: new Date().toISOString() })

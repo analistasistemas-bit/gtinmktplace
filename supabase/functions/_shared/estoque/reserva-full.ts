@@ -51,7 +51,7 @@ interface LinhaPush { org_id: string; codigo: string; codigo_pai: string; pedido
  * Enfileira o envio de estoque dos SKUs cuja reserva mudou, um job por produto e só com esses SKUs. O push é absoluto e
  * relê o saldo, então repetir é seguro. `pedido_em` na marcação: mudança feita no meio continua pendente.
  * `naoAplicados`: também reenvia o que foi para a fila e nunca foi confirmado (reconciliação diária).
- * `comCaso` (`org|pai`): com diferença de estoque aberta (ADR-0234), só segue o que nunca foi para a fila.
+ * `comCaso` (`org|pai`): com o ML abaixo da casa em caso aberto (ADR-0234), só segue o que nunca foi para a fila.
  */
 export async function despacharPushReservas(
   admin: SupabaseClient, enfileirar: (job: SincronizarEstoqueJob, orgId: string) => Promise<unknown>,
@@ -69,7 +69,7 @@ export async function despacharPushReservas(
   for (const itens of grupos.values()) {
     const { org_id, codigo_pai } = itens[0];
     try {
-      await enfileirar({ org_id, codigo_pai, canal_origem: null, skus: itens.map((i) => i.codigo) }, org_id);
+      await enfileirar({ org_id, codigo_pai, canal_origem: null, skus: itens.map((i) => i.codigo), reserva: true }, org_id);
       for (const i of itens) {
         const { error } = await admin.from('envios_full_push').update({ enfileirado_em: new Date().toISOString() })
           .eq('org_id', org_id).eq('codigo', i.codigo).eq('pedido_em', i.pedido_em);

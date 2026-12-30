@@ -2,6 +2,7 @@
 -- O desconto em si é feito por quem manda estoque ao Mercado Livre (`_shared/estoque/reserva-full.ts`). A casa não muda.
 
 -- Plano reservado antes desta versão não passou pela conferência ao vivo da reserva. Não há nenhum hoje; se surgir, volta a rascunho antes.
+lock table public.envios_full in access exclusive mode; -- reserva em andamento termina antes da checagem
 do $$ begin
   if exists (select 1 from public.envios_full where status = 'reservado') then raise exception 'Há plano reservado: resolva antes de aplicar.'; end if;
 end $$;
@@ -146,7 +147,7 @@ begin
   if v_ruins is not null then
     raise exception 'O número do anúncio mudou: %. Atualize os números e confira de novo.', left(v_ruins, 600) using errcode = '23514';
   end if;
-  if exists (select 1 from public.envios_full_itens i join public.envios_full_push p on p.org_id = i.org_id and p.codigo = i.codigo
+  if exists (select 1 from public.envios_full_itens i left join public.envios_full_push p on p.org_id = i.org_id and p.codigo = i.codigo
               where i.envio_id = p_envio and p.aplicado_em is null) then
     raise exception 'As peças ainda estão saindo da venda. Tente de novo em 1 minuto.' using errcode = '23514';
   end if;

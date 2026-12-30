@@ -231,6 +231,8 @@ export interface SincronizarEstoqueJob {
    * SKU do push. Entrada, ajuste e estorno chegam sem o campo e criam a transferência.
    */
   sem_transferencia_kit?: boolean;
+  /** ADR-0236: push de reserva do Full. Só manda os `skus` ainda sem confirmação: a retentativa não regrava o que o ML já aceitou. */
+  reserva?: boolean;
 }
 
 /** Fila serial de estoque por org: pushes absolutos precisam chegar em ordem. */

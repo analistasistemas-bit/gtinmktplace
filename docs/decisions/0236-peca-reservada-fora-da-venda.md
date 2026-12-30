@@ -24,7 +24,7 @@ venda: pode ser vendida depois de sair no caminhão. Por isso a ação de despac
    pedido; a `reconciliar-estoque` reenvia tudo que não foi confirmado.
 5. Produto com diferença de estoque avisada e aberta (ADR-0234) não é reservado: o push escreveria por cima da mudança feita no ML.
    Ao reservar, a quantidade no ML também é lida **ao vivo** e precisa ser igual à da casa: diferença é venda ainda sem baixa.
-6. **Despachar** exige tudo conferido, sem falta em casa, anúncio com o mesmo número, envio da reserva **confirmado** e, depois disso, **ao vivo no ML**, quantidade à
+6. **Despachar** exige nenhuma atualização do anúncio em andamento (ela gravaria o número antigo ao terminar), tudo conferido, sem falta em casa, anúncio com o mesmo número, envio da reserva **confirmado** e, depois disso, **ao vivo no ML**, quantidade à
    venda menor ou igual à vendável em cada item. Se não bater, o push é pedido de novo e o despacho é recusado. Item não lido recusa sem pedir push.
 7. Plano despachado não muda nem é cancelado. "Desfazer despacho" volta para reservado. O desconto continua até a chegada ao Full.
 8. Vendável zero pausa o anúncio (o ML pausa por falta de estoque e religa quando o saldo sobe). Consequência já aceita no ADR-0235.
@@ -38,7 +38,6 @@ venda: pode ser vendida depois de sair no caminhão. Por isso a ação de despac
 
 - O encerramento do plano (parar de descontar) nasce junto com a baixa da casa na recepção (ADR-0224), **na mesma transação**. Até lá, quem
   contar o estoque sem as peças despachadas verá o desconto dobrado: anuncia de menos, nunca de mais. A tela pede para não contar nem ajustar.
-- Atualização de anúncio que já estava em execução no instante da reserva pode gravar o número antigo depois do push. O despacho relê o ML.
 - Valem para todo push de estoque, não só para o do Full, e ficam como estão: em anúncio com variações dentro (legado), o push regrava as
   outras cores com a quantidade lida segundos antes; e variação sem o código do vendedor no ML não recebe estoque. No segundo caso o
   despacho recusa até o item sair do plano.

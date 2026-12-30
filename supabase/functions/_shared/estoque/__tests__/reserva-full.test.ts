@@ -90,8 +90,8 @@ describe('despacharPushReservas', () => {
     const enfileirar = vi.fn(async () => 'm');
     expect(await despacharPushReservas(banco(l), enfileirar, { orgId: 'o1' })).toEqual({ enfileirados: 2, falhas: 0 });
     expect(enfileirar.mock.calls).toEqual([
-      [{ org_id: 'o1', codigo_pai: 'A', canal_origem: null, skus: ['A1', 'A2'] }, 'o1'],
-      [{ org_id: 'o1', codigo_pai: 'B', canal_origem: null, skus: ['B1'] }, 'o1'],
+      [{ org_id: 'o1', codigo_pai: 'A', canal_origem: null, skus: ['A1', 'A2'], reserva: true }, 'o1'],
+      [{ org_id: 'o1', codigo_pai: 'B', canal_origem: null, skus: ['B1'], reserva: true }, 'o1'],
     ]);
     expect(l.filter((x) => !x.enfileirado_em).map((x) => x.codigo)).toEqual(['C1']);
   });

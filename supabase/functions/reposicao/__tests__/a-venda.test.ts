@@ -28,7 +28,7 @@ describe('reprovadosNoMl', () => {
     expect([await rodar(item(6), ['A'], 'igual'), await rodar(item(5), ['A'], 'igual'), await rodar('erro', ['A'], 'igual')]).toEqual([[], ['A'], ['A']]);
   });
   it('separa quantidade diferente de item não lido', async () => {
-    expect([[...await lerMapa(item(10))], [...await lerMapa('erro')]]).toEqual([[['A', 'diferente']], [['A', 'sem_leitura']]]);
+    expect([[...await lerMapa(item(10))], [...await lerMapa(item(5), ['A'], 'igual')], [...await lerMapa('erro')]]).toEqual([[['A', 'acima']], [['A', 'abaixo']], [['A', 'sem_leitura']]]);
   });
   it('SKU sem anúncio vinculado não é liberado', async () => { expect(await rodar(item(6), ['A', 'X'])).toEqual(['X']); });
 });

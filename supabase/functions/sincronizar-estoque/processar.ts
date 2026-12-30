@@ -624,6 +624,8 @@ export async function processarSincronizacao(
 
   // ADR-0236: o que vai ao canal é casa menos reservado para o Full. `base.estoquePorSku` segue sendo a casa (aviso de zerado).
   const pedidos = await lerPedidosPush(admin, org_id, Object.keys(base.estoquePorSku));
+  const skusDoJob = job.reserva ? (job.skus ?? []).filter((s) => pedidos.has(s)) : job.skus;
+  if (job.reserva && !skusDoJob?.length) return { status: 200, body: { ok: true, skip: 'reserva já enviada' } };
   const reservas = await lerReservasFull(admin, org_id);
   const vendavelPorSku = Object.fromEntries(
     Object.entries(base.estoquePorSku).map(([sku, casa]) => [sku, vendavel(reservas, sku, casa)]),
@@ -650,8 +652,8 @@ export async function processarSincronizacao(
   // entram no mapa, e `montarVariacoesUpdate` mantém para elas o `available_quantity` que já está
   // no canal — ficam intactas no anúncio, não são removidas. O mapa completo continua valendo
   // para os kits e para o alerta de "produto zerado", que falam do produto inteiro.
-  const estoqueBaseParaPush = job.skus && job.skus.length > 0
-    ? Object.fromEntries(Object.entries(vendavelPorSku).filter(([sku]) => job.skus!.includes(sku)))
+  const estoqueBaseParaPush = skusDoJob && skusDoJob.length > 0
+    ? Object.fromEntries(Object.entries(vendavelPorSku).filter(([sku]) => skusDoJob.includes(sku)))
     : vendavelPorSku;
   const { alvos: alvosBase, temAnuncio: baseTemAnuncio, inativos, descartados: descBase } =
     await alvosDaFamilia(admin, org_id, codigoPaiBase, estoqueBaseParaPush, exclusao);

@@ -18,7 +18,7 @@ import { despacharPushReservas } from '../_shared/estoque/reserva-full.ts';
 import {
   alertarPublicacoesParadas, conferirAtivacoesPendentes, retomarTransferenciasParadas, triarParticipantes,
 } from './transferencias.ts';
-import { alvosDoReenvio, lerProdutosComCaso, type CasoAberto } from './reenvio.ts';
+import { alvosDoReenvio, lerProdutosComCaso, produtosComCaso, type CasoAberto } from './reenvio.ts';
 import { resolverConexaoEstrita } from '../_shared/canais/conexao.ts';
 import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
 import { lerOferta } from '../_shared/kit-variacao/ml-oferta.ts';
@@ -105,16 +105,18 @@ Deno.serve(async (req) => {
   //    ADR-0234: produto com diferença de estoque aberta também fica fora; sem ler os casos, não reenvia nada.
   //    Exceção: caso não avisado e sem leitura nas últimas 13 h não segura o reenvio (ver reenvio.ts).
   const chavesPendentes = new Set(pendentes.map((m) => `${m.org_id}|${m.codigo_pai}`));
-  const comCaso = await lerProdutosComCaso(() => paginarTudo<CasoAberto>(
+  let casos: (CasoAberto & { saldo_local: number; saldo_ml: number })[] = [];
+  const comCaso = await lerProdutosComCaso(async () => casos = await paginarTudo<typeof casos[number]>(
     (de, ate) => admin.from('estoque_divergencias')
-      .select('org_id, codigo_pai, avisada_em, ultima_rodada')
+      .select('org_id, codigo_pai, avisada_em, ultima_rodada, saldo_local, saldo_ml')
       .is('resolvida_em', null).order('id').range(de, ate),
   ), new Date());
   const alvos = comCaso ? alvosDoReenvio(movs, chavesPendentes, comCaso) : [];
 
   // ADR-0236: reserva para o Full que mudou e cujo envio não foi enfileirado ou não foi confirmado. Sem ler os casos, só o primeiro.
+  // ML acima da casa não segura: é a própria reserva que não chegou, e o envio só diminui a venda.
   const reservasFull = await despacharPushReservas(admin, enfileirarSincronizacaoEstoque, {
-    foraOrgs: arquivadas, naoAplicados: comCaso !== null, comCaso: comCaso ?? undefined,
+    foraOrgs: arquivadas, naoAplicados: comCaso !== null, comCaso: produtosComCaso(casos.filter((c) => c.saldo_ml < c.saldo_local), new Date()),
   }).catch((e) => { console.error('reconciliar_reservas_full_falhou', e); return null; });
 
   let enfileirados = 0;

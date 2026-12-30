@@ -193,6 +193,13 @@ describe('processarSincronizacao', () => {
     outro.anuncios.reverse(); fakeConnector.falharProximo('ESTOQUE', true);
     expect((await processarSincronizacao(deps(outro), JOB)).status).toBe(500);
     expect(feitos(outro)).toEqual(['A1']);
+    // a retentativa da reserva não regrava o que já foi aceito
+    fakeConnector.reset();
+    await processarSincronizacao(deps(outro), { ...JOB, skus: ['A1', 'A2'], reserva: true });
+    expect(chamadasDeEstoque().flatMap((c) => c.estoques.map((e) => e.sku))).toEqual(['A2', 'A2']);
+    fakeConnector.reset();
+    expect((await processarSincronizacao(deps(outro), { ...JOB, skus: ['A1', 'A2'], reserva: true })).body).toMatchObject({ skip: 'reserva já enviada' });
+    expect(chamadasDeEstoque()).toHaveLength(0);
     // falha de leitura do anúncio não vira "nada a enviar"
     await expect(processarSincronizacao(deps({ ...montar(), falharAnuncios: true }), JOB)).rejects.toThrow('boom');
   });
