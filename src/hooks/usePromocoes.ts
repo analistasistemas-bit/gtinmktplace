@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
-import { emLeitura, fetchEstadoSyncPromocoes, fetchItensPromocao, fetchPaisPorItem, fetchParticipacoes, fetchPromocoes, rotuloTipo } from '@/lib/promocoes';
+import { emLeitura, fetchAnunciosNoAr, fetchEstadoSyncPromocoes, fetchItensPromocao, fetchPaisPorItem, fetchParticipacoes, fetchPromocoes, rotuloTipo } from '@/lib/promocoes';
 import { useModulosHabilitados } from '@/hooks/useModulosHabilitados';
 
 const QK_PROMO = ['promocoes'] as const;
@@ -21,6 +21,10 @@ export function useItensPromocao(promocaoId: string, lendo = false) {
 }
 export function usePaisPorItem() {
   return useQuery({ queryKey: [...QK_PROMO, 'pais-por-item'], queryFn: fetchPaisPorItem, staleTime: 5 * 60_000 });
+}
+/** Status diário dos anúncios (`MLB -> está no ar`): esconde convite de anúncio inativo. */
+export function useAnunciosNoAr() {
+  return useQuery({ queryKey: [...QK_PROMO, 'no-ar'], queryFn: fetchAnunciosNoAr, staleTime: 5 * 60_000 });
 }
 export function useParticipacoes() {
   return useQuery({ queryKey: [...QK_PROMO, 'participacoes-todas'], queryFn: fetchParticipacoes, staleTime: 60_000 });

@@ -4,11 +4,11 @@ import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { usePromocoesPorProduto } from '../usePromocoesPorProduto';
 import { usePaisPorItem, usePromocoes } from '@/hooks/usePromocoes';
-import { fetchConvites, fetchParticipacoes } from '@/lib/promocoes';
+import { fetchAnunciosNoAr, fetchConvites, fetchParticipacoes } from '@/lib/promocoes';
 
 vi.mock('@/lib/supabase', () => ({ supabase: {} }));
 vi.mock('@/hooks/usePromocoes', () => ({ usePromocoes: vi.fn(), usePaisPorItem: vi.fn() }));
-vi.mock('@/lib/promocoes', async () => ({ ...(await vi.importActual<typeof import('@/lib/promocoes')>('@/lib/promocoes')), fetchConvites: vi.fn(), fetchParticipacoes: vi.fn() }));
+vi.mock('@/lib/promocoes', async () => ({ ...(await vi.importActual<typeof import('@/lib/promocoes')>('@/lib/promocoes')), fetchConvites: vi.fn(), fetchParticipacoes: vi.fn(), fetchAnunciosNoAr: vi.fn() }));
 
 let client: QueryClient;
 const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
@@ -23,6 +23,7 @@ describe('usePromocoesPorProduto', () => {
     vi.mocked(usePromocoes).mockReturnValue(q([promo(), promo({ promocao_id: 'F', status: 'finished' }), promo({ promocao_id: 'N', itens_sincronizados_em: null })]));
     vi.mocked(usePaisPorItem).mockReturnValue(q(new Map()));
     vi.mocked(fetchParticipacoes).mockResolvedValue([]);
+    vi.mocked(fetchAnunciosNoAr).mockResolvedValue(new Map());
     vi.mocked(fetchConvites).mockResolvedValue([convite] as never);
   });
 
@@ -57,6 +58,12 @@ describe('usePromocoesPorProduto', () => {
     const { result } = renderHook(() => usePromocoesPorProduto(), { wrapper });
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(result.current.linhas).toBeUndefined();
+  });
+
+  it('convite de anúncio inativo chega marcado', async () => {
+    vi.mocked(fetchAnunciosNoAr).mockResolvedValue(new Map([['MLB1', false]]));
+    const { result } = renderHook(() => usePromocoesPorProduto(), { wrapper });
+    await waitFor(() => expect(result.current.linhas?.[0].inativo).toBe(true));
   });
 
   it('falha no mapa de produtos segue por anúncio, com aviso', async () => {

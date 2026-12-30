@@ -13,8 +13,8 @@ vi.mock('@/hooks/useOperacoes', () => ({ usePodeExecutarOperacao: vi.fn() }));
 vi.mock('@/hooks/useConfiguracoes', () => ({ usePisoPlanilha: () => ({ data: 'liquido' }) }));
 
 const cor = { cor: 'Dourada', sku: '00123', custo: 10, liquido: 18, semaforo: 'verde', motivo: null, comissao_pct: 12, comissao_fixa: 0, frete: 0, aliquota_pct: 8 };
-const linha = (o: { grupo?: LinhaCampanha['grupo']; tipo?: string; id?: string; mlb?: string; outroHorario?: boolean; pai?: string } = {}): LinhaCampanha => ({
-  grupo: o.grupo ?? 'convidado', outroHorario: o.outroHorario ?? false,
+const linha = (o: { grupo?: LinhaCampanha['grupo']; tipo?: string; id?: string; mlb?: string; outroHorario?: boolean; inativo?: boolean; pai?: string } = {}): LinhaCampanha => ({
+  grupo: o.grupo ?? 'convidado', outroHorario: o.outroHorario ?? false, inativo: o.inativo ?? false,
   promocao: { promocao_id: o.id ?? 'D', tipo: o.tipo ?? 'DEAL', nome: `Campanha ${o.id ?? 'D'}`, status: 'started', inicio: null, fim: '2027-01-10T15:00:00Z',
     prazo_adesao: null, beneficios: null, contagem: null, erro: null, itens_sincronizados_em: '2026-12-29T12:00:00Z', rodada_em_curso: null },
   item: { ml_item_id: o.mlb ?? 'MLB1', status: 'candidate', preco_original: 40, preco_promo: null, preco_min: null, preco_max: null, preco_sugerido: 30,
@@ -69,6 +69,34 @@ describe('ListaPorProduto', () => {
     expect(screen.getByText('Convite para outro horário')).toBeTruthy();
     expect(screen.queryByText(/lucro estimado/)).toBeNull();
     expect(screen.queryByText(/30,00/)).toBeNull();
+  });
+
+  it('clicar no preço ou no ícone abre o cálculo do que vai ser descontado', async () => {
+    dados([linha()]);
+    abrir();
+    await userEvent.click(screen.getByRole('button', { name: /30,00.*Ver cálculo de Campanha D com MLB1/ }));
+    const painel = screen.getByRole('dialog');
+    expect(within(painel).getByText(/comissão −R\$\s3,60/)).toBeTruthy();
+    expect(within(painel).getByText(/imposto −R\$\s2,40/)).toBeTruthy();
+    expect(within(painel).getByText(/custo do produto/)).toBeTruthy();
+  });
+
+  it('convite de outro horário não tem cálculo para abrir', () => {
+    dados([linha({ tipo: 'LIGHTNING', outroHorario: true })]);
+    abrir();
+    expect(screen.queryByRole('button', { name: /Ver cálculo/ })).toBeNull();
+  });
+
+  it('produto inativo no ML: convite não aparece e a tela diz por quê; participação fica com selo', () => {
+    dados([linha({ inativo: true })]);
+    const { unmount } = abrir();
+    expect(screen.queryByRole('link', { name: /Aderir/ })).toBeNull();
+    expect(screen.getByText(/1 convite oculto/)).toBeTruthy();
+    unmount();
+    dados([linha({ inativo: true, grupo: 'participando' })]);
+    abrir();
+    expect(screen.getByText('Anúncio inativo')).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Sair de/ })).toBeTruthy();
   });
 
   it('erro não vira lista vazia', () => {

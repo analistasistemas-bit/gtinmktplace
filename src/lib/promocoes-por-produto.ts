@@ -1,6 +1,6 @@
 // ADR-0170, emenda 2026-12-29 (2) — aba "Por produto": em quais campanhas um produto está e para quais foi convidado.
 import {
-  abaDa, convidadoAbaixoDoPiso, ehCupom, mlbExibido, naVisao, PRECO_MIN_PROMOCAO, type PaiDoItem, type Participacao, type Promocao,
+  abaDa, anuncioInativo, convidadoAbaixoDoPiso, ehCupom, mlbExibido, naVisao, PRECO_MIN_PROMOCAO, type PaiDoItem, type Participacao, type Promocao,
 } from '@/lib/promocoes';
 import { paiDoItem, palavrasBusca, textoDeBusca } from '@/lib/promocao-simulacao';
 import { formatarNomeProduto } from '@/lib/texto';
@@ -9,6 +9,8 @@ export interface LinhaCampanha {
   grupo: 'participando' | 'convidado';
   /** Relâmpago: convite para outro horário numa linha que já participa. A projeção gravada é da oferta atual. */
   outroHorario: boolean;
+  /** Anúncio fora do ar no ML (pausado, sem estoque, encerrado): convite não aparece; participação fica, para poder sair. */
+  inativo: boolean;
   promocao: Promocao; item: Participacao;
   /** Produto PAI; sem vínculo, o MLB exibido. */
   chave: string; codigoPai: string | null; nome: string; texto: string;
@@ -24,16 +26,17 @@ export function campanhasVivas(promocoes: Promocao[], agoraMs: number): Promocao
 }
 
 /** Linhas prontas para a busca, uma vez por carga: o texto normalizado não é refeito a cada tecla. */
-export function indexarCampanhas({ itens, promocoes, pais, agoraMs }: {
-  itens: Participacao[]; promocoes: Promocao[]; pais: Map<string, PaiDoItem>; agoraMs: number;
+export function indexarCampanhas({ itens, promocoes, pais, agoraMs, noAr }: {
+  itens: Participacao[]; promocoes: Promocao[]; pais: Map<string, PaiDoItem>; agoraMs: number; noAr: ReadonlyMap<string, boolean>;
 }): LinhaCampanha[] {
   const vivas = new Map(campanhasVivas(promocoes, agoraMs).map((p) => [p.promocao_id, p]));
   return itens.flatMap((item) => {
     const promocao = vivas.get(item.promocao_id);
     if (!promocao) return [];
     const pai = paiDoItem(item, pais);
+    const inativo = anuncioInativo(item, noAr);
     const base = {
-      promocao, item, chave: pai?.codigo_pai ?? mlbExibido(item), codigoPai: pai?.codigo_pai ?? null,
+      promocao, item, inativo, chave: pai?.codigo_pai ?? mlbExibido(item), codigoPai: pai?.codigo_pai ?? null,
       nome: pai?.nome ?? (formatarNomeProduto(item.titulo) || mlbExibido(item)),
       texto: textoDeBusca(item, pai ? [pai.nome, pai.codigo_pai] : []),
     };
@@ -54,13 +57,23 @@ const fimMs = (l: LinhaCampanha) => (l.promocao.fim ? Date.parse(l.promocao.fim)
 const porFim = (a: LinhaCampanha, b: LinhaCampanha) =>
   (fimMs(a) === fimMs(b) ? 0 : fimMs(a) - fimMs(b)) || a.item.ml_item_id.localeCompare(b.item.ml_item_id);
 
+const conviteInativo = (l: LinhaCampanha) => l.inativo && l.grupo === 'convidado';
+const casa = (l: LinhaCampanha, palavras: string[]) => palavras.every((p) => l.texto.includes(p));
+
+/** Convites da busca que não aparecem porque o anúncio está fora do ar. */
+export function convitesInativos(linhas: LinhaCampanha[], termo: string): number {
+  if (!buscaValida(termo)) return 0;
+  const palavras = palavrasBusca(termo);
+  return linhas.filter((l) => conviteInativo(l) && casa(l, palavras)).length;
+}
+
 /** Produtos que casam com a busca, em ordem alfabética; só as linhas que casam entram no bloco. */
 export function buscarProdutos(linhas: LinhaCampanha[], termo: string): ProdutoPromocoes[] {
   if (!buscaValida(termo)) return [];
   const palavras = palavrasBusca(termo);
   const produtos = new Map<string, ProdutoPromocoes>();
   for (const l of linhas) {
-    if (!palavras.every((p) => l.texto.includes(p))) continue;
+    if (conviteInativo(l) || !casa(l, palavras)) continue;
     const p = produtos.get(l.chave)
       ?? { chave: l.chave, codigoPai: l.codigoPai, nome: l.nome, thumbnail: null, participando: [], convidado: [] };
     p.thumbnail ??= l.item.thumbnail;

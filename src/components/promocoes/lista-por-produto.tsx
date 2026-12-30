@@ -1,12 +1,13 @@
 // ADR-0170, emenda 2026-12-29 (2) — aba "Por produto": consulta. Aderir e Sair levam ao detalhe da campanha,
 // que é quem confere os dados e envia; nada é enviado daqui.
-import { useDeferredValue, useEffect, useMemo, useRef } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { BadgePercent, ExternalLink, Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CarregandoMarca } from '@/components/ui/carregando-marca';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
+import { StatusPill } from '@/components/ui/status-pill';
 import { Pagination } from '@/components/ui/pagination';
 import { FotoAmpliavel } from '@/components/foto-ampliavel';
 import { usePisoPlanilha } from '@/hooks/useConfiguracoes';
@@ -18,10 +19,11 @@ import { useUrlViva } from '@/hooks/useUrlViva';
 import { fmtBRL } from '@/lib/formato';
 import { urlMlGrande } from '@/lib/produtos-saldo';
 import { resumoLucro } from '@/lib/promocao-simulacao';
-import { URL_PROMOCOES_ML, aguardandoMl, descontoPct, ehTipoOperavel, rotuloMlb, rotuloTipo } from '@/lib/promocoes';
-import { MIN_BUSCA, buscaValida, buscarProdutos, urlDetalhe, type LinhaCampanha, type ProdutoPromocoes } from '@/lib/promocoes-por-produto';
+import { URL_PROMOCOES_ML, aguardandoMl, descontoPct, ehTipoOperavel, rotuloMlb, rotuloTipo, type ItemPromocao } from '@/lib/promocoes';
+import { MIN_BUSCA, buscaValida, buscarProdutos, convitesInativos, urlDetalhe, type LinhaCampanha, type ProdutoPromocoes } from '@/lib/promocoes-por-produto';
 import { cn } from '@/lib/utils';
 import { SEMAFORO_UI, rotuloSemaforo } from './contagem-semaforo';
+import { SheetCores } from './sheet-cores';
 
 const TAMANHOS = [20, 50, 100];
 const dataHora = (iso: string) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -57,6 +59,9 @@ function Resultado({ termo }: { termo: string }) {
   const podeExecutar = usePodeExecutarOperacao();
   const termoAdiado = useDeferredValue(termo);
   const produtos = useMemo(() => buscarProdutos(linhas ?? [], termoAdiado), [linhas, termoAdiado]);
+  const ocultos = useMemo(() => convitesInativos(linhas ?? [], termoAdiado), [linhas, termoAdiado]);
+  // Mesmo painel do detalhe da campanha: comissão, imposto, frete e custo de cada cor.
+  const [calculo, setCalculo] = useState<ItemPromocao | null>(null);
   const pag = usePaginacao(produtos, { tamanhoInicial: TAMANHOS[0] });
   const { reset } = pag;
   useEffect(() => reset(), [termoAdiado, reset]);
@@ -82,10 +87,16 @@ function Resultado({ termo }: { termo: string }) {
         </p>
       )}
       {semMapa && <p className="text-sm text-warning">Não foi possível juntar as cores de cada produto agora. Os resultados estão separados por anúncio.</p>}
+      {ocultos > 0 && (
+        <p className="text-sm text-muted-foreground">
+          {ocultos === 1 ? '1 convite oculto' : `${ocultos} convites ocultos`}: anúncio inativo no Mercado Livre (pausado, sem estoque ou encerrado).
+        </p>
+      )}
       {produtos.length === 0 ? (
         <EmptyState icon={BadgePercent} title="Nenhuma campanha para essa busca"
           description="Só aparecem produtos em campanha ativa ou futura, ou com convite a partir de R$ 19,00, na última leitura do Mercado Livre." />
-      ) : pag.itensPagina.map((p) => <BlocoProduto key={p.chave} produto={p} podeExecutar={podeExecutar} />)}
+      ) : pag.itensPagina.map((p) => <BlocoProduto key={p.chave} produto={p} podeExecutar={podeExecutar} onCalculo={setCalculo} />)}
+      <SheetCores item={calculo} onClose={() => setCalculo(null)} />
       {pag.total > TAMANHOS[0] && (
         <Pagination rotuloItem="produto" tamanhos={TAMANHOS} paginaAtual={pag.paginaAtual} totalPaginas={pag.totalPaginas}
           inicio={pag.inicio} fim={pag.fim} total={pag.total} tamanho={pag.tamanho} onIrPara={irPara} onTamanho={pag.setTamanho} />
@@ -94,7 +105,9 @@ function Resultado({ termo }: { termo: string }) {
   );
 }
 
-function BlocoProduto({ produto: p, podeExecutar }: { produto: ProdutoPromocoes; podeExecutar: boolean }) {
+interface PropsLinha { podeExecutar: boolean; onCalculo: (i: ItemPromocao) => void }
+
+function BlocoProduto({ produto: p, ...props }: { produto: ProdutoPromocoes } & PropsLinha) {
   const id = `produto-${p.chave}`;
   return (
     <section aria-labelledby={id} className="rounded-xl border bg-card shadow-xs">
@@ -109,13 +122,13 @@ function BlocoProduto({ produto: p, podeExecutar }: { produto: ProdutoPromocoes;
           {p.codigoPai && <p className="text-xs text-muted-foreground">Cód. {p.codigoPai}</p>}
         </div>
       </header>
-      <Grupo titulo="Participando" linhas={p.participando} podeExecutar={podeExecutar} />
-      <Grupo titulo="Convidado" linhas={p.convidado} podeExecutar={podeExecutar} />
+      <Grupo titulo="Participando" linhas={p.participando} {...props} />
+      <Grupo titulo="Convidado" linhas={p.convidado} {...props} />
     </section>
   );
 }
 
-function Grupo({ titulo, linhas, podeExecutar }: { titulo: string; linhas: LinhaCampanha[]; podeExecutar: boolean }) {
+function Grupo({ titulo, linhas, ...props }: { titulo: string; linhas: LinhaCampanha[] } & PropsLinha) {
   if (linhas.length === 0) return null;
   return (
     <div className="border-b last:border-b-0">
@@ -123,13 +136,13 @@ function Grupo({ titulo, linhas, podeExecutar }: { titulo: string; linhas: Linha
         {titulo} <span className="tabular-nums">{linhas.length}</span>
       </h4>
       <ul className="divide-y">
-        {linhas.map((l) => <Linha key={`${l.promocao.promocao_id}:${l.item.ml_item_id}`} l={l} podeExecutar={podeExecutar} />)}
+        {linhas.map((l) => <Linha key={`${l.promocao.promocao_id}:${l.item.ml_item_id}`} l={l} {...props} />)}
       </ul>
     </div>
   );
 }
 
-function Linha({ l, podeExecutar }: { l: LinhaCampanha; podeExecutar: boolean }) {
+function Linha({ l, podeExecutar, onCalculo }: { l: LinhaCampanha } & PropsLinha) {
   const { promocao: p, item: i } = l;
   const modoPiso = usePisoPlanilha().data;
   const nome = p.nome ?? rotuloTipo(p.tipo);
@@ -144,7 +157,7 @@ function Linha({ l, podeExecutar }: { l: LinhaCampanha; podeExecutar: boolean })
   return (
     <li className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:gap-4">
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium"><Link to={urlDetalhe(l)} className="hover:underline">{nome}</Link></p>
+        <p className="text-sm font-medium"><Link to={urlDetalhe(l)} className="hover:underline">{nome}</Link>{l.inativo && <StatusPill tone="neutral" className="ml-2">Anúncio inativo</StatusPill>}</p>
         <p className="text-xs text-muted-foreground">{[rotuloTipo(p.tipo), prazo, espera].filter(Boolean).join(' · ')}</p>
         <p className="text-xs text-muted-foreground">
           {rotuloMlb(i)}
@@ -154,16 +167,18 @@ function Linha({ l, podeExecutar }: { l: LinhaCampanha; podeExecutar: boolean })
       </div>
       <div className="flex shrink-0 items-center justify-between gap-4 sm:justify-end">
         {l.outroHorario ? <p className="text-sm text-info">Convite para outro horário</p> : (
-          <div className="flex items-center gap-3 text-sm tabular-nums leading-tight sm:text-right">
-            <div>
-              <p className="font-medium">{i.preco_avaliado != null ? fmtBRL(i.preco_avaliado) : '—'}{desconto != null && <span className="font-normal text-muted-foreground"> · −{desconto}%</span>}</p>
-              {lucro != null && <p className={cn('text-xs', lucro < 0 ? 'text-danger' : 'text-muted-foreground')}>lucro estimado {fmtBRL(lucro)}</p>}
-            </div>
+          <button type="button" onClick={() => onCalculo(i)} title="Ver o cálculo"
+            className="flex min-h-11 items-center gap-3 rounded-md px-2 text-left text-sm tabular-nums leading-tight hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-right">
+            <span>
+              <span className="block font-medium">{i.preco_avaliado != null ? fmtBRL(i.preco_avaliado) : '—'}{desconto != null && <span className="font-normal text-muted-foreground"> · −{desconto}%</span>}</span>
+              {lucro != null && <span className={cn('block text-xs underline decoration-dotted underline-offset-2', lucro < 0 ? 'text-danger' : 'text-muted-foreground')}>lucro estimado {fmtBRL(lucro)}</span>}
+            </span>
             <span title={rotulo} className="inline-flex shrink-0">
               <ui.Icon className={cn('size-4', ui.text)} aria-hidden />
               <span className="sr-only">{rotulo}</span>
             </span>
-          </div>
+            <span className="sr-only">{`Ver cálculo de ${nome} com ${i.ml_item_id}`}</span>
+          </button>
         )}
         {!ehTipoOperavel(p.tipo) ? (
           <Button asChild size="sm" variant="ghost">

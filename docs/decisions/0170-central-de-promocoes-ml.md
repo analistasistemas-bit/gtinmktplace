@@ -235,4 +235,25 @@ voltarem a esgotar as tentativas, ou a rodada se aproximar de 30 min, o próximo
    que cancela o envio se os dados mudarem com a confirmação aberta.
 3. Convite da Relâmpago para outro horário aparece sem preço nem lucro: a projeção gravada é da oferta atual.
 
+4. O ML mantém convite de anúncio pausado. A aba oculta o convite de anúncio inativo (status da coleta diária,
+   `ml_trafego_item`, a mesma fonte das Sugestões) e diz quantos ocultou; participação de inativo fica, com selo, para
+   poder sair.
+5. Preço e lucro abrem o mesmo cálculo por cor do detalhe da campanha.
+
 **Descartado.** Convites na busca de "Em promoção" (agrupada por campanha, espalharia o produto) e consulta ao vivo ao ML.
+
+## Emenda 2026-12-29 (3) — detalhe da campanha sem convite de anúncio inativo
+
+**Contexto.** O ML mantém o convite de anúncio pausado, e o detalhe da campanha o listava como adesão possível.
+
+**Decisão.**
+
+1. O detalhe usa a mesma regra da aba "Por produto" (`anuncioInativo`, status diário de `ml_trafego_item`): o convite de
+   anúncio inativo sai da lista, e um aviso diz quantos foram ocultados.
+2. O corte é na entrada dos dados da tela (`semConvitesInativos`), antes de contagem, seleção, simulação e confirmação:
+   convite oculto não é selecionável nem enviado.
+3. Participante inativo fica, com selo, para poder sair. Se ele tem convite da Relâmpago para outro horário, só o convite some.
+4. A lista espera o status. Se a leitura falha, a tela mostra tudo e avisa: não saber não vira inativo.
+
+**Limite aceito.** O status é diário: anúncio reativado durante o dia volta a mostrar o convite só depois da próxima coleta.
+Os totais dos cards da lista de campanhas vêm do sync e ainda contam esses convites.
