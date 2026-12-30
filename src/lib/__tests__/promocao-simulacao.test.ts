@@ -10,6 +10,11 @@ const item = (o: Partial<ItemPromocao> & { ml_item_id: string }): ItemPromocao =
 
 describe('filtrarPorBusca — código do anúncio como o Mercado Livre mostra', () => {
   const itens = [item({ ml_item_id: 'MLB79', user_product_ids: ['MLBU59', 'MLBU60'] }), item({ ml_item_id: 'MLB80' })];
+  it('#79 é o MLB, não um SKU que contém 79', () => {
+    const outro = item({ ml_item_id: 'MLB81', projecao: [{ sku: '0790' }] as never });
+    expect(filtrarPorBusca([...itens, outro], '#79').map((i) => i.ml_item_id)).toEqual(['MLB79']);
+    expect(filtrarPorBusca([...itens, outro], '79').map((i) => i.ml_item_id)).toEqual(['MLB79', 'MLB81']);
+  });
   it.each(['MLBU59', 'mlbu60', 'mlbu-59', '#79', 'MLB-79', '# 79'])('acha por %s', (t) => {
     expect(filtrarPorBusca(itens, t).map((i) => i.ml_item_id)).toEqual(['MLB79']);
   });

@@ -284,7 +284,7 @@ function combinar(a: Lado, b: Lado, n: number): Lado | MotivoKit {
  * anúncio vende (a planilha traz o custo do pacote inteiro): cadastro sem kit próprio nunca escala ali.
  *
  * Emenda 2026-12-30: em categoria só com "Pack", o kit que o PubliAI publica declara o conteúdo (4 caixas de 12 lápis
- * = 48). No anúncio próprio do kit, `UNITS_PER_PACK` = conteúdo da base × N é o próprio kit de N; outro número diverge.
+ * = 48). No anúncio próprio do kit (fora de SALE_FORMAT=Kit), `UNITS_PER_PACK` = conteúdo da base × N é o próprio kit de N; outro número diverge.
  */
 export function resolverPack(
   c: Cadastro,
@@ -308,9 +308,16 @@ export function resolverPack(
   const casa = (m: Map<string, CadastroVariacao>, k: string | null) => (k ? m.get(normGtin(k.trim())) : undefined);
   const outros = [...new Set([casa(c.porCodigo, q.sku), casa(c.porGtin, q.gtin)])]
     .filter((o): o is CadastroVariacao => o != null && o !== r);
-  // O kit pode estar em `outros`: no par de catálogo o GTIN casa a base antes de o SKU casar o kit.
-  const kitProprio = [r, ...outros].find((v) => v.kit > 1 && (v.conteudo_base ?? 1) > 1
+  // Pelo vínculo também: no par de catálogo o GTIN casa a base e o SKU pode faltar. SALE_FORMAT=Kit conta unidades de
+  // venda, não conteúdo: ali a conta não se aplica.
+  const vinculados = [q.item_id, ...relacionados].flatMap((x) => {
+    if (typeof x !== 'string') return [];
+    const v = c.porId.get(c.porItemUp.get(x) ?? '');
+    return [...(v ? [v] : []), ...(c.porItem.get(x) ?? [])];
+  });
+  const kitProprio = formatoKit ? undefined : [r, ...outros, ...vinculados].find((v) => v.kit > 1 && (v.conteudo_base ?? 1) > 1
     && unidadesMl === v.kit * v.conteudo_base! && ehProprio(v));
+  if (kitProprio && kitProprio !== r && !outros.includes(kitProprio)) outros.push(kitProprio);
   const unidades = kitProprio ? kitProprio.kit : unidadesMl;
   // Não escala, mas pacote sem medidas segue recusado: o frete sairia do pacote padrão (adendo ADR-0170).
   if (r.kit === 1 && ehProprio(r)) return ((unidades ?? 1) > 1 || formatoKit) && !r.dim ? 'kit_sem_dimensao' : r;

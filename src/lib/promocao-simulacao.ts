@@ -20,7 +20,7 @@ export function filtrarPorBusca(itens: ItemPromocao[], termo: string): ItemPromo
 }
 
 /** Termo da busca em palavras normalizadas (uma vez por render, não por linha). Aceita o código como o ML mostra: #123, MLB-123. */
-export const palavrasBusca = (termo: string) => normalizar(termo).replace(/#/g, ' ').replace(/\b(mlbu?)-(?=\d)/g, '$1').split(/\s+/).filter(Boolean);
+export const palavrasBusca = (termo: string) => normalizar(termo).replace(/#\s*(?=\d)/g, 'mlb').replace(/\b(mlbu?)-(?=\d)/g, '$1').split(/\s+/).filter(Boolean);
 
 /** Texto pesquisável do anúncio, já normalizado: título, MLB (e o normal do par), SKUs e o que mais a tela acrescentar. */
 export const textoDeBusca = (it: ItemPromocao, extras: string[] = []): string =>

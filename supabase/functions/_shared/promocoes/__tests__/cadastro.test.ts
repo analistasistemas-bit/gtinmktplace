@@ -195,6 +195,14 @@ describe('resolverPack — kit em Pack declara o conteúdo (emenda ADR-0151, 202
     expect(resolverPack(cad(), q({ item_id: 'MLBOUTRO', gtin: null }), 48)).toBe('kit_divergente');
   });
 
+  it('SALE_FORMAT=Kit conta caixas, não conteúdo: 48 ali são 48 caixas, não o kit de 4', () => {
+    expect(resolverPack(cad(), q(), 48, true)).toBe('kit_divergente');
+  });
+
+  it('par de catálogo sem SKU, com o GTIN da caixa: acha o kit pelo vínculo, nunca caixa × 48', () => {
+    expect(resolverPack(cad(), q({ item_id: 'MLBCAT', sku: null }), 48, false, ['MLBKIT'])).toMatchObject({ variacao_id: 'kit', custo: 17.88, kit: 4 });
+  });
+
   it('custo da base reajustado sem refletir no kit continua ambíguo', () => {
     expect(resolverPack(cad([['BASE', 12]], [{ ...base, custo: 6 }, kit]), q(), 48)).toBe('kit_ambiguo');
   });

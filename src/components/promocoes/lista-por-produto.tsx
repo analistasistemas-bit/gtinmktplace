@@ -21,7 +21,7 @@ import { fmtBRL } from '@/lib/formato';
 import { formatarNomeProduto } from '@/lib/texto';
 import { urlMlGrande } from '@/lib/produtos-saldo';
 import { parteDoMl } from '@/lib/promocao-simulacao';
-import { URL_PROMOCOES_ML, aguardandoMl, descontoPct, ehTipoOperavel, mlbExibido, rotuloMlb, rotuloSemLiquido, rotuloTipo, type ItemPromocao } from '@/lib/promocoes';
+import { URL_PROMOCOES_ML, aguardandoMl, descontoPct, ehTipoOperavel, mlbExibido, rotuloMlb, rotuloSemLiquido, MOTIVO_COR, rotuloTipo, type ItemPromocao } from '@/lib/promocoes';
 import {
   MIN_BUSCA, SEM_FILTRO, buscaValida, buscarProdutos, contagensProduto, convitesInativos, escreverFiltroProduto, lerFiltroProduto, temFiltro,
   urlCampanha, urlDetalhe, type BlocoCampanha, type FiltroProduto, type LinhaCampanha, type ProdutoPromocoes,
@@ -183,7 +183,12 @@ function Campanha({ c: { promocao: p, linhas }, ...props }: { c: BlocoCampanha }
   );
 }
 
-const semCalculo = (i: ItemPromocao) => { const r = rotuloSemLiquido(i); return r.charAt(0).toLowerCase() + r.slice(1); };
+/** Motivo por extenso; o rótulo genérico "Sem líquido" cede ao motivo gravado na cor (tarifa, categoria, origem). */
+function semCalculo(i: ItemPromocao): string {
+  const r = rotuloSemLiquido(i);
+  const m = r === 'Sem líquido' ? MOTIVO_COR[i.projecao.find((c) => c.motivo)?.motivo ?? ''] ?? r : r;
+  return m.charAt(0).toLowerCase() + m.slice(1);
+}
 
 function Linha({ l, podeExecutar, onCalculo }: { l: LinhaCampanha } & PropsLinha) {
   const { promocao: p, item: i } = l;

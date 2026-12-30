@@ -120,6 +120,12 @@ describe('ListaPorProduto', () => {
     expect(screen.getByText('Kit: unidades do anúncio diferentes do cadastro')).toBeTruthy();
   });
 
+  it('tarifa indisponível aparece como o motivo, não como "sem líquido"', () => {
+    dados([{ ...linha({ resultado: 'indisponivel', item: { projecao: [{ ...cor, liquido: null, semaforo: 'indisponivel', motivo: 'erro_tarifa' }] } }), lucro: null }]);
+    abrir();
+    expect(screen.getByText('sem cálculo: tarifa do Mercado Livre indisponível')).toBeTruthy();
+  });
+
   it('MLB com várias cores abre a lista de cores e SKUs', async () => {
     dados([linha({ item: { projecao: [cor, { ...cor, cor: 'Prata', sku: '00124' }] } })]);
     abrir();

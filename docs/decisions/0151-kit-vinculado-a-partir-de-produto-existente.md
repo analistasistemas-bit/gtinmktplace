@@ -596,4 +596,5 @@ Decisão do Diego (30/12): a unidade de venda é a da base (a caixa com 12), e o
 
 - No anúncio **próprio** do kit (vínculo direto ou par de catálogo), `UNITS_PER_PACK` = conteúdo da base × N é reconhecido como o kit de N. Custo, mínimo e medidas são os do cadastro do kit; nada é multiplicado por 48.
 - O conteúdo vem da família-base (`kit_base_codigo_pai`, mesma org, não-kit), pela mesma leitura de quem publica (`unidadesPorPack`), nunca do anúncio do kit. Lotes da base que divergem ou não declaram = não sabido.
+- Em `SALE_FORMAT=Kit` a regra não se aplica: ali o número conta unidades de venda (48 = 48 caixas).
 - Conta que não fecha exatamente, base sem conteúdo ou anúncio que não é o do próprio kit: segue `kit_divergente`. A conferência com o GTIN da base continua: custo da base reajustado sem refletir no kit segue `kit_ambiguo`.
