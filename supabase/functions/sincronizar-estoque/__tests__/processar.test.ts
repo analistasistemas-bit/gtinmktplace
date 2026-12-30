@@ -24,6 +24,9 @@ interface DB {
   /** ADR-0154 + emenda 2026-10-28: Kit Virtual e componentes, filtrados de verdade. */
   kits?: Array<Record<string, unknown>>;
   kitComps?: Array<Record<string, unknown>>;
+  /** ADR-0236: reservado para o Full. */
+  reservas?: Array<{ codigo: string; quantidade: number }>;
+  falharReservas?: boolean;
   /** Simula erro do PostgREST na leitura dos componentes. */
   falharKitComps?: boolean;
 }
@@ -53,6 +56,7 @@ function fakeAdmin(db: DB) {
         return { data: db.variacoes.find((v) => v.codigo === codigoEq) ?? null, error: null };
       }
       if (tabela === 'variacoes') return { data: db.variacoes, error: null };
+      if (tabela === 'envios_full_itens') return (db.falharReservas ? { data: null, error: { message: 'boom' } } : { data: db.reservas ?? [], error: null }) as never;
       if (tabela === 'anuncios_externos') return { data: db.anuncios, error: null };
       if (tabela === 'anuncios_externos_itens') return { data: db.itensUP, error: null };
       if (tabela === 'kits_virtuais_componentes' && db.falharKitComps) {
@@ -138,6 +142,22 @@ describe('processarSincronizacao', () => {
       deps({ familia: null, variacoes: [], anuncios: [], itensUP: [] }), JOB,
     );
     expect(r.status).toBe(200);
+    expect(chamadasDeEstoque()).toHaveLength(0);
+  });
+
+  it('ADR-0236: manda casa menos reservado para o Full; sem ler a reserva, não manda nada', async () => {
+    const db: DB = {
+      familia: { id: 'f1' }, variacoes: [{ codigo: 'A1', estoque: 10 }, { codigo: 'A2', estoque: 5 }, { codigo: 'A3', estoque: 3 }],
+      anuncios: [{ id: 'x', canal: 'fake', item_externo_id: 'FK1', variacoes_externas: { A1: {}, A2: {}, A3: {} } }], itensUP: [],
+      reservas: [{ codigo: 'A1', quantidade: 4 }, { codigo: 'A2', quantidade: 5 }],
+    };
+    await processarSincronizacao(deps(db), JOB);
+    expect(chamadasDeEstoque()[0].estoques).toEqual([{ sku: 'A1', estoque: 6 }, { sku: 'A2', estoque: 0 }, { sku: 'A3', estoque: 3 }]);
+    fakeConnector.reset();
+    await processarSincronizacao(deps(db), { ...JOB, skus: ['A1'] });
+    expect(chamadasDeEstoque()[0].estoques).toEqual([{ sku: 'A1', estoque: 6 }]);
+    fakeConnector.reset();
+    await expect(processarSincronizacao(deps({ ...db, falharReservas: true }), JOB)).rejects.toThrow('boom');
     expect(chamadasDeEstoque()).toHaveLength(0);
   });
 
@@ -646,6 +666,12 @@ describe('reativação de Kit Virtual na reposição', () => {
   it('outro componente sem saldo → kit fica pausado', async () => {
     fakeConnector.statusVivo = 'pausado';
     await processarSincronizacao(deps(comKit(0)), { ...JOB, reativar: true });
+    expect(kitReativado()).toEqual([]);
+  });
+
+  it('ADR-0236: componente com tudo reservado para o Full → kit fica pausado', async () => {
+    fakeConnector.statusVivo = 'pausado';
+    await processarSincronizacao(deps({ ...comKit(3), reservas: [{ codigo: 'B1', quantidade: 3 }] }), { ...JOB, reativar: true });
     expect(kitReativado()).toEqual([]);
   });
 

@@ -42,6 +42,9 @@ function fakeAdmin(
     const obj: any = {
       select: () => obj,
       eq: () => obj,
+      in: () => obj,
+      order: () => obj,
+      range: () => obj,
       lt: () => obj,
       not: (...args: unknown[]) => { nots.push(args); return obj; },
       maybeSingle: async () => (leituraErros[tabela]
@@ -171,6 +174,16 @@ describe('criarPortasConvergencia — resumirComposicao (rede de segurança do s
       tabela: 'anuncios_externos',
       payload: { mudando_composicao: false, reconciliacao_tentativas: 0, mudando_composicao_familia_id: null },
     });
+  });
+
+  it('ADR-0236: a retomada manda casa menos reservado para o Full', async () => {
+    atualizarFamiliaUPMock.mockReset().mockResolvedValueOnce({ estado: 'ok' });
+    const { admin } = fakeAdmin({
+      familias: [FAMILIA_OK], variacoes: [[{ codigo: 'A', estoque: 10 }, { codigo: 'B', estoque: 2 }]], lotes: [LOTE_PLANILHA],
+      marketplace_connections: [CONEXAO_OK], envios_full_itens: [[{ codigo: 'A', quantidade: 4 }]],
+    });
+    await criarPortasConvergencia(admin, '2026-01-01T00:00:00Z').resumirComposicao(CLAIM_OK);
+    expect(atualizarFamiliaUPMock.mock.calls[0][0].variacoes).toEqual([{ codigo: 'A', estoque: 6 }, { codigo: 'B', estoque: 2 }]);
   });
 
   it('UPDATE de limpeza falha → lança (nunca reporta convergência falsa com a raiz ainda travada)', async () => {

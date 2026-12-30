@@ -127,6 +127,16 @@ describe('conferir-estoque-ml', () => {
     expect(c.caso('S1').ultima_rodada).toBe(R3);
   });
 
+  it('ADR-0236: peça reservada para o Full não é diferença; ML acima do vendável é', async () => {
+    const reserva = (quantidade: number) => [{ org_id: ORG, codigo: 'S1', quantidade, aberto: true, 'envios_full.status': 'reservado' }];
+    const c = cenario({ variacoes: [variacao('S1', 10), variacao('S2', 3)], envios_full_itens: reserva(4) });
+    c.ml.MLB1 = item({ '11': 6, '12': 3 });
+    expect((await c.rodar(R1)).abertos).toBe(0);
+    c.ml.MLB1 = item({ '11': 10, '12': 3 });
+    expect((await c.rodar(R2)).abertos).toBe(1);
+    expect(c.caso('S1')).toMatchObject({ saldo_local: 6, saldo_ml: 10 });
+  });
+
   it('reentrega da 1ª rodada não confirma', async () => {
     const c = cenario();
     await c.rodar(R1);

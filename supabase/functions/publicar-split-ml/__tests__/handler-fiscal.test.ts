@@ -40,7 +40,7 @@ function builder(tabela: string) {
     return { data: ler(), error: null };
   };
   const q: Record<string, unknown> = {
-    select: () => q, eq: () => q, in: () => q, is: () => q,
+    select: () => q, eq: () => q, in: () => q, is: () => q, order: () => q, range: () => q,
     update: (p: Record<string, unknown>) => { payload = p; return q; },
     single: async () => resolver(),
     maybeSingle: async () => resolver(),

@@ -35,7 +35,7 @@ export function usePlanosFull() {
   return {
     planos: query.data?.planos, estoque: query.data?.estoque, anuncio: query.data?.anuncio, carregando: query.isLoading, falhou: query.isError, refetch: query.refetch, pendente: mut.isPending,
     salvar: (itens: { codigo: string; quantidade: number }[], rascunhoId: string | null) => mut.mutateAsync({ action: 'envio_full_salvar', itens, rascunhoId }),
-    acao: (envioId: string, acao: 'reservar' | 'quantidade' | 'separar' | 'conferir' | 'remessa' | 'anuncios' | 'cancelar', dados: Record<string, unknown> = {}) =>
+    acao: (envioId: string, acao: 'reservar' | 'quantidade' | 'separar' | 'conferir' | 'remessa' | 'anuncios' | 'cancelar' | 'despachar' | 'desfazer_despacho', dados: Record<string, unknown> = {}) =>
       mut.mutateAsync({ action: 'envio_full_acao', envioId, acao, dados }),
   };
 }

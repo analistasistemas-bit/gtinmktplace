@@ -8,6 +8,7 @@ import { corsHeaders } from '../_shared/cors.ts';
 import { adminClient } from '../_shared/supabase.ts';
 import { verificarAssinatura, enfileirarAcompanhamentoMigracaoPxv, enfileirarSincronizacaoEstoque, enfileirarVinculacaoCatalogo, type AcompanharMigracaoPxvJob } from '../_shared/queue.ts';
 import { resolverConexao } from '../_shared/canais/conexao.ts';
+import { lerReservasFull, vendavel } from '../_shared/estoque/reserva-full.ts';
 import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
 import { lerStatusUPtin, type VariacaoSnapshot } from '../_shared/ml/migracao-pxv.ts';
 import { lerCoresML, lerEstoqueVivoML } from './leitura-ml.ts';
@@ -151,7 +152,9 @@ Deno.serve(async (req) => {
       if (!fam) return [];
       const { data } = await admin.from('variacoes')
         .select('codigo, estoque').eq('familia_id', fam.id as string);
-      const localPorSku = new Map((data ?? []).map((v) => [v.codigo as string, (v.estoque as number) ?? 0]));
+      // ADR-0236: compara com o vendável, que é o número que o envio manda.
+      const reservas = await lerReservasFull(admin, orgId);
+      const localPorSku = new Map((data ?? []).map((v) => [v.codigo as string, vendavel(reservas, v.codigo as string, (v.estoque as number) ?? 0)]));
 
       const ids = [...itemPorSku.values()];
       const vivoPorItem = await lerEstoqueVivoML(getToken, ids);

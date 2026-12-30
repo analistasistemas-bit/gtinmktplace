@@ -466,9 +466,9 @@ describe('sincronizar-estoque × kit com variação', () => {
     const r = await processarSincronizacao(m.deps, JOB);
     expect(r.status).toBe(200);
     expect(pushes()).toEqual(['MLB-P1', 'MLB-P2']);
-    // Exatamente as consultas de antes da Task 5: nenhuma nova, nem a do módulo.
+    // As consultas de antes da Task 5 mais a reserva do Full (ADR-0236); nenhuma de kit nem a do módulo.
     expect(m.consultas).toEqual([
-      'familias', 'familias', 'variacoes', 'familias', 'anuncios_externos', 'anuncios_externos_itens',
+      'familias', 'familias', 'variacoes', 'envios_full_itens', 'familias', 'anuncios_externos', 'anuncios_externos_itens',
       'estoque_movimentos',
     ]);
     expect(m.rpcs).toEqual([]);

@@ -4,18 +4,19 @@ import type { Database } from '@/lib/database.types';
 export type ItemPlano = Pick<Database['public']['Tables']['envios_full_itens']['Row'],
   'codigo' | 'codigo_pai' | 'produto' | 'cor' | 'tamanho' | 'item_externo_id' | 'quantidade' | 'separado_em' | 'conferido_em'>;
 export type PlanoFull = Pick<Database['public']['Tables']['envios_full']['Row'], 'id' | 'numero' | 'versao' | 'remessa_ml' | 'criado_em' | 'reservado_em'>
-  & { status: 'rascunho' | 'reservado'; itens: ItemPlano[] };
+  & { status: 'rascunho' | 'reservado' | 'despachado'; itens: ItemPlano[] };
 
-export type EtapaPlano = 'rascunho' | 'separar' | 'criar' | 'conferir' | 'conferido';
+export type EtapaPlano = 'rascunho' | 'separar' | 'criar' | 'conferir' | 'conferido' | 'despachado';
 export const ROTULO_ETAPA: Record<EtapaPlano, string> = {
-  rascunho: 'Rascunho', separar: 'Separando', criar: 'Separado', conferir: 'Conferindo', conferido: 'Conferido',
+  rascunho: 'Rascunho', separar: 'Separando', criar: 'Separado', conferir: 'Conferindo', conferido: 'Conferido', despachado: 'A caminho do Full',
 };
 export const AGORA: Record<EtapaPlano, string> = {
   rascunho: 'Confira as quantidades e clique em Reservar. Só depois separe as peças.',
   separar: 'Separe e conte as peças. Marque "Separei" em cada linha que bateu.',
   criar: 'Crie o envio no painel do Mercado Livre e digite aqui o número dele.',
   conferir: 'Compare cada linha com o envio no painel do Mercado Livre e marque "Confere".',
-  conferido: 'Tudo conferido.',
+  conferido: 'Tudo conferido. Quando o caminhão sair, clique em Despachar.',
+  despachado: 'O envio está a caminho. Não conte nem ajuste estas peças no Estoque até o Full receber.',
 };
 
 export const numeroAnuncio = (item: Pick<ItemPlano, 'item_externo_id'>) => item.item_externo_id.replace(/^MLB/, '');
@@ -23,7 +24,7 @@ export const variacaoDe = (i: Pick<ItemPlano, 'cor' | 'tamanho'>) => [i.cor, i.t
 export const totalPlano = (p: PlanoFull) => p.itens.reduce((a, i) => a + i.quantidade, 0);
 
 export function etapaDe(p: PlanoFull): EtapaPlano {
-  if (p.status === 'rascunho') return 'rascunho';
+  if (p.status !== 'reservado') return p.status;
   if (p.itens.some((i) => !i.separado_em)) return 'separar';
   if (!p.remessa_ml) return 'criar';
   return p.itens.some((i) => !i.conferido_em) ? 'conferir' : 'conferido';

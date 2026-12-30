@@ -39,6 +39,7 @@ function fakeAdmin(over: {
   ncm?: 'vigente' | 'vencido' | 'inexistente' | 'erro'; // rpc ncm_consultar (ADR-0187)
   filhosUP?: Record<string, unknown>[]; // anuncios_externos_itens (família UP já publicada)
   filhosErro?: boolean;
+  reservas?: { codigo: string; quantidade: number }[]; // ADR-0236: reservado para o Full
   kitComponentes?: string[]; // ADR-0200: SKUs usados em kit com variação
   /** Rodada 5: update em `familias` falha ('erro' = `{ error }`, 'rejeita' = exceção/timeout do cliente). */
   familiaUpdate?: 'erro' | 'rejeita';
@@ -57,6 +58,7 @@ function fakeAdmin(over: {
       if (table === 'marketplace_connections') return conexao;
       if (table === 'organizations') return { modulos_habilitados: modulosHabilitados };
       if (table === 'empresa_fiscal') return { regime_tributario: 'simples' };
+      if (table === 'envios_full_itens') return over.reservas ?? [];
       if (table === 'lotes' || table === 'anuncios_externos') return null;
       return null;
     };
@@ -74,6 +76,7 @@ function fakeAdmin(over: {
       // `aplicarEstoqueDerivado` (kit) e a busca do GTIN da base encadeiam order/limit.
       order: () => api,
       limit: () => api,
+      range: () => api,
       then: (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) => {
         if (table === 'familias' && rec.op === 'update' && over.familiaUpdate && !('kit_base_codigo_pai' in rec.filters)) {
           writes.push({ table: 'familias(falhou)', payload: rec.payload, filters: rec.filters });
@@ -682,6 +685,13 @@ describe('processarFamiliaML — CREATE cortado pelo teto (ADR-0195)', () => {
     expect(notificar).toHaveBeenCalledWith(
       admin, FAMILIA_BASE.org_id, 'estoque', expect.stringContaining(`anúncio ${item}`), { chave: `teto:${item}` },
     );
+  });
+
+  it('ADR-0236: o anúncio nasce com casa menos reservado para o Full', async () => {
+    const { admin } = fakeAdmin({ variacoes: cores(10, 5), reservas: [{ codigo: multiCor()[0].codigo, quantidade: 4 }] });
+    expect((await processarFamiliaML(baseDeps(admin), JOB, { tentativas: 0 })).tipo).toBe('ok');
+    const criar = fakeConnector.chamadas.find((c) => c.metodo === 'criarAnuncio')!.args as { variacoes: { estoque: number }[] };
+    expect(criar.variacoes.map((v) => v.estoque)).toEqual([6, 5]);
   });
 
   it('soma dentro do limite: não avisa', async () => {

@@ -1,0 +1,26 @@
+import { describe, expect, it } from 'vitest';
+import { aindaAVenda } from '../a-venda';
+
+const item = (total: number, extra = {}) => ({ total, porVariacao: {}, full: false, status: 'ativo', ...extra });
+function banco(reservado = 4) {
+  const t: Record<string, unknown[]> = {
+    anuncios_externos: [{ id: 'a', status: 'publicado', codigo_pai: 'P', item_externo_id: null, variacoes_externas: null }],
+    anuncios_externos_itens: ['A', 'B'].map((s) => ({ anuncio_externo_id: 'a', sku: s, item_externo_id: `MLB${s}`, retirado: false, status: 'ativo' })),
+    variacoes: ['A', 'B'].map((codigo) => ({ codigo, estoque: 10, familias: { id: 'f', criado_em: '1', status: 'publicado', codigo_pai: 'P', nome_pai: 'x', kit_multiplicador: null } })),
+    envios_full_itens: [{ codigo: 'A', quantidade: reservado }],
+  };
+  return { from: (n: string) => {
+    const q: Record<string, unknown> = { then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: t[n], error: null }).then(ok) };
+    for (const m of ['select', 'eq', 'in', 'order', 'range']) q[m] = () => q;
+    return q;
+  } } as never;
+}
+const rodar = (lido: unknown, codigos = ['A']) => aindaAVenda(banco(), 'o1', codigos, async () => ({ MLBA: lido, MLBB: item(10) }) as never);
+
+describe('aindaAVenda', () => {
+  it.each([
+    ['ML já no vendável', item(6), []], ['ML abaixo (vendeu agora)', item(5), []], ['ML ainda com as reservadas', item(10), ['A']],
+    ['uma unidade a mais', item(7), ['A']], ['não lido', 'erro', ['A']], ['já no Full', item(99, { full: true }), []],
+  ])('%s', async (_n, lido, esperado) => { expect(await rodar(lido)).toEqual(esperado); });
+  it('SKU sem anúncio vinculado não é liberado', async () => { expect(await rodar(item(6), ['A', 'X'])).toEqual(['X']); });
+});

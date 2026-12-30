@@ -7,6 +7,7 @@
 // seria debitada.
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { comRetryInfra, resumirErro } from './infra-transitoria.ts';
+import { lerReservasFull, vendavel } from './reserva-full.ts';
 
 export interface OrigemEstoque {
   /** SKU cujo saldo é a verdade. Para kit, é o `codigo` da única variação da família base. */
@@ -103,7 +104,8 @@ export async function resolverOrigemEstoque(
  * cada kit, sem exceção, nascer com "0 em estoque" no ML. O valor correto é
  * floor(estoque_base / N), calculado no momento do CREATE/UPDATE.
  *
- * Família comum é devolvida sem cópia nem consulta extra — o caminho quente não paga nada.
+ * ADR-0236: desconta a peça reservada para o Full, na família comum e na base do kit. Sem reserva, a família
+ * comum é devolvida sem cópia.
  */
 export async function aplicarEstoqueDerivado<T extends { codigo: string; estoque: number }>(
   admin: SupabaseClient,
@@ -113,7 +115,10 @@ export async function aplicarEstoqueDerivado<T extends { codigo: string; estoque
 ): Promise<T[]> {
   const n = familia.kit_multiplicador;
   const base = familia.kit_base_codigo_pai;
-  if (n == null || !base) return variacoes;
+  const reservas = await lerReservasFull(admin, orgId);
+  if (n == null || !base) {
+    return reservas.size === 0 ? variacoes : variacoes.map((v) => ({ ...v, estoque: vendavel(reservas, v.codigo, v.estoque) }));
+  }
 
   // Erro de leitura lança (antes do PUT: o worker repete). Devolver 0 aqui iria como estoque
   // absoluto ao ML e zeraria o kit num dia de banco lento (17/12/2026).
@@ -129,7 +134,7 @@ export async function aplicarEstoqueDerivado<T extends { codigo: string; estoque
     return variacoes.map((v) => ({ ...v, estoque: 0 }));
   }
   const { data: varsBase, error: erroVars } = await admin.from('variacoes')
-    .select('estoque').eq('familia_id', famBase.id);
+    .select('codigo, estoque').eq('familia_id', famBase.id);
   if (erroVars) throw new Error(`kit: leitura das variações da base falhou: ${erroVars.message}`);
   // A UMA variação da base — nunca a soma. `baixar_estoque` decrementa UMA linha resolvida
   // por `(org_id, codigo)`; derivar de uma soma faria o publicado e o ledger falarem de
@@ -138,7 +143,7 @@ export async function aplicarEstoqueDerivado<T extends { codigo: string; estoque
     console.error('kit_com_base_multivariacao', { orgId, base, skus: (varsBase ?? []).length });
     return variacoes.map((v) => ({ ...v, estoque: 0 }));
   }
-  const estoqueBase = (varsBase![0].estoque as number) ?? 0;
+  const estoqueBase = vendavel(reservas, varsBase![0].codigo as string, (varsBase![0].estoque as number) ?? 0);
   const derivado = saldoDoKit(estoqueBase, n);
   return variacoes.map((v) => ({ ...v, estoque: derivado }));
 }

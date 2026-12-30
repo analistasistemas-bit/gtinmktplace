@@ -38,7 +38,7 @@
 
 - [x] Entrega 1: plano, trava de duplicado, separação, conferência, relatório.
 - [x] Publicada em 2026-12-30: migration `20261229190000_envios_full`, edge `reposicao` v8, front (main `48448ed69`).
-- [ ] Entrega 2: tirar o reservado da quantidade anunciada em todos os caminhos e liberar o despacho.
+- [ ] Entrega 2 (ADR-0236): reservado fora da quantidade anunciada em todos os caminhos e ação de despachar. Código em branch; faltam revisão, publicação e teste em 1 produto.
 - [ ] Entrega 3: comparar com o arquivo exportado pelo ML.
 
 ## Reposição: aba "Envio ao Full" (ADR-0233) — 2026-12-28

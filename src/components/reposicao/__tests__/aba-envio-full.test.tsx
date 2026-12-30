@@ -243,11 +243,11 @@ describe('planos de envio (ADR-0235)', () => {
     expect(screen.getByLabelText('Separei Regata Preto · P')).toBeEnabled();
   });
 
-  it('confere só depois de separado e com o número do envio; avisa para não despachar', () => {
+  it('confere só depois de separado e com o número do envio; sem conferir não despacha', () => {
     const itens = [item('R1', { separado_em: 'x' }), item('R2')];
     planos.lista = [plano({ status: 'reservado', itens })]; abrir();
     fireEvent.click(botao(/^Plano nº 1/));
-    expect(screen.getByText('Não despache ainda.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Despachar' })).toBeNull();
     expect(screen.getByLabelText('Confere Regata Preto · P')).toBeDisabled();
     cleanup();
     planos.lista = [plano({ status: 'reservado', itens, remessa_ml: '99' })]; abrir();
@@ -255,6 +255,32 @@ describe('planos de envio (ADR-0235)', () => {
     expect(screen.getByLabelText('Confere Regata Preto · M')).toBeDisabled();
     fireEvent.click(screen.getByLabelText('Confere Regata Preto · P'));
     expect(planos.acao).toHaveBeenCalledWith('p1', 'conferir', { itens: [{ codigo: 'R1', quantidade: 5, anuncio: 'MLB111' }], valor: true, remessa: '99' });
+  });
+
+  it('ADR-0236: despacha só conferido, com confirmação e o que estava na tela', async () => {
+    const itens = [item('R1', { separado_em: 'x', conferido_em: 'x' })];
+    planos.lista = [plano({ status: 'reservado', remessa_ml: '99', itens })]; abrir();
+    fireEvent.click(botao(/^Plano nº 1/));
+    fireEvent.click(botao('Despachar'));
+    expect(planos.acao).not.toHaveBeenCalled();
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('envio 99 saiu');
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Despachar' }));
+    await waitFor(() => expect(planos.acao).toHaveBeenCalledWith('p1', 'despachar', { status: 'reservado', versao: 3, remessa: '99' }));
+    cleanup(); planos.estoque = new Map([['R1', 4], ['R2', 10]]); abrir();
+    fireEvent.click(botao(/^Plano nº 1/));
+    expect(botao('Despachar')).toBeDisabled();
+  });
+
+  it('ADR-0236: plano despachado não muda; só dá para desfazer o despacho', async () => {
+    planos.lista = [plano({ status: 'despachado', remessa_ml: '99', itens: [item('R1', { separado_em: 'x', conferido_em: 'x' })] })]; abrir();
+    fireEvent.click(botao(/^Plano nº 1/));
+    expect(screen.getByLabelText('Quantidade de Regata Preto · P')).toBeDisabled();
+    expect(screen.getByLabelText('Separei Regata Preto · P')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Cancelar plano' })).toBeNull();
+    expect(screen.queryByLabelText('Número do envio no Mercado Livre')).toBeNull();
+    fireEvent.click(botao('Desfazer despacho'));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Desfazer despacho' }));
+    await waitFor(() => expect(planos.acao).toHaveBeenCalledWith('p1', 'desfazer_despacho', { status: 'despachado', versao: 3, remessa: '99' }));
   });
 
   it('mudar a quantidade manda o valor que estava na tela', () => {

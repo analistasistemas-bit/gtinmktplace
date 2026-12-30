@@ -88,4 +88,5 @@ Veja o [README principal](../README.md#onde-encontrar-o-quê) para a tabela comp
 - [ADR-0232](0232-analise-de-devolucoes.md) — Aba Devoluções no Faturamento: análise por pedido em três grupos, na data do estorno, separada da fila do Pós-venda; custo real da devolução pela fatura do ML na fase 2 (aceito 2026-12-28)
 - [ADR-0233](0233-analise-de-envio-ao-full.md) — Aba "Envio ao Full" na Reposição: quanto enviar por SKU pelo giro (30/60/90 ou até 120 dias), mínimo de 15 por produto, limitado à casa; não escreve no ML
 - [ADR-0235](0235-plano-de-envio-ao-full.md) — Plano de envio ao Full: trava contra mandar a mesma peça duas vezes, separação, conferência e relatório; não baixa a casa nem despacha
+- [ADR-0236](0236-peca-reservada-fora-da-venda.md) — Peça reservada para o Full sai da quantidade anunciada em todos os caminhos; despachar exige confirmação ao vivo no ML
 - [ADR-0234](0234-aviso-de-estoque-divergente.md) — Aviso de estoque diferente do ML: compara por SKU a cada 6 h, avisa após 2 rodadas e o admin corrige pelo Ajustar; "Reenviar" fica para a entrega 2 (aceito, sem código)

@@ -647,6 +647,8 @@ export type Database = {
           cancelado_por: string | null
           criado_em: string
           criado_por: string | null
+          despachado_em: string | null
+          despachado_por: string | null
           id: string
           numero: number
           org_id: string
@@ -661,6 +663,8 @@ export type Database = {
           cancelado_por?: string | null
           criado_em?: string
           criado_por?: string | null
+          despachado_em?: string | null
+          despachado_por?: string | null
           id?: string
           numero: number
           org_id: string
@@ -675,6 +679,8 @@ export type Database = {
           cancelado_por?: string | null
           criado_em?: string
           criado_por?: string | null
+          despachado_em?: string | null
+          despachado_por?: string | null
           id?: string
           numero?: number
           org_id?: string
@@ -744,6 +750,30 @@ export type Database = {
             referencedColumns: ["id", "org_id"]
           },
         ]
+      }
+      envios_full_push: {
+        Row: {
+          codigo: string
+          codigo_pai: string
+          enfileirado_em: string | null
+          org_id: string
+          pedido_em: string
+        }
+        Insert: {
+          codigo: string
+          codigo_pai: string
+          enfileirado_em?: string | null
+          org_id: string
+          pedido_em?: string
+        }
+        Update: {
+          codigo?: string
+          codigo_pai?: string
+          enfileirado_em?: string | null
+          org_id?: string
+          pedido_em?: string
+        }
+        Relationships: []
       }
       estoque_divergencias: {
         Row: {
@@ -6372,6 +6402,7 @@ export type Database = {
         Returns: Json
       }
       desfazer_saque_ml_vendas: { Args: { p_ids: string[] }; Returns: number }
+      envio_full_reservas: { Args: never; Returns: { codigo: string; quantidade: number }[] }
       envio_full_situacao_atual: { Args: never; Returns: Json }
       envios_badge: { Args: never; Returns: number }
       envios_listar: {

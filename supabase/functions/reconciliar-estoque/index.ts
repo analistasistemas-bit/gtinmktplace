@@ -14,6 +14,7 @@ import { dispararReposicaoDiaria } from '../_shared/kit-variacao/reposicao.ts';
 import { paginarTudo } from '../_shared/pagina.ts';
 import { filtroNotIn, listarOrgsArquivadas } from '../_shared/orgs-arquivadas.ts';
 import { lerPushPendente, despacharPushPendente } from '../_shared/estoque/baixa.ts';
+import { despacharPushReservas } from '../_shared/estoque/reserva-full.ts';
 import {
   alertarPublicacoesParadas, conferirAtivacoesPendentes, retomarTransferenciasParadas, triarParticipantes,
 } from './transferencias.ts';
@@ -96,6 +97,10 @@ Deno.serve(async (req) => {
       console.error('reconciliar_outbox_falhou', orgId, e);   // uma org nunca bloqueia outra
     }
   }
+
+  // ADR-0236: reserva para o Full que mudou e cujo envio não foi enfileirado na hora.
+  const reservasFull = await despacharPushReservas(admin, enfileirarSincronizacaoEstoque, { foraOrgs: arquivadas })
+    .catch((e) => { console.error('reconciliar_reservas_full_falhou', e); return null; });
 
   // 2) Re-push dos produtos com movimento recente JÁ DESPACHADO. Cobre o caso em que o
   //    job foi enfileirado mas o push falhou em definitivo no canal. O saldo aqui é
@@ -184,7 +189,7 @@ Deno.serve(async (req) => {
     .catch((e) => { console.error('reconciliar_kit_reposicao_falhou', e); return 0; });
 
   return new Response(
-    JSON.stringify({ ok: true, drenados, enfileirados, avaliados: alvos.length, comCaso: comCaso?.size ?? null, transferencias, triadas, publicacoesParadas, avisosKit, avisosFimKit, reposicoesKit }),
+    JSON.stringify({ ok: true, drenados, reservasFull, enfileirados, avaliados: alvos.length, comCaso: comCaso?.size ?? null, transferencias, triadas, publicacoesParadas, avisosKit, avisosFimKit, reposicoesKit }),
     { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
   );
 });

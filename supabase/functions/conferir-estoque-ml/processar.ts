@@ -2,6 +2,7 @@
 // repete em duas rodadas. Só lê o ML. Todas as leituras terminam antes da primeira gravação.
 import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import type { ConexaoCanal } from '../_shared/canais/conexao.ts';
+import { lerReservasFull, vendavel } from '../_shared/estoque/reserva-full.ts';
 import { compararAnuncio, decidir, rodadaDe, type Comparacao } from '../_shared/estoque/divergencia.ts';
 import type { EstoqueItem } from '../_shared/ml/ler-estoque-itens.ts';
 import { skusParticipantes } from '../_shared/kit-variacao/politica.ts';
@@ -59,6 +60,9 @@ export async function processarOrg(deps: DepsConferencia, orgId: string, rodada:
   r.inconclusivos = naoLidos;
   const codigos = [...new Set(anuncios.flatMap((a) => a.skus.map((s) => s.codigo)))];
   const saldos = await lerSaldos(admin, orgId, codigos);
+  // ADR-0236: o ML recebe o vendável (casa menos reservado para o Full); comparar com a casa acusaria toda peça reservada.
+  const reservas = await lerReservasFull(admin, orgId);
+  for (const [codigo, s] of saldos) saldos.set(codigo, { ...s, estoque: vendavel(reservas, codigo, s.estoque) });
   const participantes = await skusParticipantes(
     admin, orgId, codigos, await moduloHabilitadoStrict(admin, orgId, 'kit_variacao'),
   );

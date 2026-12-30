@@ -11,6 +11,7 @@ function fakeAdmin(dados: {
   familias: Array<Record<string, unknown>>;
   variacoes: Record<string, Array<Record<string, unknown>>>;
   anuncios: Array<Record<string, unknown>>;
+  reservas?: Array<{ codigo: string; quantidade: number }>;
 }) {
   function q(tabela: string) {
     const filtros: Record<string, unknown> = {};
@@ -33,6 +34,7 @@ function fakeAdmin(dados: {
         return Promise.resolve({ data: null, error: null });
       },
       then: (res: (v: unknown) => unknown) => {
+        if (tabela === 'envios_full_itens') return Promise.resolve({ data: dados.reservas ?? [], error: null }).then(res);
         if (tabela === 'variacoes') {
           return Promise.resolve({ data: dados.variacoes[String(filtros.familia_id)] ?? [], error: null }).then(res);
         }
@@ -101,6 +103,16 @@ it('push da base alcança o anúncio do kit com floor(base/N)', async () => {
   expect(chamadas.find((c) => c.item === 'MLB-BASE')?.estoques).toEqual([{ sku: '00000011', estoque: 7 }]);
   // 7 unidades da base = 2 kits de 3.
   expect(chamadas.find((c) => c.item === 'MLB-KIT3')?.estoques).toEqual([{ sku: '00000021', estoque: 2 }]);
+});
+
+it('ADR-0236: base reservada para o Full diminui a base e o kit, uma vez só', async () => {
+  const chamadas: Array<{ item: string; estoques: unknown }> = [];
+  await processarSincronizacao(depsQueRegistram(chamadas, { ...DADOS, reservas: [{ codigo: '00000011', quantidade: 2 }] } as typeof DADOS), {
+    org_id: 'org-1', codigo_pai: '00000010', canal_origem: null,
+  });
+  expect(chamadas).toEqual([
+    { item: 'MLB-BASE', estoques: [{ sku: '00000011', estoque: 5 }] }, { item: 'MLB-KIT3', estoques: [{ sku: '00000021', estoque: 1 }] },
+  ]);
 });
 
 // ADR-0223: base no Full → kit vinculado não recebe PUT de quantidade; o zero ainda avisa (sem afirmar pausa).

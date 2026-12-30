@@ -29,7 +29,7 @@ function builder(tabela: string) {
     return { data: [], error: null };
   };
   const q: Record<string, unknown> = {
-    select: () => q, eq: () => q, in: () => q, is: () => q, upsert: () => q,
+    select: () => q, eq: () => q, in: () => q, is: () => q, order: () => q, range: () => q, upsert: () => q,
     update: (patch: Linha) => { f.updates.push({ tabela, patch }); return q; },
     single: async () => resolver(),
     maybeSingle: async () => resolver(),

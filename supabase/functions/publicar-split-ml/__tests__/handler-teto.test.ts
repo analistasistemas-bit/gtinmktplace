@@ -13,6 +13,7 @@ const f = vi.hoisted(() => ({
   confirmacoes: [] as Array<Record<string, unknown>>,
   modulos: [] as string[],
   componentes: [] as string[],
+  reservas: [] as Array<{ codigo: string; quantidade: number }>,
 }));
 
 function builder(tabela: string) {
@@ -21,10 +22,11 @@ function builder(tabela: string) {
     if (tabela === 'variacoes') return { data: f.variacoes, error: null };
     if (tabela === 'anuncios_externos') return { data: f.linhas, error: null };
     if (tabela === 'lotes') return { data: { origem: 'planilha' }, error: null };
+    if (tabela === 'envios_full_itens') return { data: f.reservas, error: null };
     return { data: [], error: null };
   };
   const q: Record<string, unknown> = {
-    select: () => q, eq: () => q, in: () => q, is: () => q, update: () => q,
+    select: () => q, eq: () => q, in: () => q, is: () => q, order: () => q, range: () => q, update: () => q,
     upsert: (linhas: Array<Record<string, unknown>>) => {
       if (tabela === 'confirmacoes_ml') f.confirmacoes.push(...linhas);
       return q;
@@ -105,7 +107,7 @@ const cor = (codigo: string, nome: string, estoque: number, over: Linha = {}): L
 
 beforeEach(() => {
   f.familia = { ...FAMILIA }; f.linhas = []; f.criados = []; f.atualizados = []; f.confirmacoes = [];
-  f.modulos = []; f.componentes = [];
+  f.modulos = []; f.componentes = []; f.reservas = [];
   f.variacoes = [cor('A', 'Azul', 60_000), cor('B', 'Rosa', 60_000)];
   vi.mocked(enfileirarConfirmacao).mockClear();
 });
@@ -125,6 +127,13 @@ describe('publicar-split-ml — divisão por soma (ADR-0195)', () => {
     expect(f.criados).toHaveLength(2);
     expect(f.criados.every((a) => somaDe(a) <= 99_999)).toBe(true);
     expect(f.criados[0].titulo).not.toBe(f.criados[1].titulo);
+  });
+
+  it('ADR-0236: divide e publica pelo vendável, sem a peça reservada para o Full', async () => {
+    f.reservas = [{ codigo: 'A', quantidade: 30_000 }];
+    await rodar();
+    expect(f.criados).toHaveLength(1);
+    expect(f.criados[0].variacoes.map((v) => [v.sku, v.estoque])).toEqual([['A', 30_000], ['B', 60_000]]);
   });
 
   it('cor sozinha acima do limite fica em partição própria, sem laço', async () => {

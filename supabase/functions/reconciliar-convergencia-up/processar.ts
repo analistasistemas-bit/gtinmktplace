@@ -5,6 +5,7 @@ import type { SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import { filtroNotIn, listarOrgsArquivadas } from '../_shared/orgs-arquivadas.ts';
 import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
 import { resolverConexao } from '../_shared/canais/conexao.ts';
+import { lerReservasFull, vendavel } from '../_shared/estoque/reserva-full.ts';
 import { getConnector } from '../_shared/canais/registry.ts';
 import { ehFluxoAddVariacao } from '../_shared/update/fluxo-add-variacao.ts';
 import { notificarCategoria } from '../_shared/notificacoes/config.ts';
@@ -84,7 +85,9 @@ export function criarPortasConvergencia(
         .select('codigo, cor, tamanho, estoque, preco_publicacao, preco_editado_pelo_operador, gtin, imagem_path, ml_picture_id, peso_gramas, altura_cm, largura_cm, comprimento_cm')
         .eq('familia_id', familia.id).eq('excluida_da_publicacao', false);
       if (varErr) throw new Error(`consultar variações (${familia.id}): ${varErr.message}`);
-      const variacoes = (variacoesRaw ?? []) as VariacaoUP[];
+      // ADR-0236: a peça reservada para o Full não é anunciada.
+      const reservas = await lerReservasFull(admin, familia.org_id);
+      const variacoes = ((variacoesRaw ?? []) as VariacaoUP[]).map((v) => ({ ...v, estoque: vendavel(reservas, v.codigo, v.estoque) }));
 
       // Validação defensiva (revisão adversarial, 2ª rodada — achado real: excluir da checagem os
       // SKUs "já ativos" NÃO bastava. `reposicao()` em atualizar-composicao.ts roda pra TODO SKU

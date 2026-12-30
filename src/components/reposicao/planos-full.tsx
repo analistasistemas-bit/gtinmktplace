@@ -22,7 +22,7 @@ import {
 import { cn } from '@/lib/utils';
 import type { SituacaoFull } from '../../../supabase/functions/_shared/reposicao/tipos';
 
-const TOM: Record<EtapaPlano, 'neutral' | 'info' | 'success'> = { rascunho: 'neutral', separar: 'info', criar: 'info', conferir: 'info', conferido: 'success' };
+const TOM: Record<EtapaPlano, 'neutral' | 'info' | 'success'> = { rascunho: 'neutral', separar: 'info', criar: 'info', conferir: 'info', conferido: 'success', despachado: 'success' };
 const TIPO_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const msg = (e: unknown) => (e instanceof Error ? e.message : 'Não foi possível salvar agora.');
 type Busca = Readonly<Record<string, BuscaMl>> | undefined;
@@ -58,10 +58,12 @@ function Corpo({ plano, busca, fora, onAdicionar, estoque, anuncio, situacoes, a
 }) {
   const [erro, setErro] = useState<string | null>(null);
   // `visto`: o plano como estava ao abrir a confirmação. A tela atualiza sozinha; a confirmação não pode mudar junto.
-  const [confirmar, setConfirmar] = useState<{ tipo: 'reservar' | 'cancelar'; visto: PlanoFull } | { tipo: 'tirar'; visto: PlanoFull; item: ItemPlano } | null>(null);
+  const [confirmar, setConfirmar] = useState<{ tipo: 'reservar' | 'cancelar' | 'despachar' | 'desfazer_despacho'; visto: PlanoFull } | { tipo: 'tirar'; visto: PlanoFull; item: ItemPlano } | null>(null);
   const [remessa, setRemessa] = useState(plano.remessa_ml ?? '');
   const etapa = etapaDe(plano);
   const reservado = plano.status === 'reservado';
+  const despachado = plano.status === 'despachado';
+  const comMarcas = reservado || despachado;
   const falta = new Set(itensEmFalta(plano, estoque).map((i) => i.codigo));
   const numeroVelho = new Set(itensComNumeroVelho(plano, anuncio).map((i) => i.codigo));
   const semAnuncio = plano.itens.filter((i) => !anuncio.get(i.codigo));
@@ -112,18 +114,14 @@ function Corpo({ plano, busca, fora, onAdicionar, estoque, anuncio, situacoes, a
 
       <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
         <p className="rounded-md bg-info/10 px-3 py-2 text-sm"><span className="font-medium">Agora:</span> {AGORA[etapa]}</p>
-        {reservado && (
-          <p className="rounded-md bg-warning/10 px-3 py-2 text-sm">
-            <span className="font-medium">Não despache ainda.</span> O anúncio continua vendendo estas peças. O despacho será liberado quando o PubliAI tirar da venda o que está reservado.
-          </p>
-        )}
+        {comMarcas && <p className="text-caption">Estas peças ficam fora da venda. O estoque da casa só baixa na chegada ao Full.</p>}
         {falta.size > 0 && (
           <p role="alert" className="rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">
-            {falta.size === 1 ? '1 item pede' : `${falta.size} itens pedem`} mais do que há em casa. Pode ter vendido. Diminua a quantidade aqui{plano.remessa_ml ? ' e no painel do Mercado Livre' : ''}.
+            {falta.size === 1 ? '1 item pede' : `${falta.size} itens pedem`} mais do que há em casa. {despachado ? 'Confira o saldo em Estoque.' : `Pode ter vendido. Diminua a quantidade aqui${plano.remessa_ml ? ' e no painel do Mercado Livre' : ''}.`}
           </p>
         )}
         {falhou && <p role="alert" className="rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">Não foi possível atualizar este plano. Ele fica travado até a leitura voltar.</p>}
-        {numeroVelho.size > 0 && (
+        {!despachado && numeroVelho.size > 0 && (
           <div role="alert" className="flex flex-col items-start gap-2 rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">
             {numeroVelho.size > semAnuncio.length && (
               <>
@@ -135,7 +133,7 @@ function Corpo({ plano, busca, fora, onAdicionar, estoque, anuncio, situacoes, a
             {semAnuncio.length > 0 && <span>Sem anúncio único no Mercado Livre: {semAnuncio.map((i) => `${i.produto} ${variacaoDe(i)}`).join(', ')}. Coloque 0 para tirar do plano.</span>}
           </div>
         )}
-        {mudaram.length > 0 && (
+        {!despachado && mudaram.length > 0 && (
           <p role="alert" className="rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">
             Mudou no Mercado Livre depois do plano, ou não pôde ser lido: {mudaram.join(', ')}. Confira se já está no Full ou em um kit.
           </p>
@@ -154,7 +152,7 @@ function Corpo({ plano, busca, fora, onAdicionar, estoque, anuncio, situacoes, a
           <thead><tr className="border-b border-border text-xs text-muted-foreground">
             <th scope="col" className="py-2 text-left font-medium">Cor · Tamanho</th>
             <th scope="col" className="py-2 text-center font-medium">Quantidade</th>
-            {reservado && <><th scope="col" className="w-16 py-2 text-center font-medium">Separei</th><th scope="col" className="w-16 py-2 text-center font-medium">Confere</th></>}
+            {comMarcas && <><th scope="col" className="w-16 py-2 text-center font-medium">Separei</th><th scope="col" className="w-16 py-2 text-center font-medium">Confere</th></>}
           </tr></thead>
           {produtos.map(([pai, itens]) => (
             <tbody key={pai} className="divide-y divide-border">
@@ -164,7 +162,7 @@ function Corpo({ plano, busca, fora, onAdicionar, estoque, anuncio, situacoes, a
                   {busca?.[pai]?.titulo && <BotaoCopiar texto={busca[pai].titulo} rotulo={`Copiar busca de ${itens[0].produto}`} className="ml-1 size-11 align-middle md:size-5" />}
                 </th>
                 <td className="pt-4 pb-2 text-center text-caption tabular-nums">{fmtInt(itens.reduce((a, i) => a + i.quantidade, 0))} un.</td>
-                {reservado && (['separar', 'conferir'] as const).map((q) => <td key={q} className="pt-4 pb-2 text-center">{caixa(q, itens, `tudo de ${itens[0].produto}`)}</td>)}
+                {comMarcas && (['separar', 'conferir'] as const).map((q) => <td key={q} className="pt-4 pb-2 text-center">{caixa(q, itens, `tudo de ${itens[0].produto}`)}</td>)}
               </tr>
               {itens.map((i) => {
                 const rotulo = `${i.produto} ${variacaoDe(i)}`;
@@ -175,13 +173,13 @@ function Corpo({ plano, busca, fora, onAdicionar, estoque, anuncio, situacoes, a
                       <span className="flex items-center gap-1 text-caption tabular-nums">#{numeroAnuncio(i)}<BotaoCopiar texto={numeroAnuncio(i)} rotulo={`Copiar o número do anúncio de ${rotulo}`} className="size-11 md:size-5" /></span>
                       {falta.has(i.codigo) && <span className="block text-xs text-danger">Só {fmtInt(estoque.get(i.codigo) ?? 0)} em casa</span>}
                     </td>
-                    <td className="py-2"><span className="flex justify-center"><CampoQtd quantidade={i.quantidade} plano={plano} rotulo={rotulo} bloqueado={bloqueado}
+                    <td className="py-2"><span className="flex justify-center"><CampoQtd quantidade={i.quantidade} plano={plano} rotulo={rotulo} bloqueado={bloqueado || despachado}
                       onMudar={(n, visto) => (n === 0 && visto.status === 'reservado' ? setConfirmar({ tipo: 'tirar', visto, item: i }) : void mudar(i, n, visto))} /></span></td>
-                    {reservado && (['separar', 'conferir'] as const).map((q) => <td key={q} className="py-2 text-center">{caixa(q, [i], rotulo)}</td>)}
+                    {comMarcas && (['separar', 'conferir'] as const).map((q) => <td key={q} className="py-2 text-center">{caixa(q, [i], rotulo)}</td>)}
                   </tr>
                 );
               })}
-              {!!fora.get(pai)?.length && (
+              {!despachado && !!fora.get(pai)?.length && (
                 <tr><td colSpan={reservado ? 4 : 2} className="py-1">
                   <details>
                     <summary className="flex min-h-11 cursor-pointer items-center text-caption md:min-h-8">Pôr outra cor ou tamanho ({fmtInt(fora.get(pai)!.length)})</summary>
@@ -201,15 +199,18 @@ function Corpo({ plano, busca, fora, onAdicionar, estoque, anuncio, situacoes, a
             </tbody>
           ))}
         </table>
-        <p className="text-caption">{reservado ? 'Contou menos? Diminua a quantidade: a linha volta para separar e conferir.' : 'Coloque 0 para tirar um item do plano.'}</p>
+        {!despachado && <p className="text-caption">{reservado ? 'Contou menos? Diminua a quantidade: a linha volta para separar e conferir.' : 'Coloque 0 para tirar um item do plano.'}</p>}
       </div>
 
       <SheetFooter className="gap-3 border-t border-border">
         {erro && <p role="alert" className="rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">{erro}</p>}
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
-          <Button variant="ghost" className="h-11 text-danger md:h-9 sm:mr-auto" disabled={bloqueado} onClick={() => setConfirmar({ tipo: 'cancelar', visto: plano })}>Cancelar plano</Button>
+          {despachado
+            ? <Button variant="ghost" className="h-11 md:h-9 sm:mr-auto" disabled={bloqueado} onClick={() => setConfirmar({ tipo: 'desfazer_despacho', visto: plano })}>Desfazer despacho</Button>
+            : <Button variant="ghost" className="h-11 text-danger md:h-9 sm:mr-auto" disabled={bloqueado} onClick={() => setConfirmar({ tipo: 'cancelar', visto: plano })}>Cancelar plano</Button>}
           <Button variant="outline" className="h-11 md:h-9" disabled={falhou} onClick={() => void exportar()}><Download className="h-4 w-4" aria-hidden />Baixar relatório</Button>
-          {!reservado && <Button className="h-11 md:h-9" disabled={bloqueado || falta.size > 0 || numeroVelho.size > 0} onClick={() => setConfirmar({ tipo: 'reservar', visto: plano })}>Reservar</Button>}
+          {etapa === 'conferido' && <Button className="h-11 md:h-9" disabled={bloqueado || falta.size > 0 || numeroVelho.size > 0 || remessaPorSalvar} onClick={() => setConfirmar({ tipo: 'despachar', visto: plano })}>Despachar</Button>}
+          {plano.status === 'rascunho' && <Button className="h-11 md:h-9" disabled={bloqueado || falta.size > 0 || numeroVelho.size > 0} onClick={() => setConfirmar({ tipo: 'reservar', visto: plano })}>Reservar</Button>}
         </div>
       </SheetFooter>
 
@@ -217,13 +218,19 @@ function Corpo({ plano, busca, fora, onAdicionar, estoque, anuncio, situacoes, a
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{confirmar?.tipo === 'reservar' ? `Reservar ${fmtInt(totalPlano(confirmar.visto))} un.?`
+              : confirmar?.tipo === 'despachar' ? `Despachar ${fmtInt(totalPlano(confirmar.visto))} un.?`
+              : confirmar?.tipo === 'desfazer_despacho' ? 'O caminhão não levou?'
               : confirmar?.tipo === 'tirar' ? `Tirar ${confirmar.item.produto} ${variacaoDe(confirmar.item)}?` : `Cancelar o plano nº ${plano.numero}?`}</AlertDialogTitle>
             <AlertDialogDescription>
               {confirmar?.tipo === 'reservar'
-                ? `Depois de reservar, as quantidades só diminuem.${zeraVenda ? ` Em ${zeraVenda} ${zeraVenda === 1 ? 'produto, alguma cor ou tamanho vai inteira' : 'produtos, alguma cor ou tamanho vai inteira'} para o Full.` : ''}`
+                ? `Estas peças saem da venda agora e as quantidades só diminuem.${zeraVenda ? ` Em ${zeraVenda} ${zeraVenda === 1 ? 'produto' : 'produtos'}, alguma cor ou tamanho fica sem venda até o Full receber.` : ''}`
+                : confirmar?.tipo === 'despachar'
+                  ? `Confirme que o envio ${confirmar.visto.remessa_ml} saiu com todas as peças. Antes de gravar, o PubliAI confere no Mercado Livre se elas estão fora da venda.`
+                : confirmar?.tipo === 'desfazer_despacho'
+                  ? 'O plano volta para conferido. As peças continuam reservadas e fora da venda.'
                 : confirmar?.tipo === 'tirar'
                   ? `Confirme que ${confirmar.item.quantidade === 1 ? 'a peça voltou' : `as ${fmtInt(confirmar.item.quantidade)} peças voltaram`} para o lugar.${confirmar.visto.remessa_ml ? ' Tire também do envio no painel do Mercado Livre. O plano volta para conferir.' : ''}`
-                : `${confirmar?.visto.status === 'reservado' ? 'Confirme que as peças voltaram para o lugar. ' : ''}${confirmar?.visto.remessa_ml ? 'Cancele também o envio no painel do Mercado Livre. ' : ''}Os produtos ficam livres para outro plano.`}
+                : `${confirmar?.visto.status === 'reservado' ? 'Confirme que as peças voltaram para o lugar. ' : ''}${confirmar?.visto.remessa_ml ? 'Cancele também o envio no painel do Mercado Livre. ' : ''}${confirmar?.visto.status === 'reservado' ? 'As peças voltam para a venda.' : 'Os produtos ficam livres para outro plano.'}`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -231,9 +238,11 @@ function Corpo({ plano, busca, fora, onAdicionar, estoque, anuncio, situacoes, a
             <AlertDialogAction className="h-11 md:h-9" disabled={bloqueado} onClick={() => {
               if (!confirmar || bloqueado) return;
               if (confirmar.tipo === 'reservar') void rodar(() => acao(plano.id, 'reservar', { versao: confirmar.visto.versao }), 'Plano reservado. Pode separar as peças.');
+              else if (confirmar.tipo === 'despachar') void rodar(() => acao(plano.id, 'despachar', vistoDe(confirmar.visto)), 'Envio despachado.');
+              else if (confirmar.tipo === 'desfazer_despacho') void rodar(() => acao(plano.id, 'desfazer_despacho', vistoDe(confirmar.visto)), 'Despacho desfeito.');
               else if (confirmar.tipo === 'tirar') void mudar(confirmar.item, 0, confirmar.visto);
               else void rodar(() => acao(plano.id, 'cancelar', vistoDe(confirmar.visto)), 'Plano cancelado.').then((ok) => { if (ok) onFechar(); });
-            }}>{confirmar?.tipo === 'reservar' ? 'Reservar' : confirmar?.tipo === 'tirar' ? 'Tirar do plano' : 'Cancelar plano'}</AlertDialogAction>
+            }}>{confirmar?.tipo === 'reservar' ? 'Reservar' : confirmar?.tipo === 'despachar' ? 'Despachar' : confirmar?.tipo === 'desfazer_despacho' ? 'Desfazer despacho' : confirmar?.tipo === 'tirar' ? 'Tirar do plano' : 'Cancelar plano'}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

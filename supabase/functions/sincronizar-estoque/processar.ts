@@ -12,6 +12,7 @@ import { MSG_FULL_OPERADOR } from '../_shared/ml/full.ts';
 import { baseTemFullML } from '../_shared/ml/base-full.ts';
 import { getConnector } from '../_shared/canais/registry.ts';
 import { resolverAlvosPush, type AlvoPush } from '../_shared/estoque/alvos.ts';
+import { lerReservasFull, vendavel } from '../_shared/estoque/reserva-full.ts';
 import { listarKitsVivos, resolverOrigemEstoque, saldoDoKit } from '../_shared/estoque/kit.ts';
 import { EMBED_MODULOS, kitLigado, podeEscreverQuantidade, skusParticipantes } from '../_shared/kit-variacao/politica.ts';
 import { criarTransferencia } from '../_shared/kit-variacao/saga.ts';
@@ -131,6 +132,7 @@ async function reativarKitsVirtuais(
     .select('kit_id, codigo, quantidade, item_externo_id').eq('org_id', orgId).in('kit_id', kitIds);
   if (e3) throw new Error(`kits_virtuais_componentes: ${e3.message}`);
 
+  const reservas = await lerReservasFull(admin, orgId); // ADR-0236: componente reservado para o Full não religa o kit
   for (const kit of kits ?? []) {
     const componentes = (comps ?? []).filter((x) => x.kit_id === kit.id);
     if (!kit.ml_item_id || componentes.length === 0) continue;
@@ -145,7 +147,7 @@ async function reativarKitsVirtuais(
         .order('criado_em', { referencedTable: 'familias', ascending: false })
         .limit(1).maybeSingle();
       if (e4) throw new Error(`variacoes ${origem.codigoCanonico}: ${e4.message}`);
-      const saldo = saldoDoKit((canon?.estoque as number) ?? 0, origem.multiplicador);
+      const saldo = saldoDoKit(vendavel(reservas, origem.codigoCanonico, (canon?.estoque as number) ?? 0), origem.multiplicador);
       if (saldo < ((c.quantidade as number) ?? 1)) { todosComSaldo = false; break; }
     }
     if (!todosComSaldo) continue;
@@ -615,6 +617,12 @@ export async function processarSincronizacao(
     return { status: 200, body: { ok: true, skip: 'sem variações' } };
   }
 
+  // ADR-0236: o que vai ao canal é casa menos reservado para o Full. `base.estoquePorSku` segue sendo a casa (aviso de zerado).
+  const reservas = await lerReservasFull(admin, org_id);
+  const vendavelPorSku = Object.fromEntries(
+    Object.entries(base.estoquePorSku).map(([sku, casa]) => [sku, vendavel(reservas, sku, casa)]),
+  );
+
   const kits = await listarKitsVivos(admin, org_id, codigoPaiBase);
 
   // ADR-0151 D-7 (revisada) — com kit vinculado, a exclusão por canal de origem NÃO se
@@ -637,8 +645,8 @@ export async function processarSincronizacao(
   // no canal — ficam intactas no anúncio, não são removidas. O mapa completo continua valendo
   // para os kits e para o alerta de "produto zerado", que falam do produto inteiro.
   const estoqueBaseParaPush = job.skus && job.skus.length > 0
-    ? Object.fromEntries(Object.entries(base.estoquePorSku).filter(([sku]) => job.skus!.includes(sku)))
-    : base.estoquePorSku;
+    ? Object.fromEntries(Object.entries(vendavelPorSku).filter(([sku]) => job.skus!.includes(sku)))
+    : vendavelPorSku;
   const { alvos: alvosBase, temAnuncio: baseTemAnuncio, inativos, descartados: descBase } =
     await alvosDaFamilia(admin, org_id, codigoPaiBase, estoqueBaseParaPush, exclusao);
   const descartados = descBase.map((d) => ({ ...d, produto: base.nome ?? codigoPaiBase }));
@@ -657,8 +665,8 @@ export async function processarSincronizacao(
   // o kit e o ledger falarem de números diferentes no dia em que a trava de "só produto sem
   // cor" (D-10) for afrouxada. Com mais de uma variação, falha LOUD em vez de inventar um
   // número plausível.
-  const skusBase = Object.keys(base.estoquePorSku);
-  const estoqueBaseUnico = skusBase.length === 1 ? base.estoquePorSku[skusBase[0]] : null;
+  const skusBase = Object.keys(vendavelPorSku);
+  const estoqueBaseUnico = skusBase.length === 1 ? vendavelPorSku[skusBase[0]] : null;
 
   const retentaveis: string[] = [];
   // ADR-0223: SKUs de item Full. Não entram em `semPush` (o aviso de zerado deve sair), mas o texto não afirma pausa.

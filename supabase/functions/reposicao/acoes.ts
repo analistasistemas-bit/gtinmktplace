@@ -12,9 +12,8 @@ export interface CtxAcao {
   /** ISO do instante da ação. */
   agora: string;
 }
-export interface DepsAcao {
-  db: SupabaseClient; moduloHabilitado(): Promise<boolean>;
-  situacaoFull: DepsEnvioFull['situacaoFull'];
+export interface DepsAcao extends DepsEnvioFull {
+  moduloHabilitado(): Promise<boolean>;
   /** Só teste: página menor que o teto do PostgREST (padrão 1000). */
   tamanhoPagina?: number;
 }

@@ -20,6 +20,7 @@ import {
 } from '../_shared/ml/trava-item.ts';
 import { getValidAccessTokenConexao } from '../_shared/ml/token.ts';
 import { resolverConexao } from '../_shared/canais/conexao.ts';
+import { lerReservasFull, vendavel } from '../_shared/estoque/reserva-full.ts';
 import { ordenarVariacoesPrincipal } from '../_shared/ml/publicar.ts';
 import { atributosFaltantes, categoriaParaTipo } from '../_shared/categoria/atributos.ts';
 import type { TipoAviamento } from '../_shared/categoria/detectar.ts';
@@ -199,10 +200,13 @@ Deno.serve(async (req) => {
     // Dentro do try (não logo após o check de 'publicando') para cair no catch de retry/erro.
     await exigirSemReajusteAtivo(admin, familia.org_id as string, familia.codigo_pai as string);
 
-    const { data: variacoes, error: erroVariacoes } = await admin.from('variacoes')
+    const { data: variacoesLidas, error: erroVariacoes } = await admin.from('variacoes')
       .select('*').eq('familia_id', job.familia_id).eq('excluida_da_publicacao', false);
     // Falha de leitura nunca vira "Sem cores" (400 definitivo): lança sem status, o catch retenta; nada foi enviado.
     if (erroVariacoes) throw new Error(`ler variações da família ${job.familia_id}: ${erroVariacoes.message}`);
+    // ADR-0236: a peça reservada para o Full não é anunciada. Uma vez só, antes de qualquer uso do estoque.
+    const reservas = await lerReservasFull(admin, familia.org_id as string);
+    const variacoes = variacoesLidas?.map((v) => ({ ...v, estoque: vendavel(reservas, v.codigo as string, v.estoque as number) }));
     // Partições já no ar (fonte da ancoragem) — lidas aqui, antes das fotos, para o gate fiscal.
     const { data: linhas, error: erroLinhas } = await admin.from('anuncios_externos')
       .select('particao, item_externo_id, permalink, titulo, variacoes_externas, atacado_status')

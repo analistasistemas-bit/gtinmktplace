@@ -15,8 +15,8 @@ describe('plano de envio ao Full', () => {
     const s = item('1', { separado_em: 'x' }); const c = item('1', { separado_em: 'x', conferido_em: 'x' });
     expect([
       etapaDe(plano({ status: 'rascunho' })), etapaDe(plano()), etapaDe(plano({ itens: [s, item('2')] })), etapaDe(plano({ itens: [s] })),
-      etapaDe(plano({ itens: [s], remessa_ml: '9' })), etapaDe(plano({ itens: [c], remessa_ml: '9' })),
-    ]).toEqual(['rascunho', 'separar', 'separar', 'criar', 'conferir', 'conferido']);
+      etapaDe(plano({ itens: [s], remessa_ml: '9' })), etapaDe(plano({ itens: [c], remessa_ml: '9' })), etapaDe(plano({ status: 'despachado', itens: [c], remessa_ml: '9' })),
+    ]).toEqual(['rascunho', 'separar', 'separar', 'criar', 'conferir', 'conferido', 'despachado']);
   });
   it('falta: pede mais do que há em casa; SKU sumido conta zero', () => {
     const p = plano({ itens: [item('1'), item('2'), item('3')] });

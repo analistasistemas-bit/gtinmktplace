@@ -39,7 +39,7 @@
 
 ## Reposição: plano de envio ao Full (ADR-0235): entrega 1 no ar desde 2026-12-30, aceite real pendente
 
-Plano salvo, aviso "já tem plano", separação, conferência e relatório. Falta a entrega 2 (peça reservada fora da venda), que libera o despacho.
+Plano salvo, aviso "já tem plano", separação, conferência e relatório. A entrega 2 (peça reservada fora da venda, ADR-0236), que libera o despacho, está em branch.
 
 ## Reposição: aba "Envio ao Full" (ADR-0233): no ar desde 2026-12-28, aceite real pendente
 

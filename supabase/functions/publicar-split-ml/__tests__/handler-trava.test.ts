@@ -46,7 +46,7 @@ function builder(tabela: string) {
     return { data: [], error: null };
   };
   const q: Record<string, unknown> = {
-    select: () => q, eq: () => q, in: () => q, is: () => q, upsert: () => q,
+    select: () => q, eq: () => q, in: () => q, is: () => q, order: () => q, range: () => q, upsert: () => q,
     update: (p: Linha) => {
       op = 'update';
       if (tabela === 'familias') { f.updatesFamilia.push(p); if ('status' in p) f.ordem.push(`status:${p.status}`); }

@@ -39,5 +39,5 @@ inclusive a peça já separada.
 
 ## Pendências
 
-- Entrega 2 (proteger a venda) e a ação de despachar.
+- Entrega 2 (proteger a venda) e a ação de despachar: [ADR-0236](0236-peca-reservada-fora-da-venda.md).
 - Entrega 3: comparar com o arquivo exportado pelo ML, depois de ver um arquivo real.

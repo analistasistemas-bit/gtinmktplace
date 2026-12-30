@@ -2,7 +2,12 @@ import { describe, it, expect } from 'vitest';
 import { aplicarEstoqueDerivado, resolverOrigemEstoque, saldoDoKit } from '../kit.ts';
 
 /** Stub mínimo do supabase-js: só o encadeamento que `aplicarEstoqueDerivado` usa. */
-function adminComSaldoDaBase(estoqueBase: number) {
+const reservasDe = (linhas: { codigo: string; quantidade: number }[]) => {
+  const r: Record<string, unknown> = { then: (res: (v: unknown) => unknown) => Promise.resolve({ data: linhas, error: null }).then(res) };
+  for (const m of ['select', 'eq', 'in', 'order', 'range']) r[m] = () => r;
+  return r;
+};
+function adminComSaldoDaBase(estoqueBase: number, reservas: { codigo: string; quantidade: number }[] = []) {
   const q = {
     select: () => q,
     eq: () => q,
@@ -13,7 +18,7 @@ function adminComSaldoDaBase(estoqueBase: number) {
       Promise.resolve({ data: [{ codigo: '00000011', estoque: estoqueBase }], error: null }).then(res),
   };
   // deno-lint-ignore no-explicit-any
-  return { from: () => q } as any;
+  return { from: (t: string) => (t === 'envios_full_itens' ? reservasDe(reservas) : q) } as any;
 }
 
 /**
@@ -173,9 +178,19 @@ describe('aplicarEstoqueDerivado', () => {
     };
     await expect(aplicarEstoqueDerivado(
       // deno-lint-ignore no-explicit-any
-      { from: () => q } as any, 'org-1',
+      { from: (t: string) => (t === 'envios_full_itens' ? reservasDe([]) : q) } as any, 'org-1',
       { kit_base_codigo_pai: '00000010', kit_multiplicador: 2 }, [{ codigo: '00000021', estoque: 0 }],
     )).rejects.toThrow(/statement timeout/);
+  });
+
+  it('ADR-0236: desconta o reservado para o Full na família comum e na base do kit, sem descer de zero', async () => {
+    const comum = { kit_base_codigo_pai: null, kit_multiplicador: null };
+    expect(await aplicarEstoqueDerivado(adminComSaldoDaBase(0, [{ codigo: 'A', quantidade: 4 }, { codigo: 'B', quantidade: 9 }]), 'org-1', comum,
+      [{ codigo: 'A', estoque: 10 }, { codigo: 'B', estoque: 5 }, { codigo: 'C', estoque: 3 }]))
+      .toEqual([{ codigo: 'A', estoque: 6 }, { codigo: 'B', estoque: 0 }, { codigo: 'C', estoque: 3 }]);
+    // Base 7, reservadas 4: sobram 3, um kit de 3.
+    expect(await aplicarEstoqueDerivado(adminComSaldoDaBase(7, [{ codigo: '00000011', quantidade: 4 }]), 'org-1',
+      { kit_base_codigo_pai: '00000010', kit_multiplicador: 3 }, [{ codigo: '00000021', estoque: 0 }])).toEqual([{ codigo: '00000021', estoque: 1 }]);
   });
 
   it('base zerada publica kit com 0', async () => {

@@ -63,6 +63,7 @@ function fakeAdmin(over: {
   reajusteAtivo?: string | null; // rpc reajuste_ativo_produto (spec reajuste C2)
   reajusteErro?: boolean;         // rpc reajuste_ativo_produto falha (timeout, função ausente)
   ncm?: 'vigente' | 'vencido' | 'inexistente' | 'erro'; // rpc ncm_consultar (ADR-0187)
+  reservas?: { codigo: string; quantidade: number }[]; // ADR-0236: reservado para o Full
   kitComponentes?: string[]; // ADR-0200: SKUs usados em kit com variação
   estender?: boolean; // ADR-0201: ml_estender_trava (default true)
   /** Uma fotografia de `variacoes` por leitura, em ordem (a última se repete): simula o operador mexendo na
@@ -101,6 +102,7 @@ function fakeAdmin(over: {
       if (table === 'anuncios_externos') return raizUP;
       if (table === 'anuncios_externos_itens') return itensUP;
       if (table === 'lotes') return lote;
+      if (table === 'envios_full_itens') return over.reservas ?? []; // ADR-0236
       return null;
     };
     const api: Record<string, unknown> = {
@@ -110,6 +112,7 @@ function fakeAdmin(over: {
       is: () => api,
       limit: () => api,
       order: () => api,
+      range: () => api,
       update: (payload: Record<string, unknown>) => { rec.op = 'update'; rec.payload = payload; return api; },
       single: async () => ({ data: ler(), error: null }),
       maybeSingle: async () => {
@@ -1039,6 +1042,14 @@ describe('UPDATE Legacy × kit com variação (ADR-0200)', () => {
     });
     await processarAtualizacaoFamilia(baseDeps(admin), JOB, { tentativas: 0 });
     expect(skusSemQuantidade()).toEqual(['V1']);
+  });
+
+  it('ADR-0236: a atualização manda casa menos reservado para o Full', async () => {
+    const { admin } = fakeAdmin({ reservas: [{ codigo: 'V1', quantidade: 2 }] });
+    await processarAtualizacaoFamilia(baseDeps(admin), JOB, { tentativas: 0 });
+    const args = JSON.stringify(fakeConnector.chamadas.find((c) => c.metodo === 'atualizarAnuncio')?.args);
+    expect(args).toContain('"estoque":3');
+    expect(args).not.toContain('"estoque":5');
   });
 
   it('org sem o módulo: lista vazia, comportamento de hoje', async () => {
