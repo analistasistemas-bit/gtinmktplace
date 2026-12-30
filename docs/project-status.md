@@ -2,7 +2,15 @@
 
 > Documento vivo. Este e o retrato curto do estado atual do projeto. Historico detalhado fica em `project-history.md`.
 
-**Ultima atualizacao:** 2026-12-29
+**Ultima atualizacao:** 2026-12-30
+
+## Estoque: aviso de diferença com o Mercado Livre (ADR-0234): no ar desde 2026-12-30, aceite real pendente
+
+- **Regra:** o PubliAI compara o saldo com o anúncio às 02:45, 08:45, 14:45 e 20:45 (Brasília). Diferença em duas conferências gera um aviso e o selo "Diferente do ML" em Estoque. Não corrige sozinho: o admin usa Ajustar.
+- **Reenvio de segurança:** produto com diferença aberta não é reenviado pela `reconciliar-estoque`; venda, entrada e Ajustar seguem indo ao ML.
+- **Fora:** Full, kits, anúncio moderado, inativo ou encerrado, lote na Revisão, anúncio sem vínculo e código repetido em dois produtos.
+- **Deploy:** main `593148d02` e `8b11c440b`, migration `estoque_divergencias`, 7 edges (lista em `docs/TASKS.md`), agendamento `conferir-estoque-ml` no QStash.
+- **Próximo:** entrega 2, "Reenviar o saldo do PubliAI", com desenho próprio.
 
 ## Promoções: aba "Por produto" (ADR-0170, emenda 2026-12-29 (2)): no ar desde 2026-12-29, aceite real pendente
 
