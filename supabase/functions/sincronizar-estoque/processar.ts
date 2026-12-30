@@ -873,17 +873,18 @@ export async function processarSincronizacao(
   // O alerta fica para a retentativa: dizer "anúncio pausado" antes de o canal ter recebido o
   // zero seria mentira (ADR-0134).
   await avisar();
-  if (retentaveis.length > 0) return { status: 500, body: { retry: retentaveis } };
-
   // ADR-0236: confirma o pedido só do SKU que foi ao ML em todos os anúncios dele, com os kits da base juntos. Venda no ML
   // (`exclusao`) não gera alvo ML, então não confirma nada.
+  // Antes do 500: falha em outro canal ou outra cor não segura o que o ML já aceitou.
   const noMl = alvos.filter((a) => a.canal === 'mercado_livre');
-  if (noMl.filter((a) => a.origem !== origemBase).every((a) => aceitos.has(a))) {
+  if (baseFull !== 'erro' && noMl.filter((a) => a.origem !== origemBase).every((a) => aceitos.has(a))) {
     await confirmarPush(admin, org_id, new Map([...pedidos].filter(([sku]) => {
       const dele = noMl.filter((a) => a.origem === origemBase && a.estoques.some((e) => e.sku === sku));
       return dele.length > 0 && !semPush.has(sku) && dele.every((a) => aceitos.has(a));
     })));
   }
+
+  if (retentaveis.length > 0) return { status: 500, body: { retry: retentaveis } };
 
   await alertarEstoqueZerado(admin, notificar, ctxAlerta, { fora: [...semPush], pausadoConfirmado: semPush.size === 0 && full.size === 0 });
   return { status: 200, body: { ok: true, alvos: alvos.length } };

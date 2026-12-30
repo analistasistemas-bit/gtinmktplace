@@ -188,6 +188,11 @@ describe('processarSincronizacao', () => {
     const semAnuncio = { ...montar(), anuncios: [] };
     await processarSincronizacao(deps(semAnuncio), JOB);
     expect([feitos(venda), feitos(recusado), feitos(semAnuncio)]).toEqual([[], [], []]);
+    // outra oferta falhando segura o job (500), mas não a confirmação do que o ML aceitou
+    const outro = montar(); outro.anuncios.push({ id: 'y', canal: 'mercado_livre', item_externo_id: 'MLB2', variacoes_externas: { A2: {} } } as never);
+    outro.anuncios.reverse(); fakeConnector.falharProximo('ESTOQUE', true);
+    expect((await processarSincronizacao(deps(outro), JOB)).status).toBe(500);
+    expect(feitos(outro)).toEqual(['A1']);
     // falha de leitura do anúncio não vira "nada a enviar"
     await expect(processarSincronizacao(deps({ ...montar(), falharAnuncios: true }), JOB)).rejects.toThrow('boom');
   });

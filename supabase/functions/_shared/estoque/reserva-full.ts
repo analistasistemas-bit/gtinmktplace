@@ -45,25 +45,26 @@ export async function confirmarPush(admin: SupabaseClient, orgId: string, pedido
   }
 }
 
-interface LinhaPush { org_id: string; codigo: string; codigo_pai: string; pedido_em: string }
+interface LinhaPush { org_id: string; codigo: string; codigo_pai: string; pedido_em: string; enfileirado_em: string | null }
 
 /**
  * Enfileira o envio de estoque dos SKUs cuja reserva mudou, um job por produto e só com esses SKUs. O push é absoluto e
  * relê o saldo, então repetir é seguro. `pedido_em` na marcação: mudança feita no meio continua pendente.
  * `naoAplicados`: também reenvia o que foi para a fila e nunca foi confirmado (reconciliação diária).
+ * `comCaso` (`org|pai`): com diferença de estoque aberta (ADR-0234), só segue o que nunca foi para a fila.
  */
 export async function despacharPushReservas(
   admin: SupabaseClient, enfileirar: (job: SincronizarEstoqueJob, orgId: string) => Promise<unknown>,
-  f: { orgId?: string; foraOrgs?: string | null; naoAplicados?: boolean } = {},
+  f: { orgId?: string; foraOrgs?: string | null; naoAplicados?: boolean; comCaso?: ReadonlySet<string> } = {},
 ): Promise<{ enfileirados: number; falhas: number }> {
   const linhas = await paginarTudo<LinhaPush>((de, ate) => {
-    let q = admin.from('envios_full_push').select('org_id, codigo, codigo_pai, pedido_em').is(f.naoAplicados ? 'aplicado_em' : 'enfileirado_em', null);
+    let q = admin.from('envios_full_push').select('org_id, codigo, codigo_pai, pedido_em, enfileirado_em').is(f.naoAplicados ? 'aplicado_em' : 'enfileirado_em', null);
     if (f.orgId) q = q.eq('org_id', f.orgId);
     if (f.foraOrgs) q = q.not('org_id', 'in', f.foraOrgs);
     return q.order('org_id').order('codigo').range(de, ate) as never;
   });
   const grupos = new Map<string, LinhaPush[]>();
-  for (const l of linhas) grupos.set(`${l.org_id}|${l.codigo_pai}`, [...(grupos.get(`${l.org_id}|${l.codigo_pai}`) ?? []), l]);
+  for (const l of linhas) if (!l.enfileirado_em || !f.comCaso?.has(`${l.org_id}|${l.codigo_pai}`)) grupos.set(`${l.org_id}|${l.codigo_pai}`, [...(grupos.get(`${l.org_id}|${l.codigo_pai}`) ?? []), l]);
   const r = { enfileirados: 0, falhas: 0 };
   for (const itens of grupos.values()) {
     const { org_id, codigo_pai } = itens[0];

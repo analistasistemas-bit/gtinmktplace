@@ -4,7 +4,7 @@ import { processarEnvioFull } from '../envio-full';
 
 const ctx = { orgId: 'o1', userId: 'u1' };
 const id = '00000000-0000-4000-8000-000000000001';
-function montar(situacoes: Record<string, SituacaoFull> = {}, erro: { code?: string; message: string } | null = null, aVenda: string[] = [], filaCai = false, pendentes: { codigo: string; enfileirado_em: string | null }[] = []) {
+function montar(situacoes: Record<string, SituacaoFull> = {}, erro: { code?: string; message: string } | null = null, aVenda: string[] = [], filaCai = false, pendentes: { codigo: string; enfileirado_em: string | null }[] = [], motivo: 'diferente' | 'sem_leitura' = 'diferente') {
   const rpcs: unknown[] = []; const filtros: unknown[] = []; const lidos: string[][] = [];
   const envios = { n: 0 }; const repedidos: unknown[] = [];
   const consulta = { eq(c: string, v: unknown) { filtros.push([c, v]); return consulta; }, in(c: string, v: unknown) { repedidos.push([c, v]); return consulta; }, is() { return consulta; }, then: (f: (r: unknown) => void) => f({ data: [{ codigo: 'A1', cor: 'Azul', tamanho: 'P', codigo_pai: 'A', produto: 'Blusa' }, { codigo_pai: 'A', produto: 'Blusa' }, { codigo_pai: 'B', produto: 'Calça' }], error: null }) };
@@ -12,7 +12,7 @@ function montar(situacoes: Record<string, SituacaoFull> = {}, erro: { code?: str
   const fila = { eq: () => fila, in: () => fila, is: () => fila, then: (f: (r: unknown) => void) => f({ data: pendentes, error: null }) };
   const db = { rpc: async (nome: string, args: unknown) => { rpcs.push([nome, args]); return { data: erro ? null : { status: 'reservado' }, error: erro }; }, from: (t: string) => ({ select: () => (t === 'envios_full_push' ? fila : consulta), update: (p: unknown) => { mudancas.push(p); return consulta; } }) };
   return { mudancas, regras, rpcs, filtros, lidos, envios, repedidos, deps: { db: db as never, situacaoFull: async (p: string[]) => { lidos.push(p); return situacoes; },
-    enviarReservas: async () => { envios.n++; if (filaCai) throw new Error('fila'); }, reprovadosNoMl: async (regra: string) => { regras.push(regra); return aVenda; } } };
+    enviarReservas: async () => { envios.n++; if (filaCai) throw new Error('fila'); }, reprovadosNoMl: async (regra: string) => { regras.push(regra); return new Map(aVenda.map((c) => [c, motivo])); } } };
 }
 const reservar = { action: 'envio_full_acao', acao: 'reservar', envioId: id, dados: { versao: 2 } };
 
@@ -67,6 +67,12 @@ describe('processarEnvioFull', () => {
     const r = await processarEnvioFull(m.deps, ctx, reservar);
     expect([r.status, m.rpcs.length, m.regras]).toEqual([409, 0, ['igual']]);
     expect(r.body.error).toContain('Blusa Azul P');
+  });
+  it('ADR-0236: ML não lido recusa o despacho sem pedir envio nem desfazer a confirmação', async () => {
+    const m = montar({}, null, ['A1'], false, [], 'sem_leitura');
+    const r = await processarEnvioFull(m.deps, ctx, { ...reservar, acao: 'despachar', dados: {} });
+    expect([r.status, m.rpcs.length, m.mudancas]).toEqual([409, 0, []]);
+    expect(r.body.error).toContain('Não deu para ler');
   });
   it('ADR-0236: envio da reserva sem confirmação não despacha nem lê o ML; parado há mais de 2 minutos é pedido de novo', async () => {
     const dados = { status: 'reservado', versao: 3, remessa: '1' };

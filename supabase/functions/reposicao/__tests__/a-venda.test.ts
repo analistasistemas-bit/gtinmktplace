@@ -15,7 +15,9 @@ function banco(reservado = 4) {
     return q;
   } } as never;
 }
-const rodar = (lido: unknown, codigos = ['A'], regra: 'saiu' | 'igual' = 'saiu') => reprovadosNoMl(regra, banco(), 'o1', codigos, async () => ({ MLBA: lido, MLBB: item(10) }) as never);
+const lerMapa = (lido: unknown, codigos = ['A'], regra: 'saiu' | 'igual' = 'saiu') => reprovadosNoMl(regra, banco(), 'o1', codigos, async () => ({ MLBA: lido, MLBB: item(10) }) as never);
+
+const rodar = async (...a: Parameters<typeof lerMapa>) => [...(await lerMapa(...a)).keys()];
 
 describe('reprovadosNoMl', () => {
   it.each([
@@ -24,6 +26,9 @@ describe('reprovadosNoMl', () => {
   ])('%s', async (_n, lido, esperado) => { expect(await rodar(lido)).toEqual(esperado); });
   it('reservar exige quantidade igual: ML abaixo é venda ainda sem baixa, e o envio a devolveria', async () => {
     expect([await rodar(item(6), ['A'], 'igual'), await rodar(item(5), ['A'], 'igual'), await rodar('erro', ['A'], 'igual')]).toEqual([[], ['A'], ['A']]);
+  });
+  it('separa quantidade diferente de item não lido', async () => {
+    expect([[...await lerMapa(item(10))], [...await lerMapa('erro')]]).toEqual([[['A', 'diferente']], [['A', 'sem_leitura']]]);
   });
   it('SKU sem anúncio vinculado não é liberado', async () => { expect(await rodar(item(6), ['A', 'X'])).toEqual(['X']); });
 });

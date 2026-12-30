@@ -1,6 +1,11 @@
 -- ADR-0236: peça reservada para o Full sai da quantidade à venda. Aqui: despacho, fila do reenvio de estoque e travas.
 -- O desconto em si é feito por quem manda estoque ao Mercado Livre (`_shared/estoque/reserva-full.ts`). A casa não muda.
 
+-- Plano reservado antes desta versão não passou pela conferência ao vivo da reserva. Não há nenhum hoje; se surgir, volta a rascunho antes.
+do $$ begin
+  if exists (select 1 from public.envios_full where status = 'reservado') then raise exception 'Há plano reservado: resolva antes de aplicar.'; end if;
+end $$;
+
 alter table public.envios_full drop constraint envios_full_status_check;
 alter table public.envios_full add constraint envios_full_status_check check (status in ('rascunho','reservado','despachado','cancelado'));
 alter table public.envios_full add column despachado_por uuid references auth.users(id), add column despachado_em timestamptz;
@@ -161,8 +166,9 @@ create or replace function public.kit_variacao_base_em_kit(p_org uuid, p_codigos
 returns text language plpgsql volatile security definer set search_path = ''
 as $$
 begin
-  -- Mesma trava das RPCs do plano, até o fim da transação: kit e reserva do mesmo SKU nunca passam juntos.
-  perform pg_advisory_xact_lock(hashtextextended('envio_full:' || p_org::text, 0));
+  -- Trava das RPCs do plano, até o fim da transação: kit e reserva do mesmo SKU nunca passam juntos. Compartilhada: um kit não
+  -- espera outro (quem chama já segura linhas de kit, e a exclusiva daria deadlock entre kits).
+  perform pg_advisory_xact_lock_shared(hashtextextended('envio_full:' || p_org::text, 0));
   return case
     when exists (
       select 1 from public.variacoes v join public.familias f on f.id = v.familia_id
@@ -207,8 +213,3 @@ language sql stable security invoker set search_path = '' as $$
    where c.vendavel <> c.saldo_ml;
 $$;
 
--- Planos já reservados na publicação: entram na fila como se tivessem sido reservados agora.
-insert into public.envios_full_push (org_id, codigo, codigo_pai)
-select i.org_id, i.codigo, i.codigo_pai from public.envios_full_itens i join public.envios_full e on e.id = i.envio_id
- where i.aberto and e.status = 'reservado'
-on conflict do nothing;

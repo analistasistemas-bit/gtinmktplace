@@ -98,10 +98,6 @@ Deno.serve(async (req) => {
     }
   }
 
-  // ADR-0236: reserva para o Full que mudou e cujo envio não foi enfileirado na hora.
-  const reservasFull = await despacharPushReservas(admin, enfileirarSincronizacaoEstoque, { foraOrgs: arquivadas, naoAplicados: true })
-    .catch((e) => { console.error('reconciliar_reservas_full_falhou', e); return null; });
-
   // 2) Re-push dos produtos com movimento recente JÁ DESPACHADO. Cobre o caso em que o
   //    job foi enfileirado mas o push falhou em definitivo no canal. O saldo aqui é
   //    fresco — houve movimento —, então empurrar para todos os canais é seguro.
@@ -115,6 +111,11 @@ Deno.serve(async (req) => {
       .is('resolvida_em', null).order('id').range(de, ate),
   ), new Date());
   const alvos = comCaso ? alvosDoReenvio(movs, chavesPendentes, comCaso) : [];
+
+  // ADR-0236: reserva para o Full que mudou e cujo envio não foi enfileirado ou não foi confirmado. Sem ler os casos, só o primeiro.
+  const reservasFull = await despacharPushReservas(admin, enfileirarSincronizacaoEstoque, {
+    foraOrgs: arquivadas, naoAplicados: comCaso !== null, comCaso: comCaso ?? undefined,
+  }).catch((e) => { console.error('reconciliar_reservas_full_falhou', e); return null; });
 
   let enfileirados = 0;
   for (const chave of alvos) {

@@ -76,6 +76,11 @@ describe('confirmação do envio', () => {
     const l = [linha('o1', 'A1', 'A', 'antes')];
     expect((await despacharPushReservas(banco(l), async () => 'm')).enfileirados).toBe(0);
     expect((await despacharPushReservas(banco(l), async () => 'm', { naoAplicados: true })).enfileirados).toBe(1);
+    // com diferença de estoque aberta, só o que nunca foi para a fila
+    const c = [linha('o1', 'A1', 'A', 'antes'), linha('o1', 'A2', 'A')];
+    const enviar = vi.fn(async () => 'm');
+    await despacharPushReservas(banco(c), enviar, { naoAplicados: true, comCaso: new Set(['o1|A']) });
+    expect(enviar.mock.calls).toEqual([[expect.objectContaining({ skus: ['A2'] }), 'o1']]);
   });
 });
 

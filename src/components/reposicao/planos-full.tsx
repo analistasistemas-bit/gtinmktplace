@@ -223,7 +223,7 @@ function Corpo({ plano, busca, fora, onAdicionar, estoque, anuncio, situacoes, a
               : confirmar?.tipo === 'tirar' ? `Tirar ${confirmar.item.produto} ${variacaoDe(confirmar.item)}?` : `Cancelar o plano nº ${plano.numero}?`}</AlertDialogTitle>
             <AlertDialogDescription>
               {confirmar?.tipo === 'reservar'
-                ? `Estas peças saem da venda agora e as quantidades só diminuem.${zeraVenda ? ` Em ${zeraVenda} ${zeraVenda === 1 ? 'produto' : 'produtos'}, alguma cor ou tamanho fica sem venda até o Full receber.` : ''}`
+                ? `O PubliAI tira estas peças da venda no Mercado Livre e as quantidades só diminuem.${zeraVenda ? ` Em ${zeraVenda} ${zeraVenda === 1 ? 'produto' : 'produtos'}, alguma cor ou tamanho fica sem venda até o Full receber.` : ''}`
                 : confirmar?.tipo === 'despachar'
                   ? `O PubliAI confere no Mercado Livre se as peças do envio ${confirmar.visto.remessa_ml} estão fora da venda. Só entregue ao caminhão depois que o plano mostrar "A caminho do Full".`
                 : confirmar?.tipo === 'desfazer_despacho'

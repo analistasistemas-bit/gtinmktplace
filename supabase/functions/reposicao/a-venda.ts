@@ -8,13 +8,13 @@ import type { EstoqueItem } from '../_shared/ml/ler-estoque-itens.ts';
 /**
  * SKUs reprovados. `saiu` (despachar): ML acima do vendável; vender menos é seguro. `igual` (reservar): ML diferente do
  * vendável, porque o envio da reserva escreve por cima e devolveria à venda peça já vendida e ainda sem baixa aqui.
- * Item não lido ou sem vínculo reprova nos dois.
+ * Item não lido ou sem vínculo reprova nos dois, como `sem_leitura`.
  */
 export async function reprovadosNoMl(
   regra: 'saiu' | 'igual',
   admin: SupabaseClient, orgId: string, codigos: string[],
   ler: (ids: string[]) => Promise<Record<string, EstoqueItem | 'erro'>>,
-): Promise<string[]> {
+): Promise<Map<string, 'diferente' | 'sem_leitura'>> {
   const alvo = new Set(codigos);
   const anuncios = (await lerAnuncios(admin, orgId)).anuncios.filter((a) => a.skus.some((s) => alvo.has(s.codigo)));
   const [saldos, reservas, lido] = await Promise.all([
@@ -23,7 +23,7 @@ export async function reprovadosNoMl(
     ler(anuncios.map((a) => a.itemId)),
   ]);
   const ok = new Set<string>();
-  const ruim = new Set<string>();
+  const ruim = new Map<string, 'diferente' | 'sem_leitura'>();
   for (const a of anuncios) {
     const skus = a.skus.map((s) => {
       const casa = saldos.get(s.codigo)?.estoque;
@@ -34,8 +34,10 @@ export async function reprovadosNoMl(
       if (!alvo.has(codigo)) continue;
       const s = c.tipo === 'comparado' ? c.skus.find((x) => x.codigo === codigo) : undefined;
       // `fora` = já no Full ou anúncio que não vende.
-      if (c.tipo === 'fora' || (s && (regra === 'igual' ? s.igual : s.saldoMl <= s.saldoLocal))) ok.add(codigo); else ruim.add(codigo);
+      if (c.tipo === 'fora' || (s && (regra === 'igual' ? s.igual : s.saldoMl <= s.saldoLocal))) ok.add(codigo);
+      else if (ruim.get(codigo) !== 'diferente') ruim.set(codigo, s ? 'diferente' : 'sem_leitura');
     }
   }
-  return codigos.filter((c) => ruim.has(c) || !ok.has(c));
+  for (const c of codigos) if (!ok.has(c) && !ruim.has(c)) ruim.set(c, 'sem_leitura');
+  return ruim;
 }

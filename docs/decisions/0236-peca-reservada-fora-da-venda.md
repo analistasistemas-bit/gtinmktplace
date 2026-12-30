@@ -25,7 +25,7 @@ venda: pode ser vendida depois de sair no caminhão. Por isso a ação de despac
 5. Produto com diferença de estoque avisada e aberta (ADR-0234) não é reservado: o push escreveria por cima da mudança feita no ML.
    Ao reservar, a quantidade no ML também é lida **ao vivo** e precisa ser igual à da casa: diferença é venda ainda sem baixa.
 6. **Despachar** exige tudo conferido, sem falta em casa, anúncio com o mesmo número, envio da reserva **confirmado** e, depois disso, **ao vivo no ML**, quantidade à
-   venda menor ou igual à vendável em cada item. Se não bater, o push é pedido de novo e o despacho é recusado.
+   venda menor ou igual à vendável em cada item. Se não bater, o push é pedido de novo e o despacho é recusado. Item não lido recusa sem pedir push.
 7. Plano despachado não muda nem é cancelado. "Desfazer despacho" volta para reservado. O desconto continua até a chegada ao Full.
 8. Vendável zero pausa o anúncio (o ML pausa por falta de estoque e religa quando o saldo sobe). Consequência já aceita no ADR-0235.
 
@@ -44,4 +44,8 @@ venda: pode ser vendida depois de sair no caminhão. Por isso a ação de despac
   despacho recusa até o item sair do plano.
 - Venda no ML entre a leitura ao vivo e o push da reserva, ou ainda sem baixa quando o plano é cancelado, tem o mesmo risco de qualquer
   ajuste de estoque. A conferência do ADR-0234 acusa.
+- Venda em outro canal entre a leitura ao vivo e a gravação do despacho: o anúncio fica com o número antigo até o push dessa venda, como em
+  qualquer venda cruzada.
+- Retirar da família e readicionar uma cor com peças reservadas: o item volta ativo com o saldo antigo por instantes, até a reposição da
+  mesma operação. É o fluxo de todas as lojas; falha transitória repete o job, e a conferência do ADR-0234 acusa.
 - Vendável que chega a zero por venda, com reserva ativa, não gera o aviso de "estoque zerado": a casa ainda tem peças.

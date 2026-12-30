@@ -84,7 +84,7 @@ Deno.serve(async (req) => {
         enviarReservas: () => despacharPushReservas(admin, enfileirarSincronizacaoEstoque, { orgId: ctx.orgId }),
         reprovadosNoMl: async (regra, codigos) => {
           const conexao = await resolverConexaoEstrita(admin, ctx.orgId, 'mercado_livre');
-          if (!conexao) return codigos;
+          if (!conexao) return new Map(codigos.map((c) => [c, 'sem_leitura' as const]));
           const token = await getValidAccessTokenConexao(conexao);
           return reprovadosNoMl(regra, admin, ctx.orgId, codigos, (ids) => lerEstoqueItens(token, ids));
         } },
