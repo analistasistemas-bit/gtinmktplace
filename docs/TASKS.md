@@ -36,8 +36,8 @@
 
 ## Reposição: plano de envio ao Full (ADR-0235) — 2026-12-29
 
-- [x] Entrega 1: plano, trava de duplicado, separação, conferência, relatório (em branch).
-- [ ] Publicar: migration `20261229190000_envios_full` → edge `reposicao` → front.
+- [x] Entrega 1: plano, trava de duplicado, separação, conferência, relatório.
+- [x] Publicada em 2026-12-30: migration `20261229190000_envios_full`, edge `reposicao` v8, front (main `48448ed69`).
 - [ ] Entrega 2: tirar o reservado da quantidade anunciada em todos os caminhos e liberar o despacho.
 - [ ] Entrega 3: comparar com o arquivo exportado pelo ML.
 

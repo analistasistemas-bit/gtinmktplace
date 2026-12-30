@@ -1,6 +1,6 @@
 # ADR-0235 — Plano de envio ao Full
 
-**Status:** Aceito (desenho aprovado em 2026-12-29; entrega 1 em branch)
+**Status:** Aceito (desenho aprovado em 2026-12-29; entrega 1 no ar em 2026-12-30)
 **Data:** 2026-12-29
 **Decisor:** Diego
 **Relacionado:** [ADR-0233](0233-analise-de-envio-ao-full.md) (quanto enviar), [ADR-0223](0223-protecao-do-estoque-full.md) (proteção do Full),

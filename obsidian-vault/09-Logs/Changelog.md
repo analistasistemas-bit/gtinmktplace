@@ -18,7 +18,7 @@ atualizado: 2026-12-29
 - Faturamento ganhou a aba Devoluções: estorno, taxa, motivos, produtos que mais voltam e perda real.
 - Venda devolvida usa o frete cancelado e a tarifa de devolução da fatura do ML. Migration `20261228135945`, 11 edges e agendamento `ler-frete-fatura` de hora em hora.
 
-## 2026-12-29 — Reposição: plano de envio ao Full (ADR-0235), entrega 1 em branch
+## 2026-12-29 — Reposição: plano de envio ao Full (ADR-0235), entrega 1 no ar em 30/12 (main `48448ed69`)
 
 - Plano salvo por organização; a mesma cor e tamanho não entra em dois planos abertos.
 - Separação e conferência linha a linha, com o número do anúncio, e relatório em Excel.

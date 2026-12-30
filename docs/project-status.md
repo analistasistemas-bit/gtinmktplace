@@ -37,7 +37,7 @@
 - **Leitura:** uma rodada por hora, para todas as lojas, até o limite do ML. Sem a fatura, a tela mostra "Perda conhecida".
 - **Deploy:** main `4c0b7fe98` e `19908a295`, migration `frete_devolucao_fatura`, 11 edges (lista em `docs/TASKS.md`).
 
-## Reposição: plano de envio ao Full (ADR-0235): entrega 1 em branch, falta publicar
+## Reposição: plano de envio ao Full (ADR-0235): entrega 1 no ar desde 2026-12-30, aceite real pendente
 
 Plano salvo, aviso "já tem plano", separação, conferência e relatório. Falta a entrega 2 (peça reservada fora da venda), que libera o despacho.
 
